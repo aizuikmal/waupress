@@ -20,7 +20,7 @@ services:
       WORDPRESS_DB_USER: wordpress
       WORDPRESS_DB_PASSWORD: wordpress
       WORDPRESS_DB_NAME: wordpress
-    volumes: [wp:/var/www/html, ./mailpit.php:/var/www/html/wp-content/mu-plugins/mailpit.php:ro]
+    volumes: [wp:/var/www/html, ./mailpit.php:/var/www/html/wp-content/mu-plugins/mailpit.php:ro, ./queue-dump.php:/var/www/html/wp-content/mu-plugins/queue-dump.php:ro]
   # Catches every email from both sites (UI + API on :8025). Nothing leaves this machine.
   mailpit:
     image: axllent/mailpit:v1.27

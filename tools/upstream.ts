@@ -4,6 +4,8 @@
 //   npm run upstream assets             copy the non-PHP files of the locked version into public/
 //   npm run upstream diff 7.2 7.2.1     write UPSTREAM-7.2.1.md: what changed and which of our files it touches
 //   npm run upstream lock 7.2.1         make 7.2.1 the version we follow (upstream.lock)
+//   npm run upstream registry           dump WordPress's registered scripts/styles from the reference
+//                                       site into src/wp-includes/script-loader.json (needs ref:up)
 //
 // Our code marks what it ports with:  // @ports wp-includes/user.php wp_authenticate 7.2
 import { execFileSync } from 'node:child_process';
@@ -133,6 +135,47 @@ async function lock(version: string) {
 	console.log(`upstream.lock -> ${version}`);
 }
 
+// wp-cli on the reference site (reference/compose.yml), as `user`, in the admin context.
+const refPhp = (user: string, php: string) => execFileSync('docker',
+	['compose', '-f', join(ROOT, 'reference/compose.yml'), 'run', '--rm', '-T', 'cli', 'wp', '--context=admin', `--user=${user}`, 'eval', php],
+	{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+
+// Scripts and styles as WordPress registers them in wp-admin: handle -> [src, deps, ver, args, extra].
+// Per-request values become placeholders: the reference URL -> {{siteurl}}, a nonce -> {{nonce:<action>}}.
+// Inline code that still differs between two users (user id, time) is dropped and marked dynamic:
+// the page code supplies it (see DYNAMIC in src/wp-includes/class-wp-scripts.ts).
+type Extra = Record<string, unknown>;
+type Reg = { default_version: string; nonces: Record<string, string> } & Record<'scripts' | 'styles', Record<string, [unknown, string[], unknown, unknown, Extra]>>;
+const NONCE_ACTIONS = ['wp_rest', 'heartbeat-nonce', 'updates'];
+function registry() {
+	const php = `$o = ['default_version' => wp_scripts()->default_version, 'nonces' => (object) []];
+		foreach (${JSON.stringify(NONCE_ACTIONS).replace(/"/g, "'")} as $a) $o['nonces']->$a = wp_create_nonce($a);
+		foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d)
+			foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, (object) $r->extra];
+		echo json_encode($o);`;
+	const site = 'http://localhost:8081';
+	const [a, b] = ['admin', 'resetme'].map(u => {
+		let text = refPhp(u, php);
+		const { nonces } = JSON.parse(text) as Reg;
+		for (const [action, nonce] of Object.entries(nonces)) text = text.replaceAll(nonce, `{{nonce:${action}}}`);
+		return JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}')) as Reg;
+	});
+	const dynamic: string[] = [];
+	for (const kind of ['scripts', 'styles'] as const) {
+		for (const [h, r] of Object.entries(a[kind])) {
+			for (const field of ['data', 'before', 'after']) {
+				if (JSON.stringify(r[4][field]) === JSON.stringify(b[kind][h]?.[4][field])) continue;
+				delete r[4][field];
+				r[4].dynamic = [...((r[4].dynamic as string[]) ?? []), field];
+				dynamic.push(`${h}.${field}`);
+			}
+		}
+	}
+	const json = JSON.stringify({ version: readLock().wordpress, default_version: a.default_version, scripts: a.scripts, styles: a.styles });
+	writeFileSync(join(ROOT, 'src/wp-includes/script-loader.json'), json + '\n');
+	console.log(`script-loader.json: ${Object.keys(a.scripts).length} scripts, ${Object.keys(a.styles).length} styles; per-request: ${dynamic.join(', ')}`);
+}
+
 // CLI only when run directly (tools/todo.ts imports the scan helpers above).
 const [cmd, x, y] = process.argv.slice(2);
 if (!process.argv[1]?.endsWith('upstream.ts')) { /* imported */ }
@@ -140,4 +183,5 @@ else if (cmd === 'fetch' && x) await fetchRelease(x);
 else if (cmd === 'assets') assets();
 else if (cmd === 'diff' && x && y) diff(x, y);
 else if (cmd === 'lock' && x) await lock(x);
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver>');
+else if (cmd === 'registry') registry();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry');

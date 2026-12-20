@@ -56,7 +56,12 @@ npm run upstream diff 7.2 7.2.1    # writes UPSTREAM-7.2.1.md: our functions to 
 npm run upstream lock 7.2.1 && npm run upstream assets
 ```
 
-Work through `UPSTREAM-<ver>.md`, bump the image tag in `reference/compose.yml`, run `npm test`.
+Work through `UPSTREAM-<ver>.md`, bump the image tag in `reference/compose.yml`, then
+`npm run upstream registry` (WordPress's registered scripts and styles → `src/wp-includes/script-loader.json`)
+and `npm test`.
+
+Porting a wp-admin screen: with the cookie `waupress_queue=1`, reference pages end with an HTML comment
+listing the scripts and styles they enqueue, in order (`reference/queue-dump.php`).
 
 ## Layout
 
