@@ -7,7 +7,7 @@
 
 [modules]
 x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site, upstream diff, screenshot tests
-~ | 1   | Login and sessions          | log in/out, cookies, nonces, sessions; lost-password email, register, reset to do
+~ | 1   | Login                       | log in/out, cookies, nonces, sessions; lost-password email, register, reset to do
 - | 2   | Admin shell                 | dashboard, admin menu, admin bar, screen options, help tabs, notices
 - | 3   | Posts list                  | list table, views, search, filters, bulk and row actions, quick edit
 - | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
