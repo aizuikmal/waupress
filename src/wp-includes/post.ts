@@ -2,6 +2,7 @@
 import { maybe_serialize, maybe_unserialize, type PhpValue } from '../php';
 import type { WP } from '../wp-settings';
 import type { Post } from './class-wp-query';
+import { sanitize_title } from './formatting';
 import { current_time_mysql } from './functions';
 import { get_option, update_option } from './option';
 
@@ -112,4 +113,79 @@ export async function wp_delete_post(wp: WP, id: number): Promise<boolean> {
 	]);
 	await update_post_term_count(wp, tts);
 	return true;
+}
+
+// @ports wp-includes/post.php stick_post 7.2
+export async function stick_post(wp: WP, id: number) {
+	const sticky = Object.values((await get_option(wp, 'sticky_posts', [])) as Record<string, number>).map(Number);
+	if (!sticky.includes(id)) await update_option(wp, 'sticky_posts', [...sticky, id]);
+}
+
+// @ports wp-includes/post.php wp_unique_post_slug 7.2 (drafts keep their slug; others get -2, -3 …)
+export async function wp_unique_post_slug(wp: WP, slug: string, id: number, status: string, type: string): Promise<string> {
+	if (['draft', 'pending', 'auto-draft'].includes(status) || !slug) return slug;
+	const taken = async (s: string) => !!(await wp.db.prepare("SELECT ID FROM wp_posts WHERE post_name = ? AND post_type IN (?, 'attachment') AND ID != ?").bind(s, type, id).first());
+	if (!(await taken(slug))) return slug;
+	let n = 2;
+	while (await taken(`${slug.slice(0, 200 - String(n).length - 1)}-${n}`)) n++;
+	return `${slug.slice(0, 200 - String(n).length - 1)}-${n}`;
+}
+
+export type PostUpdate = Partial<Pick<Post, 'post_title' | 'post_name' | 'post_date' | 'post_date_gmt' | 'post_author' | 'post_password' | 'post_status' | 'comment_status' | 'ping_status' | 'post_parent' | 'menu_order'>> & { page_template?: string };
+
+// @ports wp-includes/post.php wp_update_post 7.2 (wp_insert_post's rules for an existing post)
+export async function wp_update_post(wp: WP, id: number, data: PostUpdate): Promise<boolean> {
+	const post = await get_post(wp, id);
+	if (!post) return false;
+	const next = { ...post, ...Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)) } as Post;
+	if (data.post_date && !data.post_date_gmt) next.post_date_gmt = data.post_date; // site time is UTC (gmt_offset 0)
+	// A published date in the future means scheduled, and a past one means published.
+	const now = Date.now(), at = Date.parse(next.post_date_gmt.replace(' ', 'T') + 'Z');
+	if (next.post_status === 'publish' && at - now >= 60_000) next.post_status = 'future';
+	else if (next.post_status === 'future' && at - now < 60_000) next.post_status = 'publish';
+	// Slug: sanitized, generated from the title once public, unique among public posts.
+	next.post_name = next.post_name ? sanitize_title(next.post_name) : (['draft', 'pending', 'auto-draft'].includes(next.post_status) ? '' : sanitize_title(next.post_title));
+	if (next.post_status !== 'trash') next.post_name = await wp_unique_post_slug(wp, next.post_name, id, next.post_status, next.post_type);
+	const time = current_time_mysql();
+	await wp.db.prepare(`UPDATE wp_posts SET post_title = ?, post_name = ?, post_date = ?, post_date_gmt = ?, post_author = ?, post_password = ?, post_status = ?,
+		comment_status = ?, ping_status = ?, post_parent = ?, menu_order = ?, post_modified = ?, post_modified_gmt = ? WHERE ID = ?`)
+		.bind(next.post_title, next.post_name, next.post_date, next.post_date_gmt, next.post_author, next.post_password, next.post_status,
+			next.comment_status, next.ping_status, next.post_parent, next.menu_order, time, time, id).run();
+	if (data.page_template !== undefined) {
+		if (data.page_template === 'default' || !data.page_template) await delete_post_meta(wp, id, '_wp_page_template');
+		else await update_post_meta(wp, id, '_wp_page_template', data.page_template);
+	}
+	if ((post.post_status === 'publish') !== (next.post_status === 'publish')) await update_post_term_count(wp, await post_tt_ids(wp, id));
+	return true;
+}
+
+// @ports wp-includes/taxonomy.php wp_insert_term 7.2 (name -> new term with a unique slug)
+async function term_by_name(wp: WP, name: string, taxonomy: string): Promise<number> {
+	const found = await wp.db.prepare('SELECT tt.term_taxonomy_id tt FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = ? AND t.name = ?').bind(taxonomy, name).first<{ tt: number }>();
+	if (found) return found.tt;
+	let slug = sanitize_title(name) || 'term', n = 2;
+	const base = slug;
+	while (await wp.db.prepare('SELECT term_id FROM wp_terms WHERE slug = ?').bind(slug).first()) slug = `${base}-${n++}`;
+	const term = await wp.db.prepare("INSERT INTO wp_terms (name, slug, term_group) VALUES (?, ?, 0)").bind(name, slug).run();
+	const tt = await wp.db.prepare("INSERT INTO wp_term_taxonomy (term_id, taxonomy, description, parent, count) VALUES (?, ?, '', 0, 0)").bind(term.meta.last_row_id, taxonomy).run();
+	return tt.meta.last_row_id;
+}
+
+// @ports wp-includes/post.php wp_set_post_terms 7.2 (replace a post's terms in one taxonomy)
+// categories: term ids (empty = the default category); tags: names, created when new.
+export async function wp_set_post_terms(wp: WP, id: number, taxonomy: 'category' | 'post_tag', terms: (number | string)[]) {
+	let tts: number[];
+	if (taxonomy === 'category') {
+		const ids = terms.map(Number).filter(Boolean);
+		if (!ids.length) ids.push(Number(wp.options.get('default_category') ?? 1));
+		tts = (await wp.db.prepare(`SELECT term_taxonomy_id tt FROM wp_term_taxonomy WHERE taxonomy = 'category' AND term_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ tt: number }>()).results.map(r => r.tt);
+	} else {
+		tts = [];
+		for (const name of terms.map(t => String(t).trim()).filter(Boolean)) tts.push(await term_by_name(wp, name, taxonomy));
+	}
+	const old = (await wp.db.prepare('SELECT r.term_taxonomy_id tt FROM wp_term_relationships r JOIN wp_term_taxonomy x ON x.term_taxonomy_id = r.term_taxonomy_id WHERE r.object_id = ? AND x.taxonomy = ?').bind(id, taxonomy).all<{ tt: number }>()).results.map(r => r.tt);
+	const removed = old.filter(t => !tts.includes(t)), added = tts.filter(t => !old.includes(t));
+	for (const t of removed) await wp.db.prepare('DELETE FROM wp_term_relationships WHERE object_id = ? AND term_taxonomy_id = ?').bind(id, t).run();
+	for (const t of added) await wp.db.prepare('INSERT INTO wp_term_relationships (object_id, term_taxonomy_id, term_order) VALUES (?, ?, 0)').bind(id, t).run();
+	await update_post_term_count(wp, [...removed, ...added]);
 }

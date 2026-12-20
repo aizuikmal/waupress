@@ -1,6 +1,11 @@
 // ← wp-admin/includes/post.php
+import type { PhpValue } from '../../php';
 import type { WP } from '../../wp-settings';
+import { can_post, current_user_can } from '../../wp-includes/capabilities';
+import type { Post } from '../../wp-includes/class-wp-query';
+import { sanitize_title } from '../../wp-includes/formatting';
 import { current_time_mysql } from '../../wp-includes/functions';
+import { get_post, stick_post, unstick_post, update_post_meta, wp_set_post_terms, wp_unique_post_slug, wp_update_post, type PostUpdate } from '../../wp-includes/post';
 
 // @ports wp-admin/includes/post.php get_default_post_to_edit 7.2 (create_in_db: an auto-draft row)
 export async function get_default_post_to_edit(wp: WP, post_type = 'post'): Promise<number> {
@@ -11,4 +16,75 @@ export async function get_default_post_to_edit(wp: WP, post_type = 'post'): Prom
 	const id = res.meta.last_row_id;
 	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(`${wp.siteurl}/?p=${id}`, id).run();
 	return id;
+}
+
+type Fields = Record<string, PhpValue>;
+const str = (v: PhpValue | undefined) => (v === undefined || v === null ? '' : String(v));
+
+// @ports wp-admin/includes/post.php _wp_translate_postdata 7.2 (author, status and date rules)
+// The changes a form asks for, as the user may make them. A string is an error to show.
+async function translate_postdata(wp: WP, post: Post, d: Fields): Promise<PostUpdate | string> {
+	const can = (cap: string) => current_user_can(wp, cap);
+	const author = Number(d.post_author) || wp.user!.ID;
+	if (author !== wp.user!.ID && !(await can('edit_others_posts'))) return 'Sorry, you are not allowed to edit posts as this user.';
+	let status = str(d.post_status) || post.post_status;
+	if (status === 'private' && !(await can('publish_posts'))) status = post.post_status || 'pending';
+	if (['publish', 'future'].includes(status) && !(await can('publish_posts')) && !['publish', 'future'].includes(post.post_status)) status = 'pending';
+	const update: PostUpdate = { post_author: author, post_status: status, comment_status: str(d.comment_status) || 'closed', ping_status: str(d.ping_status) || 'closed' };
+	if (d.post_title !== undefined) update.post_title = str(d.post_title);
+	if (d.post_name !== undefined) update.post_name = str(d.post_name);
+	if (d.post_password !== undefined && (await can('publish_posts'))) update.post_password = str(d.post_password);
+	if (d.page_template !== undefined) update.page_template = str(d.page_template);
+	if (d.edit_date) {
+		const n = (k: string) => Number(d[k]) || 0;
+		const date = `${String(n('aa') || new Date().getUTCFullYear()).padStart(4, '0')}-${String(n('mm')).padStart(2, '0')}-${String(Math.min(31, n('jj'))).padStart(2, '0')} ${String(n('hh') % 24).padStart(2, '0')}:${String(n('mn') % 60).padStart(2, '0')}:${String(n('ss') % 60).padStart(2, '0')}`;
+		const [y, m, day] = [n('aa'), n('mm'), n('jj')];
+		if (new Date(Date.UTC(y, m - 1, day)).getUTCDate() !== day) return 'Invalid date.';
+		if (date !== post.post_date) { update.post_date = date; update.post_date_gmt = date; }
+	}
+	return update;
+}
+
+// @ports wp-admin/includes/post.php edit_post 7.2 (the fields Quick Edit sends)
+export async function edit_post(wp: WP, post: Post, d: Fields): Promise<string | null> {
+	if (d.keep_private === 'private') { d.post_status = 'private'; d.post_password = ''; }
+	else d.post_status = d._status;
+	const update = await translate_postdata(wp, post, d);
+	if (typeof update === 'string') return update;
+	// Drafts get a unique slug too when one is typed in (wp_ajax_inline_save's "fake published" hack).
+	if (update.post_name && ['draft', 'pending'].includes(post.post_status)) update.post_name = await wp_unique_post_slug(wp, sanitize_title(update.post_name), post.ID, 'publish', post.post_type);
+	await wp_update_post(wp, post.ID, update);
+	if (d.post_category !== undefined) await wp_set_post_terms(wp, post.ID, 'category', Object.values(d.post_category as Record<string, string>).map(Number).filter(Boolean));
+	const tax = d.tax_input as Record<string, string> | undefined;
+	if (tax?.post_tag !== undefined) await wp_set_post_terms(wp, post.ID, 'post_tag', String(tax.post_tag).split(','));
+	await update_post_meta(wp, post.ID, '_edit_last', wp.user!.ID);
+	if (post.post_type === 'post' && (await current_user_can(wp, 'edit_others_posts')) && (await current_user_can(wp, 'publish_posts'))) {
+		if (d.sticky) await stick_post(wp, post.ID); else await unstick_post(wp, post.ID);
+	}
+	return null;
+}
+
+// @ports wp-admin/includes/post.php bulk_edit_posts 7.2 (author, template, comments, pings, status, sticky)
+export async function bulk_edit_posts(wp: WP, d: Fields, ids: number[]): Promise<{ updated: number; skipped: number; locked: number }> {
+	const shared: Fields = { ...d, post_status: str(d._status) === '-1' ? '' : d._status ?? '' };
+	for (const f of ['post_author', 'post_status', 'post_password', 'page_template', 'comment_status', 'ping_status', 'sticky']) {
+		if (shared[f] === '' || shared[f] === '-1') delete shared[f];
+	}
+	let updated = 0, skipped = 0;
+	for (const id of ids) {
+		const post = await get_post(wp, id);
+		if (!post || !(await can_post(wp, post, 'edit'))) { skipped++; continue; }
+		const fields: Fields = { ...shared, post_status: shared.post_status || post.post_status };
+		for (const f of ['comment_status', 'ping_status', 'post_author'] as const) if (fields[f] === undefined) fields[f] = post[f];
+		const update = await translate_postdata(wp, post, fields);
+		if (typeof update === 'string') { skipped++; continue; }
+		if (['future', 'draft'].includes(post.post_status) && update.post_status === 'publish') { update.post_date = current_time_mysql(); update.post_date_gmt = update.post_date; }
+		await wp_update_post(wp, id, update);
+		await update_post_meta(wp, id, '_edit_last', wp.user!.ID);
+		updated++;
+		if (shared.sticky !== undefined && (await current_user_can(wp, 'edit_others_posts'))) {
+			if (shared.sticky === 'sticky') await stick_post(wp, id); else await unstick_post(wp, id);
+		}
+	}
+	return { updated, skipped, locked: 0 };
 }

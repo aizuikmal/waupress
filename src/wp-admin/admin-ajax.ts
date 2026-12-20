@@ -3,7 +3,10 @@
 import type { Context } from 'hono';
 import { createHash } from 'node:crypto';
 import { parse_request, type PhpValue } from '../php';
-import { current_user_can } from '../wp-includes/capabilities';
+import { can_post, current_user_can } from '../wp-includes/capabilities';
+import { get_post } from '../wp-includes/post';
+import { edit_post } from './includes/post';
+import { WP_Posts_List_Table } from './includes/class-wp-posts-list-table';
 import { get_transient, set_transient } from '../wp-includes/option';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { get_user_meta, update_user_meta } from '../wp-includes/user';
@@ -171,11 +174,25 @@ function anonymize_ip(ip: string): string {
 	return kept.length ? `${kept.join(':')}::` : '';
 }
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_inline_save 7.2 (Quick Edit: save, then print the row again)
+const inline_save: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'inlineeditnonce', '_inline_edit')) return text('-1', 403);
+	const id = Number(r.post.post_ID) || 0;
+	if (!id) return text('-1');
+	const post = await get_post(wp, id);
+	if (!post) return text('-1');
+	if (!(await can_post(wp, post, 'edit'))) return text(post.post_type === 'page' ? 'Sorry, you are not allowed to edit this page.' : 'Sorry, you are not allowed to edit this post.');
+	const error = await edit_post(wp, post, { ...r.post });
+	if (error) return text(error);
+	const table = new WP_Posts_List_Table(wp, post.post_type);
+	return text(await table.row((await get_post(wp, id))!, str(r.post.post_view)));
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
 	'hidden-columns': hidden_columns, 'update-welcome-panel': update_welcome_panel, 'logged-in': logged_in,
-	'dashboard-widgets': dashboard_widgets, 'get-community-events': get_community_events,
+	'dashboard-widgets': dashboard_widgets, 'get-community-events': get_community_events, 'inline-save': inline_save,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

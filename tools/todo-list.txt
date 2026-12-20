@@ -9,7 +9,7 @@
 x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site, upstream diff, screenshot tests
 ~ | 1   | Login                       | log in/out, reset password, register, admin email check; later: postpass, confirmaction, wp-admin re-login modal
 ~ | 2   | Admin shell                 | dashboard, admin menu, admin bar, screen options, help tabs, notices
-- | 3   | Posts list                  | list table, views, search, filters, bulk and row actions, quick edit
+~ | 3   | Posts list                  | list table, views, search, filters, bulk and row actions, quick edit
 - | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
 - | 5   | Front end                   | theme rendering, template hierarchy, single post, archives, admin bar
 - | 6   | Media                       | library grid/list, upload, attachment details, image editing
@@ -63,9 +63,9 @@ x | Admin shell      | /wp-admin/                                      | Dashboa
 - | Admin shell      | /wp-admin/freedoms.php                          | Freedoms
 - | Admin shell      | /wp-admin/privacy.php                           | Privacy (about page tab)
 - | Admin shell      | /wp-admin/contribute.php                        | Get Involved
-- | Posts list       | /wp-admin/edit.php                              | All Posts
-- | Posts list       | /wp-admin/edit.php?post_status=draft            | views: All, Mine, Published, Drafts, Scheduled, Trash
-- | Posts list       | /wp-admin/edit.php?s=hello                      | search results
+x | Posts list       | /wp-admin/edit.php                              | All Posts
+x | Posts list       | /wp-admin/edit.php?post_status=draft            | views: All, Mine, Published, Drafts, Scheduled, Trash
+x | Posts list       | /wp-admin/edit.php?s=hello                      | search results
 - | Block editor     | /wp-admin/post-new.php                          | Add New Post
 - | Block editor     | /wp-admin/post.php?post=1&action=edit           | Edit Post
 - | Block editor     | /wp-admin/revision.php?revision=2               | Compare Revisions
@@ -222,20 +222,20 @@ x | Admin shell      | Dashboard           | Quick Draft: save draft, list recen
 ~ | Admin shell      | Dashboard           | drag widgets between columns, collapse, hide (saved per user)
 x | Admin shell      | Dashboard           | Welcome panel: dismiss
 ~ | Admin shell      | Dashboard           | Events: change location
-- | Posts list       | edit.php            | list table: title, author, categories, tags, comments, date columns
-- | Posts list       | edit.php            | sort by title / date / comments
-- | Posts list       | edit.php            | views with counts (All, Mine, Published, Drafts, Trash)
-- | Posts list       | edit.php            | search posts
-- | Posts list       | edit.php            | filter by date and category
-- | Posts list       | edit.php            | pagination (first, prev, page input, next, last)
-- | Posts list       | edit.php            | row actions: Edit, Quick Edit, Trash, Preview / View
-- | Posts list       | edit.php            | Quick Edit: title, slug, date, author, password, categories, tags, status, sticky
-- | Posts list       | edit.php            | Bulk Edit: several posts at once
-- | Posts list       | edit.php            | bulk actions: Move to Trash, Edit
-- | Posts list       | edit.php            | Trash view: Restore, Delete Permanently, Empty Trash
-- | Posts list       | edit.php            | "N posts moved to the Trash. Undo" notice
-- | Posts list       | edit.php            | checkbox select all; column toggles via Screen Options
-- | Posts list       | edit.php            | extended / compact view mode
+x | Posts list       | edit.php            | list table: title, author, categories, tags, comments, date columns
+x | Posts list       | edit.php            | sort by title / date / comments
+x | Posts list       | edit.php            | views with counts (All, Mine, Published, Drafts, Trash)
+x | Posts list       | edit.php            | search posts
+x | Posts list       | edit.php            | filter by date and category
+x | Posts list       | edit.php            | pagination (first, prev, page input, next, last)
+x | Posts list       | edit.php            | row actions: Edit, Quick Edit, Trash, Preview / View
+x | Posts list       | edit.php            | Quick Edit: title, slug, date, author, password, categories, tags, status, sticky
+x | Posts list       | edit.php            | Bulk Edit: several posts at once
+x | Posts list       | edit.php            | bulk actions: Move to Trash, Edit
+x | Posts list       | edit.php            | Trash view: Restore, Delete Permanently, Empty Trash
+x | Posts list       | edit.php            | "N posts moved to the Trash. Undo" notice
+x | Posts list       | edit.php            | checkbox select all; column toggles via Screen Options
+x | Posts list       | edit.php            | extended / compact view mode
 - | Posts list       | edit.php            | post lock indicator ("X is currently editing")
 - | Block editor     | post-new.php        | load editor with post data, blocks, inserter
 - | Block editor     | post.php            | Save draft
@@ -356,3 +356,4 @@ x | ajax | update-welcome-panel |
 x | ajax | dashboard-widgets |
 x | ajax | get-community-events |
 x | ajax | logged-in |
+x | ajax | inline-save |

@@ -58,23 +58,30 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 
 	// @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table::prepare_items 7.2
 	// @ports wp-admin/includes/post.php wp_edit_posts_query 7.2
+	// What every request needs: the user's rights, hidden columns and the sticky posts.
+	private async setup() {
+		const wp = this.wp;
+		for (const cap of Object.keys(this.can) as (keyof typeof this.can)[]) this.can[cap] = await current_user_can(wp, cap);
+		this.hidden = Object.values((await get_user_meta(wp.db, wp.user!.ID, `manage${this.args.screen}columnshidden`)) || {}) as string[];
+		this.sticky_posts = Object.values((await get_option(wp, 'sticky_posts', [])) as Record<string, number>).map(Number);
+	}
+
+	// @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table::prepare_items 7.2
+	// @ports wp-admin/includes/post.php wp_edit_posts_query 7.2
 	async prepare_items() {
 		const wp = this.wp, get = (k: string) => wp.url.searchParams.get(k) ?? '';
 		const uid = wp.user!.ID;
-		for (const cap of Object.keys(this.can) as (keyof typeof this.can)[]) this.can[cap] = await current_user_can(wp, cap);
+		await this.setup();
 		if (get('mode')) {
 			this.mode = get('mode') === 'excerpt' ? 'excerpt' : 'list';
 			await set_user_setting(wp, 'posts_list_mode', this.mode);
 		} else {
 			this.mode = await get_user_setting(wp, 'posts_list_mode', 'list');
 		}
-		this.hidden = Object.values((await get_user_meta(wp.db, uid, `manage${this.args.screen}columnshidden`)) || {}) as string[];
 		const per_page = Number(await get_user_meta(wp.db, uid, `edit_${this.post_type}_per_page`)) || 20;
-
 		const statuses = [...ADMIN_ALL_STATUSES, 'trash'];
 		const post_status = statuses.includes(get('post_status')) ? get('post_status') : '';
 		this.is_trash = post_status === 'trash';
-		this.sticky_posts = Object.values((await get_option(wp, 'sticky_posts', [])) as Record<string, number>).map(Number);
 		this.q = {
 			post_type: this.post_type, post_status, posts_per_page: per_page, paged: Number(get('paged')) || 1,
 			author: Number(get('author')) || undefined, s: get('s') || undefined, m: Number(get('m')) || undefined,
@@ -94,7 +101,13 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 		const { posts, found_posts } = await wp_query(wp, this.q);
 		this.items = posts;
 		this.set_pagination_args(found_posts, per_page);
+		await this.load(posts);
+		this.filters = await this.build_filters();
+	}
 
+	// Authors, terms, pending comments, templates and rights for the rows to print.
+	private async load(posts: Post[]) {
+		const wp = this.wp;
 		const ids = posts.map(p => p.ID);
 		const authorIds = [...new Set(posts.map(p => p.post_author))];
 		if (authorIds.length) {
@@ -110,7 +123,14 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			for (const r of meta.results) this.templates.set(r.id, r.v);
 		}
 		for (const p of posts) this.rights.set(p.ID, { edit: await can_post(wp, p, 'edit'), delete: await can_post(wp, p, 'delete') });
-		this.filters = await this.build_filters();
+	}
+
+	// One row, as the Quick Edit ajax response prints it (display_rows for a single post).
+	async row(post: Post, mode: string): Promise<string> {
+		await this.setup();
+		this.mode = mode === 'excerpt' ? 'excerpt' : 'list';
+		await this.load([post]);
+		return this.single_row(post);
 	}
 
 	protected no_items() { return this.is_trash ? 'No posts found in Trash.' : 'No posts found.'; }

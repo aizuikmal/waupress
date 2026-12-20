@@ -22,8 +22,9 @@ Early, and built one feature at a time. Tracking WordPress **7.2**.
 |---|---|---|
 | ✅ | Login: log in/out, lost and reset password, registration, admin email check, session-expired dialog | 26 screens at 0.00% |
 | ✅ | Admin shell: toolbar, admin menu, Help, Screen Options, dashboard and its widgets, Quick Draft | 11 screens at 0.00–0.01% |
-| 🔨 | Posts list | in progress |
-| ⬜ | Block editor, front end, media, pages, users, settings, menus | next |
+| ✅ | Posts list: views, search, filters, sorting, paging, Screen Options, trash/restore/delete, Undo, Quick Edit, Bulk Edit | 29 screens at 0.00–0.03% |
+| 🔨 | Block editor | next |
+| ⬜ | Front end, media, pages, users, settings, menus | later |
 
 The full checklist (every WordPress page, interaction and function, ticked as they land):
 **https://886f39xfhu.publish.my**. Live notes: [PROGRESS.md](PROGRESS.md).

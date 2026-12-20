@@ -7,6 +7,7 @@ import { can_post } from '../wp-includes/capabilities';
 import { get_post, wp_delete_post, wp_trash_post, wp_untrash_post } from '../wp-includes/post';
 import { html as h } from '../html';
 import { wp_redirect } from './post';
+import { bulk_edit_posts } from './includes/post';
 import { get_user_meta } from '../wp-includes/user';
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
@@ -125,6 +126,14 @@ async function bulk_action(wp: WP): Promise<Response | null> {
 				deleted++;
 			}
 			sendback = add_query_arg({ deleted }, sendback);
+			break;
+		}
+		case 'edit': {
+			if (q.has('bulk_edit')) {
+				const fields = Object.fromEntries([...q.keys()].map(k => [k, q.get(k)!]));
+				const done = await bulk_edit_posts(wp, fields, ids);
+				sendback = add_query_arg({ updated: done.updated, skipped: done.skipped, locked: done.locked }, sendback);
+			}
 			break;
 		}
 	}

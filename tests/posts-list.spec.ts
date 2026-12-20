@@ -148,3 +148,53 @@ test('bulk: trash two, restore one, delete one, empty the Trash', async ({ brows
 		await settle(page);
 	}, { mask });
 });
+
+test('Quick Edit: open, change title, slug, category, tags, status, save', async ({ browser }) => {
+	await compare(browser, 'posts-quick-edit-open', async (page, base) => {
+		await open(page, base);
+		await row(page, 'Garden diary').hover();
+		await row(page, 'Garden diary').locator('button.editinline').click();
+		await page.waitForSelector('tr.inline-editor');
+		await page.waitForTimeout(400);
+	}, { mask });
+	await compare(browser, 'posts-quick-edit-saved', async (page, base) => {
+		await open(page, base);
+		await row(page, 'Garden diary').hover();
+		await row(page, 'Garden diary').locator('button.editinline').click();
+		const editor = page.locator('tr.inline-editor');
+		await editor.locator('input[name=post_title]').fill('Garden diary, revised');
+		await editor.locator('input[name=post_name]').fill('garden-revised');
+		await editor.locator('.cat-checklist input[value="3"]').check();
+		await editor.locator('textarea[name="tax_input[post_tag]"]').fill('travel, garden');
+		await editor.locator('select[name=_status]').selectOption('pending');
+		await editor.locator('button.save').click();
+		await expect(row(page, 'Garden diary, revised')).toBeVisible();
+		await page.waitForTimeout(600);
+		await settle(page);
+	}, { mask });
+	// The change is saved: after a reload the row still shows it.
+	await compare(browser, 'posts-quick-edit-reloaded', async (page, base) => {
+		await open(page, base);
+		await expect(row(page, 'Garden diary, revised')).toContainText('Pending');
+	}, { mask });
+});
+
+test('Bulk Edit: two posts to Pending with comments closed', async ({ browser }) => {
+	const pick = async (page: Page) => {
+		for (const t of ['Tea at four', 'Kite festival']) await row(page, t).locator('input[type=checkbox]').check();
+		await page.selectOption('#bulk-action-selector-top', 'edit');
+		await page.click('#doaction');
+		await page.waitForSelector('#bulk-edit.inline-editor');
+		await page.waitForTimeout(400);
+	};
+	await compare(browser, 'posts-bulk-edit-open', async (page, base) => { await open(page, base); await pick(page); }, { mask });
+	await compare(browser, 'posts-bulk-edited', async (page, base) => {
+		await open(page, base);
+		await pick(page);
+		await page.selectOption('#bulk-edit select[name=_status]', 'pending');
+		await page.selectOption('#bulk-edit select[name=comment_status]', 'closed');
+		await page.click('#bulk_edit');
+		await page.waitForURL(/updated=2/);
+		await settle(page);
+	}, { mask });
+});
