@@ -1,0 +1,30 @@
+{
+  "name": "waupress",
+  "version": "0.0.1",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "scripts": {
+    "upstream": "tsx tools/upstream.ts",
+    "install-site": "tsx tools/install.ts",
+    "dev": "wrangler dev --port 8084",
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test",
+    "ref:up": "docker compose -f reference/compose.yml up -d && sh reference/install.sh"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "hono": "^4.7.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250601.0",
+    "@playwright/test": "^1.52.0",
+    "@types/node": "^22.15.0",
+    "pixelmatch": "^7.1.0",
+    "pngjs": "^7.0.0",
+    "@types/pngjs": "^6.0.5",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
+    "wrangler": "^4.49.0"
+  }
+}

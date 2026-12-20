@@ -1,0 +1,17 @@
+{
+  "name": "waupress",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // WordPress's own CSS/JS/images (built by `npm run upstream assets`). A request that matches
+  // a file is served from here; everything else (the .php routes) goes to the Worker.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "waupress", "database_id": "local" }
+  ]
+}
