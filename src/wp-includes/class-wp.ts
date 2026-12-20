@@ -20,6 +20,7 @@ export async function parse_request(wp: WP): Promise<Request> {
 	const home_path = new URL(wp.options.get('home') ?? wp.siteurl).pathname.replace(/^\/+|\/+$/g, '');
 	let requested_path = wp.url.pathname.replace(/^\/+|\/+$/g, '');
 	if (home_path && requested_path.startsWith(home_path)) requested_path = requested_path.slice(home_path.length).replace(/^\/+/, '');
+	if (requested_path === 'index.php') requested_path = '';
 	let perma: QV | null = null;
 	if (requested_path) {
 		const verbose = /^[^%]*%(?:postname|category|tag|author)%/.test(wp.options.get('permalink_structure') ?? '');

@@ -6,7 +6,8 @@ import { esc_attr } from '../html';
 import { get_comment, type Comment } from './comment';
 import { esc_url, wptexturize } from './formatting';
 import { add_query_arg, mysql2date, remove_query_arg } from './functions';
-import { COOKIEHASH, wp_create_nonce } from './pluggable';
+import { COOKIEHASH, wp_create_nonce, wp_hash } from './pluggable';
+import { current_user_can } from './capabilities';
 import { get_post } from './post';
 import { wpautop } from './post-template';
 import { get_user_by } from './user';
@@ -39,8 +40,16 @@ export function wp_get_current_commenter(wp: WP) {
 }
 const safe_decode = (s: string) => { try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch { return s; } };
 
-// @ports wp-includes/comment.php wp_get_unapproved_comment_author_email 7.2 (the commenter cookie; ?moderation-hash with Feature 5d)
-export const wp_get_unapproved_comment_author_email = (wp: WP) => wp_get_current_commenter(wp).comment_author_email;
+// @ports wp-includes/comment.php wp_get_unapproved_comment_author_email 7.2
+// The link after posting (?unapproved=&moderation-hash=) shows the author their pending comment for 10 minutes.
+export async function wp_get_unapproved_comment_author_email(wp: WP): Promise<string> {
+	const id = parseInt(wp.url.searchParams.get('unapproved') ?? '', 10), hash = wp.url.searchParams.get('moderation-hash');
+	if (id && hash) {
+		const comment = await get_comment(wp, id);
+		if (comment && hash === wp_hash(wp, comment.comment_date_gmt) && Date.now() < Date.parse(comment.comment_date_gmt.replace(' ', 'T') + 'Z') + 600_000) return comment.comment_author_email;
+	}
+	return wp_get_current_commenter(wp).comment_author_email;
+}
 
 // @ports wp-includes/comment-template.php get_comment_author 7.2
 export async function get_comment_author(wp: WP, c: Comment): Promise<string> {
@@ -148,14 +157,21 @@ export async function comment_form(wp: WP, post: Post): Promise<string> {
 	} else {
 		out += `<form action="${wp.siteurl}/wp-comments-post.php" method="post" id="commentform" class="comment-form">`;
 		if (wp.user) {
-			const logout = esc_url(`${wp.siteurl}/wp-login.php?action=logout&redirect_to=${encodeURIComponent(get_permalink(wp, post))}&_wpnonce=${wp_create_nonce(wp, 'log-out')}`);
+			// @ports wp-includes/general-template.php wp_logout_url 7.2 (wp_nonce_url escapes & as &amp;)
+			const logout = `${wp.siteurl}/wp-login.php?action=logout&amp;redirect_to=${encodeURIComponent(get_permalink(wp, post))}&amp;_wpnonce=${wp_create_nonce(wp, 'log-out')}`;
 			out += `<p class="logged-in-as">Logged in as ${identity}. <a href="${wp.siteurl}/wp-admin/profile.php">Edit your profile</a>. <a href="${logout}">Log out?</a> ${REQUIRED_MESSAGE}</p>`;
 		}
 		else out += `<p class="comment-notes"><span id="email-notes">Your email address will not be published.</span> ${REQUIRED_MESSAGE}</p>`;
 		out += `<p class="comment-form-comment"><label for="comment">Comment ${REQUIRED}</label> <textarea id="comment" name="comment" cols="45" rows="8" maxlength="65525" required></textarea></p>`;
 		if (!wp.user) for (const f of Object.values(fields)) out += f + '\n';
 		const ids = `<input type='hidden' name='comment_post_ID' value='${post.ID}' id='comment_post_ID' />\n<input type='hidden' name='comment_parent' id='comment_parent' value='${reply_to}' />\n`;
-		out += `<p class="form-submit wp-block-button"><input name="submit" type="submit" id="submit" class="wp-block-button__link wp-element-button" value="Post Comment" /> ${ids}</p></form>`;
+		out += `<p class="form-submit wp-block-button"><input name="submit" type="submit" id="submit" class="wp-block-button__link wp-element-button" value="Post Comment" /> ${ids}</p>`;
+		// @ports wp-includes/comment-template.php wp_comment_form_unfiltered_html_nonce 7.2 (the comment_form action)
+		if (await current_user_can(wp, 'unfiltered_html')) {
+			out += `<input type="hidden" id="_wp_unfiltered_html_comment_disabled" name="_wp_unfiltered_html_comment_disabled" value="${wp_create_nonce(wp, `unfiltered-html-comment_${post.ID}`)}" />`;
+			out += "<script>\n(function(){if(window===window.parent){document.getElementById('_wp_unfiltered_html_comment_disabled').name='_wp_unfiltered_html_comment';}})();\n//# sourceURL=wp_comment_form_unfiltered_html_nonce\n</script>\n";
+		}
+		out += '</form>';
 	}
 	return out + '\t</div><!-- #respond -->\n\t';
 }

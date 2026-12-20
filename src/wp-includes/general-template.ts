@@ -109,6 +109,9 @@ export function wp_robots(wp: WP, q: WP_Query): string {
 	const robots: string[] = [];
 	if (!pub || q.is_search) robots.push('noindex', pub ? 'follow' : 'nofollow');
 	if (pub) robots.push('max-image-preview:large');
+	// @ports wp-includes/default-filters.php wp_robots_no_robots 7.2 (reply links and the unapproved comment preview)
+	const s = wp.url.searchParams;
+	if ((s.has('replytocom') || (s.has('unapproved') && s.has('moderation-hash'))) && !robots.includes('noindex')) robots.push('noindex', pub ? 'follow' : 'nofollow');
 	return robots.length ? `<meta name='robots' content='${robots.join(', ')}' />\n` : '';
 }
 
@@ -164,7 +167,7 @@ export const wp_generator = () => `<meta name="generator" content="WordPress ${W
 export function rel_canonical_and_shortlink(wp: WP, q: WP_Query): string {
 	if (!q.is_singular || !q.posts[0]) return '';
 	const post = q.posts[0];
-	let out = `<link rel="canonical" href="${get_permalink(wp, post)}" />\n`;
+	let out = post.post_status === 'publish' ? `<link rel="canonical" href="${get_permalink(wp, post)}" />\n` : '';
 	// @ports wp-includes/link-template.php wp_get_shortlink 7.2
 	const front = post.post_type === 'page' && wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front')) === post.ID;
 	out += `<link rel='shortlink' href='${front ? wp.siteurl + '/' : `${wp.siteurl}/?p=${post.ID}`}' />\n`;

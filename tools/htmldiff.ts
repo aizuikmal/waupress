@@ -24,6 +24,7 @@ async function page(base: string): Promise<string> {
 	const host = base.replace(/^https?:\/\//, '');
 	return text.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
+		.replace(/(name="_wp_unfiltered_html_comment_disabled" value=")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/>\s*</g, '>\n<');
 }
 

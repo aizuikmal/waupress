@@ -59,12 +59,15 @@ export class WP_Admin_Bar {
 	}
 
 	// @ports wp-includes/class-wp-admin-bar.php WP_Admin_Bar::_render 7.2
-	render(): string {
+	// On the site the toolbar comes first in the body (wp_body_open), so it starts with a link past it.
+	render(front = false): string {
 		const root = this.bind();
+		const skip = front ? '\t\t\t\t\t\t\t<a class="screen-reader-shortcut" href="#wp-toolbar-skip-target">Skip toolbar</a>\n' : '';
+		const target = front ? '\t\t\t\t\t\t\t<div id="wp-toolbar-skip-target"></div>\n' : '';
 		return `<div id="wpadminbar" class="nojq nojs">
-						<div class="quicklinks" id="wp-toolbar" role="navigation" aria-label="Toolbar">
+${skip}						<div class="quicklinks" id="wp-toolbar" role="navigation" aria-label="Toolbar">
 				${root.children.map(g => this.render_group(g)).join('')}			</div>
-					</div>
+${target}					</div>
 `;
 	}
 
@@ -91,7 +94,7 @@ export class WP_Admin_Bar {
 		const icon = node.icon && wp_is_valid_icon_name(node.icon) ? _wp_admin_bar_icon(node.icon) : '';
 		const attrs = (['onclick', 'target', 'title'] as const).filter(k => node.meta[k]).map(k => ` ${k}='${esc_attr(String(node.meta[k]))}'`).join('');
 		let out = `<li role='group' id='${esc_attr(`wp-admin-bar-${node.id}`)}'${cls}>`;
-		out += node.href ? `<a class='ab-item'${aria} href='${esc_attr(node.href)}'${attrs}>` : `<div class="ab-item ab-empty-item"${aria}${attrs}>`;
+		out += node.href ? `<a class='ab-item'${aria} href='${esc_url(node.href)}'${attrs}>` : `<div class="ab-item ab-empty-item"${aria}${attrs}>`;
 		out += `${arrow}${icon}${node.title || ''}${node.href ? '</a>' : '</div>'}`;
 		if (is_parent) out += `<div class="ab-sub-wrapper">${node.children.map(g => this.render_group(g, node.meta.menu_title ?? false)).join('')}</div>`;
 		return out + (node.meta.html ?? '') + '</li>';
@@ -130,8 +133,8 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 		title: `${await get_avatar(wp, user.user_email, 64)}<span class='display-name howdy'>Howdy, <span class='user-display-name'>${esc_html(user.display_name)}</span></span><span class='username' hidden>${esc_html(user.user_login)}</span><span class='display-name edit-profile'>Edit Profile</span>` });
 	bar.add_node({ parent: 'user-actions', id: 'logout', title: 'Log Out', href: `${wp.siteurl}/wp-login.php?action=logout&#038;_wpnonce=${wp_create_nonce(wp, 'log-out')}` });
 
-	// @ports wp-includes/admin-bar.php wp_admin_bar_sidebar_toggle 7.2
-	bar.add_node({ id: 'menu-toggle', title: '<span class="screen-reader-text">Menu</span>', href: '#', icon: 'core-admin/menu' });
+	// @ports wp-includes/admin-bar.php wp_admin_bar_sidebar_toggle 7.2 (wp-admin only)
+	if (!front) bar.add_node({ id: 'menu-toggle', title: '<span class="screen-reader-text">Menu</span>', href: '#', icon: 'core-admin/menu' });
 
 	// @ports wp-includes/admin-bar.php wp_admin_bar_wp_menu 7.2 (the logo menu, with our brand)
 	bar.add_node({ id: 'wp-logo', title: `<span class="ab-icon svg-icon" aria-hidden="true"><img src="${brand.logo}" alt="" width="20" height="20" /></span><span class="screen-reader-text">About ${brand.name}</span>`,
@@ -159,7 +162,7 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 		// @ports wp-includes/admin-bar.php wp_admin_bar_edit_site_menu 7.2
 		if (await current_user_can(wp, 'edit_theme_options')) {
 			bar.add_node({ id: 'site-editor', icon: 'core-admin/brush', title: 'Edit Site',
-				href: admin_url(wp, `site-editor.php?postType=wp_template&#038;postId=${encodeURIComponent(front.template_id)}&#038;canvas=edit`) });
+				href: admin_url(wp, `site-editor.php?postType=wp_template&#038;postId=${front.template_id}&#038;canvas=edit`) });
 		}
 	}
 
@@ -219,7 +222,7 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 		bar.add_node({ parent: 'top-secondary', id: 'search', title: form, meta: { class: 'admin-bar-search', tabindex: -1 } });
 	}
 
-	return bar.render();
+	return bar.render(!!front);
 }
 
 const COMMAND_PALETTE_SCRIPT = `<script>

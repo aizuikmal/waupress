@@ -43,8 +43,9 @@ export function is_email(email: string): boolean {
 	return subs.every(sub => sub.replace(/^[ \t\n\r\0\x0B-]+|[ \t\n\r\0\x0B-]+$/g, '') === sub && /^[a-z0-9-]+$/i.test(sub));
 }
 
-// @ports wp-includes/formatting.php esc_url 7.2 (for URLs we built: & becomes &#038;)
-export const esc_url = (url: string) => url.replace(/&(?!#038;)/g, '&#038;').replace(/ /g, '%20');
+// @ports wp-includes/formatting.php esc_url 7.2 (for URLs we built: a bare & and &amp; become &#038;, ' becomes &#039;)
+export const esc_url = (url: string) => url.replace(/ /g, '%20')
+	.replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9]*|#[0-9]+|#[xX][0-9a-fA-F]+);)/g, '&amp;').replaceAll('&amp;', '&#038;').replaceAll("'", '&#039;');
 
 // @ports wp-includes/formatting.php wp_spaces_regexp 7.2
 const SPACES = '[\\r\\n\\t ]|\\u00a0|&nbsp;';

@@ -116,7 +116,6 @@ const DIE_STYLE = `	<style>
 // title '' = WordPress's default "WordPress › Error", with our brand.
 export function wp_die(message: Html, title = '', status = 500, back_link = false): Response {
 	title ||= `${brand.name} &rsaquo; Error`;
-	if (back_link) message = raw(`${message.value}\n<p><a href='javascript:history.back()'>&laquo; Back</a></p>`);
 	const body = html`<!DOCTYPE html>
 <html lang="en-US">
 <head>
@@ -127,7 +126,7 @@ export function wp_die(message: Html, title = '', status = 500, back_link = fals
 ${raw(DIE_STYLE)}
 </head>
 <body id="error-page">
-	<div class="wp-die-message">${message}</div></body>
+	<div class="wp-die-message">${message}</div>${back_link ? raw("\n<p><a href='javascript:history.back()'>&laquo; Back</a></p>") : ''}</body>
 </html>
 	`;
 	return new Response(body.value, { status, headers: { ...nocache_headers, 'Content-Type': 'text/html; charset=UTF-8' } });

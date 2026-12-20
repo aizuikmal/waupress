@@ -150,7 +150,7 @@ export function get_query_pagination_arrow(block: WP_Block, is_next: boolean): s
 export async function build_comment_query_vars_from_block(wp: WP, block: WP_Block): Promise<CommentQuery> {
 	const args: CommentQuery = { status: 'approve' };
 	if (wp.user) args.include_unapproved = [wp.user.ID];
-	else { const email = wp_get_unapproved_comment_author_email(wp); if (email) args.include_unapproved = [email]; }
+	else { const email = await wp_get_unapproved_comment_author_email(wp); if (email) args.include_unapproved = [email]; }
 	if (block.context.postId) args.post_id = Number(block.context.postId);
 	args.hierarchical = wp.options.get('thread_comments') === '1' ? 'threaded' : false;
 	if (wp.options.get('page_comments') === '1') {

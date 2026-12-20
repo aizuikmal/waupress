@@ -7,11 +7,11 @@
 
 [modules]
 x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site, upstream diff, screenshot tests
-~ | 1   | Login                       | log in/out, reset password, register, admin email check; later: postpass, confirmaction, wp-admin re-login modal
+~ | 1   | Login                       | log in/out, reset password, register, admin email check, postpass; later: confirmaction, wp-admin re-login modal
 ~ | 2   | Admin shell                 | dashboard, admin menu, admin bar, screen options, help tabs, notices
 ~ | 3   | Posts list                  | list table, views, search, filters, bulk and row actions, quick edit
 ~ | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
-- | 5   | Front end                   | theme rendering, template hierarchy, single post, archives, admin bar
+~ | 5   | Front end                   | theme rendering, template hierarchy, single post, archives, admin bar; later: feeds, attachment pages, classic themes
 - | 6   | Media                       | library grid/list, upload, attachment details, image editing
 - | 7   | Pages                       | pages list, page editor, hierarchy, templates
 - | 7   | Categories and tags         | taxonomy screens, term edit, assign to posts
@@ -141,21 +141,21 @@ x | Block editor     | /wp-admin/post.php?post=1&action=edit           | Edit Po
 - | Links (legacy)   | /wp-admin/link-manager.php                      | Links
 - | Links (legacy)   | /wp-admin/link-add.php                          | Add Link
 - | Links (legacy)   | /wp-admin/link.php?action=edit&link_id=1        | Edit Link
-- | Front end        | /                                               | home: latest posts
-- | Front end        | /2026/12/20/hello-world/                        | single post
-- | Front end        | /sample-page/                                   | page
-- | Front end        | /category/uncategorized/                        | category archive
-- | Front end        | /tag/news/                                      | tag archive
-- | Front end        | /author/admin/                                  | author archive
-- | Front end        | /2026/12/                                       | date archives (year, month, day)
-- | Front end        | /page/2/                                        | paged archives
-- | Front end        | /missing/                                       | 404
+x | Front end        | /                                               | home: latest posts
+x | Front end        | /2026/12/20/hello-world/                        | single post
+x | Front end        | /sample-page/                                   | page
+x | Front end        | /category/uncategorized/                        | category archive
+x | Front end        | /tag/news/                                      | tag archive
+x | Front end        | /author/admin/                                  | author archive
+x | Front end        | /2026/12/                                       | date archives (year, month, day)
+x | Front end        | /page/2/                                        | paged archives
+x | Front end        | /missing/                                       | 404
 - | Front end        | /hello-world/attachment/image/                  | attachment page
-- | Front end        | /?p=1&preview=true                              | preview (logged in)
-- | Front end        | /2026/12/20/locked/                             | password-protected post form
-- | Front end        | / (admin bar)                                   | admin bar on the front end
-- | Front end        | /wp-comments-post.php                           | comment form submit, moderation notice
-- | Search           | /?s=hello                                       | search results
+x | Front end        | /?p=1&preview=true                              | preview (logged in)
+x | Front end        | /2026/12/20/locked/                             | password-protected post form
+x | Front end        | / (admin bar)                                   | admin bar on the front end
+x | Front end        | /wp-comments-post.php                           | comment form submit, moderation notice
+x | Search           | /?s=hello                                       | search results
 - | Feeds            | /feed/                                          | RSS2 feed
 - | Feeds            | /feed/atom/                                     | Atom feed
 - | Feeds            | /comments/feed/                                 | comments feed
@@ -256,14 +256,14 @@ x | Block editor     | post.php            | categories and tags panels (add new
 x | Block editor     | post.php            | editor preferences (saved per user)
 ~ | Block editor     | post.php            | template selection for a post
 - | Block editor     | post.php            | custom fields panel (meta boxes)
-- | Front end        | theme               | render block theme templates (index, single, page, archive, 404)
-- | Front end        | theme               | render blocks (core blocks server-side render callbacks)
-- | Front end        | theme               | navigation block with menu
-- | Front end        | theme               | admin bar when logged in: Edit Post, Customize, Site Editor links
-- | Front end        | theme               | password-protected post: enter password, cookie
-- | Front end        | theme               | comment form: post comment, validation errors, awaiting moderation
-- | Front end        | theme               | threaded replies (comment-reply.js)
-- | Front end        | theme               | sticky posts first on home
+x | Front end        | theme               | render block theme templates (index, single, page, archive, 404)
+~ | Front end        | theme               | render blocks (core blocks server-side render callbacks): the ~50 the theme uses
+~ | Front end        | theme               | navigation block with menu: page-list fallback and overlay done; wp_navigation menus later
+x | Front end        | theme               | admin bar when logged in: Edit Post, Customize, Site Editor links
+x | Front end        | theme               | password-protected post: enter password, cookie
+~ | Front end        | theme               | comment form: post comment, validation errors, awaiting moderation; later: notification emails
+~ | Front end        | theme               | threaded replies (comment-reply.js): markup and script match, not yet in a test
+x | Front end        | theme               | sticky posts first on home
 - | Front end        | theme               | canonical redirects (old slugs, trailing slash, ?p=1 to pretty)
 - | Media            | upload.php          | grid: infinite scroll, filter by type and date, search
 - | Media            | upload.php          | upload by drag and drop / file picker, progress bars

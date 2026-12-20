@@ -30,6 +30,8 @@ export async function get_comments(wp: WP, q: CommentQuery): Promise<{ comments:
 		const ors = ["comment_approved = '1'"];
 		for (const who of q.include_unapproved ?? []) {
 			if (typeof who === 'number') { ors.push("(user_id = ? AND comment_approved = '0')"); args.push(who); }
+			// From the link after posting, only that comment; otherwise all of the author's pending ones.
+			else if (who && wp.url.searchParams.get('unapproved') && wp.url.searchParams.get('moderation-hash')) { ors.push("(comment_author_email = ? AND comment_approved = '0' AND comment_ID = ?)"); args.push(who, parseInt(wp.url.searchParams.get('unapproved')!, 10) || 0); }
 			else if (who) { ors.push("(comment_author_email = ? AND comment_approved = '0')"); args.push(who); }
 		}
 		where.push(`(${ors.join(' OR ')})`);

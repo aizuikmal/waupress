@@ -3,6 +3,7 @@
 // the styles and script modules the head prints.
 import front from './front-end.json';
 import type { WP } from '../wp-settings';
+import { redirect_canonical } from './canonical';
 import { nocache_headers } from '../wp-settings';
 import { wp_main } from './class-wp';
 import { get_queried_object, type WP_Query } from './class-wp-query';
@@ -52,11 +53,10 @@ function wp_enqueue_scripts(wp: WP) {
 	if (wp.globals.template_content) wp_enqueue_style(wp, 'wp-block-template-skip-link');
 	theme_setup(wp).enqueue_styles();
 	if (wp.globals.admin_bar) {
-		// @ports wp-includes/admin-bar.php _wp_admin_bar_init 7.2 (the toolbar's script and style)
 		// @ports wp-includes/admin-bar.php wp_enqueue_admin_bar_bump_styles 7.2
-		wp_enqueue_script(wp, 'admin-bar');
-		wp_enqueue_style(wp, 'admin-bar');
+		// @ports wp-includes/admin-bar.php wp_enqueue_admin_bar_header_styles 7.2
 		wp_add_inline_style(wp, 'admin-bar', '\n\t\t@media screen { html { margin-top: 32px !important; } }\n\t\t@media screen and ( max-width: 782px ) { html { margin-top: 46px !important; } }\n\t');
+		wp_add_inline_style(wp, 'admin-bar', '@media print { #wpadminbar { display:none; } }');
 	}
 }
 
@@ -79,6 +79,8 @@ async function wp_head(wp: WP, q: WP_Query): Promise<string> {
 	wp_enqueue_img_auto_sizes_contain_css_fix(wp);
 	let out = '<meta name="viewport" content="width=device-width, initial-scale=1" />\n'; // _block_template_viewport_meta_tag
 	out += wp_robots(wp, q);
+	// @ports wp-includes/functions.php wp_post_preview_js 7.2
+	if (q.is_preview && wp.globals.post) out += `<script>\n\t( function() {\n\t\tvar query = document.location.search;\n\n\t\tif ( query && query.indexOf( 'preview=true' ) !== -1 ) {\n\t\t\twindow.name = 'wp-preview-${wp.globals.post.ID}';\n\t\t}\n\n\t\tif ( window.addEventListener ) {\n\t\t\twindow.addEventListener( 'pagehide', function() { window.name = ''; } );\n\t\t}\n\t}());\n\t//# sourceURL=wp_post_preview_js\t\n</script>\n`;
 	out += `<title>${await wp_get_document_title(wp, q)}</title>\n`;
 	wp_enqueue_scripts(wp);
 	await wp_maybe_inline_styles(wp);
@@ -92,7 +94,8 @@ async function wp_head(wp: WP, q: WP_Query): Promise<string> {
 
 // @ports wp-includes/general-template.php wp_footer 7.2
 async function wp_footer(wp: WP): Promise<string> {
-	let out = `<script type="speculationrules">\n${JSON.stringify(F.speculation_rules).replace(/</g, '\\u003C').replace(/>/g, '\\u003E')}\n</script>\n`;
+	// @ports wp-includes/speculative-loading.php wp_print_speculation_rules 7.2 (visitors only: wp_get_speculation_rules_configuration)
+	let out = wp.user ? '' : `<script type="speculationrules">\n${JSON.stringify(F.speculation_rules).replace(/</g, '\\u003C').replace(/>/g, '\\u003E')}\n</script>\n`;
 	out += print_enqueued_script_modules(wp, 'footer');
 	out += print_footer_scripts(wp);
 	out += await print_emoji_detection_script(wp);
@@ -102,16 +105,21 @@ async function wp_footer(wp: WP): Promise<string> {
 // @ports wp-includes/template-canvas.php 7.2
 export async function template_canvas(wp: WP): Promise<Response> {
 	const { query, status } = await wp_main(wp);
+	// @ports wp-includes/template-loader.php template_redirect 7.2 (redirect_canonical)
+	const canonical = await redirect_canonical(wp, query, wp.url.href);
+	if (canonical) return new Response(null, { status: 301, headers: { 'X-Redirect-By': 'WordPress', Location: canonical, 'Content-Type': 'text/html; charset=UTF-8' } });
 	wp_register_front_end_assets(wp);
 	theme_setup(wp);
 	wp.globals.admin_bar = await is_admin_bar_showing(wp);
+	// @ports wp-includes/admin-bar.php _wp_admin_bar_init 7.2 (template_redirect: the toolbar's script and style come first)
+	if (wp.globals.admin_bar) { wp_enqueue_script(wp, 'admin-bar'); wp_enqueue_style(wp, 'admin-bar'); }
 	await template_loader(wp, query);
 	const template_html = await get_the_block_template_html(wp);
 	const head = await wp_head(wp, query);
 	const admin_bar = await is_admin_bar_showing(wp);
 	const body_class = (await get_body_class(wp, query, admin_bar)).join(' ');
 	// wp_body_open: the toolbar (wp_admin_bar_render at priority 0).
-	const body_open = admin_bar ? await wp_admin_bar_render(wp, await pending_comments(wp), undefined, { queried_object: await get_queried_object(wp, query), template_id: wp.globals.template_id }) : '';
+	const body_open = admin_bar ? `\t\t${await wp_admin_bar_render(wp, await pending_comments(wp), undefined, { queried_object: await get_queried_object(wp, query), template_id: wp.globals.template_id })}\n\t\t` : '';
 	const html = `<!DOCTYPE html>\n<html lang="en-US">\n<head>\n\t<meta charset="UTF-8" />\n\t${head}</head>\n\n<body class="${body_class}">\n${body_open}\n${template_html}\n${await wp_footer(wp)}</body>\n</html>\n`;
 	const headers = new Headers({ 'Content-Type': 'text/html; charset=UTF-8', Link: `<${wp.siteurl}/wp-json/>; rel="https://api.w.org/"` });
 	if (wp.user) for (const [k, v] of Object.entries(nocache_headers)) headers.set(k, v);

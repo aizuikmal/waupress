@@ -26,7 +26,7 @@ Early, and built one feature at a time. Tracking WordPress **7.2**.
 | ✅ | Admin shell: toolbar, admin menu, Help, Screen Options, dashboard and its widgets, Quick Draft | 11 screens at 0.00–0.01% |
 | ✅ | Posts list: views, search, filters, sorting, paging, Screen Options, trash/restore/delete, Undo, Quick Edit, Bulk Edit | 29 screens at 0.00–0.03% |
 | ✅ | Block editor: new and existing posts, typing, inserter, save draft, publish, update, categories and tags, List View, preferences, code editor, move to trash; the REST API behind it | 20 screens at 0.00–0.03% |
-| 🔨 | Front end | next |
+| ✅ | Front end: the Ipsum block theme's home, posts, pages, archives, search, 404, password form, comments and the comment form, toolbar, draft preview, canonical redirects; HTML byte-identical on every page type | 21 screens at 0.00–0.08% |
 | ⬜ | Media, pages, users, settings, menus | later |
 
 The full checklist (every WordPress page, interaction and function, ticked as they land):

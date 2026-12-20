@@ -153,7 +153,7 @@ export async function wp_comments_post(c: Context, wp: WP): Promise<Response> {
 	let location = redirect_to ? `${redirect_to}#comment-${comment.comment_ID}` : await get_comment_link(wp, comment);
 	if (!consent && comment.comment_approved === '0' && comment.comment_author_email) {
 		const [base, hash = ''] = location.split('#');
-		location = `${base}${base.includes('?') ? '&' : '?'}unapproved=${comment.comment_ID}&moderation-hash=${wp_hash(wp, comment.comment_date_gmt, 'nonce')}${hash ? '#' + hash : ''}`;
+		location = `${base}${base.includes('?') ? '&' : '?'}unapproved=${comment.comment_ID}&moderation-hash=${wp_hash(wp, comment.comment_date_gmt)}${hash ? '#' + hash : ''}`;
 	}
 	const headers = new Headers({ ...nocache_headers, Location: location });
 	for (const ck of wp.cookies) headers.append('Set-Cookie', ck);

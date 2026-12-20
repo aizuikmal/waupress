@@ -76,8 +76,9 @@ function encode64(input: Buffer, count: number): string {
 const DAY = 86400;
 
 // @ports wp-includes/pluggable.php wp_hash 7.2
-export const wp_hash = (wp: WP, data: string, scheme: string) =>
-	createHmac('sha256', `${wp.env.AUTH_KEY}|${scheme}`).update(data).digest('hex');
+// @ports wp-includes/pluggable.php wp_hash 7.2 (HMAC-MD5 by default)
+export const wp_hash = (wp: WP, data: string, scheme = 'auth', algo = 'md5') =>
+	createHmac(algo, `${wp.env.AUTH_KEY}|${scheme}`).update(data).digest('hex');
 
 export const COOKIEHASH = (wp: WP) => createHash('md5').update(wp.siteurl).digest('hex');
 export const LOGGED_IN_COOKIE = (wp: WP) => `wordpress_logged_in_${COOKIEHASH(wp)}`;
