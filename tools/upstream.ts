@@ -8,6 +8,8 @@
 //                                       site into src/wp-includes/script-loader.json (needs ref:up)
 //   npm run upstream defaults           dump what a fresh install contains (options, Hello world, …)
 //                                       into schema/defaults.json, for tools/install.ts (needs ref:up)
+//   npm run upstream editor             dump the block editor's settings, block types and registry-made
+//                                       REST responses for the active theme (needs ref:up)
 //
 // Our code marks what it ports with:  // @ports wp-includes/user.php wp_authenticate 7.2
 import { execFileSync } from 'node:child_process';
@@ -189,6 +191,108 @@ function registry() {
 	console.log(`script-loader.json: ${Object.keys(a.scripts).length} scripts, ${Object.keys(a.styles).length} styles; per-request: ${dynamic.join(', ')}`);
 }
 
+// The block editor's server side (wp-admin/edit-form-blocks.php) for the active theme: block types,
+// editor settings, what the page adds to scripts and styles, theme fonts, media templates, and the
+// REST responses that come from registries and theme files (types, schemas, patterns, templates…).
+// Dumped twice, as admin and as another user with admin caps on a later nonce tick, to check that
+// nothing per-user or per-request is left. Per-post values become {{post}}, nonces {{nonce:<action>}}.
+const EDITOR_PHP = `
+if (!empty($V['other'])) {
+	add_filter('nonce_life', fn() => 3 * DAY_IN_SECONDS);
+	$caps = get_role('administrator')->capabilities;
+	add_filter('user_has_cap', fn($c) => array_merge($c, $caps));
+}
+global $post, $post_type, $post_type_object, $hook_suffix, $pagenow, $typenow;
+$post = get_post(1); $post_type = 'post'; $post_type_object = get_post_type_object('post');
+$hook_suffix = $pagenow = 'post.php'; $typenow = 'post';
+set_current_screen('post');
+get_current_screen()->is_block_editor(true);
+$ctx = new WP_Block_Editor_Context(['post' => $post]);
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = $r->extra;
+	return $o;
+};
+$before = $snap();
+wp_enqueue_script('heartbeat'); wp_enqueue_script('wp-edit-post');
+$out = ['theme' => get_stylesheet()];
+$out['categories'] = get_block_categories($post);
+$out['blocks'] = get_block_editor_server_block_settings();
+$out['bindings'] = array_values(array_map(fn($s) => ['name' => $s->name, 'label' => $s->label, 'usesContext' => $s->uses_context], get_all_registered_block_bindings_sources()));
+$es = [
+	'availableTemplates' => wp_get_theme()->get_page_templates($post),
+	'disablePostFormats' => !current_theme_supports('post-formats'),
+	'titlePlaceholder' => apply_filters('enter_title_here', __('Add title'), $post),
+	'bodyPlaceholder' => apply_filters('write_your_story', __('Type / to choose a block'), $post),
+	'autosaveInterval' => AUTOSAVE_INTERVAL,
+	'richEditingEnabled' => '{{page}}', 'postLock' => '{{page}}', 'postLockUtils' => '{{page}}',
+	'supportsLayout' => wp_theme_has_theme_json(),
+	'supportsTemplateMode' => current_theme_supports('block-templates'),
+	'enableCustomFields' => '{{page}}',
+	'__experimentalAdditionalBlockPatterns' => WP_Block_Patterns_Registry::get_instance()->get_all_registered(true),
+	'__experimentalAdditionalBlockPatternCategories' => WP_Block_Pattern_Categories_Registry::get_instance()->get_all_registered(true),
+];
+if (!empty($es['availableTemplates'])) $es['availableTemplates'] = array_replace(['' => __('Default template')], $es['availableTemplates']);
+if (wp_is_block_theme() && $es['supportsTemplateMode']) $es['defaultTemplatePartAreas'] = get_allowed_block_template_part_areas();
+wp_enqueue_media(['post' => $post->ID]);
+wp_tinymce_inline_scripts();
+wp_enqueue_editor();
+wp_enqueue_style('wp-edit-post');
+do_action('enqueue_block_editor_assets');
+$out['settings'] = get_block_editor_settings($es, $ctx);
+do_action('admin_enqueue_scripts', 'post.php');
+$extra = [];
+foreach ($snap() as $k => $hs) foreach ($hs as $h => $e) foreach ($e as $f => $v)
+	if (($before[$k][$h][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+unset($extra['scripts']['wp-core-commands'], $extra['styles']['admin-bar'], $extra['styles']['wp-emoji-styles']); // every admin page adds these
+$out['extra'] = $extra;
+ob_start(); wp_print_font_faces(); wp_print_font_faces_from_style_variations(); $out['fonts'] = ob_get_clean();
+ob_start(); wp_print_media_templates(); $out['media_templates'] = ob_get_clean();
+$gs = WP_Theme_JSON_Resolver::get_user_global_styles_post_id();
+$theme = get_stylesheet();
+$paths = [
+	'/wp/v2/types?context=view', '/wp/v2/taxonomies?context=view', '/wp/v2/taxonomies?context=edit',
+	'/wp/v2/types/post?context=edit', '/wp/v2/types/page?context=edit', '/wp/v2/taxonomies/category?context=edit', '/wp/v2/taxonomies/post_tag?context=edit',
+	['/wp/v2/media', 'OPTIONS'], ['/wp/v2/pages', 'OPTIONS'], ['/wp/v2/blocks', 'OPTIONS'], ['/wp/v2/templates', 'OPTIONS'], ['/wp/v2/settings', 'OPTIONS'], ['/wp/v2/posts', 'OPTIONS'], ["/wp/v2/global-styles/$gs", 'OPTIONS'],
+	"/wp/v2/global-styles/themes/$theme?context=view", "/wp/v2/global-styles/themes/$theme/variations?context=view",
+	'/wp/v2/themes?context=edit&status=active', '/wp/v2/block-patterns/categories', '/wp/v2/block-patterns/patterns',
+	'/wp/v2/templates/lookup?slug=front-page', '/wp/v2/templates/lookup?slug=single', '/wp/v2/templates/lookup?slug=page',
+	'/wp/v2/templates?context=edit&per_page=100&post_type=post', '/wp/v2/templates?context=edit&per_page=100&post_type=page',
+	'/wp/v2/view-config?kind=postType&name=post&_fields=form', '/wp/v2/view-config?kind=postType&name=page&_fields=form',
+];
+$rest = array_reduce($paths, 'rest_preload_api_request', []);
+foreach ($rest['OPTIONS'] as $p => $r) $rest['OPTIONS ' . preg_replace('#/\\\\d+$#', '/{id}', $p)] = $r;
+unset($rest['OPTIONS']);
+$out['rest'] = $rest;
+$out['nonces'] = ['media-form' => wp_create_nonce('media-form'), 'media-send-to-editor' => wp_create_nonce('media-send-to-editor'),
+	'set-attachment-thumbnail' => wp_create_nonce('set-attachment-thumbnail'), 'update-post_{{post}}' => wp_create_nonce('update-post_1')];
+echo wp_json_encode($out);`;
+function editor() {
+	const site = 'http://localhost:8081';
+	const [a, b] = [['admin', '[]'], ['resetme', "['other' => true]"]].map(([user, v]) => {
+		let text = refPhp(user, `$V = ${v};` + EDITOR_PHP);
+		const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
+		for (const [action, nonce] of Object.entries(nonces)) text = text.replaceAll(nonce, `{{nonce:${action}}}`);
+		text = text.replaceAll('\\"post\\":{\\"id\\":1,', '\\"post\\":{\\"id\\":{{post}},');
+		const out = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+		delete out.nonces;
+		return out;
+	});
+	// Anything that still differs between the two dumps would be served wrong to someone: stop.
+	const diffs: string[] = [];
+	const walkDiff = (x: unknown, y: unknown, p: string) => {
+		if (x && y && typeof x === 'object' && typeof y === 'object') {
+			for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walkDiff((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], `${p}/${k}`);
+		} else if (JSON.stringify(x) !== JSON.stringify(y)) diffs.push(p);
+	};
+	walkDiff(a, b, '');
+	if (diffs.length) throw new Error(`per-user values in the editor dump: ${diffs.join(', ')}`);
+	const { rest, ...page } = a;
+	writeFileSync(join(ROOT, 'src/wp-includes/block-editor.json'), JSON.stringify({ version: readLock().wordpress, ...page }) + '\n');
+	writeFileSync(join(ROOT, 'src/wp-includes/rest-api/registered.json'), JSON.stringify({ version: readLock().wordpress, theme: a.theme, ...(rest as object) }) + '\n');
+	console.log(`block-editor.json (theme ${a.theme}): ${Object.keys(a.blocks as object).length} block types; rest-api/registered.json: ${Object.keys(rest as object).length} responses`);
+}
+
 // A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
 // Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
 // random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
@@ -224,4 +328,5 @@ else if (cmd === 'diff' && x && y) diff(x, y);
 else if (cmd === 'lock' && x) await lock(x);
 else if (cmd === 'registry') registry();
 else if (cmd === 'defaults') defaults();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults');
+else if (cmd === 'editor') editor();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor');
