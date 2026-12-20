@@ -13,7 +13,7 @@ const [path = '/', ...flags] = process.argv.slice(2);
 async function cookie(base: string): Promise<string> {
 	const body = new URLSearchParams({ log: 'admin', pwd: 'admin', 'wp-submit': 'Log In', testcookie: '1' });
 	const res = await fetch(`${base}/wp-login.php`, { method: 'POST', body, redirect: 'manual', headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
-	return res.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+	return (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
 }
 
 async function page(base: string): Promise<string> {
