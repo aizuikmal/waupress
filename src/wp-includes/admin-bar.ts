@@ -110,7 +110,8 @@ export async function get_avatar(wp: WP, email: string, size: number, extra_clas
 	const d = { mystery: 'mm', mm: 'mm' }[String(await get_option(wp, 'avatar_default', 'mystery'))] ?? String(await get_option(wp, 'avatar_default', 'mm'));
 	const r = String(await get_option(wp, 'avatar_rating', 'G')).toLowerCase();
 	const url = (s: number) => `https://secure.gravatar.com/avatar/${hash}?s=${s}&#038;d=${d}&#038;r=${r}`;
-	const attrs = [extra_attr, "loading='lazy'", "decoding='async'"].filter(Boolean).join(' ');
+	const loading = wp_get_loading_optimization_attributes(wp, 'img', { width: size, height: size }, 'get_avatar');
+	const attrs = [extra_attr, ...(loading.loading ? [`loading='${loading.loading}'`] : []), "decoding='async'"].filter(Boolean).join(' ');
 	return `<img alt='${esc_attr(alt)}' src='${url(size)}' srcset='${url(size * 2)} 2x' class='avatar avatar-${size} photo${extra_class ? ' ' + extra_class : ''}' height='${size}' width='${size}' ${attrs}/>`;
 }
 
@@ -234,3 +235,17 @@ const COMMAND_PALETTE_SCRIPT = `<script>
 //# sourceURL=wp_admin_bar_command_palette_menu
 </script>
 `;
+
+// @ports wp-includes/media.php wp_get_loading_optimization_attributes 7.2 (the first 3 images in the main loop load eagerly)
+export function wp_get_loading_optimization_attributes(wp: WP, _tag: 'img' | 'iframe', attr: { width: number; height: number }, context: string): { loading?: string; decoding?: string } {
+	if (context === 'template') return {};
+	const g = wp.globals;
+	let in_viewport: boolean | null = null, increase = false;
+	if (context === 'template_part_header') in_viewport = true;
+	else if (g.in_the_loop && !wp.url.pathname.startsWith('/wp-admin/')) { in_viewport = g.media_count < 3; increase = true; }
+	const out: { loading?: string; decoding?: string } = { decoding: 'async' };
+	if (!in_viewport) out.loading = 'lazy';
+	if (increase) g.media_count++;
+	void attr;
+	return out;
+}

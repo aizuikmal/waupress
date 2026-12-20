@@ -11,7 +11,9 @@ const FROM = 'http://localhost:8081', TO = process.env.OURS_URL ?? 'http://local
 const TABLES = ['options', 'users', 'usermeta', 'posts', 'postmeta', 'comments', 'commentmeta', 'terms', 'termmeta', 'term_taxonomy', 'term_relationships', 'links'];
 
 const dump = execFileSync('docker', ['compose', '-f', join(ROOT, 'reference/compose.yml'), 'run', '--rm', '-T', 'cli', 'wp', 'eval',
-	`global $wpdb; $o = []; foreach (${JSON.stringify(TABLES).replace(/"/g, "'")} as $t) $o[$t] = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}$t", ARRAY_A); echo json_encode($o);`],
+	`global $wpdb; $o = []; foreach (${JSON.stringify(TABLES).replace(/"/g, "'")} as $t) $o[$t] = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}$t", ARRAY_A);
+	$o['_auto_increment'] = $wpdb->get_results("SELECT TABLE_NAME name, AUTO_INCREMENT n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()", ARRAY_A);
+	echo json_encode($o);`],
 	{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 });
 const data = JSON.parse(dump.replaceAll(FROM.replaceAll('/', '\\/'), TO.replaceAll('/', '\\/'))) as Record<string, Record<string, string | null>[]>;
 
@@ -25,6 +27,12 @@ for (const t of TABLES) {
 		if (insert.length > 100_000) { console.log(`skipped ${t} row ${String(Object.values(row)[1]).slice(0, 60)} (${insert.length} bytes)`); continue; }
 		sql.push(insert);
 	}
+}
+// The next IDs too: MySQL's AUTO_INCREMENT counters become SQLite's sqlite_sequence, so rows created
+// later (a new post, a comment) get the same IDs on both sites.
+for (const { name, n } of data._auto_increment as unknown as { name: string; n: string | null }[]) {
+	if (!n || !TABLES.some(t => `wp_${t}` === name)) continue;
+	sql.push(`DELETE FROM sqlite_sequence WHERE name = '${name}';`, `INSERT INTO sqlite_sequence (name, seq) VALUES ('${name}', ${Number(n) - 1});`);
 }
 mkdirSync(join(ROOT, '.wrangler'), { recursive: true });
 const file = join(ROOT, '.wrangler/clone.sql');

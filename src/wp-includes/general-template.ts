@@ -7,6 +7,7 @@ import { mysql2date } from './functions';
 import { wptexturize } from './formatting';
 import { get_permalink } from './link-template';
 import { get_page_template_slug } from './post';
+import { get_the_title } from './post-template';
 import type { Term } from './taxonomy';
 import type { WP_User } from './user';
 
@@ -125,7 +126,7 @@ export async function feed_links_extra(wp: WP, q: WP_Query): Promise<string> {
 	const link = (title: string, href: string) => `<link rel="alternate" type="application/rss+xml" title="${esc_attr(title)}" href="${href}" />\n`;
 	if (q.is_singular && obj) {
 		const post = obj as Post;
-		if (post.comment_status === 'open' || post.ping_status === 'open' || post.comment_count > 0) return link(`${name} &raquo; ${wptexturize(esc_html_title(post.post_title))} Comments Feed`, get_permalink(wp, post).replace(/\/?$/, '/') + 'feed/');
+		if (post.comment_status === 'open' || post.ping_status === 'open' || post.comment_count > 0) return link(`${name} &raquo; ${esc_html_title(get_the_title(post))} Comments Feed`, get_permalink(wp, post).replace(/\/?$/, '/') + 'feed/');
 	} else if (q.is_category && obj) return link(`${name} &raquo; ${(obj as Term).name} Category Feed`, `${wp.siteurl}/category/${(obj as Term).slug}/feed/`);
 	else if (q.is_tag && obj) return link(`${name} &raquo; ${(obj as Term).name} Tag Feed`, `${wp.siteurl}/tag/${(obj as Term).slug}/feed/`);
 	else if (q.is_author && obj) return link(`${name} &raquo; Posts by ${(obj as WP_User).display_name} Feed`, `${wp.siteurl}/author/${(obj as WP_User).user_nicename}/feed/`);

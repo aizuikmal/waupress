@@ -67,3 +67,51 @@ export function safecss_filter_attr(css: string): string {
 	}
 	return out.join(';');
 }
+
+// The post context's tags ($allowedposttags) and the attributes every one of them takes (_wp_add_global_attributes).
+const POST_TAGS = new Set(('address a abbr acronym area article aside audio b bdo big blockquote br button caption cite code col colgroup data del dd dfn details div ' +
+	'dialog dl dt em fieldset figure figcaption font footer h1 h2 h3 h4 h5 h6 header hgroup hr i img ins kbd label legend li main map mark menu meter nav object p pre ' +
+	'progress q rb rp rt rtc ruby s samp search span section small strike strong sub summary sup table tbody td textarea tfoot th thead time title tr track tt u ul ol var video wbr').split(' '));
+const GLOBAL_ATTRS = new Set(['aria-controls', 'aria-current', 'aria-describedby', 'aria-details', 'aria-expanded', 'aria-hidden', 'aria-label', 'aria-labelledby', 'aria-live', 'class', 'dir', 'hidden', 'id', 'lang', 'style', 'tabindex', 'title', 'role', 'xml:lang']);
+const TAG_ATTRS: Record<string, string[]> = {
+	a: ['href', 'rel', 'rev', 'name', 'target', 'download'], img: ['alt', 'align', 'border', 'height', 'hspace', 'loading', 'longdesc', 'vspace', 'src', 'usemap', 'width', 'srcset', 'sizes', 'decoding', 'fetchpriority'],
+	time: ['datetime'], button: ['disabled', 'name', 'type', 'value'], label: ['for'], ol: ['start', 'type', 'reversed'], li: ['align', 'value'], td: ['abbr', 'align', 'axis', 'bgcolor', 'char', 'charoff', 'colspan', 'headers', 'height', 'nowrap', 'rowspan', 'scope', 'valign', 'width'],
+	th: ['abbr', 'align', 'axis', 'bgcolor', 'char', 'charoff', 'colspan', 'headers', 'height', 'nowrap', 'rowspan', 'scope', 'valign', 'width'], p: ['align'], div: ['align'], blockquote: ['cite'], q: ['cite'], del: ['datetime'], ins: ['datetime', 'cite'],
+};
+// Text: a bare & becomes &amp; (character references stay).
+const kses_text = (t: string) => t.replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9]*|#[0-9]+|#[xX][0-9a-fA-F]+);)/g, '&amp;');
+
+// @ports wp-includes/kses.php wp_sanitize_html_kses 7.2 (the post context, via wp_kses_post: allowed tags are rebuilt with their
+// allowed attributes in sorted order, other tags dropped, text kept)
+export function wp_kses_post(html: string): string {
+	let out = '', at = 0;
+	while (at < html.length) {
+		const lt = html.indexOf('<', at);
+		if (lt < 0) { out += kses_text(html.slice(at)); break; }
+		out += kses_text(html.slice(at, lt));
+		if (html.startsWith('<!--', lt)) { const e = html.indexOf('-->', lt + 4); const end = e < 0 ? html.length : e + 3; out += html.slice(lt, end); at = end; continue; }
+		const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>/.exec(html.slice(lt));
+		if (!m) { out += '&lt;'; at = lt + 1; continue; }
+		at = lt + m[0].length;
+		const name = m[2].toLowerCase();
+		if (!POST_TAGS.has(name)) {
+			// A script or style that is not allowed goes with its contents.
+			if (!m[1] && ['script', 'style', 'iframe', 'noscript', 'noembed', 'noframes', 'xmp'].includes(name)) { const close = html.toLowerCase().indexOf(`</${name}`, at); at = close < 0 ? html.length : html.indexOf('>', close) + 1 || html.length; }
+			continue;
+		}
+		if (m[1]) { out += `</${name}>`; continue; }
+		const allowed = new Set([...GLOBAL_ATTRS, ...(TAG_ATTRS[name] ?? [])]);
+		const attrs: string[] = [];
+		for (const a of m[3].matchAll(/([^\s=/"'>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+			const attr = a[1].toLowerCase();
+			if (!allowed.has(attr) && !/^data-[a-z0-9_-]+$/.test(attr)) continue;
+			let value = a[2] ?? a[3] ?? a[4];
+			if (value === undefined) { attrs.push(` ${attr}`); continue; }
+			if (attr === 'style') { value = safecss_filter_attr(value); if (value.trim() === '') continue; }
+			attrs.push(` ${attr}="${value.replace(/"/g, '&quot;')}"`);
+		}
+		attrs.sort();
+		out += `<${name}${attrs.join('')}>`;
+	}
+	return out;
+}

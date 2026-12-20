@@ -4,6 +4,7 @@
 import type { WP } from '../wp-settings';
 import type { WP_Block } from './class-wp-block';
 import { WP_HTML_Tag_Processor } from './html-api/class-wp-html-tag-processor';
+import { wp_kses_post } from './kses';
 
 type Source = { label: string; uses_context: string[]; get_value: (wp: WP, args: Record<string, unknown>, block: WP_Block, attribute: string) => Promise<string | null> | string | null };
 const SOURCES = new Map<string, Source>();
@@ -50,7 +51,7 @@ export function replace_html(block: WP_Block, content: string, attribute: string
 			for (let m = re.exec(content); m; m = re.exec(content)) { depth += m[1] ? -1 : 1; if (!depth) { end = m.index; break; } }
 			if (depth) return content;
 			for (const o of offsets) if (o >= start && o < end) { end = o; break; }
-			return content.slice(0, start) + value + content.slice(end);
+			return content.slice(0, start) + wp_kses_post(value) + content.slice(end);
 		}
 		return content;
 	}

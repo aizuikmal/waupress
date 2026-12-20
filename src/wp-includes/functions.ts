@@ -287,7 +287,7 @@ export function human_time_diff(from: number, to = Math.floor(Date.now() / 1000)
 	const diff = Math.abs(to - from);
 	const n = (value: number, one: string) => { const v = Math.max(1, Math.round(value)); return `${v} ${one}${v === 1 ? '' : 's'}`; };
 	if (diff < 60) return n(diff, 'second');
-	if (diff < 3600) return n(diff / 60, 'min');
+	if (diff < 3600) return n(diff / 60, 'minute');
 	if (diff < 86400) return n(diff / 3600, 'hour');
 	if (diff < 604800) return n(diff / 86400, 'day');
 	if (diff < 2592000) return n(diff / 604800, 'week');

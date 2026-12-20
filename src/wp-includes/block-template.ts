@@ -43,7 +43,12 @@ export async function get_the_block_template_html(wp: WP): Promise<string> {
 	// The template's template parts belong to the active theme (_build_block_template_result_from_file).
 	const blocks = _inject_theme_attribute_in_template_part_block(wp, parse_blocks(g.template_content));
 	let content = '';
+	// A singular page renders its template inside the loop (have_posts(), the_post()).
+	const q = g.wp_query;
+	const loop = !!q && g.template_id.startsWith(`${wp.options.get('stylesheet')}//`) && q.is_singular && q.post_count === 1;
+	if (loop) g.in_the_loop = true;
 	for (const b of blocks) content += await render_block(wp, b);
+	if (loop) g.in_the_loop = false;
 	content = wptexturize(content);
 	content = content.replaceAll(']]>', ']]&gt;');
 	return _block_template_add_skip_link(`<div class="wp-site-blocks">${content}</div>`);

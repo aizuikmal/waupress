@@ -23,6 +23,8 @@ export type Globals = {
 	context_filters: ((context: Record<string, unknown>) => Record<string, unknown>)[]; // render_block_context filters added while a loop renders
 	more: boolean;                                      // global $more: show the whole post, not up to <!--more-->
 	admin_bar: boolean;                                 // is_admin_bar_showing() on the public site
+	in_the_loop: boolean;                               // in_the_loop() of the main query
+	media_count: number;                                // wp_increase_content_media_count(): images in the loop so far
 };
 
 export type WP = {
@@ -50,7 +52,7 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 		user: null, token: '', cookies: [], assets: new_assets(), admin_color: 'modern',
 		globals: {
 			post: null, wp_query: null, id_counter: 0, prefixed_ids: new Map(), style_stores: new Map(), block_to_render: null,
-			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false,
+			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false, in_the_loop: false, media_count: 0,
 		},
 	};
 	const auth = await wp_validate_auth_cookie(wp);

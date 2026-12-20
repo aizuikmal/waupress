@@ -31,8 +31,10 @@ export async function render_block_core_post_template(wp: WP, attributes: BlockA
 	const terms = await Promise.all(['category', 'post_tag'].map(t => get_the_terms(wp, ids, t)));
 	const main = wp.globals.wp_query;
 	let content = '';
+	const main_loop = query === main && !wp.globals.in_the_loop;
 	for (const post of query.posts) {
 		wp.globals.post = post; // the_post()
+		if (main_loop) wp.globals.in_the_loop = true;
 		const filter = (context: Record<string, unknown>) => ({ ...context, postType: post.post_type, postId: post.ID });
 		wp.globals.context_filters.unshift(filter);
 		const block_content = await new WP_Block(wp, { ...block.parsed_block, blockName: 'core/null' }).render({ dynamic: false });
@@ -41,6 +43,7 @@ export async function render_block_core_post_template(wp: WP, attributes: BlockA
 		const classes = get_post_class(post, [...(terms[0].get(post.ID) ?? []), ...(terms[1].get(post.ID) ?? [])], false, { css_class: 'wp-block-post', sticky_on_home: sticky, password_required: post_password_required(wp, post) });
 		content += `<li${enhanced ? ` data-wp-key="post-template-item-${post.ID}"` : ''} class="${esc_attr(classes.join(' '))}">${block_content}</li>`;
 	}
+	if (main_loop) wp.globals.in_the_loop = false; // have_posts() at the end: loop_end
 	wp.globals.post = main?.posts[0] ?? null; // wp_reset_postdata()
 	return `<ul ${wrapper}>${content}</ul>`;
 }

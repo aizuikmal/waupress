@@ -8,7 +8,7 @@ import { wp_create_nonce } from './pluggable';
 import { esc_attr } from '../html';
 
 export type Entry = [src: string | boolean, deps: string[], ver: string | false | null, args: unknown, extra: Extra];
-type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; dynamic?: string[]; module_dependencies?: { id: string }[]; path?: string; inlined_src?: string };
+type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; fetchpriority?: string; dynamic?: string[]; module_dependencies?: { id: string }[]; path?: string; inlined_src?: string };
 type Kind = 'scripts' | 'styles';
 type Module = { src: string; version: string | false | null; dependencies: { id: string; import?: string }[]; in_footer?: boolean; fetchpriority?: string };
 const FRONT = front as unknown as { registered: Record<Kind, Record<string, Entry>> };
@@ -126,8 +126,18 @@ function script_tag(wp: WP, h: string): string {
 	if (data) out += block(`${h}-js-extra`, data);
 	if (before.length) out += block(`${h}-js-before`, before.map(c => fill(wp, c)).join('\n'));
 	if (typeof src === 'string' && src) {
-		const strategy = extra.strategy ? ` ${extra.strategy} data-wp-strategy="${extra.strategy}"` : '';
-		out += `<script id="${h}-js" src="${url(wp, src, ver)}"${strategy}></script>\n`;
+		// wp_get_script_tag: the attributes in name order.
+		const attrs: Record<string, string | true> = { src: url(wp, src, ver), id: `${h}-js` };
+		if (extra.strategy) { attrs[extra.strategy] = true; attrs['data-wp-strategy'] = extra.strategy; }
+		const valid = (p: unknown) => (['high', 'low', 'auto'].includes(String(p)) ? String(p) : 'auto');
+		const own = valid(extra.fetchpriority);
+		// @ports wp-includes/class-wp-scripts.php WP_Scripts::get_highest_fetchpriority_with_dependents 7.2 (direct dependents)
+		const rank = { low: 0, auto: 1, high: 2 } as Record<string, number>;
+		let actual = own;
+		for (const d of wp.assets.scripts.queue) if (reg(wp, 'scripts', d)?.[1].includes(h)) { const p = valid(extra_of(wp, 'scripts', d).fetchpriority); if (rank[p] > rank[actual]) actual = p; }
+		if (actual !== 'auto') attrs.fetchpriority = actual;
+		if (own !== actual) attrs['data-wp-fetchpriority'] = own;
+		out += `<script ${Object.keys(attrs).sort().map(k => (attrs[k] === true ? k : `${k}="${attrs[k]}"`)).join(' ')}></script>\n`;
 	}
 	if (after.length) out += block(`${h}-js-after`, after.map(c => fill(wp, c)).join('\n'));
 	return out;
