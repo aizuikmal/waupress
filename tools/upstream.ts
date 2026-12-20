@@ -242,9 +242,15 @@ do_action('enqueue_block_editor_assets');
 $out['settings'] = get_block_editor_settings($es, $ctx);
 do_action('admin_enqueue_scripts', 'post.php');
 _wp_add_entity_action_modules_to_editor_script(); _wp_add_entity_field_modules_to_editor_script(); // admin_footer
-$extra = [];
-foreach ($snap() as $k => $hs) foreach ($hs as $h => $e) foreach ($e as $f => $v)
-	if (($before[$k][$h][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+foreach ($snap() as $k => $hs) foreach ($hs as $h => $e) {
+	if (!isset($before[$k][$h])) { // registered by the page itself: the whole handle
+		$r = ($k === 'scripts' ? wp_scripts() : wp_styles())->registered[$h];
+		$registered[$k]->$h = [$r->src, $r->deps, $r->ver, $r->args, (object) []];
+	}
+	foreach ($e as $f => $v) if (($before[$k][$h][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+}
+$out['registered'] = $registered;
 unset($extra['scripts']['wp-core-commands'], $extra['styles']['admin-bar'], $extra['styles']['wp-emoji-styles']); // every admin page adds these
 $out['extra'] = $extra;
 ob_start(); wp_print_font_faces(); wp_print_font_faces_from_style_variations(); $out['fonts'] = ob_get_clean();
@@ -252,7 +258,7 @@ ob_start(); wp_print_media_templates(); $out['media_templates'] = ob_get_clean()
 $gs = WP_Theme_JSON_Resolver::get_user_global_styles_post_id();
 $theme = get_stylesheet();
 $paths = [
-	'/wp/v2/types?context=view', '/wp/v2/taxonomies?context=view', '/wp/v2/taxonomies?context=edit',
+	'/wp/v2/types?context=view', '/wp/v2/types?context=edit', '/wp/v2/taxonomies?context=view', '/wp/v2/taxonomies?context=edit',
 	'/wp/v2/types/post?context=edit', '/wp/v2/types/page?context=edit', '/wp/v2/taxonomies/category?context=edit', '/wp/v2/taxonomies/post_tag?context=edit',
 	['/wp/v2/media', 'OPTIONS'], ['/wp/v2/pages', 'OPTIONS'], ['/wp/v2/blocks', 'OPTIONS'], ['/wp/v2/templates', 'OPTIONS'], ['/wp/v2/settings', 'OPTIONS'], ['/wp/v2/posts', 'OPTIONS'], ["/wp/v2/global-styles/$gs", 'OPTIONS'],
 	"/wp/v2/global-styles/themes/$theme?context=view", "/wp/v2/global-styles/themes/$theme/variations?context=view",

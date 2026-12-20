@@ -64,7 +64,7 @@ export function setUserMeta(base: string, user_id: number, key: string, json: un
 const phpSerialize = (v: unknown): string => Array.isArray(v)
 	? `a:${v.length}:{${v.map((x, i) => `i:${i};${phpSerialize(x)}`).join('')}}`
 	: typeof v === 'object' && v ? `a:${Object.keys(v).length}:{${Object.entries(v).map(([k, x]) => `s:${Buffer.byteLength(k)}:"${k}";${phpSerialize(x)}`).join('')}}`
-		: typeof v === 'number' ? `i:${v};` : `s:${Buffer.byteLength(String(v))}:"${v}";`;
+		: typeof v === 'number' ? `i:${v};` : typeof v === 'boolean' ? `b:${v ? 1 : 0};` : `s:${Buffer.byteLength(String(v))}:"${v}";`;
 
 // The admin's dashboard as on a fresh install: no closed, hidden or moved boxes, Welcome shown, menu open.
 export function resetDashboard(base: string): void {

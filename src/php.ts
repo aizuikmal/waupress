@@ -16,7 +16,7 @@ export function serialize(v: PhpValue): string {
 	return `a:${entries.length}:{${body}}`;
 }
 
-// Arrays come back as plain objects (keys as strings), like PHP's associative arrays.
+// Arrays come back as plain objects (keys as strings), like PHP's associative arrays; lists as arrays.
 export function unserialize(s: string): PhpValue {
 	const bytes = enc.encode(s);
 	let i = 0;
@@ -37,7 +37,9 @@ export function unserialize(s: string): PhpValue {
 				const out: Record<string, PhpValue> = {};
 				for (let k = 0; k < n; k++) out[String(read())] = read();
 				i++; // skip }
-				return out;
+				// A list (keys 0..n-1) comes back as an array, as json_encode() would print it.
+				const keys = Object.keys(out);
+				return keys.every((key, k) => key === String(k)) ? Object.values(out) : out;
 			}
 			default: throw new Error(`unserialize: unsupported type ${type}`);
 		}

@@ -14,6 +14,8 @@ run on both, and the screenshots are compared pixel by pixel. Most screens match
 |---|---|
 | ![The login screen](docs/login.png) | ![The dashboard](docs/dashboard.png) |
 
+![The block editor](docs/editor.png)
+
 ## Status
 
 Early, and built one feature at a time. Tracking WordPress **7.2**.
@@ -23,8 +25,9 @@ Early, and built one feature at a time. Tracking WordPress **7.2**.
 | ✅ | Login: log in/out, lost and reset password, registration, admin email check, session-expired dialog | 26 screens at 0.00% |
 | ✅ | Admin shell: toolbar, admin menu, Help, Screen Options, dashboard and its widgets, Quick Draft | 11 screens at 0.00–0.01% |
 | ✅ | Posts list: views, search, filters, sorting, paging, Screen Options, trash/restore/delete, Undo, Quick Edit, Bulk Edit | 29 screens at 0.00–0.03% |
-| 🔨 | Block editor | next |
-| ⬜ | Front end, media, pages, users, settings, menus | later |
+| ✅ | Block editor: new and existing posts, typing, inserter, save draft, publish, update, categories and tags, List View, preferences, code editor, move to trash; the REST API behind it | 20 screens at 0.00–0.03% |
+| 🔨 | Front end | next |
+| ⬜ | Media, pages, users, settings, menus | later |
 
 The full checklist (every WordPress page, interaction and function, ticked as they land):
 **https://886f39xfhu.publish.my**. Live notes: [PROGRESS.md](PROGRESS.md).

@@ -43,6 +43,9 @@ export default function globalSetup() {
 	wp('db', 'reset', '--yes');
 	run('sh', ['reference/install.sh']);
 	wp('eval', FIXTURES);
+	// The editor: admin has closed the Welcome Guide (its own test opens it), and the user styles post
+	// exists, so new posts get the same IDs on both sites whatever the editor creates on first load.
+	wp('--user=admin', 'eval', `update_user_meta(1, 'wp_persisted_preferences', ['core/edit-post' => ['welcomeGuide' => false], '_modified' => '2026-12-20T00:00:00.000Z']); WP_Theme_JSON_Resolver::get_user_global_styles_post_id();`);
 	run('npx', ['tsx', 'tools/install.ts', '--reset']);
 	run('npx', ['tsx', 'tools/clone-ref.ts']);
 }

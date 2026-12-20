@@ -4,7 +4,7 @@
 // theme comes from block-editor.json (npm run upstream editor).
 import { esc_attr, esc_html } from '../html';
 import { current_user_can } from '../wp-includes/capabilities';
-import { wp_add_inline_script, wp_enqueue_script, wp_enqueue_script_module, wp_enqueue_style, wp_override_extra } from '../wp-includes/class-wp-scripts';
+import { wp_add_inline_script, wp_enqueue_script, wp_enqueue_script_module, wp_override_extra, wp_register, type Entry } from '../wp-includes/class-wp-scripts';
 import type { Post } from '../wp-includes/class-wp-query';
 import { get_user_global_styles_post_id } from '../wp-includes/class-wp-theme-json-resolver';
 import { wp_get_referer } from '../wp-includes/functions';
@@ -95,7 +95,10 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 		'wp-block-styles', 'wp-block-directory', 'wp-format-library');
 	wp_enqueue_script_module(wp, '@wordpress/latex-to-mathml/loader');
 	const extras = JSON.parse(JSON.stringify(editor.extra).replaceAll('{{post}}', String(post.ID))) as Record<'scripts' | 'styles', Record<string, Extra>>;
-	for (const kind of ['scripts', 'styles'] as const) for (const [h, fields] of Object.entries(extras[kind])) wp_override_extra(wp, kind, h, fields);
+	for (const kind of ['scripts', 'styles'] as const) {
+		for (const [h, entry] of Object.entries(editor.registered[kind])) wp_register(wp, kind, h, entry as Entry);
+		for (const [h, fields] of Object.entries(extras[kind])) wp_override_extra(wp, kind, h, fields);
+	}
 
 	const init = `( function() {
 	window._wpLoadBlockEditor = new Promise( function( resolve ) {

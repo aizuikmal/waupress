@@ -5,7 +5,7 @@ import registry from './script-loader.json';
 import type { WP } from '../wp-settings';
 import { wp_create_nonce } from './pluggable';
 
-type Entry = [src: string | boolean, deps: string[], ver: string | false | null, args: unknown, extra: Extra];
+export type Entry = [src: string | boolean, deps: string[], ver: string | false | null, args: unknown, extra: Extra];
 type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; dynamic?: string[]; module_dependencies?: { id: string }[] };
 type Kind = 'scripts' | 'styles';
 type Module = { src: string; version: string | false | null; dependencies: { id: string }[] };
@@ -19,15 +19,21 @@ export type Assets = Record<Kind, { queue: string[]; done: Set<string> }> & {
 	style_after: Map<string, string[]>;    // style handle -> inline CSS printed after it
 	override: Record<Kind, Map<string, Extra>>; // what a page changed in a handle's registered extra (replaces those fields)
 	modules: string[];                     // enqueued script modules
+	registered: Record<Kind, Map<string, Entry>>; // handles the page registered itself
 };
 export const new_assets = (): Assets => ({
 	scripts: { queue: [], done: new Set() }, styles: { queue: [], done: new Set() },
 	data: new Map(), before: new Map(), after: new Map(), style_after: new Map(),
-	override: { scripts: new Map(), styles: new Map() }, modules: [],
+	override: { scripts: new Map(), styles: new Map() }, modules: [], registered: { scripts: new Map(), styles: new Map() },
 });
 
 // A handle's registered extra with the page's changes (localized data, inline code, group) applied.
-const extra_of = (wp: WP, kind: Kind, h: string): Extra => ({ ...REG[kind][h][4], ...wp.assets.override[kind].get(h) });
+// A handle as registered: in the registry, or by the page (wp_register_script while it prepared).
+const reg = (wp: WP, kind: Kind, h: string): Entry | undefined => REG[kind][h] ?? wp.assets.registered[kind].get(h);
+const extra_of = (wp: WP, kind: Kind, h: string): Extra => ({ ...reg(wp, kind, h)![4], ...wp.assets.override[kind].get(h) });
+
+// @ports wp-includes/functions.wp-scripts.php wp_register_script 7.2 (a handle the registry does not have)
+export const wp_register = (wp: WP, kind: Kind, handle: string, entry: Entry) => { wp.assets.registered[kind].set(handle, entry); };
 
 // The page's changes to registered handles, as WordPress makes them while it prepares the page
 // (wp_localize_script, wp_add_inline_script/style on registered handles): `fields` replace the registered ones.
@@ -62,7 +68,7 @@ export function wp_add_inline_style(wp: WP, handle: string, css: string) {
 function all_deps(wp: WP, kind: Kind, queue: string[]): { order: string[]; group: Map<string, number> } {
 	const order: string[] = [], group = new Map<string, number>(), seen = new Set<string>();
 	const visit = (h: string, parentGroup: number | null) => {
-		const r = REG[kind][h];
+		const r = reg(wp, kind, h);
 		if (!r) return;
 		const own = kind === 'scripts' && (r[3] === 1 || extra_of(wp, kind, h).group === 1) ? 1 : 0;
 		const g = parentGroup === null ? own : Math.min(own, parentGroup);
@@ -101,7 +107,7 @@ const block = (id: string, code: string) => `<script id="${id}">\n${code}\n//# s
 
 // @ports wp-includes/class-wp-scripts.php WP_Scripts::do_item 7.2
 function script_tag(wp: WP, h: string): string {
-	const [src, , ver] = REG.scripts[h];
+	const [src, , ver] = reg(wp, 'scripts', h)!;
 	const extra = extra_of(wp, 'scripts', h);
 	const dyn = DYNAMIC[h];
 	const data = wp.assets.data.get(h) ?? (extra.data ? fill(wp, extra.data) : dyn?.data?.(wp) ?? '');
@@ -120,7 +126,7 @@ function script_tag(wp: WP, h: string): string {
 
 // @ports wp-includes/class-wp-styles.php WP_Styles::do_item 7.2
 function style_tag(wp: WP, h: string): string {
-	const [src, , ver] = REG.styles[h];
+	const [src, , ver] = reg(wp, 'styles', h)!;
 	const extra = extra_of(wp, 'styles', h);
 	// 'colors' is the user's admin color scheme (wp_style_loader_src).
 	const href = h === 'colors' ? `/wp-admin/css/colors/${wp.admin_color}/colors.min.css` : src;

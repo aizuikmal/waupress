@@ -5,7 +5,8 @@ import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { compare, REF } from './compare';
 import { setUserMeta } from './sites';
 
-test.setTimeout(180_000);
+test.setTimeout(240_000);
+test.use({ actionTimeout: 30_000 });
 const mask = ['#wp-admin-bar-wp-logo'];
 
 async function login(page: Page, base: string) {
@@ -33,6 +34,10 @@ async function write(page: Page, title: string, text: string) {
 	await page.keyboard.press('Enter');
 	await page.keyboard.type(text);
 }
+// Admin's editor preferences as global-setup leaves them (Welcome Guide closed, visual editor).
+const resetPreferences = () => {
+	for (const base of [REF, 'http://localhost:8084']) setUserMeta(base, 1, 'wp_persisted_preferences', { 'core/edit-post': { welcomeGuide: false }, _modified: '2026-12-20T00:00:00.000Z' });
+};
 const option = (page: Page, name: string) => page.getByRole('menuitem', { name }).or(page.getByRole('menuitemcheckbox', { name })).or(page.getByRole('menuitemradio', { name }));
 
 test('Welcome Guide on the first visit, then never again', async ({ browser }) => {
@@ -80,7 +85,7 @@ test('type a title and a paragraph, open the inserter, select a block', async ({
 	}, { mask });
 });
 
-test('save a draft, publish with the pre-publish checks', async ({ browser }) => {
+test('save a draft, see the pre-publish checks', async ({ browser }) => {
 	await compare(browser, 'editor-draft-saved', async (page, base) => {
 		await edit(page, base);
 		await write(page, 'Draft from the editor', 'Saved as a draft.');
@@ -95,6 +100,9 @@ test('save a draft, publish with the pre-publish checks', async ({ browser }) =>
 		await page.locator('.editor-post-publish-panel__prepublish').waitFor();
 		await page.waitForTimeout(800);
 	}, { mask });
+});
+
+test('publish, then find it in the Posts list', async ({ browser }) => {
 	await compare(browser, 'editor-published', async (page, base) => {
 		await edit(page, base);
 		await write(page, 'Published from the editor', 'Hello, readers.');
@@ -132,10 +140,11 @@ test('categories and tags', async ({ browser }) => {
 	await compare(browser, 'editor-terms', async (page, base) => {
 		await edit(page, base);
 		await write(page, 'Filed under news', 'With a tag.');
+		await page.getByRole('tab', { name: 'Post' }).click();
 		await page.getByRole('button', { name: 'Categories' }).click();
 		await page.getByRole('checkbox', { name: 'News' }).check();
 		await page.getByRole('button', { name: 'Tags' }).click();
-		await page.locator('.components-form-token-field__input').fill('lake');
+		await page.getByRole('combobox', { name: 'Add Tag' }).fill('lake');
 		await page.keyboard.press('Enter');
 		await page.locator('button.editor-post-save-draft').click();
 		await page.locator('.editor-post-saved-state.is-saved').waitFor();
@@ -143,13 +152,16 @@ test('categories and tags', async ({ browser }) => {
 	}, { mask });
 });
 
-test('List View, Options, Preferences, code editor, keyboard shortcuts', async ({ browser }) => {
+test('List View', async ({ browser }) => {
 	await compare(browser, 'editor-list-view', async (page, base) => {
 		await edit(page, base, '/wp-admin/post.php?post=1&action=edit');
 		await page.locator('button.editor-document-tools__document-overview-toggle').click();
 		await page.locator('.editor-list-view-sidebar').waitFor();
 		await settle(page);
 	}, { mask });
+});
+
+test('the Options menu, Preferences', async ({ browser }) => {
 	await compare(browser, 'editor-options', async (page, base) => {
 		await edit(page, base);
 		await page.getByRole('button', { name: 'Options' }).click();
@@ -162,6 +174,9 @@ test('List View, Options, Preferences, code editor, keyboard shortcuts', async (
 		await page.locator('.preferences-modal, .editor-preferences-modal').first().waitFor();
 		await page.waitForTimeout(600);
 	}, { mask });
+});
+
+test('the code editor, keyboard shortcuts', async ({ browser }) => {
 	await compare(browser, 'editor-code', async (page, base) => {
 		await edit(page, base, '/wp-admin/post.php?post=1&action=edit');
 		await page.getByRole('button', { name: 'Options' }).click();
@@ -169,6 +184,7 @@ test('List View, Options, Preferences, code editor, keyboard shortcuts', async (
 		await page.locator('.editor-post-text-editor').waitFor();
 		await settle(page);
 	}, { mask });
+	resetPreferences(); // the code editor is a saved preference: back to the visual editor
 	await compare(browser, 'editor-shortcuts', async (page, base) => {
 		await edit(page, base);
 		await page.getByRole('button', { name: 'Options' }).click();

@@ -4,12 +4,13 @@ import type { Context } from 'hono';
 import { createHash } from 'node:crypto';
 import { parse_request, type PhpValue } from '../php';
 import { can_post, current_user_can } from '../wp-includes/capabilities';
-import { get_post } from '../wp-includes/post';
+import { get_post, update_post_meta, wp_check_post_lock, wp_set_post_lock } from '../wp-includes/post';
+import { get_avatar_url } from '../wp-includes/link-template';
 import { edit_post } from './includes/post';
 import { WP_Posts_List_Table } from './includes/class-wp-posts-list-table';
 import { get_transient, set_transient } from '../wp-includes/option';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
-import { get_user_meta, update_user_meta } from '../wp-includes/user';
+import { get_user_by, get_user_meta, update_user_meta } from '../wp-includes/user';
 import type { WP } from '../wp-settings';
 import { client_ip, nocache_headers, home_url } from '../wp-settings';
 
@@ -33,17 +34,78 @@ function check_ajax_referer(wp: WP, r: Req, action: string, field?: string): boo
 const valid_page = (page: string) => page === page.toLowerCase().replace(/[^a-z0-9_-]/g, '');
 const list = (v: PhpValue | undefined) => str(v).split(',').filter(Boolean);
 
+type Data = Record<string, PhpValue>;
+const post_id_of = (v: PhpValue | undefined) => Math.abs(parseInt(str((v as Data | undefined)?.post_id), 10) || 0);
+async function can_edit_post(wp: WP, id: number) {
+	const post = id ? await get_post(wp, id) : null;
+	return !!post && can_post(wp, post, 'edit');
+}
+
+// On the wp_refresh_nonces filter: new nonces for a page whose nonces are getting old.
+// @ports wp-admin/includes/misc.php wp_refresh_post_nonces 7.2
+// @ports wp-admin/includes/misc.php wp_refresh_metabox_loader_nonces 7.2
+// @ports wp-admin/includes/misc.php wp_refresh_heartbeat_nonces 7.2
+async function wp_refresh_nonces(wp: WP, response: Data, data: Data) {
+	if ('wp-refresh-post-nonces' in data) {
+		const id = post_id_of(data['wp-refresh-post-nonces']);
+		response['wp-refresh-post-nonces'] = id && (await can_edit_post(wp, id)) ? { replace: {
+			getpermalinknonce: wp_create_nonce(wp, 'getpermalink'), samplepermalinknonce: wp_create_nonce(wp, 'samplepermalink'),
+			closedpostboxesnonce: wp_create_nonce(wp, 'closedpostboxes'), _ajax_linking_nonce: wp_create_nonce(wp, 'internal-linking'),
+			_wpnonce: wp_create_nonce(wp, `update-post_${id}`),
+		} } : { check: 1 };
+	}
+	const loader = post_id_of(data['wp-refresh-metabox-loader-nonces']);
+	if (loader && (await can_edit_post(wp, loader))) {
+		response['wp-refresh-metabox-loader-nonces'] = { replace: { metabox_loader_nonce: wp_create_nonce(wp, 'meta-box-loader'), _wpnonce: wp_create_nonce(wp, `update-post_${loader}`) } };
+	}
+	response.rest_nonce = wp_create_nonce(wp, 'wp_rest');
+	response.heartbeat_nonce = wp_create_nonce(wp, 'heartbeat-nonce');
+}
+
+// On the heartbeat_received filter: keep the editor's post lock, and tell lists which posts are locked.
+// @ports wp-admin/includes/misc.php wp_refresh_post_lock 7.2
+// @ports wp-admin/includes/misc.php wp_check_locked_posts 7.2
+async function heartbeat_received(wp: WP, response: Data, data: Data) {
+	if ('wp-refresh-post-lock' in data) {
+		const id = post_id_of(data['wp-refresh-post-lock']);
+		if (id && (await can_edit_post(wp, id))) {
+			const holder = await wp_check_post_lock(wp, id);
+			const user = holder ? await get_user_by(wp.db, 'id', holder) : null;
+			if (user) {
+				const error: Data = { name: user.display_name, text: `${user.display_name} has taken over and is currently editing.` };
+				if (wp.options.get('show_avatars') === '1') { error.avatar_src = await get_avatar_url(wp, user.user_email, 64); error.avatar_src_2x = await get_avatar_url(wp, user.user_email, 128); }
+				response['wp-refresh-post-lock'] = { lock_error: error };
+			} else {
+				const lock = await wp_set_post_lock(wp, id);
+				response['wp-refresh-post-lock'] = lock ? { new_lock: lock.join(':') } : {};
+			}
+		}
+	}
+	const checked: Data = {};
+	for (const key of Object.values((data['wp-check-locked-posts'] ?? {}) as Data).map(String)) {
+		const id = Math.abs(parseInt(key.slice(5), 10) || 0);
+		const holder = id ? await wp_check_post_lock(wp, id) : false;
+		const user = holder ? await get_user_by(wp.db, 'id', holder) : null;
+		if (!user || !(await can_edit_post(wp, id))) continue;
+		const send: Data = { name: user.display_name, text: `${user.display_name} is currently editing` };
+		if (wp.options.get('show_avatars') === '1') { send.avatar_src = await get_avatar_url(wp, user.user_email, 18); send.avatar_src_2x = await get_avatar_url(wp, user.user_email, 36); }
+		checked[key] = send;
+	}
+	if (Object.keys(checked).length) response['wp-check-locked-posts'] = checked;
+}
+
 // @ports wp-admin/includes/ajax-actions.php wp_ajax_heartbeat 7.2
 // @ports wp-includes/misc.php wp_auth_check 7.2 (on heartbeat_send and heartbeat_nopriv_send)
-// @ports wp-includes/misc.php wp_refresh_heartbeat_nonces 7.2
 const heartbeat: Handler = async (wp, r) => {
 	if (!r.post._nonce) return json({ success: false });
-	const response: Record<string, unknown> = {};
+	const response: Data = {};
+	const data = (r.post.data && typeof r.post.data === 'object' ? r.post.data : {}) as Data;
 	const state = wp_verify_nonce(wp, str(r.post._nonce), 'heartbeat-nonce');
 	if (state !== 1) {
-		response.heartbeat_nonce = wp_create_nonce(wp, 'heartbeat-nonce');
+		await wp_refresh_nonces(wp, response, data);
 		if (state === false) return json({ ...response, nonces_expired: true });
 	}
+	if (Object.keys(data).length) await heartbeat_received(wp, response, data);
 	response['wp-auth-check'] = true;
 	response.server_time = Math.floor(Date.now() / 1000);
 	return json(response);
@@ -188,11 +250,26 @@ const inline_save: Handler = async (wp, r) => {
 	return text(await table.row((await get_post(wp, id))!, str(r.post.post_view)));
 };
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_wp_remove_post_lock 7.2 (leaving the editor frees the post)
+const remove_post_lock: Handler = async (wp, r) => {
+	const id = Number(r.post.post_ID) || 0;
+	if (!id || !str(r.post.active_post_lock)) return text('0');
+	const post = await get_post(wp, id);
+	if (!post) return text('0');
+	if (!check_ajax_referer(wp, r, `update-post_${id}`)) return text('-1', 403);
+	if (!(await can_post(wp, post, 'edit'))) return text('-1');
+	const [, user] = str(r.post.active_post_lock).split(':').map(v => Math.abs(parseInt(v, 10) || 0));
+	if (user !== wp.user!.ID) return text('0');
+	await update_post_meta(wp, id, '_edit_lock', `${Math.floor(Date.now() / 1000) - 150 + 5}:${user}`);
+	return text('1');
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
 	'hidden-columns': hidden_columns, 'update-welcome-panel': update_welcome_panel, 'logged-in': logged_in,
 	'dashboard-widgets': dashboard_widgets, 'get-community-events': get_community_events, 'inline-save': inline_save,
+	'wp-remove-post-lock': remove_post_lock,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

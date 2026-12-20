@@ -7,7 +7,7 @@ WAUPRESS - PROGRESS                                     updated 2026-12-20
  1b   Login part 2 (reset, register)   [x]     [x]     [x]     19 more screens 0.00%
  2    Admin shell (dashboard, menu)    [x]     [x]     [x]     11 screens 0.00-0.01%
  3    Posts list                       [x]     [x]     [x]     29 screens 0.00-0.03%
- 4    Block editor save/publish        [x]     [~]     [ ]     REST API + editor page
+ 4    Block editor save/publish        [x]     [x]     [x]     20 screens 0.00-0.03%
  5    Public post                      [ ]     [ ]     [ ]
  6    Media                            [ ]     [ ]     [ ]
  7    Pages, categories, tags          [ ]     [ ]     [ ]
@@ -15,8 +15,8 @@ WAUPRESS - PROGRESS                                     updated 2026-12-20
  9    Menus, Customizer                [ ]     [ ]     [ ]
  10   Divi (BINA)                      [ ]     [ ]     [ ]     user's own Divi.zip
 
- NOW   Feature 4 Block editor: mechanism (save, publish, locks), then check
- LATER Login: postpass (F5), confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Posts: post locks
+ NOW   Feature 5 Front end: plan next
+ LATER Login: postpass (F5), confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Editor: lock takeover dialog, schedule/private UI checks, featured image (F6), block-renderer + the_content (F5), non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)
  RUN   ours http://localhost:8084 (npm run dev) | ref http://localhost:8081 (npm run ref:up)

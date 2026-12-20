@@ -10,7 +10,7 @@ x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site,
 ~ | 1   | Login                       | log in/out, reset password, register, admin email check; later: postpass, confirmaction, wp-admin re-login modal
 ~ | 2   | Admin shell                 | dashboard, admin menu, admin bar, screen options, help tabs, notices
 ~ | 3   | Posts list                  | list table, views, search, filters, bulk and row actions, quick edit
-- | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
+~ | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
 - | 5   | Front end                   | theme rendering, template hierarchy, single post, archives, admin bar
 - | 6   | Media                       | library grid/list, upload, attachment details, image editing
 - | 7   | Pages                       | pages list, page editor, hierarchy, templates
@@ -27,7 +27,7 @@ x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site,
 - | -   | Plugins                     | list, activate/deactivate, install, upload, auto-updates
 - | -   | Tools                       | import, export, site health, personal data export/erase
 - | -   | Updates                     | core, plugin, theme, translation updates
-- | -   | REST API                    | /wp-json routes (grows with each feature)
+~ | -   | REST API                    | /wp-json routes (grows with each feature)
 - | -   | Feeds                       | RSS2, Atom, comment feeds
 - | -   | Search                      | front-end search
 - | -   | Email                       | wp_mail via a provider (password reset, notifications)
@@ -66,8 +66,8 @@ x | Admin shell      | /wp-admin/                                      | Dashboa
 x | Posts list       | /wp-admin/edit.php                              | All Posts
 x | Posts list       | /wp-admin/edit.php?post_status=draft            | views: All, Mine, Published, Drafts, Scheduled, Trash
 x | Posts list       | /wp-admin/edit.php?s=hello                      | search results
-- | Block editor     | /wp-admin/post-new.php                          | Add New Post
-- | Block editor     | /wp-admin/post.php?post=1&action=edit           | Edit Post
+x | Block editor     | /wp-admin/post-new.php                          | Add New Post
+x | Block editor     | /wp-admin/post.php?post=1&action=edit           | Edit Post
 - | Block editor     | /wp-admin/revision.php?revision=2               | Compare Revisions
 - | Block editor     | /wp-admin/post.php?post=1&action=edit&classic   | classic editor (edit-form-advanced, when blocks are off)
 - | Categories and tags | /wp-admin/edit-tags.php?taxonomy=category    | Categories
@@ -163,7 +163,7 @@ x | Posts list       | /wp-admin/edit.php?s=hello                      | search 
 - | Sitemaps and robots | /wp-sitemap.xml                              | sitemap index and sub-sitemaps
 - | Sitemaps and robots | /robots.txt                                  | robots.txt
 - | oEmbed           | /2026/12/20/hello-world/embed/                  | embed template
-- | REST API         | /wp-json/                                       | REST index
+~ | REST API         | /wp-json/                                       | REST index
 - | XML-RPC          | /xmlrpc.php                                     | XML-RPC endpoint
 - | XML-RPC          | /wp-trackback.php                               | trackbacks
 - | Cron             | /wp-cron.php                                    | cron runner
@@ -236,25 +236,25 @@ x | Posts list       | edit.php            | Trash view: Restore, Delete Permane
 x | Posts list       | edit.php            | "N posts moved to the Trash. Undo" notice
 x | Posts list       | edit.php            | checkbox select all; column toggles via Screen Options
 x | Posts list       | edit.php            | extended / compact view mode
-- | Posts list       | edit.php            | post lock indicator ("X is currently editing")
-- | Block editor     | post-new.php        | load editor with post data, blocks, inserter
-- | Block editor     | post.php            | Save draft
-- | Block editor     | post.php            | Publish, pre-publish panel
+~ | Posts list       | edit.php            | post lock indicator ("X is currently editing")
+x | Block editor     | post-new.php        | load editor with post data, blocks, inserter
+x | Block editor     | post.php            | Save draft
+x | Block editor     | post.php            | Publish, pre-publish panel
 - | Block editor     | post.php            | Schedule (future date)
-- | Block editor     | post.php            | Update published post, switch to draft
-- | Block editor     | post.php            | autosave and "restore the backup" notice
+~ | Block editor     | post.php            | Update published post, switch to draft
+~ | Block editor     | post.php            | autosave and "restore the backup" notice
 - | Block editor     | post.php            | Preview in new tab
-- | Block editor     | post.php            | Move to trash from editor
-- | Block editor     | post.php            | post settings: status, visibility, password, sticky, author, slug, format
-- | Block editor     | post.php            | categories and tags panels (add new term inline)
+x | Block editor     | post.php            | Move to trash from editor
+~ | Block editor     | post.php            | post settings: status, visibility, password, sticky, author, slug, format
+x | Block editor     | post.php            | categories and tags panels (add new term inline)
 - | Block editor     | post.php            | featured image (media modal)
-- | Block editor     | post.php            | excerpt, discussion settings
+~ | Block editor     | post.php            | excerpt, discussion settings
 - | Block editor     | post.php            | revisions panel and compare screen, restore revision
-- | Block editor     | post.php            | post lock: take over, locked modal
+~ | Block editor     | post.php            | post lock: take over, locked modal
 - | Block editor     | post.php            | upload images by drag and drop into blocks
 - | Block editor     | post.php            | reusable blocks / synced patterns
-- | Block editor     | post.php            | editor preferences (saved per user)
-- | Block editor     | post.php            | template selection for a post
+x | Block editor     | post.php            | editor preferences (saved per user)
+~ | Block editor     | post.php            | template selection for a post
 - | Block editor     | post.php            | custom fields panel (meta boxes)
 - | Front end        | theme               | render block theme templates (index, single, page, archive, 404)
 - | Front end        | theme               | render blocks (core blocks server-side render callbacks)
@@ -357,3 +357,54 @@ x | ajax | dashboard-widgets |
 x | ajax | get-community-events |
 x | ajax | logged-in |
 x | ajax | inline-save |
+x | rest | GET /wp/v2/posts |
+x | rest | GET /wp/v2/posts/(?P<id>[\d]+) |
+x | rest | POST /wp/v2/posts/(?P<id>[\d]+) |
+x | rest | PUT /wp/v2/posts/(?P<id>[\d]+) |
+x | rest | PATCH /wp/v2/posts/(?P<id>[\d]+) |
+x | rest | DELETE /wp/v2/posts/(?P<id>[\d]+) |
+x | rest | GET /wp/v2/posts/(?P<parent>[\d]+)/revisions |
+x | rest | GET /wp/v2/posts/(?P<id>[\d]+)/autosaves |
+x | rest | POST /wp/v2/posts/(?P<id>[\d]+)/autosaves |
+x | rest | GET /wp/v2/blocks |
+x | rest | GET /wp/v2/templates/lookup |
+x | rest | GET /wp/v2/global-styles/(?P<id>[\/\d+]+) |
+x | rest | GET /wp/v2/categories |
+x | rest | POST /wp/v2/categories |
+x | rest | GET /wp/v2/categories/(?P<id>[\d]+) |
+x | rest | GET /wp/v2/tags |
+x | rest | POST /wp/v2/tags |
+x | rest | GET /wp/v2/tags/(?P<id>[\d]+) |
+x | rest | GET /wp/v2/wp_pattern_category |
+x | rest | GET /wp/v2/users |
+x | rest | GET /wp/v2/users/me |
+x | rest | POST /wp/v2/users/me |
+x | rest | PUT /wp/v2/users/me |
+x | rest | PATCH /wp/v2/users/me |
+x | rest | GET /wp/v2/users/(?P<id>[\d]+) |
+x | rest | GET /wp/v2/search |
+x | rest | GET /wp/v2/settings |
+x | rest | GET /wp/v2/block-patterns/categories |
+x | rest | GET /wp/v2/block-patterns/patterns |
+x | rest | GET /wp/v2/types |
+x | rest | GET /wp/v2/types/(?P<type>[\w-]+) |
+x | rest | GET /wp/v2/taxonomies |
+x | rest | GET /wp/v2/taxonomies/(?P<taxonomy>[\w-]+) |
+x | rest | GET /wp/v2/themes |
+x | rest | GET / |
+~ | rest | GET /wp/v2/comments |
+~ | rest | GET /wp/v2/pages |
+~ | rest | POST /wp/v2/pages |
+~ | rest | GET /wp/v2/pages/(?P<id>[\d]+) |
+~ | rest | POST /wp/v2/pages/(?P<id>[\d]+) |
+~ | rest | PUT /wp/v2/pages/(?P<id>[\d]+) |
+~ | rest | PATCH /wp/v2/pages/(?P<id>[\d]+) |
+~ | rest | DELETE /wp/v2/pages/(?P<id>[\d]+) |
+~ | rest | GET /wp/v2/templates |
+~ | rest | POST /wp/v2/posts |
+x | ajax | wp-remove-post-lock |
+x | rest | GET /wp/v2/global-styles/themes/(?P<stylesheet>[\/\s%\w\.\(\)\[\]\@_\-]+)/variations |
+x | rest | GET /wp/v2/global-styles/themes/(?P<stylesheet>[^\/:<>\*\?"\|]+(?:\/[^\/:<>\*\?"\|]+)?) |
+x | rest | GET /wp/v2/view-config |
+x | rest | GET /wp/v2/entity-actions |
+x | rest | GET /wp/v2/entity-fields |

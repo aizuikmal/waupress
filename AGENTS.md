@@ -60,8 +60,13 @@ npm run upstream lock 7.2.1 && npm run upstream assets
 ```
 
 Work through `UPSTREAM-<ver>.md`, bump the image tag in `reference/compose.yml`, then
-`npm run upstream registry` (WordPress's registered scripts and styles → `src/wp-includes/script-loader.json`)
-and `npm test`.
+`npm run upstream registry` (WordPress's registered scripts and styles → `src/wp-includes/script-loader.json`),
+`npm run upstream editor` (the block editor's settings, block types, theme fonts and the REST responses that
+come from registries and theme files → `src/wp-includes/block-editor.json`, `src/wp-includes/rest-api/registered.json`;
+run it again after switching the reference's theme) and `npm test`.
+
+The REST API (`src/wp-includes/rest-api/`) answers from the endpoint files first and falls back to
+`registered.json`. A route WordPress has but we don't answer yet returns `waupress_not_implemented` (501).
 
 Porting a wp-admin screen: with the cookie `waupress_queue=1`, reference pages end with an HTML comment
 listing the scripts and styles they enqueue, in order (`reference/queue-dump.php`).
