@@ -2,7 +2,7 @@
 import { esc_attr, esc_html } from '../../html';
 import type { WP } from '../../wp-settings';
 import { admin_url } from '../../wp-settings';
-import { current_user_can } from '../../wp-includes/capabilities';
+import { can_post, current_user_can } from '../../wp-includes/capabilities';
 import { ADMIN_ALL_STATUSES, wp_count_posts, wp_query, type Post, type QueryVars } from '../../wp-includes/class-wp-query';
 import { mysql2date } from '../../wp-includes/functions';
 import { get_edit_post_link, get_permalink } from '../../wp-includes/link-template';
@@ -10,7 +10,9 @@ import { get_option, get_user_setting, set_user_setting } from '../../wp-include
 import { wp_create_nonce } from '../../wp-includes/pluggable';
 import { get_the_terms, wp_dropdown_categories, wp_terms_checklist, type Term } from '../../wp-includes/taxonomy';
 import { get_user_meta } from '../../wp-includes/user';
-import { add_query_arg, esc_url, WP_List_Table, type Sortable, type View } from './class-wp-list-table';
+import { esc_url } from '../../wp-includes/formatting';
+import { add_query_arg } from '../../wp-includes/functions';
+import { WP_List_Table, type Sortable, type View } from './class-wp-list-table';
 
 // Status labels as registered (register_post_status): label_count singular/plural.
 const STATUS_LABELS: Record<string, [string, string]> = {
@@ -46,7 +48,8 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	private tags = new Map<number, Term[]>();
 	private pending = new Map<number, number>();
 	private templates = new Map<number, string>();
-	private can = { edit_posts: false, edit_others_posts: false, delete_posts: false, publish_posts: false, delete_others_posts: false, edit_published_posts: false };
+	private rights = new Map<number, { edit: boolean; delete: boolean }>();
+	private can = { edit_posts: false, edit_others_posts: false, delete_posts: false, publish_posts: false };
 	private filters = '';
 
 	constructor(wp: WP, private post_type = 'post') {
@@ -106,6 +109,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			const meta = await wp.db.prepare(`SELECT post_id id, meta_value v FROM wp_postmeta WHERE meta_key = '_wp_page_template' AND post_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number; v: string }>();
 			for (const r of meta.results) this.templates.set(r.id, r.v);
 		}
+		for (const p of posts) this.rights.set(p.ID, { edit: await can_post(wp, p, 'edit'), delete: await can_post(wp, p, 'delete') });
 		this.filters = await this.build_filters();
 	}
 
@@ -188,11 +192,8 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 `;
 	}
 
-	private can_edit(post: Post) {
-		const own = post.post_author === this.wp.user!.ID;
-		if (!own && !this.can.edit_others_posts) return false;
-		return ['publish', 'future', 'private'].includes(post.post_status) ? this.can.edit_published_posts || !own : this.can.edit_posts;
-	}
+	private can_edit(post: Post) { return this.rights.get(post.ID)?.edit ?? false; }
+	private can_delete(post: Post) { return this.rights.get(post.ID)?.delete ?? false; }
 
 	// @ports wp-admin/includes/template.php get_post_states 7.2
 	private post_states(post: Post): string {
@@ -254,7 +255,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			actions.edit = `<a href="${get_edit_post_link(this.wp, post.ID)}" aria-label="${esc_attr(`Edit “${title}”`).replace('“', '&#8220;').replace('”', '&#8221;')}">Edit</a>`;
 			actions['inline hide-if-no-js'] = `<button type="button" class="button-link editinline" aria-label="Quick edit &#8220;${title}&#8221; inline" aria-expanded="false">Quick&nbsp;Edit</button>`;
 		}
-		if (can_edit) { // delete_post follows edit rights for the core roles
+		if (this.can_delete(post)) {
 			if (post.post_status === 'trash') {
 				actions.untrash = `<a href="${link('untrash')}" aria-label="Restore &#8220;${title}&#8221; from the Trash">Restore</a>`;
 				actions.delete = `<a href="${link('delete')}" class="submitdelete" aria-label="Delete &#8220;${title}&#8221; permanently">Delete Permanently</a>`;

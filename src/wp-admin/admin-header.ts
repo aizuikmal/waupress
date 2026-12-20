@@ -6,6 +6,7 @@ import { wp_admin_bar_render } from '../wp-includes/admin-bar';
 import { current_user_can } from '../wp-includes/capabilities';
 import { print_admin_styles, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
 import { get_option, get_user_setting } from '../wp-includes/option';
+import { remove_query_arg, wp_removable_query_args } from '../wp-includes/functions';
 import { admin_url, nocache_headers, site_url, type WP } from '../wp-settings';
 import { render_screen_meta, type ScreenMeta } from './includes/screen';
 import { adminmenu } from './menu';
@@ -88,7 +89,8 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 
 	const menu = await adminmenu(wp, c, page.parent_file, page.hook_suffix, page.submenu_file);
 	const bar = await wp_admin_bar_render(wp, c.pending);
-	const canonical = admin_url(wp, page.hook_suffix === 'index.php' ? '' : page.hook_suffix);
+	// @ports wp-admin/includes/misc.php wp_admin_canonical_url 7.2
+	const canonical = remove_query_arg(wp_removable_query_args(), wp.url.href);
 	const head = `<!DOCTYPE html>
 <html class="wp-toolbar"
 	lang="en-US">

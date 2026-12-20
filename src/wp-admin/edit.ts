@@ -1,11 +1,17 @@
 // ← wp-admin/edit.php: the Posts list.
 import { esc_html } from '../html';
 import { current_user_can } from '../wp-includes/capabilities';
-import { wp_create_nonce } from '../wp-includes/pluggable';
+import { wp_get_referer, wp_nonce_ays, wp_die } from '../wp-includes/functions';
+import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
+import { can_post } from '../wp-includes/capabilities';
+import { get_post, wp_delete_post, wp_trash_post, wp_untrash_post } from '../wp-includes/post';
+import { html as h } from '../html';
+import { wp_redirect } from './post';
 import { get_user_meta } from '../wp-includes/user';
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
-import { esc_url } from './includes/class-wp-list-table';
+import { esc_url } from '../wp-includes/formatting';
+import { add_query_arg, remove_query_arg } from '../wp-includes/functions';
 import { WP_Posts_List_Table } from './includes/class-wp-posts-list-table';
 
 const HELP_TABS = [
@@ -67,7 +73,67 @@ function bulk_notice(wp: WP): string {
 	return messages.length ? `<div id="message" class="updated notice is-dismissible"><p>${messages.join(' ')}</p></div>` : '';
 }
 
+// @ports wp-admin/edit.php 7.2 (the bulk actions: trash, untrash incl. Undo, delete, Empty Trash)
+async function bulk_action(wp: WP): Promise<Response | null> {
+	const q = wp.url.searchParams;
+	const pick = (k: string) => (q.get(k) && q.get(k) !== '-1' ? q.get(k)! : '');
+	let doaction = q.has('delete_all') || q.has('delete_all2') ? 'delete_all' : pick('action') || pick('action2');
+	if (!doaction) {
+		// A filter or search submit carries the nonce fields; WordPress drops them from the URL.
+		if (q.get('_wp_http_referer')) return wp_redirect(wp, remove_query_arg(['_wp_http_referer', '_wpnonce'], wp.url.pathname + wp.url.search));
+		return null;
+	}
+	if (!wp_verify_nonce(wp, q.get('_wpnonce'), 'bulk-posts')) return wp_nonce_ays(wp, '');
+	let sendback = remove_query_arg(['trashed', 'untrashed', 'deleted', 'locked', 'ids'], wp_get_referer(wp)) || admin_url(wp, 'edit.php');
+	sendback = add_query_arg({ paged: Number(q.get('paged')) || 1 }, sendback);
+	let ids: number[] = [];
+	if (doaction === 'delete_all') {
+		const status = (q.get('post_status') ?? '').replace(/[^a-z0-9_-]+/gi, '');
+		ids = (await wp.db.prepare("SELECT ID FROM wp_posts WHERE post_type = 'post' AND post_status = ?").bind(status).all<{ ID: number }>()).results.map(r => r.ID);
+		doaction = 'delete';
+	} else if (q.get('ids')) ids = q.get('ids')!.split(',').map(Number).filter(Boolean);
+	else ids = q.getAll('post[]').map(Number).filter(Boolean);
+	if (!ids.length) return wp_redirect(wp, sendback);
+
+	const allowed = async (id: number) => { const post = await get_post(wp, id); return !!post && (await can_post(wp, post, 'delete')); };
+	switch (doaction) {
+		case 'trash': {
+			let trashed = 0;
+			for (const id of ids) {
+				if (!(await allowed(id))) return wp_die(h`Sorry, you are not allowed to move this item to the Trash.`);
+				if (!(await wp_trash_post(wp, id))) return wp_die(h`Error in moving the item to Trash.`);
+				trashed++;
+			}
+			sendback = add_query_arg({ trashed, ids: ids.join(','), locked: 0 }, sendback);
+			break;
+		}
+		case 'untrash': {
+			let untrashed = 0;
+			for (const id of ids) {
+				if (!(await allowed(id))) return wp_die(h`Sorry, you are not allowed to restore this item from the Trash.`);
+				if (!(await wp_untrash_post(wp, id, q.get('doaction') === 'undo'))) return wp_die(h`Error in restoring the item from Trash.`);
+				untrashed++;
+			}
+			sendback = add_query_arg({ untrashed }, sendback);
+			break;
+		}
+		case 'delete': {
+			let deleted = 0;
+			for (const id of ids) {
+				if (!(await allowed(id))) return wp_die(h`Sorry, you are not allowed to delete this item.`);
+				if (!(await wp_delete_post(wp, id))) return wp_die(h`Error in deleting the item.`);
+				deleted++;
+			}
+			sendback = add_query_arg({ deleted }, sendback);
+			break;
+		}
+	}
+	return wp_redirect(wp, remove_query_arg(['action', 'action2', 'tags_input', 'post_author', 'comment_status', 'ping_status', '_status', 'post', 'post[]', 'bulk_edit', 'post_view'], sendback));
+}
+
 export async function edit_php(wp: WP): Promise<Response> {
+	const done = await bulk_action(wp);
+	if (done) return done;
 	const table = new WP_Posts_List_Table(wp, 'post');
 	await table.prepare_items();
 	const s = wp.url.searchParams.get('s') ?? '';

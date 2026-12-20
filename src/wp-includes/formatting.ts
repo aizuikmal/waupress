@@ -41,3 +41,6 @@ export function is_email(email: string): boolean {
 	if (subs.length < 2) return false;
 	return subs.every(sub => sub.replace(/^[ \t\n\r\0\x0B-]+|[ \t\n\r\0\x0B-]+$/g, '') === sub && /^[a-z0-9-]+$/i.test(sub));
 }
+
+// @ports wp-includes/formatting.php esc_url 7.2 (for URLs we built: & becomes &#038;)
+export const esc_url = (url: string) => url.replace(/&(?!#038;)/g, '&#038;').replace(/ /g, '%20');

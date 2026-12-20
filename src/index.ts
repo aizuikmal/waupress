@@ -9,6 +9,7 @@ import { edit_php } from './wp-admin/edit';
 import { auth_redirect } from './wp-includes/pluggable';
 import { bootstrap, type WP } from './wp-settings';
 import { wp_user_settings } from './wp-includes/option';
+import { set_screen_options } from './wp-admin/includes/misc';
 import { wpLogin } from './wp-login';
 
 const app = new Hono<{ Bindings: Env }>();
@@ -22,7 +23,7 @@ const admin = (page: (c: Context, wp: WP) => Promise<Response>) => async (c: Con
 	const login = auth_redirect(wp);
 	if (login) return login;
 	await wp_user_settings(wp);
-	return page(c, wp);
+	return (await set_screen_options(c, wp)) ?? page(c, wp);
 };
 
 app.get('/wp-admin/', admin((_c, wp) => dashboard(wp)));

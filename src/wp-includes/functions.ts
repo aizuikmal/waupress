@@ -1,4 +1,5 @@
 // ← wp-includes/functions.php
+import { brand } from '../brand';
 import { html, raw, type Html } from '../html';
 import { nocache_headers, type WP } from '../wp-settings';
 import { blake2b } from '@noble/hashes/blake2b';
@@ -111,7 +112,9 @@ const DIE_STYLE = `	<style>
 			</style>`;
 
 // @ports wp-includes/functions.php _default_wp_die_handler 7.2
-export function wp_die(message: Html, title: string, status = 500): Response {
+// title '' = WordPress's default "WordPress › Error", with our brand.
+export function wp_die(message: Html, title = '', status = 500): Response {
+	title ||= `${brand.name} &rsaquo; Error`;
 	const body = html`<!DOCTYPE html>
 <html lang="en-US">
 <head>
@@ -136,7 +139,20 @@ export function wp_nonce_ays(wp: WP, action: string): Response {
 		const url = `${wp.siteurl}/wp-login.php?action=logout&_wpnonce=${wp_create_nonce(wp, 'log-out')}`;
 		return wp_die(html`${title}</p><p>Do you really want to <a href="${url}">log out</a>?`, title, 403);
 	}
-	return wp_die(html`The link you followed has expired.`, 'Something went wrong.', 403);
+	const referer = wp_get_referer(wp);
+	return wp_die(referer ? html`The link you followed has expired.</p><p><a href="${referer.replace(/[?&]updated=[^&]*/, '')}">Please try again.</a>` : html`The link you followed has expired.`, 'An error occurred.', 403);
+}
+
+// @ports wp-includes/functions.php wp_get_referer 7.2 (_wp_http_referer, else the Referer header; same site only, not this page)
+export function wp_get_referer(wp: WP): string {
+	const field = wp.url.searchParams.get('_wp_http_referer') ?? '';
+	const ref = field || wp.req.headers.get('referer') || '';
+	if (!ref) return '';
+	try {
+		const url = new URL(ref, wp.siteurl + '/');
+		if (url.origin !== new URL(wp.siteurl).origin || url.href === wp.url.href) return '';
+		return field && !/^https?:/.test(field) ? field : url.href;
+	} catch { return ''; }
 }
 
 // @ports wp-includes/functions.php wp_fast_hash 7.2
@@ -179,3 +195,27 @@ export function mysql2date(format: string, mysql: string): string {
 
 // @ports wp-includes/functions.php current_time 7.2 (mysql format, site time = UTC + gmt_offset)
 export const current_time_mysql = (gmt_offset = 0) => new Date(Date.now() + gmt_offset * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+
+// @ports wp-includes/functions.php wp_removable_query_args 7.2
+const REMOVABLE = ['activate', 'activated', 'admin_email_remind_later', 'approved', 'core-major-auto-updates-saved', 'deactivate', 'delete_count',
+	'deleted', 'disabled', 'doing_wp_cron', 'enabled', 'error', 'hotkeys_highlight_first', 'hotkeys_highlight_last', 'ids', 'locked', 'message',
+	'same', 'saved', 'settings-updated', 'skipped', 'spammed', 'trashed', 'unspammed', 'untrashed', 'update', 'updated', 'wp-post-new-reload'];
+export const wp_removable_query_args = () => REMOVABLE;
+
+
+// @ports wp-includes/functions.php add_query_arg 7.2 (new keys appended, existing ones replaced in place)
+export function add_query_arg(args: Record<string, string | number>, url: string): string {
+	const [base, query = ''] = url.split('?');
+	const params = new URLSearchParams(query);
+	for (const [k, v] of Object.entries(args)) params.set(k, String(v));
+	const qs = params.toString();
+	return qs ? `${base}?${qs}` : base;
+}
+// @ports wp-includes/functions.php remove_query_arg 7.2
+export function remove_query_arg(keys: string[], url: string): string {
+	const [base, query = ''] = url.split('?');
+	const params = new URLSearchParams(query);
+	for (const k of keys) params.delete(k);
+	const qs = params.toString();
+	return qs ? `${base}?${qs}` : base;
+}

@@ -1,35 +1,13 @@
 // ← wp-admin/includes/class-wp-list-table.php: the base of every admin list (posts, pages, comments, users…).
 // A list loads its rows in prepare_items(), then prints synchronously like WordPress.
 import { esc_attr } from '../../html';
+import { esc_url } from '../../wp-includes/formatting';
+import { add_query_arg, remove_query_arg, wp_removable_query_args } from '../../wp-includes/functions';
 import type { WP } from '../../wp-settings';
 
 export type View = { url: string; label: string; current: boolean };
 // [orderby, desc_first, abbr, "Table ordered by …" text, initial order]
 export type Sortable = [string, boolean, string?, string?, string?];
-
-// @ports wp-includes/functions.php wp_removable_query_args 7.2
-const REMOVABLE = ['activate', 'activated', 'admin_email_remind_later', 'approved', 'core-major-auto-updates-saved', 'deactivate', 'delete_count',
-	'deleted', 'disabled', 'doing_wp_cron', 'enabled', 'error', 'hotkeys_highlight_first', 'hotkeys_highlight_last', 'ids', 'locked', 'message',
-	'same', 'saved', 'settings-updated', 'skipped', 'spammed', 'trashed', 'unspammed', 'untrashed', 'update', 'updated', 'wp-post-new-reload'];
-
-// @ports wp-includes/formatting.php esc_url 7.2 (for URLs we built: & becomes &#038;)
-export const esc_url = (url: string) => url.replace(/&(?!#038;)/g, '&#038;').replace(/ /g, '%20');
-
-// @ports wp-includes/functions.php add_query_arg 7.2 (new keys appended, existing ones replaced in place)
-export function add_query_arg(args: Record<string, string | number>, url: string): string {
-	const [base, query = ''] = url.split('?');
-	const params = new URLSearchParams(query);
-	for (const [k, v] of Object.entries(args)) params.set(k, String(v));
-	const qs = params.toString();
-	return qs ? `${base}?${qs}` : base;
-}
-export function remove_query_arg(keys: string[], url: string): string {
-	const [base, query = ''] = url.split('?');
-	const params = new URLSearchParams(query);
-	for (const k of keys) params.delete(k);
-	const qs = params.toString();
-	return qs ? `${base}?${qs}` : base;
-}
 
 // @ports wp-admin/includes/class-wp-list-table.php WP_List_Table 7.2
 export abstract class WP_List_Table<T> {
@@ -58,7 +36,7 @@ export abstract class WP_List_Table<T> {
 	protected set_pagination_args(total_items: number, per_page: number) {
 		this.pagination_args = { total_items, per_page, total_pages: Math.ceil(total_items / per_page) };
 	}
-	protected current_url() { return remove_query_arg(REMOVABLE, this.wp.url.href); }
+	protected current_url() { return remove_query_arg(wp_removable_query_args(), this.wp.url.href); }
 
 	// @ports wp-admin/includes/class-wp-list-table.php WP_List_Table::get_column_info 7.2
 	protected get_column_info(): [Record<string, string>, string[], Record<string, Sortable>, string] {
