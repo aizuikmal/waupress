@@ -19,7 +19,12 @@ const q = (v: string | null) => (v === null ? 'NULL' : `'${v.replace(/'/g, "''")
 const sql: string[] = [];
 for (const t of TABLES) {
 	sql.push(`DELETE FROM wp_${t};`);
-	for (const row of data[t]) sql.push(`INSERT INTO wp_${t} (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(q).join(', ')});`);
+	for (const row of data[t]) {
+		const insert = `INSERT INTO wp_${t} (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(q).join(', ')});`;
+		// D1 refuses statements over 100 KB; the only rows that big are cached feeds and remote patterns.
+		if (insert.length > 100_000) { console.log(`skipped ${t} row ${String(Object.values(row)[1]).slice(0, 60)} (${insert.length} bytes)`); continue; }
+		sql.push(insert);
+	}
 }
 mkdirSync(join(ROOT, '.wrangler'), { recursive: true });
 const file = join(ROOT, '.wrangler/clone.sql');

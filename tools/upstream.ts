@@ -241,6 +241,7 @@ wp_enqueue_style('wp-edit-post');
 do_action('enqueue_block_editor_assets');
 $out['settings'] = get_block_editor_settings($es, $ctx);
 do_action('admin_enqueue_scripts', 'post.php');
+_wp_add_entity_action_modules_to_editor_script(); _wp_add_entity_field_modules_to_editor_script(); // admin_footer
 $extra = [];
 foreach ($snap() as $k => $hs) foreach ($hs as $h => $e) foreach ($e as $f => $v)
 	if (($before[$k][$h][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
@@ -259,9 +260,13 @@ $paths = [
 	'/wp/v2/templates/lookup?slug=front-page', '/wp/v2/templates/lookup?slug=single', '/wp/v2/templates/lookup?slug=page',
 	'/wp/v2/templates?context=edit&per_page=100&post_type=post', '/wp/v2/templates?context=edit&per_page=100&post_type=page',
 	'/wp/v2/view-config?kind=postType&name=post&_fields=form', '/wp/v2/view-config?kind=postType&name=page&_fields=form',
+	'/wp/v2/entity-actions?kind=postType&name=post', '/wp/v2/entity-fields?kind=postType&name=post',
+	'/wp/v2/entity-actions?kind=postType&name=page', '/wp/v2/entity-fields?kind=postType&name=page',
+	['/wp/v2/users', 'OPTIONS'], ['/wp/v2/categories', 'OPTIONS'], ['/wp/v2/tags', 'OPTIONS'], ['/wp/v2/comments', 'OPTIONS'],
+	['/wp/v2/wp_pattern_category', 'OPTIONS'], ['/wp/v2/search', 'OPTIONS'], ['/wp/v2/posts/1/autosaves', 'OPTIONS'], ['/wp/v2/posts/1/revisions', 'OPTIONS'],
 ];
 $rest = array_reduce($paths, 'rest_preload_api_request', []);
-foreach ($rest['OPTIONS'] as $p => $r) $rest['OPTIONS ' . preg_replace('#/\\\\d+$#', '/{id}', $p)] = $r;
+foreach ($rest['OPTIONS'] as $p => $r) $rest['OPTIONS ' . preg_replace('#/\\\\d+(?=/|$)#', '/{id}', $p)] = $r;
 unset($rest['OPTIONS']);
 $out['rest'] = $rest;
 $out['nonces'] = ['media-form' => wp_create_nonce('media-form'), 'media-send-to-editor' => wp_create_nonce('media-send-to-editor'),

@@ -4,13 +4,14 @@ import { Hono, type Context } from 'hono';
 import type { Env } from './env';
 import { dashboard } from './wp-admin';
 import { admin_ajax } from './wp-admin/admin-ajax';
-import { post_php } from './wp-admin/post';
+import { post_new_php, post_php } from './wp-admin/post';
 import { edit_php } from './wp-admin/edit';
 import { auth_redirect } from './wp-includes/pluggable';
 import { bootstrap, type WP } from './wp-settings';
 import { wp_user_settings } from './wp-includes/option';
 import { set_screen_options } from './wp-admin/includes/misc';
 import { wpLogin } from './wp-login';
+import { serve_request } from './wp-includes/rest-api/class-wp-rest-server';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -30,10 +31,19 @@ app.get('/wp-admin/', admin((_c, wp) => dashboard(wp)));
 
 app.all('/wp-admin/admin-ajax.php', async c => admin_ajax(c, await bootstrap(c.env, c.req.raw)));
 app.all('/wp-admin/post.php', admin(post_php));
+app.get('/wp-admin/post-new.php', admin((_c, wp) => post_new_php(wp)));
 
 app.all('/wp-admin/edit.php', admin((_c, wp) => edit_php(wp)));
 
-app.get('/', c => c.text('WauPress is running. Front end arrives in Feature 5.'));
+// The REST API: /wp-json/<route>, or ?rest_route=<route> on any URL (plain permalinks).
+app.all('/wp-json', async c => serve_request(await bootstrap(c.env, c.req.raw), '/'));
+app.all('/wp-json/*', async c => serve_request(await bootstrap(c.env, c.req.raw), decodeURIComponent(new URL(c.req.url).pathname.slice('/wp-json'.length)) || '/'));
+
+app.get('/', async c => {
+	const rest_route = new URL(c.req.url).searchParams.get('rest_route');
+	if (rest_route !== null) return serve_request(await bootstrap(c.env, c.req.raw), rest_route || '/');
+	return c.text('WauPress is running. Front end arrives in Feature 5.');
+});
 
 app.notFound(c => c.text('Not Found', 404));
 

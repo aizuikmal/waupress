@@ -59,15 +59,24 @@ export function maybe_serialize(v: PhpValue): string {
 }
 
 // PHP's $_POST shape for bracketed names: "data[wp-auth-check]=1&order[normal]=a,b" -> nested objects.
+// A repeated "name[]" collects every value, in order.
 export function parse_request(form: Record<string, string | File | (string | File)[]>): Record<string, PhpValue> {
-	const out: Record<string, PhpValue> = {};
+	const entries: [string, string][] = [];
 	for (const [name, raw] of Object.entries(form)) {
-		const value = typeof raw === 'string' ? raw : Array.isArray(raw) ? String(raw[0]) : '';
+		for (const v of Array.isArray(raw) ? (name.endsWith('[]') ? raw : [raw[0]]) : [raw]) entries.push([name, typeof v === 'string' ? v : '']);
+	}
+	return parse_str(entries);
+}
+
+// @ports PHP parse_str (a query string's name=value pairs, bracketed names nested)
+export function parse_str(entries: Iterable<[string, string]>): Record<string, PhpValue> {
+	const out: Record<string, PhpValue> = {};
+	for (const [name, value] of entries) {
 		const keys = name.replace(/\]/g, '').split('[');
 		let node = out as Record<string, PhpValue>;
 		keys.forEach((k, i) => {
 			if (i === keys.length - 1) node[k === '' ? String(Object.keys(node).length) : k] = value;
-			else node = (node[k] ??= {}) as Record<string, PhpValue>;
+			else node = (node[k] && typeof node[k] === 'object' ? node[k] : (node[k] = {})) as Record<string, PhpValue>;
 		});
 	}
 	return out;

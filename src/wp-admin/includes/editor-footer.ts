@@ -4,7 +4,6 @@ import type { WP } from '../../wp-settings';
 import { wp_create_nonce } from '../../wp-includes/pluggable';
 
 // @ports wp-includes/class-wp-editor.php _WP_Editors::editor_js 7.2 (the dashboard's reply editor: quicktags only)
-// @ports wp-includes/class-wp-editor.php _WP_Editors::wp_link_dialog 7.2
 export const EDITOR_FOOTER = (wp: WP) => `
 		<script>
 		tinyMCEPreInit = {
@@ -75,7 +74,10 @@ export const EDITOR_FOOTER = (wp: WP) => `
 			}
 		}());
 		</script>
-				<div id="wp-link-backdrop" style="display: none"></div>
+${wp_link_dialog(wp)}`;
+
+// @ports wp-includes/class-wp-editor.php _WP_Editors::wp_link_dialog 7.2
+export const wp_link_dialog = (wp: WP) => `				<div id="wp-link-backdrop" style="display: none"></div>
 		<div id="wp-link-wrap" class="wp-core-ui" style="display: none" role="dialog" aria-modal="true" aria-labelledby="link-modal-title">
 		<form id="wp-link" tabindex="-1">
 		<input type="hidden" id="_ajax_linking_nonce" name="_ajax_linking_nonce" value="${wp_create_nonce(wp, 'internal-linking')}" />		<h1 id="link-modal-title">Insert/edit link</h1>
@@ -136,4 +138,20 @@ export const EDITOR_FOOTER = (wp: WP) => `
 		</form>
 		</div>
 		
+`;
+
+// @ports wp-includes/class-wp-editor.php _WP_Editors::print_default_editor_scripts 7.2 (no TinyMCE settings: the block editor's page)
+export const print_default_editor_scripts = () => `		<script>
+		window.wp = window.wp || {};
+		window.wp.editor = window.wp.editor || {};
+		window.wp.editor.getDefaultSettings = function() {
+			return {
+				tinymce: {},
+				quicktags: {
+					buttons: 'strong,em,link,ul,ol,li,code'
+				}
+			};
+		};
+
+				</script>
 `;

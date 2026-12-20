@@ -4,6 +4,7 @@ import type { WP } from '../../wp-settings';
 import { can_post, current_user_can } from '../../wp-includes/capabilities';
 import type { Post } from '../../wp-includes/class-wp-query';
 import { sanitize_title } from '../../wp-includes/formatting';
+import { get_permalink } from '../../wp-includes/link-template';
 import { current_time_mysql } from '../../wp-includes/functions';
 import { get_post, stick_post, unstick_post, update_post_meta, wp_set_post_terms, wp_unique_post_slug, wp_update_post, type PostUpdate } from '../../wp-includes/post';
 
@@ -87,4 +88,16 @@ export async function bulk_edit_posts(wp: WP, d: Fields, ids: number[]): Promise
 		}
 	}
 	return { updated, skipped, locked: 0 };
+}
+
+// @ports wp-admin/includes/post.php get_sample_permalink 7.2
+// [permalink with %postname% left in, the slug it would get]; drafts are treated as published.
+export async function get_sample_permalink(wp: WP, post: Post): Promise<[string, string]> {
+	const sample = { ...post };
+	if (['auto-draft', 'draft', 'pending', 'future'].includes(post.post_status)) {
+		sample.post_status = 'publish';
+		sample.post_name = sanitize_title(post.post_name || post.post_title) || String(post.ID);
+	}
+	sample.post_name = await wp_unique_post_slug(wp, sample.post_name, post.ID, sample.post_status, post.post_type);
+	return [get_permalink(wp, sample, true).replace(`%${post.post_type}%`, '%pagename%'), sample.post_name];
 }

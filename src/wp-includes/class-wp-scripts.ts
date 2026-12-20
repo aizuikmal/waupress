@@ -17,11 +17,23 @@ export type Assets = Record<Kind, { queue: string[]; done: Set<string> }> & {
 	before: Map<string, string[]>;         // handle -> inline code printed before it
 	after: Map<string, string[]>;          // script handle -> inline code printed after it
 	style_after: Map<string, string[]>;    // style handle -> inline CSS printed after it
+	override: Record<Kind, Map<string, Extra>>; // what a page changed in a handle's registered extra (replaces those fields)
+	modules: string[];                     // enqueued script modules
 };
 export const new_assets = (): Assets => ({
 	scripts: { queue: [], done: new Set() }, styles: { queue: [], done: new Set() },
 	data: new Map(), before: new Map(), after: new Map(), style_after: new Map(),
+	override: { scripts: new Map(), styles: new Map() }, modules: [],
 });
+
+// A handle's registered extra with the page's changes (localized data, inline code, group) applied.
+const extra_of = (wp: WP, kind: Kind, h: string): Extra => ({ ...REG[kind][h][4], ...wp.assets.override[kind].get(h) });
+
+// The page's changes to registered handles, as WordPress makes them while it prepares the page
+// (wp_localize_script, wp_add_inline_script/style on registered handles): `fields` replace the registered ones.
+export function wp_override_extra(wp: WP, kind: Kind, handle: string, fields: Extra) {
+	wp.assets.override[kind].set(handle, { ...wp.assets.override[kind].get(handle), ...fields });
+}
 
 // @ports wp-includes/functions.wp-scripts.php wp_enqueue_script 7.2
 export const wp_enqueue_script = (wp: WP, ...handles: string[]) => { wp.assets.scripts.queue.push(...handles); };
@@ -47,12 +59,12 @@ export function wp_add_inline_style(wp: WP, handle: string, css: string) {
 
 // @ports wp-includes/class-wp-dependencies.php WP_Dependencies::all_deps 7.2
 // Queue order with dependencies first. A dependency of a head script moves to the head.
-function all_deps(kind: Kind, queue: string[]): { order: string[]; group: Map<string, number> } {
+function all_deps(wp: WP, kind: Kind, queue: string[]): { order: string[]; group: Map<string, number> } {
 	const order: string[] = [], group = new Map<string, number>(), seen = new Set<string>();
 	const visit = (h: string, parentGroup: number | null) => {
 		const r = REG[kind][h];
 		if (!r) return;
-		const own = kind === 'scripts' && (r[3] === 1 || r[4].group === 1) ? 1 : 0;
+		const own = kind === 'scripts' && (r[3] === 1 || extra_of(wp, kind, h).group === 1) ? 1 : 0;
 		const g = parentGroup === null ? own : Math.min(own, parentGroup);
 		if (seen.has(h)) {
 			if (g < group.get(h)!) { group.set(h, g); for (const d of r[1]) visit(d, g); }
@@ -89,7 +101,8 @@ const block = (id: string, code: string) => `<script id="${id}">\n${code}\n//# s
 
 // @ports wp-includes/class-wp-scripts.php WP_Scripts::do_item 7.2
 function script_tag(wp: WP, h: string): string {
-	const [src, , ver, , extra] = REG.scripts[h];
+	const [src, , ver] = REG.scripts[h];
+	const extra = extra_of(wp, 'scripts', h);
 	const dyn = DYNAMIC[h];
 	const data = wp.assets.data.get(h) ?? (extra.data ? fill(wp, extra.data) : dyn?.data?.(wp) ?? '');
 	const before = [...(extra.before ?? []).filter(Boolean) as string[], ...(wp.assets.before.get(h) ?? [])];
@@ -107,11 +120,12 @@ function script_tag(wp: WP, h: string): string {
 
 // @ports wp-includes/class-wp-styles.php WP_Styles::do_item 7.2
 function style_tag(wp: WP, h: string): string {
-	const [src, , ver, , extra] = REG.styles[h];
+	const [src, , ver] = REG.styles[h];
+	const extra = extra_of(wp, 'styles', h);
 	// 'colors' is the user's admin color scheme (wp_style_loader_src).
 	const href = h === 'colors' ? `/wp-admin/css/colors/${wp.admin_color}/colors.min.css` : src;
 	let out = typeof href === 'string' && href ? `<link rel='stylesheet' id='${h}-css' href='${url(wp, href, ver)}' media='all' />\n` : '';
-	const after = [...(extra.after ?? []).filter(Boolean) as string[], ...(wp.assets.style_after.get(h) ?? [])];
+	const after = [...(extra.after ?? []).filter(Boolean) as string[], ...(wp.assets.style_after.get(h) ?? [])].map(c => fill(wp, c));
 	if (after.length) out += `<style id="${h}-inline-css">\n${after.join('\n')}\n/*# sourceURL=${h}-inline-css */\n</style>\n`;
 	return out;
 }
@@ -120,7 +134,7 @@ function style_tag(wp: WP, h: string): string {
 // @ports wp-includes/class-wp-dependencies.php WP_Dependencies::do_items 7.2
 function do_items(wp: WP, kind: Kind, group: number): string {
 	const { queue, done } = wp.assets[kind];
-	const { order, group: groups } = all_deps(kind, queue);
+	const { order, group: groups } = all_deps(wp, kind, queue);
 	let out = '';
 	for (const h of order) {
 		if (done.has(h) || (kind === 'scripts' && groups.get(h)! > group)) continue;
@@ -149,10 +163,19 @@ export function print_import_map(wp: WP): string {
 		imports[id] = url(wp, m.src, m.version);
 		for (const d of m.dependencies) add(d.id);
 	};
-	for (const h of all_deps('scripts', wp.assets.scripts.queue).order) for (const d of REG.scripts[h][4].module_dependencies ?? []) add(d.id);
+	for (const h of all_deps(wp, 'scripts', wp.assets.scripts.queue).order) for (const d of extra_of(wp, 'scripts', h).module_dependencies ?? []) add(d.id);
+	// Then what the enqueued modules import (they load by their own tag, not through the map).
+	for (const id of wp.assets.modules) for (const d of REG.modules[id]?.dependencies ?? []) add(d.id);
 	if (!Object.keys(imports).length) return '';
 	return `<script id="wp-importmap" type="importmap">\n${JSON.stringify({ imports })}\n</script>\n`;
 }
+
+// @ports wp-includes/script-modules.php wp_enqueue_script_module 7.2
+export const wp_enqueue_script_module = (wp: WP, id: string) => { if (!wp.assets.modules.includes(id)) wp.assets.modules.push(id); };
+
+// @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::print_enqueued_script_modules 7.2
+export const print_enqueued_script_modules = (wp: WP) => wp.assets.modules.filter(id => REG.modules[id])
+	.map(id => `<script id="${id}-js-module" src="${url(wp, REG.modules[id].src, REG.modules[id].version)}" type="module"></script>\n`).join('');
 
 // Whether a handle is registered (for pages that enqueue optional extras).
 export const wp_script_is_registered = (h: string) => h in REG.scripts;

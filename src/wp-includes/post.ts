@@ -131,32 +131,106 @@ export async function wp_unique_post_slug(wp: WP, slug: string, id: number, stat
 	return `${slug.slice(0, 200 - String(n).length - 1)}-${n}`;
 }
 
-export type PostUpdate = Partial<Pick<Post, 'post_title' | 'post_name' | 'post_date' | 'post_date_gmt' | 'post_author' | 'post_password' | 'post_status' | 'comment_status' | 'ping_status' | 'post_parent' | 'menu_order'>> & { page_template?: string };
+export type PostUpdate = Partial<Pick<Post, 'post_title' | 'post_content' | 'post_excerpt' | 'post_name' | 'post_date' | 'post_date_gmt' | 'post_author' | 'post_password' | 'post_status' | 'comment_status' | 'ping_status' | 'post_parent' | 'menu_order'>> & {
+	page_template?: string;
+	edit_date?: boolean;   // the user picked the date (a draft keeps it instead of floating)
+};
+const ZERO_DATE = '0000-00-00 00:00:00';
+const FLOATING = ['draft', 'pending', 'auto-draft'];
 
 // @ports wp-includes/post.php wp_update_post 7.2 (wp_insert_post's rules for an existing post)
-export async function wp_update_post(wp: WP, id: number, data: PostUpdate): Promise<boolean> {
+// doing_autosave: an autosave of the author's own draft updates the post without keeping a revision.
+export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing_autosave = false): Promise<boolean> {
 	const post = await get_post(wp, id);
 	if (!post) return false;
-	const next = { ...post, ...Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)) } as Post;
+	const next = { ...post, ...Object.fromEntries(Object.entries(data).filter(([k, v]) => v !== undefined && k !== 'edit_date' && k !== 'page_template')) } as Post;
 	if (data.post_date && !data.post_date_gmt) next.post_date_gmt = data.post_date; // site time is UTC (gmt_offset 0)
+	// Drafts shouldn't be assigned a date unless explicitly done so by the user.
+	if (FLOATING.includes(next.post_status) && !data.edit_date && post.post_date_gmt === ZERO_DATE) {
+		next.post_date = current_time_mysql();
+		next.post_date_gmt = '';
+	}
+	// @ports wp-includes/post.php wp_insert_post 7.2 (dates: floating for drafts, set when published)
+	if (!next.post_date || next.post_date === ZERO_DATE) next.post_date = next.post_date_gmt && next.post_date_gmt !== ZERO_DATE ? next.post_date_gmt : current_time_mysql();
+	if (!next.post_date_gmt || next.post_date_gmt === ZERO_DATE) next.post_date_gmt = FLOATING.includes(next.post_status) ? ZERO_DATE : next.post_date;
 	// A published date in the future means scheduled, and a past one means published.
 	const now = Date.now(), at = Date.parse(next.post_date_gmt.replace(' ', 'T') + 'Z');
 	if (next.post_status === 'publish' && at - now >= 60_000) next.post_status = 'future';
 	else if (next.post_status === 'future' && at - now < 60_000) next.post_status = 'publish';
 	// Slug: sanitized, generated from the title once public, unique among public posts.
-	next.post_name = next.post_name ? sanitize_title(next.post_name) : (['draft', 'pending', 'auto-draft'].includes(next.post_status) ? '' : sanitize_title(next.post_title));
+	if (next.post_name) next.post_name = sanitize_title(next.post_name) || String(id);
+	else next.post_name = FLOATING.includes(next.post_status) ? '' : sanitize_title(next.post_title) || String(id);
 	if (next.post_status !== 'trash') next.post_name = await wp_unique_post_slug(wp, next.post_name, id, next.post_status, next.post_type);
 	const time = current_time_mysql();
-	await wp.db.prepare(`UPDATE wp_posts SET post_title = ?, post_name = ?, post_date = ?, post_date_gmt = ?, post_author = ?, post_password = ?, post_status = ?,
+	await wp.db.prepare(`UPDATE wp_posts SET post_title = ?, post_content = ?, post_excerpt = ?, post_name = ?, post_date = ?, post_date_gmt = ?, post_author = ?, post_password = ?, post_status = ?,
 		comment_status = ?, ping_status = ?, post_parent = ?, menu_order = ?, post_modified = ?, post_modified_gmt = ? WHERE ID = ?`)
-		.bind(next.post_title, next.post_name, next.post_date, next.post_date_gmt, next.post_author, next.post_password, next.post_status,
+		.bind(next.post_title, next.post_content, next.post_excerpt, next.post_name, next.post_date, next.post_date_gmt, next.post_author, next.post_password, next.post_status,
 			next.comment_status, next.ping_status, next.post_parent, next.menu_order, time, time, id).run();
 	if (data.page_template !== undefined) {
 		if (data.page_template === 'default' || !data.page_template) await delete_post_meta(wp, id, '_wp_page_template');
 		else await update_post_meta(wp, id, '_wp_page_template', data.page_template);
 	}
 	if ((post.post_status === 'publish') !== (next.post_status === 'publish')) await update_post_term_count(wp, await post_tt_ids(wp, id));
+	if (!doing_autosave && (post.post_type === 'post' || post.post_type === 'page')) await wp_save_post_revision(wp, id);
 	return true;
+}
+
+// @ports wp-includes/revision.php wp_save_post_revision 7.2 (on post_updated: a copy when title, content or excerpt changed)
+// @ports wp-includes/revision.php _wp_put_post_revision 7.2
+// An autosave copies the post with the editor's unsaved fields, dated now.
+export async function wp_save_post_revision(wp: WP, id: number, autosave = false, fields: Partial<Post> = {}): Promise<number | null> {
+	const saved = await get_post(wp, id);
+	if (!saved || saved.post_status === 'auto-draft') return null;
+	const post = { ...saved, ...fields };
+	if (autosave) post.post_modified = post.post_modified_gmt = current_time_mysql();
+	if (!autosave) {
+		const latest = await wp.db.prepare("SELECT post_title, post_content, post_excerpt FROM wp_posts WHERE post_parent = ? AND post_type = 'revision' AND post_name LIKE ? ORDER BY post_date DESC, ID DESC LIMIT 1")
+			.bind(id, `${id}-revision%`).first<Pick<Post, 'post_title' | 'post_content' | 'post_excerpt'>>();
+		const ws = (v: string) => v.replace(/\r\n?/g, '\n').replace(/\s+/g, ' ');
+		if (latest && (['post_title', 'post_content', 'post_excerpt'] as const).every(f => ws(latest[f]) === ws(post[f]))) return null;
+	}
+	const res = await wp.db.prepare(`INSERT INTO wp_posts (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status,
+		post_name, post_modified, post_modified_gmt, post_parent, post_type, to_ping, pinged, post_content_filtered, guid)
+		VALUES (?, ?, ?, ?, ?, ?, 'inherit', 'closed', 'closed', ?, ?, ?, ?, 'revision', '', '', '', '')`)
+		.bind(wp.user?.ID ?? post.post_author, post.post_modified, post.post_modified_gmt, post.post_content, post.post_title, post.post_excerpt,
+			`${id}-${autosave ? 'autosave' : 'revision'}-v1`, post.post_modified, post.post_modified_gmt, id).run();
+	const rid = res.meta.last_row_id;
+	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(`${wp.siteurl}/?p=${rid}`, rid).run();
+	return rid;
+}
+
+// @ports wp-includes/revision.php wp_get_latest_revision_id_and_total_count 7.2
+export async function wp_get_latest_revision_id_and_total_count(wp: WP, id: number): Promise<{ latest_id: number; count: number }> {
+	const rows = (await wp.db.prepare("SELECT ID FROM wp_posts WHERE post_parent = ? AND post_type = 'revision' AND post_status = 'inherit' AND post_name NOT LIKE ? ORDER BY post_date DESC, ID DESC")
+		.bind(id, `${id}-autosave%`).all<{ ID: number }>()).results;
+	return { latest_id: rows[0]?.ID ?? 0, count: rows.length };
+}
+
+// @ports wp-includes/post.php is_sticky 7.2
+export const is_sticky = async (wp: WP, id: number) =>
+	Object.values((await get_option(wp, 'sticky_posts', [])) as Record<string, number>).map(Number).includes(id);
+
+// @ports wp-includes/post-template.php get_page_template_slug 7.2
+export async function get_page_template_slug(wp: WP, id: number): Promise<string> {
+	const template = String(await get_post_meta(wp, id, '_wp_page_template') || '');
+	return template === 'default' ? '' : template;
+}
+
+// @ports wp-admin/includes/post.php wp_check_post_lock 7.2 (who else holds the lock, if it is fresh)
+export async function wp_check_post_lock(wp: WP, id: number): Promise<number | false> {
+	const lock = String(await get_post_meta(wp, id, '_edit_lock') || '');
+	if (!lock) return false;
+	const [time, user] = lock.split(':').map(Number);
+	const holder = user || Number(await get_post_meta(wp, id, '_edit_last'));
+	return time && time > Date.now() / 1000 - 150 && holder !== wp.user?.ID ? holder : false;
+}
+
+// @ports wp-admin/includes/post.php wp_set_post_lock 7.2
+export async function wp_set_post_lock(wp: WP, id: number): Promise<[number, number] | false> {
+	if (!wp.user) return false;
+	const lock: [number, number] = [Math.floor(Date.now() / 1000), wp.user.ID];
+	await update_post_meta(wp, id, '_edit_lock', lock.join(':'));
+	return lock;
 }
 
 // @ports wp-includes/taxonomy.php wp_insert_term 7.2 (name -> new term with a unique slug)
@@ -172,10 +246,13 @@ async function term_by_name(wp: WP, name: string, taxonomy: string): Promise<num
 }
 
 // @ports wp-includes/post.php wp_set_post_terms 7.2 (replace a post's terms in one taxonomy)
-// categories: term ids (empty = the default category); tags: names, created when new.
-export async function wp_set_post_terms(wp: WP, id: number, taxonomy: 'category' | 'post_tag', terms: (number | string)[]) {
+// categories: term ids (empty = the default category); tags: names, created when new, or ids (by_id).
+export async function wp_set_post_terms(wp: WP, id: number, taxonomy: 'category' | 'post_tag', terms: (number | string)[], by_id = false) {
 	let tts: number[];
-	if (taxonomy === 'category') {
+	if (taxonomy === 'post_tag' && by_id) {
+		const ids = terms.map(Number).filter(Boolean);
+		tts = ids.length ? (await wp.db.prepare(`SELECT term_taxonomy_id tt FROM wp_term_taxonomy WHERE taxonomy = 'post_tag' AND term_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ tt: number }>()).results.map(r => r.tt) : [];
+	} else if (taxonomy === 'category') {
 		const ids = terms.map(Number).filter(Boolean);
 		if (!ids.length) ids.push(Number(wp.options.get('default_category') ?? 1));
 		tts = (await wp.db.prepare(`SELECT term_taxonomy_id tt FROM wp_term_taxonomy WHERE taxonomy = 'category' AND term_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ tt: number }>()).results.map(r => r.tt);

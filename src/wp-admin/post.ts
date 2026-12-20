@@ -8,6 +8,18 @@ import { get_post, wp_delete_post, wp_trash_post, wp_untrash_post } from '../wp-
 import { admin_url, nocache_headers, type WP } from '../wp-settings';
 import { add_query_arg, remove_query_arg } from '../wp-includes/functions';
 import { wp_dashboard_quick_press } from './includes/dashboard';
+import { get_default_post_to_edit } from './includes/post';
+import { edit_form_blocks } from './edit-form-blocks';
+
+// @ports wp-admin/post-new.php 7.2 (posts and pages)
+export async function post_new_php(wp: WP): Promise<Response> {
+	const type = wp.url.searchParams.get('post_type') ?? 'post';
+	if (!['post', 'page'].includes(type)) return wp_die(h`Invalid post type.`);
+	if (!(await current_user_can(wp, type === 'page' ? 'edit_pages' : 'edit_posts')))
+		return wp_die(h`<h1>You need a higher level of permission.</h1><p>Sorry, you are not allowed to create posts as this user.</p>`, '', 403);
+	const post = (await get_post(wp, await get_default_post_to_edit(wp, type)))!;
+	return edit_form_blocks(wp, { ...post, post_title: '' }, { title: type === 'page' ? 'Add Page' : 'Add Post', hook_suffix: 'post-new.php', submenu_file: type === 'page' ? 'post-new.php?post_type=page' : 'post-new.php' });
+}
 
 // @ports wp-includes/pluggable.php wp_redirect 7.2
 export const wp_redirect = (wp: WP, location: string) => {
@@ -32,6 +44,16 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 		sendback = remove_query_arg(['trashed', 'untrashed', 'deleted', 'ids'], sendback);
 	}
 	switch (req('action')) {
+		// @ports wp-admin/post.php edit 7.2
+		case 'edit': {
+			if (!post_id) return wp_redirect(wp, admin_url(wp, 'post.php'));
+			if (!post) return wp_die(h`You attempted to edit an item that does not exist. Perhaps it was deleted?`, '', 404);
+			if (!['post', 'page'].includes(post.post_type)) return wp_die(h`Sorry, you are not allowed to edit posts in this post type.`, '', 403);
+			if (!(await can_post(wp, post, 'edit'))) return wp_die(h`Sorry, you are not allowed to edit this item.`, '', 403);
+			if (post.post_status === 'trash') return wp_die(h`You cannot edit this item because it is in the Trash. Please restore it and try again.`, '', 409);
+			const page = post.post_type === 'page';
+			return edit_form_blocks(wp, post, { title: page ? 'Edit Page' : 'Edit Post', hook_suffix: 'post.php', submenu_file: page ? 'edit.php?post_type=page' : 'edit.php' });
+		}
 		// @ports wp-admin/post.php trash 7.2
 		case 'trash': {
 			if (!wp_verify_nonce(wp, req('_wpnonce'), `trash-post_${post_id}`)) return wp_nonce_ays(wp, '');

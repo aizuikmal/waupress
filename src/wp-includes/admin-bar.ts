@@ -7,6 +7,7 @@ import type { WP } from '../wp-settings';
 import { admin_url, home_url } from '../wp-settings';
 import { current_user_can } from './capabilities';
 import { wp_get_icon, wp_is_valid_icon_name } from './icons';
+import { get_permalink, get_preview_post_link, type PostRow } from './link-template';
 import { get_option } from './option';
 import { wp_create_nonce } from './pluggable';
 
@@ -113,7 +114,8 @@ export async function get_avatar(wp: WP, email: string, size: number, extra_clas
 
 // The menus WordPress adds to the toolbar in wp-admin (WP_Admin_Bar::add_menus), in hook order.
 // `pending` = comments awaiting moderation.
-export async function wp_admin_bar_render(wp: WP, pending: number): Promise<string> {
+// `editing` = the post an editor screen shows (not a new one): the toolbar links to it.
+export async function wp_admin_bar_render(wp: WP, pending: number, editing?: PostRow): Promise<string> {
 	const bar = new WP_Admin_Bar();
 	const user = wp.user!;
 	const blogname = wp.options.get('blogname') ?? '';
@@ -164,6 +166,13 @@ export async function wp_admin_bar_render(wp: WP, pending: number): Promise<stri
 	if (actions.length) {
 		bar.add_node({ id: 'new-content', title: '<span class="ab-label">New</span>', href: admin_url(wp, actions[0][0]), icon: 'core-admin/plus', meta: { menu_title: 'New' } });
 		for (const [link, title, id] of actions) bar.add_node({ parent: 'new-content', id, title, href: admin_url(wp, link) });
+	}
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_edit_menu 7.2 (the post screen: View or Preview)
+	if (editing) {
+		const title = editing.post_type === 'page' ? 'View Page' : 'View Post';
+		if (editing.post_status === 'draft') bar.add_node({ id: 'preview', title, href: get_preview_post_link(wp, editing).replaceAll('&', '&#038;'), meta: { target: `wp-preview-${editing.ID}` } });
+		else bar.add_node({ id: 'view', title, href: get_permalink(wp, editing) });
 	}
 
 	// @ports wp-includes/admin-bar.php wp_admin_bar_add_secondary_groups 7.2

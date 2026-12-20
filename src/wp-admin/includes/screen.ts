@@ -23,7 +23,7 @@ ${options}<input type="hidden" id="screenoptionnonce" name="screenoptionnonce" v
 </div>`;
 	return `		<div id="screen-meta" class="metabox-prefs">
 
-			<div id="contextual-help-wrap" class="hidden" tabindex="-1" aria-label="Contextual Help Tab">
+			<div id="contextual-help-wrap" class="hidden${help_sidebar ? '' : ' no-sidebar'}" tabindex="-1" aria-label="Contextual Help Tab">
 				<div id="contextual-help-back"></div>
 				<div id="contextual-help-columns">
 					<div class="contextual-help-tabs">
@@ -31,15 +31,15 @@ ${options}<input type="hidden" id="screenoptionnonce" name="screenoptionnonce" v
 						${tabs}							</ul>
 					</div>
 
-										<div class="contextual-help-sidebar">
+					${help_sidebar ? `					<div class="contextual-help-sidebar">
 						${help_sidebar}					</div>
-
+` : ''}
 					<div class="contextual-help-tabs-wrap">
 						${panels}							</div>
 				</div>
 			</div>
 ${optionsWrap}		</div>
-				<div id="screen-meta-links">
+${!help_tabs.length && options === undefined ? '' : `				<div id="screen-meta-links">
 ${options === undefined ? '' : `					<div id="screen-options-link-wrap" class="hide-if-no-js screen-meta-toggle">
 			<button type="button" id="show-settings-link" class="button button-compact show-settings" aria-controls="screen-options-wrap" aria-expanded="false">Screen Options</button>
 			</div>
@@ -47,5 +47,5 @@ ${options === undefined ? '' : `					<div id="screen-options-link-wrap" class="h
 			<button type="button" id="contextual-help-link" class="button button-compact show-settings" aria-controls="contextual-help-wrap" aria-expanded="false">Help</button>
 			</div>
 				</div>
-		`;
+		`}`;
 }

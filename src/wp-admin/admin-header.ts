@@ -4,14 +4,22 @@ import { brand } from '../brand';
 import { esc_attr } from '../html';
 import { wp_admin_bar_render } from '../wp-includes/admin-bar';
 import { current_user_can } from '../wp-includes/capabilities';
-import { print_admin_styles, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
+import { print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
 import { get_option, get_user_setting } from '../wp-includes/option';
 import { remove_query_arg, wp_removable_query_args } from '../wp-includes/functions';
 import { admin_url, nocache_headers, site_url, type WP } from '../wp-settings';
 import { render_screen_meta, type ScreenMeta } from './includes/screen';
 import { adminmenu } from './menu';
+import type { PostRow } from '../wp-includes/link-template';
+import { get_user_meta } from '../wp-includes/user';
+import { PREFERENCES_KEY } from '../wp-includes/rest-api/endpoints/class-wp-rest-users-controller';
+import editor_data from '../wp-includes/block-editor.json';
 
 export const WP_VERSION = '7.2'; // the WordPress version we match (upstream.lock)
+
+// @ports wp-includes/fonts.php wp_print_font_faces 7.2 (the theme's fonts, as resolved by WordPress: block-editor.json)
+// @ports wp-includes/fonts.php wp_print_font_faces_from_style_variations 7.2
+const wp_print_font_faces = (wp: WP) => editor_data.fonts.replaceAll('{{siteurl}}', wp.siteurl);
 
 export type AdminPage = {
 	title: string;            // "Dashboard"
@@ -27,6 +35,9 @@ export type AdminPage = {
 	body: string;             // what the page prints inside #wpbody-content
 	admin_footer?: string;    // printed by the page's admin_footer hooks
 	after_scripts?: string;   // printed after the footer scripts (editor init, dialogs)
+	body_class?: string;      // the admin_body_class filter (printed first)
+	is_block_editor?: boolean; // the block editor: its body classes, and no emoji loader (it does not suit React)
+	editing?: PostRow;        // the post an editor screen edits (the toolbar's View link)
 };
 
 // @ports wp-includes/script-loader.php wp_enqueue_emoji_styles 7.2 (admin)
@@ -69,6 +80,8 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	const user = wp.user!;
 	wp.admin_color = String((await wp.db.prepare("SELECT meta_value FROM wp_usermeta WHERE user_id = ? AND meta_key = 'admin_color'").bind(user.ID).first<{ meta_value: string }>())?.meta_value || 'modern');
 	const c = await counts(wp);
+	// @ports wp-includes/script-loader.php wp_default_packages_inline_scripts 7.2 (wp-preferences' server data)
+	wp.persisted_preferences = await get_user_meta(wp.db, user.ID, PREFERENCES_KEY);
 	const blogname = wp.options.get('blogname') ?? '';
 	const adminpage = page.hook_suffix.replace(/[^a-z0-9_-]+/gi, '-');
 
@@ -80,15 +93,17 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	wp_add_inline_script(wp, 'wp-block-editor', 'window.__clientSideMediaProcessing = true;', 'before');
 	wp_add_inline_script(wp, 'wp-core-commands', `wp.coreCommands.initializeCommandPalette( ${JSON.stringify(await menu_commands(wp))} );`);
 
-	let body_class = adminpage;
+	let body_class = page.body_class ? `${page.body_class} ${adminpage}` : adminpage;
 	if ((await get_user_setting(wp, 'mfold')) === 'f') body_class += ' folded';
 	if (!(await get_user_setting(wp, 'unfold'))) body_class += ' auto-fold';
 	body_class += ' admin-bar';
 	if (page.typenow) body_class += ` post-type-${page.typenow}`;
-	body_class += ` branch-${WP_VERSION.split('.').slice(0, 2).join('-')} version-${WP_VERSION.replaceAll('.', '-')} admin-color-${wp.admin_color} locale-en-us no-customize-support svg wp-theme-${wp.options.get('template') ?? ''}`;
+	body_class += ` branch-${WP_VERSION.split('.').slice(0, 2).join('-')} version-${WP_VERSION.replaceAll('.', '-')} admin-color-${wp.admin_color} locale-en-us no-customize-support svg`;
+	if (page.is_block_editor) body_class += ' block-editor-page wp-embed-responsive';
+	body_class += ` wp-theme-${wp.options.get('template') ?? ''}`;
 
 	const menu = await adminmenu(wp, c, page.parent_file, page.hook_suffix, page.submenu_file);
-	const bar = await wp_admin_bar_render(wp, c.pending);
+	const bar = await wp_admin_bar_render(wp, c.pending, page.editing);
 	// @ports wp-admin/includes/misc.php wp_admin_canonical_url 7.2
 	const canonical = remove_query_arg(wp_removable_query_args(), wp.url.href);
 	const head = `<!DOCTYPE html>
@@ -117,7 +132,7 @@ function addLoadEvent( func ) {
 <script>
 Object.assign( window, ${JSON.stringify({ ajaxurl: '/wp-admin/admin-ajax.php', pagenow: page.screen_id, typenow: page.typenow ?? '', adminpage, thousandsSeparator: ',', decimalPoint: '.', isRtl: 0 })} );
 </script>
-${print_admin_styles(wp)}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
+${print_admin_styles(wp)}${wp_print_font_faces(wp)}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
 <script>var _wpColorScheme = ${JSON.stringify({ icons: SCHEME_ICONS[wp.admin_color] ?? SCHEME_ICONS.modern })};</script>
 	<link id="wp-admin-canonical" rel="canonical" href="${canonical}" />
 	<script>
@@ -156,13 +171,14 @@ ${page.admin_footer ?? ''}${wp_auth_check_html(wp)}	`;
 	// Footer scripts last, so everything the page enqueued above is in.
 	wp_enqueue_script(wp, ...(page.late_scripts ?? []));
 	emojiLoader ||= await (await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-includes/js/wp-emoji-loader.min.js`))).text();
-	const foot = `${print_import_map(wp)}${print_late_styles(wp)}${print_footer_scripts(wp)}<script id="wp-emoji-settings" type="application/json">
+	const emoji = page.is_block_editor ? '' : `<script id="wp-emoji-settings" type="application/json">
 ${JSON.stringify({ baseUrl: 'https://s.w.org/images/core/emoji/17.0.2/72x72/', ext: '.png', svgUrl: 'https://s.w.org/images/core/emoji/17.0.2/svg/', svgExt: '.svg', source: { concatemoji: site_url(wp, 'wp-includes/js/wp-emoji-release.min.js?ver=7.2') } })}
 </script>
 <script type="module">
 ${emojiLoader.trim()}
 </script>
-${page.after_scripts ?? ''}
+`;
+	const foot = `${print_import_map(wp)}${print_enqueued_script_modules(wp)}${print_late_styles(wp)}${print_footer_scripts(wp)}${emoji}${page.after_scripts ?? ''}
 <div class="clear"></div></div><!-- wpwrap -->
 <script>
 if ( typeof wpOnload === 'function' ) {
