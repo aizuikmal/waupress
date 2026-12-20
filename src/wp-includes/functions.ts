@@ -150,3 +150,32 @@ export async function wp_verify_fast_hash(message: string, hash: string): Promis
 	const mine = wp_fast_hash(message);
 	return mine.length === hash.length && Buffer.from(mine).equals(Buffer.from(hash));
 }
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const pad = (n: number) => String(n).padStart(2, '0');
+
+// @ports wp-includes/functions.php date_i18n 7.2 (English; the date is already in site time)
+// PHP date() format letters, for a "Y-m-d H:i:s" value from the database.
+export function mysql2date(format: string, mysql: string): string {
+	const [y, mo, d, h, mi, s] = mysql.split(/[- :]/).map(Number);
+	const date = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+	const day = date.getUTCDay(), g = h % 12 || 12;
+	const suffix = d % 10 === 1 && d !== 11 ? 'st' : d % 10 === 2 && d !== 12 ? 'nd' : d % 10 === 3 && d !== 13 ? 'rd' : 'th';
+	const map: Record<string, string> = {
+		d: pad(d), D: DAYS[day].slice(0, 3), j: String(d), l: DAYS[day], N: String(day || 7), S: suffix, w: String(day),
+		F: MONTHS[mo - 1], m: pad(mo), M: MONTHS[mo - 1].slice(0, 3), n: String(mo), Y: String(y), y: String(y).slice(2),
+		a: h < 12 ? 'am' : 'pm', A: h < 12 ? 'AM' : 'PM', g: String(g), G: String(h), h: pad(g), H: pad(h), i: pad(mi), s: pad(s),
+		U: String(date.getTime() / 1000), c: `${y}-${pad(mo)}-${pad(d)}T${pad(h)}:${pad(mi)}:${pad(s)}+00:00`,
+	};
+	let out = '';
+	for (let i = 0; i < format.length; i++) {
+		const ch = format[i];
+		if (ch === '\\') { out += format[++i] ?? ''; continue; }
+		out += map[ch] ?? ch;
+	}
+	return out;
+}
+
+// @ports wp-includes/functions.php current_time 7.2 (mysql format, site time = UTC + gmt_offset)
+export const current_time_mysql = (gmt_offset = 0) => new Date(Date.now() + gmt_offset * 3600_000).toISOString().slice(0, 19).replace('T', ' ');

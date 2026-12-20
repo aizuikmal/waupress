@@ -1,0 +1,191 @@
+// ← wp-includes/admin-bar.php and class-wp-admin-bar.php: the toolbar at the top of every admin page.
+// Nodes are added like WordPress does (add_node with parent / group), then bound into groups and rendered.
+import { createHash } from 'node:crypto';
+import { brand } from '../brand';
+import { esc_attr, esc_html } from '../html';
+import type { WP } from '../wp-settings';
+import { admin_url, home_url } from '../wp-settings';
+import { current_user_can } from './capabilities';
+import { wp_get_icon, wp_is_valid_icon_name } from './icons';
+import { get_option } from './option';
+import { wp_create_nonce } from './pluggable';
+
+type Meta = { class?: string; menu_title?: string; html?: string; onclick?: string; target?: string; title?: string; tabindex?: number };
+type NodeArgs = { id: string; title?: string | false; parent?: string | false; href?: string | false; group?: boolean; icon?: string | false; meta?: Meta };
+type Node = Required<Omit<NodeArgs, 'group'>> & { type: 'item' | 'group' | 'container'; children: Node[]; meta: Meta };
+
+// @ports wp-includes/class-wp-admin-bar.php WP_Admin_Bar 7.2
+export class WP_Admin_Bar {
+	private nodes = new Map<string, NodeArgs>();
+
+	add_node(args: NodeArgs) {
+		const prev = this.nodes.get(args.id);
+		this.nodes.set(args.id, { ...prev, ...args, meta: { ...prev?.meta, ...args.meta } });
+	}
+	add_menu(args: NodeArgs) { this.add_node(args); }
+	add_group(args: NodeArgs) { this.add_node({ ...args, group: true }); }
+
+	// @ports wp-includes/class-wp-admin-bar.php WP_Admin_Bar::_bind 7.2
+	private bind(): Node {
+		const all = new Map<string, Node>();
+		const make = (a: NodeArgs): Node => ({
+			id: a.id, title: a.title ?? false, parent: a.parent || 'root', href: a.href ?? false, icon: a.icon ?? false,
+			meta: { ...a.meta }, type: a.group ? 'group' : 'item', children: [],
+		});
+		all.set('root', { ...make({ id: 'root', group: false }), parent: false });
+		for (const a of this.nodes.values()) all.set(a.id, make(a));
+		for (const node of [...all.values()]) { // groups created below are not visited again
+			if (node.id === 'root') continue;
+			let parent = all.get(node.parent as string);
+			if (!parent) continue;
+			const group_class = node.parent === 'root' ? 'ab-top-menu' : 'ab-submenu';
+			if (node.type === 'group') node.meta.class = node.meta.class ? `${node.meta.class} ${group_class}` : group_class;
+			if (parent.type === 'item' && node.type === 'item') {
+				const default_id = `${parent.id}-default`;
+				let def = all.get(default_id);
+				if (!def) {
+					def = { ...make({ id: default_id, parent: parent.id, group: true, meta: { class: group_class } }), title: false, href: false };
+					all.set(default_id, def);
+					parent.children.push(def);
+				}
+				parent = def;
+			}
+			node.parent = parent.id;
+			parent.children.push(node);
+		}
+		return all.get('root')!;
+	}
+
+	// @ports wp-includes/class-wp-admin-bar.php WP_Admin_Bar::_render 7.2
+	render(): string {
+		const root = this.bind();
+		return `<div id="wpadminbar" class="nojq nojs">
+						<div class="quicklinks" id="wp-toolbar" role="navigation" aria-label="Toolbar">
+				${root.children.map(g => this.render_group(g)).join('')}			</div>
+					</div>
+`;
+	}
+
+	// @ports wp-includes/class-wp-admin-bar.php WP_Admin_Bar::_render_group 7.2
+	private render_group(node: Node, menu_title: string | false = false): string {
+		if (node.type !== 'group' || !node.children.length) return '';
+		const cls = node.meta.class ? ` class="${esc_attr(node.meta.class.trim())}"` : '';
+		const label = menu_title ? ` aria-label='${esc_attr(menu_title)}'` : '';
+		return `<ul role='menu'${label} id='${esc_attr(`wp-admin-bar-${node.id}`)}'${cls}>${node.children.map(i => this.render_item(i)).join('')}</ul>`;
+	}
+
+	// @ports wp-includes/class-wp-admin-bar.php WP_Admin_Bar::_render_item 7.2
+	private render_item(node: Node): string {
+		if (node.type !== 'item') return '';
+		const is_parent = node.children.length > 0;
+		const top = node.parent === 'root-default' || node.parent === 'top-secondary';
+		let aria = node.meta.tabindex !== undefined ? ` tabindex="${node.meta.tabindex}"` : '';
+		aria += ' role="menuitem"';
+		let menuclass = '';
+		if (is_parent) { menuclass = 'menupop '; aria += ' aria-expanded="false"'; }
+		if (node.meta.class) menuclass += node.meta.class;
+		const arrow = !top && is_parent ? '<span class="wp-admin-bar-arrow" aria-hidden="true"></span>' : '';
+		const cls = menuclass ? ` class="${esc_attr(menuclass.trim())}"` : '';
+		const icon = node.icon && wp_is_valid_icon_name(node.icon) ? _wp_admin_bar_icon(node.icon) : '';
+		const attrs = (['onclick', 'target', 'title'] as const).filter(k => node.meta[k]).map(k => ` ${k}='${esc_attr(String(node.meta[k]))}'`).join('');
+		let out = `<li role='group' id='${esc_attr(`wp-admin-bar-${node.id}`)}'${cls}>`;
+		out += node.href ? `<a class='ab-item'${aria} href='${esc_attr(node.href)}'${attrs}>` : `<div class="ab-item ab-empty-item"${aria}${attrs}>`;
+		out += `${arrow}${icon}${node.title || ''}${node.href ? '</a>' : '</div>'}`;
+		if (is_parent) out += `<div class="ab-sub-wrapper">${node.children.map(g => this.render_group(g, node.meta.menu_title ?? false)).join('')}</div>`;
+		return out + (node.meta.html ?? '') + '</li>';
+	}
+}
+
+// @ports wp-includes/admin-bar.php _wp_admin_bar_icon 7.2
+const _wp_admin_bar_icon = (name: string) => {
+	const icon = wp_get_icon(name);
+	return icon ? `<span class="ab-icon svg-icon" aria-hidden="true">${icon}</span>` : '';
+};
+
+// @ports wp-includes/pluggable.php get_avatar 7.2 (Gravatar, as WordPress builds it)
+export async function get_avatar(wp: WP, email: string, size: number, extra_class = ''): Promise<string> {
+	const hash = createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+	const d = { mystery: 'mm', mm: 'mm' }[String(await get_option(wp, 'avatar_default', 'mystery'))] ?? String(await get_option(wp, 'avatar_default', 'mm'));
+	const r = String(await get_option(wp, 'avatar_rating', 'G')).toLowerCase();
+	const url = (s: number) => `https://secure.gravatar.com/avatar/${hash}?s=${s}&#038;d=${d}&#038;r=${r}`;
+	return `<img alt='' src='${url(size)}' srcset='${url(size * 2)} 2x' class='avatar avatar-${size} photo${extra_class ? ' ' + extra_class : ''}' height='${size}' width='${size}' loading='lazy' decoding='async'/>`;
+}
+
+// The menus WordPress adds to the toolbar in wp-admin (WP_Admin_Bar::add_menus), in hook order.
+// `pending` = comments awaiting moderation.
+export async function wp_admin_bar_render(wp: WP, pending: number): Promise<string> {
+	const bar = new WP_Admin_Bar();
+	const user = wp.user!;
+	const blogname = wp.options.get('blogname') ?? '';
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_my_account_menu 7.2
+	bar.add_group({ parent: 'my-account', id: 'user-actions' });
+	bar.add_node({ parent: 'user-actions', id: 'user-info', href: admin_url(wp, 'profile.php'),
+		title: `${await get_avatar(wp, user.user_email, 64)}<span class='display-name howdy'>Howdy, <span class='user-display-name'>${esc_html(user.display_name)}</span></span><span class='username' hidden>${esc_html(user.user_login)}</span><span class='display-name edit-profile'>Edit Profile</span>` });
+	bar.add_node({ parent: 'user-actions', id: 'logout', title: 'Log Out', href: `${wp.siteurl}/wp-login.php?action=logout&#038;_wpnonce=${wp_create_nonce(wp, 'log-out')}` });
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_sidebar_toggle 7.2
+	bar.add_node({ id: 'menu-toggle', title: '<span class="screen-reader-text">Menu</span>', href: '#', icon: 'core-admin/menu' });
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_wp_menu 7.2 (the logo menu, with our brand)
+	bar.add_node({ id: 'wp-logo', title: `<span class="screen-reader-text">About ${brand.name}</span>`, href: admin_url(wp, 'about.php'), icon: 'core-admin/wordpress', meta: { menu_title: `About ${brand.name}` } });
+	bar.add_node({ parent: 'wp-logo', id: 'about', title: `About ${brand.name}`, href: admin_url(wp, 'about.php') });
+	bar.add_node({ parent: 'wp-logo', id: 'contribute', title: 'Get Involved', href: admin_url(wp, 'contribute.php') });
+	bar.add_group({ parent: 'wp-logo', id: 'wp-logo-external', meta: { class: 'ab-sub-secondary' } });
+	bar.add_node({ parent: 'wp-logo-external', id: 'wporg', title: 'WordPress.org', href: 'https://wordpress.org/' });
+	bar.add_node({ parent: 'wp-logo-external', id: 'documentation', title: 'Documentation', href: 'https://wordpress.org/documentation/' });
+	bar.add_node({ parent: 'wp-logo-external', id: 'learn', title: 'Learn WordPress', href: 'https://learn.wordpress.org/' });
+	bar.add_node({ parent: 'wp-logo-external', id: 'support-forums', title: 'Support', href: 'https://wordpress.org/support/forums/' });
+	bar.add_node({ parent: 'wp-logo-external', id: 'feedback', title: 'Feedback', href: 'https://wordpress.org/support/forum/requests-and-feedback' });
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_site_menu 7.2 (in wp-admin: links to the site)
+	bar.add_node({ id: 'site-name', title: esc_html(blogname), href: home_url(wp), icon: 'core-admin/home', meta: { menu_title: blogname } });
+	bar.add_node({ parent: 'site-name', id: 'view-site', title: 'Visit Site', href: home_url(wp) });
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_command_palette_menu 7.2
+	bar.add_node({ id: 'command-palette', href: '#', icon: 'core-admin/search',
+		title: '<span class="ab-label"><kbd>Ctrl+K</kbd><span class="screen-reader-text"> Open command palette</span></span>',
+		meta: { class: 'hide-if-no-js', onclick: 'wp.data.dispatch( "core/commands" ).open(); return false;', html: COMMAND_PALETTE_SCRIPT } });
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_comments_menu 7.2
+	if (await current_user_can(wp, 'edit_posts')) {
+		const text = `${pending} Comment${pending === 1 ? '' : 's'} in moderation`;
+		bar.add_node({ id: 'comments', href: admin_url(wp, 'edit-comments.php'), icon: 'core-admin/comment',
+			title: `<span class="ab-label awaiting-mod pending-count count-${pending}" aria-hidden="true">${pending}</span><span class="screen-reader-text comments-in-moderation-text">${text}</span>` });
+	}
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_new_content_menu 7.2
+	const actions: [string, string, string][] = [];
+	if (await current_user_can(wp, 'edit_posts')) actions.push(['post-new.php', 'Post', 'new-post']);
+	if (await current_user_can(wp, 'upload_files')) actions.push(['media-new.php', 'Media', 'new-media']);
+	if (await current_user_can(wp, 'edit_pages')) actions.push(['post-new.php?post_type=page', 'Page', 'new-page']);
+	if (await current_user_can(wp, 'create_users')) actions.push(['user-new.php', 'User', 'new-user']);
+	if (actions.length) {
+		bar.add_node({ id: 'new-content', title: '<span class="ab-label">New</span>', href: admin_url(wp, actions[0][0]), icon: 'core-admin/plus', meta: { menu_title: 'New' } });
+		for (const [link, title, id] of actions) bar.add_node({ parent: 'new-content', id, title, href: admin_url(wp, link) });
+	}
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_add_secondary_groups 7.2
+	bar.add_group({ id: 'top-secondary', meta: { class: 'ab-top-secondary' } });
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_my_account_item 7.2
+	bar.add_node({ id: 'my-account', parent: 'top-secondary', href: admin_url(wp, 'profile.php'),
+		title: `<span class="display-name user-display-name">${esc_html(user.display_name)}</span>${await get_avatar(wp, user.user_email, 28)}`,
+		meta: { class: 'with-avatar', menu_title: user.display_name } });
+
+	return bar.render();
+}
+
+const COMMAND_PALETTE_SCRIPT = `<script>
+( 	( applePattern, appleOSLabel ) => {
+		if ( ! ( new RegExp( applePattern, 'i' ) ).test( navigator.userAgent ) ) {
+			return;
+		}
+		const kbd = document.querySelector( '#wp-admin-bar-command-palette .ab-label kbd' );
+		if ( kbd ) {
+			kbd.textContent = appleOSLabel;
+		}
+	} )( "Macintosh|Mac OS X|Mac_PowerPC", "\\u2318K" );
+//# sourceURL=wp_admin_bar_command_palette_menu
+</script>
+`;

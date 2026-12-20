@@ -6,6 +6,8 @@
 //   npm run upstream lock 7.2.1         make 7.2.1 the version we follow (upstream.lock)
 //   npm run upstream registry           dump WordPress's registered scripts/styles from the reference
 //                                       site into src/wp-includes/script-loader.json (needs ref:up)
+//   npm run upstream defaults           dump what a fresh install contains (options, Hello world, …)
+//                                       into schema/defaults.json, for tools/install.ts (needs ref:up)
 //
 // Our code marks what it ports with:  // @ports wp-includes/user.php wp_authenticate 7.2
 import { execFileSync } from 'node:child_process';
@@ -145,13 +147,15 @@ const refPhp = (user: string, php: string) => execFileSync('docker',
 // Inline code that still differs between two users (user id, time) is dropped and marked dynamic:
 // the page code supplies it (see DYNAMIC in src/wp-includes/class-wp-scripts.ts).
 type Extra = Record<string, unknown>;
-type Reg = { default_version: string; nonces: Record<string, string> } & Record<'scripts' | 'styles', Record<string, [unknown, string[], unknown, unknown, Extra]>>;
+type Reg = { default_version: string; nonces: Record<string, string>; modules: Record<string, unknown> } & Record<'scripts' | 'styles', Record<string, [unknown, string[], unknown, unknown, Extra]>>;
 const NONCE_ACTIONS = ['wp_rest', 'heartbeat-nonce', 'updates'];
 function registry() {
 	const php = `$o = ['default_version' => wp_scripts()->default_version, 'nonces' => (object) []];
 		foreach (${JSON.stringify(NONCE_ACTIONS).replace(/"/g, "'")} as $a) $o['nonces']->$a = wp_create_nonce($a);
 		foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d)
 			foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, (object) $r->extra];
+		$p = new ReflectionProperty(wp_script_modules(), 'registered'); $p->setAccessible(true);
+		$o['modules'] = $p->getValue(wp_script_modules());
 		echo json_encode($o);`;
 	const site = 'http://localhost:8081';
 	const [a, b] = ['admin', 'resetme'].map(u => {
@@ -171,9 +175,44 @@ function registry() {
 			}
 		}
 	}
-	const json = JSON.stringify({ version: readLock().wordpress, default_version: a.default_version, scripts: a.scripts, styles: a.styles });
+	const json = JSON.stringify({ version: readLock().wordpress, default_version: a.default_version, scripts: a.scripts, styles: a.styles, modules: a.modules });
 	writeFileSync(join(ROOT, 'src/wp-includes/script-loader.json'), json + '\n');
+	// Admin icons (7.2): every core-admin icon as wp_get_icon() prints it, and which dashicon it replaces.
+	const icons = refPhp('admin', `$r = WP_Icons_Registry::get_instance(); $out = ['names' => (object) [], 'dashicons' => (object) []];
+		foreach (include ABSPATH . WPINC . '/assets/icon-library-manifest.php' as $name => $d) {
+			if (!in_array('core-admin', $d['collections'] ?? [], true)) continue;
+			$out['names']->{'core-admin/' . $name} = wp_get_icon('core-admin/' . $name);
+			foreach ($d['dashicons'] ?? [] as $dash) if ($n = $r->get_admin_icon_name_for_dashicon($dash)) $out['dashicons']->$dash = $n;
+		}
+		echo json_encode($out);`);
+	writeFileSync(join(ROOT, 'src/wp-includes/admin-icons.json'), icons.trim() + '\n');
 	console.log(`script-loader.json: ${Object.keys(a.scripts).length} scripts, ${Object.keys(a.styles).length} styles; per-request: ${dynamic.join(', ')}`);
+}
+
+// A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
+// Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
+// random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
+const SKIP_OPTIONS = /^(_site_transient_|_transient_)|^(siteurl|home|blogname|admin_email|admin_email_lifespan|cron|rewrite_rules|user_count|wp_random_base|recently_edited)$/;
+const RESET_OPTIONS: Record<string, string> = { users_can_register: '0' }; // the tests switch these
+function defaults() {
+	const out = JSON.parse(refPhp('admin', `global $wpdb; $q = fn($s) => $wpdb->get_results($s, ARRAY_A);
+		echo json_encode([
+			'options' => $q("SELECT option_name, option_value, autoload FROM wp_options ORDER BY option_id"),
+			'posts' => $q("SELECT * FROM wp_posts WHERE ID <= 3 ORDER BY ID"),
+			'postmeta' => $q("SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id <= 3 ORDER BY meta_id"),
+			'comments' => $q("SELECT * FROM wp_comments WHERE comment_ID = 1"),
+			'terms' => $q("SELECT * FROM wp_terms WHERE term_id = 1"),
+			'term_taxonomy' => $q("SELECT * FROM wp_term_taxonomy WHERE term_taxonomy_id = 1"),
+			'term_relationships' => $q("SELECT * FROM wp_term_relationships WHERE term_taxonomy_id = 1 AND object_id <= 3"),
+		]);`)) as Record<string, Record<string, string>[]>;
+	out.options = out.options.filter(o => !SKIP_OPTIONS.test(o.option_name))
+		.map(o => ({ ...o, option_value: RESET_OPTIONS[o.option_name] ?? o.option_value }));
+	const dated = (row: Record<string, string>) => Object.fromEntries(Object.entries(row).map(([k, v]) =>
+		[k, /_date_gmt$|_modified_gmt$/.test(k) ? '{{now_gmt}}' : /_date$|_modified$/.test(k) ? '{{now}}' : v]));
+	for (const t of ['posts', 'comments']) out[t] = out[t].map(dated);
+	const json = JSON.stringify({ version: readLock().wordpress, ...out }, null, 1).replaceAll('http://localhost:8081', '{{siteurl}}');
+	writeFileSync(join(ROOT, 'schema/defaults.json'), json + '\n');
+	console.log(`schema/defaults.json: ${out.options.length} options, ${out.posts.length} posts, ${out.comments.length} comment`);
 }
 
 // CLI only when run directly (tools/todo.ts imports the scan helpers above).
@@ -184,4 +223,5 @@ else if (cmd === 'assets') assets();
 else if (cmd === 'diff' && x && y) diff(x, y);
 else if (cmd === 'lock' && x) await lock(x);
 else if (cmd === 'registry') registry();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry');
+else if (cmd === 'defaults') defaults();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults');

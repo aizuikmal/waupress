@@ -301,11 +301,11 @@ async function login(wp: WP, http_post: boolean, post: (k: string) => string | u
 				return respond(wp, html`${login_header(wp, '', 'login', { top: '<p class="message">You have logged in successfully.</p>', interim: 'success' })}			</div>
 </body></html>`);
 			}
-			if (await user_can(wp.db, result, 'manage_options') && time() > Number(await get_option(wp, 'admin_email_lifespan', 0))) {
+			if (await user_can(wp, result, 'manage_options') && time() > Number(await get_option(wp, 'admin_email_lifespan', 0))) {
 				redirect_to = `${wp_login_url(wp, redirect_to)}&action=confirm_admin_email&wp_lang=en_US`;
 			}
 			if (!redirect_to || redirect_to === 'wp-admin/' || redirect_to === admin_url(wp)) {
-				if (!(await user_can(wp.db, result, 'edit_posts'))) redirect_to = (await user_can(wp.db, result, 'read')) ? admin_url(wp, 'profile.php') : home_url(wp);
+				if (!(await user_can(wp, result, 'edit_posts'))) redirect_to = (await user_can(wp, result, 'read')) ? admin_url(wp, 'profile.php') : home_url(wp);
 			}
 			return wp_safe_redirect(wp, redirect_to);
 		}
@@ -383,7 +383,7 @@ ${interim ? raw(`<script>
 
 async function confirmAdminEmail(wp: WP, redirect_to: string, post: (k: string) => string | undefined, get: (k: string) => string | null): Promise<Response> {
 	if (!wp.user) return wp_safe_redirect(wp, wp_login_url(wp));
-	if (!(await user_can(wp.db, wp.user, 'manage_options'))) return wp_safe_redirect(wp, redirect_to);
+	if (!(await user_can(wp, wp.user, 'manage_options'))) return wp_safe_redirect(wp, redirect_to);
 	const remind_interval = 3 * DAY_IN_SECONDS;
 	if (get('remind_me_later')) {
 		if (!wp_verify_nonce(wp, get('remind_me_later'), 'remind_me_later_nonce')) return wp_safe_redirect(wp, wp_login_url(wp));

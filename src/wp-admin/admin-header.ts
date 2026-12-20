@@ -1,0 +1,209 @@
+// ← wp-admin/admin-header.php and admin-footer.php: the frame of every admin page.
+// A page calls admin_page() with its title, its place in the menu, its Help/Screen Options and its body.
+import { brand } from '../brand';
+import { esc_attr } from '../html';
+import { wp_admin_bar_render } from '../wp-includes/admin-bar';
+import { current_user_can } from '../wp-includes/capabilities';
+import { print_admin_styles, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
+import { get_option, get_user_setting } from '../wp-includes/option';
+import { admin_url, nocache_headers, site_url, type WP } from '../wp-settings';
+import { render_screen_meta, type ScreenMeta } from './includes/screen';
+import { adminmenu } from './menu';
+
+export const WP_VERSION = '7.2'; // the WordPress version we match (upstream.lock)
+
+export type AdminPage = {
+	title: string;            // "Dashboard"
+	hook_suffix: string;      // "index.php" -> body class and adminpage "index-php"
+	screen_id: string;        // "dashboard" -> pagenow
+	parent_file: string;      // the menu item to open
+	submenu_file?: string;    // the submenu item to mark current
+	screen: ScreenMeta;
+	scripts?: string[];       // the page's own script handles (queued after common and admin-bar)
+	styles?: string[];        // the page's own style handles
+	late_scripts?: string[];  // queued while the page body prints (editors, dialogs)
+	body: string;             // what the page prints inside #wpbody-content
+	admin_footer?: string;    // printed by the page's admin_footer hooks
+	after_scripts?: string;   // printed after the footer scripts (editor init, dialogs)
+};
+
+// @ports wp-includes/script-loader.php wp_enqueue_emoji_styles 7.2 (admin)
+const EMOJI_CSS = `
+	img.wp-smiley, img.emoji {
+		display: inline !important;
+		border: none !important;
+		box-shadow: none !important;
+		height: 1em !important;
+		width: 1em !important;
+		margin: 0 0.07em !important;
+		vertical-align: -0.1em !important;
+		background: none !important;
+		padding: 0 !important;
+	}`;
+
+// The icon colors each admin color scheme gives the menu's SVG icons (wp_admin_css_color).
+const SCHEME_ICONS: Record<string, { base: string; focus: string; current: string }> = {
+	modern: { base: '#f3f1f1', focus: '#fff', current: '#fff' },
+	fresh: { base: '#a7aaad', focus: '#72aee6', current: '#fff' },
+};
+
+// Counts the menu and the toolbar show.
+async function counts(wp: WP) {
+	const pending = (await wp.db.prepare("SELECT COUNT(*) n FROM wp_comments WHERE comment_approved = '0'").first<{ n: number }>())?.n ?? 0;
+	const health = await get_option(wp, '_transient_health-check-site-status-result', '');
+	const critical = health ? (JSON.parse(String(health)).critical ?? 0) : 0;
+	return { pending, updates: 0, critical, isBlockTheme: await wp_is_block_theme(wp) };
+}
+
+// @ports wp-includes/theme.php wp_is_block_theme 7.2 (a theme with templates/index.html)
+const wp_is_block_theme = async (wp: WP) =>
+	(await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-content/themes/${wp.options.get('template')}/templates/index.html`))).ok;
+
+let emojiLoader = '';
+
+// @ports wp-admin/admin-header.php 7.2
+// @ports wp-admin/admin-footer.php 7.2
+export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
+	const user = wp.user!;
+	wp.admin_color = String((await wp.db.prepare("SELECT meta_value FROM wp_usermeta WHERE user_id = ? AND meta_key = 'admin_color'").bind(user.ID).first<{ meta_value: string }>())?.meta_value || 'modern');
+	const c = await counts(wp);
+	const blogname = wp.options.get('blogname') ?? '';
+	const adminpage = page.hook_suffix.replace(/[^a-z0-9_-]+/gi, '-');
+
+	// Everything every admin page loads (admin-header.php, admin_enqueue_scripts defaults).
+	wp_enqueue_style(wp, 'admin-bar', ...(page.styles ?? []), 'colors', 'wp-view-transitions-admin', 'wp-auth-check', 'wp-commands', 'wp-emoji-styles');
+	wp_enqueue_script(wp, 'common', 'admin-bar', ...(page.scripts ?? []), 'utils', 'svg-painter', 'wp-auth-check', 'wp-commands', 'wp-core-commands');
+	wp_add_inline_style(wp, 'admin-bar', '@media print { #wpadminbar { display:none; } }');
+	wp_add_inline_style(wp, 'wp-emoji-styles', EMOJI_CSS);
+	wp_add_inline_script(wp, 'wp-block-editor', 'window.__clientSideMediaProcessing = true;', 'before');
+	wp_add_inline_script(wp, 'wp-core-commands', `wp.coreCommands.initializeCommandPalette( ${JSON.stringify(await menu_commands(wp))} );`);
+
+	let body_class = adminpage;
+	if ((await get_user_setting(wp, 'mfold')) === 'f') body_class += ' folded';
+	if (!(await get_user_setting(wp, 'unfold'))) body_class += ' auto-fold';
+	body_class += ` admin-bar branch-${WP_VERSION.split('.').slice(0, 2).join('-')} version-${WP_VERSION.replaceAll('.', '-')} admin-color-${wp.admin_color} locale-en-us no-customize-support svg wp-theme-${wp.options.get('template') ?? ''}`;
+
+	const menu = await adminmenu(wp, c, page.parent_file, page.hook_suffix, page.submenu_file);
+	const bar = await wp_admin_bar_render(wp, c.pending);
+	const canonical = admin_url(wp, page.hook_suffix === 'index.php' ? '' : page.hook_suffix);
+	const head = `<!DOCTYPE html>
+<html class="wp-toolbar"
+	lang="en-US">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+	<title>${page.title} &lsaquo; ${blogname} &#8212; ${brand.name}</title>
+<script>
+function addLoadEvent( func ) {
+	if ( typeof jQuery !== 'undefined' ) {
+		jQuery( function () {
+			func();
+		} );
+	} else if ( typeof wpOnload !== 'function' ) {
+		window.wpOnload = func;
+	} else {
+		const oldOnload = window.wpOnload;
+		window.wpOnload = function () {
+			oldOnload();
+			func();
+		};
+	}
+}
+</script>
+<script>
+Object.assign( window, ${JSON.stringify({ ajaxurl: '/wp-admin/admin-ajax.php', pagenow: page.screen_id, typenow: '', adminpage, thousandsSeparator: ',', decimalPoint: '.', isRtl: 0 })} );
+</script>
+${print_admin_styles(wp)}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
+<script>var _wpColorScheme = ${JSON.stringify({ icons: SCHEME_ICONS[wp.admin_color] ?? SCHEME_ICONS.modern })};</script>
+	<link id="wp-admin-canonical" rel="canonical" href="${canonical}" />
+	<script>
+		if ( window.history.replaceState ) {
+			window.history.replaceState( null, null, document.getElementById( 'wp-admin-canonical' ).href + window.location.hash );
+		}
+	</script>
+	<meta name="viewport" content="width=device-width,initial-scale=1.0"></head>
+<body class="wp-admin wp-core-ui no-js ${esc_attr(body_class)}">
+<script>
+document.body.className = document.body.className.replace( 'no-js', 'js' );
+</script>
+${(await current_user_can(wp, 'customize')) ? CUSTOMIZE_SUPPORT : ''}
+<div id="wpwrap">
+${menu}<div id="wpcontent">
+
+		${bar}
+
+<div id="wpbody" role="main">
+
+<div id="wpbody-content">
+${render_screen_meta(page.screen)}
+${page.body}
+<div class="clear"></div></div><!-- wpbody-content -->
+<div class="clear"></div></div><!-- wpbody -->
+<div class="clear"></div></div><!-- wpcontent -->
+
+<div id="wpfooter" role="contentinfo">
+		<p id="footer-left" class="alignleft">
+		<span id="footer-thankyou">Thank you for creating with <a href="${brand.url}">${brand.name}</a>.</span>	</p>
+	<p id="footer-upgrade" class="alignright">
+		Version ${WP_VERSION}	</p>
+	<div class="clear"></div>
+</div>
+${page.admin_footer ?? ''}${wp_auth_check_html(wp)}	`;
+	// Footer scripts last, so everything the page enqueued above is in.
+	wp_enqueue_script(wp, ...(page.late_scripts ?? []));
+	emojiLoader ||= await (await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-includes/js/wp-emoji-loader.min.js`))).text();
+	const foot = `${print_import_map(wp)}${print_late_styles(wp)}${print_footer_scripts(wp)}<script id="wp-emoji-settings" type="application/json">
+${JSON.stringify({ baseUrl: 'https://s.w.org/images/core/emoji/17.0.2/72x72/', ext: '.png', svgUrl: 'https://s.w.org/images/core/emoji/17.0.2/svg/', svgExt: '.svg', source: { concatemoji: site_url(wp, 'wp-includes/js/wp-emoji-release.min.js?ver=7.2') } })}
+</script>
+<script type="module">
+${emojiLoader.trim()}
+</script>
+${page.after_scripts ?? ''}
+<div class="clear"></div></div><!-- wpwrap -->
+<script>
+if ( typeof wpOnload === 'function' ) {
+	wpOnload();
+}
+</script>
+</body>
+</html>
+`;
+	const headers = new Headers({ ...nocache_headers, 'Content-Type': 'text/html; charset=UTF-8', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
+	for (const ck of wp.cookies) headers.append('Set-Cookie', ck);
+	return new Response(head + foot, { headers });
+}
+
+// @ports wp-includes/functions.php wp_auth_check_html 7.2
+const wp_auth_check_html = (wp: WP) => `	<div id="wp-auth-check-wrap" class="hidden">
+	<div id="wp-auth-check-bg"></div>
+	<div id="wp-auth-check">
+	<button type="button" class="wp-auth-check-close button-link"><span class="screen-reader-text">
+		Close dialog	</span></button>
+			<div id="wp-auth-check-form" class="loading" data-src="${site_url(wp, 'wp-login.php?interim-login=1&#038;wp_lang=en_US')}"></div>
+			<div class="wp-auth-fallback">
+		<p><b class="wp-auth-fallback-expired" tabindex="0">Session expired</b></p>
+		<p><a href="${site_url(wp, 'wp-login.php')}" target="_blank">Please log in again.</a>
+		The login page will open in a new tab. After logging in you can close it and return to this page.</p>
+	</div>
+	</div>
+	</div>
+`;
+
+// @ports wp-includes/theme.php wp_customize_support_script 7.2
+const CUSTOMIZE_SUPPORT = `<script>
+		(function() {
+			var request, b = document.body, c = 'className', cs = 'customize-support', rcs = new RegExp('(^|\\\\s+)(no-)?'+cs+'(\\\\s+|$)');
+
+				request = true;
+
+			b[c] = b[c].replace( rcs, ' ' );
+			// The customizer requires postMessage and CORS (if the site is cross domain).
+			b[c] += ( window.postMessage && request ? ' ' : ' no-' ) + cs;
+		}());
+
+//# sourceURL=wp_customize_support_script
+</script>`;
+
+// @ports wp-includes/script-loader.php wp_enqueue_command_palette_assets 7.2 (the admin menu as palette commands)
+async function menu_commands(wp: WP) {
+	return { is_network_admin: false, menu_commands: [] as { label: string; url: string; name: string }[] };
+}

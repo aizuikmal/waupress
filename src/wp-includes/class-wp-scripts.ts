@@ -6,19 +6,21 @@ import type { WP } from '../wp-settings';
 import { wp_create_nonce } from './pluggable';
 
 type Entry = [src: string | boolean, deps: string[], ver: string | false | null, args: unknown, extra: Extra];
-type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; dynamic?: string[] };
+type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; dynamic?: string[]; module_dependencies?: { id: string }[] };
 type Kind = 'scripts' | 'styles';
-const REG = registry as unknown as { default_version: string } & Record<Kind, Record<string, Entry>>;
+type Module = { src: string; version: string | false | null; dependencies: { id: string }[] };
+const REG = registry as unknown as { default_version: string; modules: Record<string, Module> } & Record<Kind, Record<string, Entry>>;
 
 // Per request: what is queued, what was printed, and inline code added by the page.
 export type Assets = Record<Kind, { queue: string[]; done: Set<string> }> & {
 	data: Map<string, string>;             // handle -> localized "var x = {...};" (wp_localize_script)
 	before: Map<string, string[]>;         // handle -> inline code printed before it
-	after: Map<string, string[]>;          // handle -> inline code printed after it (scripts and styles)
+	after: Map<string, string[]>;          // script handle -> inline code printed after it
+	style_after: Map<string, string[]>;    // style handle -> inline CSS printed after it
 };
 export const new_assets = (): Assets => ({
 	scripts: { queue: [], done: new Set() }, styles: { queue: [], done: new Set() },
-	data: new Map(), before: new Map(), after: new Map(),
+	data: new Map(), before: new Map(), after: new Map(), style_after: new Map(),
 });
 
 // @ports wp-includes/functions.wp-scripts.php wp_enqueue_script 7.2
@@ -36,6 +38,11 @@ export function wp_localize_script(wp: WP, handle: string, name: string, data: u
 export function wp_add_inline_script(wp: WP, handle: string, code: string, position: 'before' | 'after' = 'after') {
 	const map = position === 'before' ? wp.assets.before : wp.assets.after;
 	map.set(handle, [...(map.get(handle) ?? []), code]);
+}
+
+// @ports wp-includes/functions.wp-styles.php wp_add_inline_style 7.2
+export function wp_add_inline_style(wp: WP, handle: string, css: string) {
+	wp.assets.style_after.set(handle, [...(wp.assets.style_after.get(handle) ?? []), css]);
 }
 
 // @ports wp-includes/class-wp-dependencies.php WP_Dependencies::all_deps 7.2
@@ -104,7 +111,7 @@ function style_tag(wp: WP, h: string): string {
 	// 'colors' is the user's admin color scheme (wp_style_loader_src).
 	const href = h === 'colors' ? `/wp-admin/css/colors/${wp.admin_color}/colors.min.css` : src;
 	let out = typeof href === 'string' && href ? `<link rel='stylesheet' id='${h}-css' href='${url(wp, href, ver)}' media='all' />\n` : '';
-	const after = [...(extra.after ?? []).filter(Boolean) as string[], ...(wp.assets.after.get(h) ?? [])];
+	const after = [...(extra.after ?? []).filter(Boolean) as string[], ...(wp.assets.style_after.get(h) ?? [])];
 	if (after.length) out += `<style id="${h}-inline-css">\n${after.join('\n')}\n/*# sourceURL=${h}-inline-css */\n</style>\n`;
 	return out;
 }
@@ -131,6 +138,21 @@ export const print_head_scripts = (wp: WP) => do_items(wp, 'scripts', 0);
 export const print_footer_scripts = (wp: WP) => do_items(wp, 'scripts', 1);
 // @ports wp-includes/script-loader.php print_late_styles 7.2
 export const print_late_styles = (wp: WP) => do_items(wp, 'styles', 0);
+
+// @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::print_import_map 7.2
+// The script modules that the page's classic scripts import (module_dependencies), printed before them.
+export function print_import_map(wp: WP): string {
+	const imports: Record<string, string> = {};
+	const add = (id: string) => {
+		const m = REG.modules[id];
+		if (!m || imports[id]) return;
+		imports[id] = url(wp, m.src, m.version);
+		for (const d of m.dependencies) add(d.id);
+	};
+	for (const h of all_deps('scripts', wp.assets.scripts.queue).order) for (const d of REG.scripts[h][4].module_dependencies ?? []) add(d.id);
+	if (!Object.keys(imports).length) return '';
+	return `<script id="wp-importmap" type="importmap">\n${JSON.stringify({ imports })}\n</script>\n`;
+}
 
 // Whether a handle is registered (for pages that enqueue optional extras).
 export const wp_script_is_registered = (h: string) => h in REG.scripts;

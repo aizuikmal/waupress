@@ -1,5 +1,7 @@
-// Create a fresh local site: WP tables + core options + one administrator.
+// Create a fresh local site, as WordPress's installer does: WP tables, the default options and content
+// of a fresh install (schema/defaults.json: Hello world!, Sample Page, …) and the administrator.
 //   npm run install-site [-- --url http://localhost:8084 --user admin --pass admin --title "WauPress Dev"]
+// Refuses when the site is already installed; --reset empties the tables first.
 // Writes .wrangler/install.sql, loads it into the local D1 (wrangler dev uses the same store),
 // and creates .dev.vars with a random AUTH_KEY if there is none. Restart `npm run dev` afterwards.
 import { execFileSync } from 'node:child_process';
@@ -18,21 +20,29 @@ const { values: a } = parseArgs({
 		pass: { type: 'string', default: 'admin' },
 		email: { type: 'string', default: 'admin@example.com' },
 		title: { type: 'string', default: 'WauPress Dev' },
+		reset: { type: 'boolean', default: false },
 	},
 });
+// INSTALL_PERSIST_TO=<dir> installs into another local store (e.g. to try the installer).
+const persist = process.env.INSTALL_PERSIST_TO ? ['--persist-to', process.env.INSTALL_PERSIST_TO] : [];
+const d1 = (args: string[]) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'waupress', '--local', ...persist, ...args], { cwd: ROOT, encoding: 'utf8' });
 
 const q = (v: string | number) => (typeof v === 'number' ? String(v) : `'${v.replace(/'/g, "''")}'`);
 const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
 
-// The options a fresh install needs so far. Features add theirs as they come.
+const defaults = JSON.parse(readFileSync(join(ROOT, 'schema/defaults.json'), 'utf8')
+	.replaceAll('{{siteurl}}', a.url!).replaceAll('{{now}}', now).replaceAll('{{now_gmt}}', now)) as Record<string, Record<string, string>[]>;
+
+// The site's own options on top of WordPress's defaults.
 const options: Record<string, string> = {
-	siteurl: a.url!, home: a.url!, blogname: a.title!, blogdescription: '',
-	admin_email: a.email!, users_can_register: '0', WPLANG: '', default_role: 'subscriber',
-	date_format: 'F j, Y', time_format: 'g:i a', start_of_week: '1', timezone_string: '', gmt_offset: '0',
-	permalink_structure: '/%year%/%monthnum%/%day%/%postname%/', blog_charset: 'UTF-8',
-	template: 'twentytwentyfive', stylesheet: 'twentytwentyfive',
+	...Object.fromEntries(defaults.options.map(o => [o.option_name, o.option_value])),
+	siteurl: a.url!, home: a.url!, blogname: a.title!, admin_email: a.email!, user_count: '2',
 	admin_email_lifespan: String(Math.floor(Date.now() / 1000) + 6 * 30 * 86400), // next admin email check
+	wp_random_base: randomBytes(16).toString('hex'),
 };
+const autoload = Object.fromEntries(defaults.options.map(o => [o.option_name, o.autoload]));
+const insert = (table: string, row: Record<string, string>) =>
+	`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(v => q(v ?? '')).join(', ')});`;
 
 // Users: the administrator, and "resetme" for the password-reset tests (as in reference/install.sh).
 const users = [
@@ -40,10 +50,18 @@ const users = [
 	{ id: 2, login: 'resetme', pass: 'resetme-Pass-1', email: 'resetme@example.com', role: 'subscriber', extra: {} },
 ];
 
+const installed = (() => { try { return d1(['--command', "SELECT option_value FROM wp_options WHERE option_name = 'siteurl'"]).includes('option_value'); } catch { return false; } })();
+if (installed && !a.reset) {
+	console.log('Already installed. Run with --reset to empty the tables and install again.');
+	process.exit(1);
+}
+const TABLES = ['options', 'users', 'usermeta', 'posts', 'postmeta', 'comments', 'commentmeta', 'terms', 'termmeta', 'term_taxonomy', 'term_relationships', 'links'];
+
 const sql = [
 	readFileSync(join(ROOT, 'schema/wp.sql'), 'utf8'),
-	'DELETE FROM wp_options; DELETE FROM wp_users; DELETE FROM wp_usermeta;',
-	...Object.entries(options).map(([k, v]) => `INSERT INTO wp_options (option_name, option_value) VALUES (${q(k)}, ${q(v)});`),
+	...(a.reset ? TABLES.map(t => `DELETE FROM wp_${t};`) : []),
+	...Object.entries(options).map(([k, v]) => insert('wp_options', { option_name: k, option_value: v, autoload: autoload[k] ?? 'auto' })),
+	...['posts', 'postmeta', 'comments', 'terms', 'term_taxonomy', 'term_relationships'].flatMap(t => defaults[t].map(row => insert(`wp_${t}`, row))),
 	...(await Promise.all(users.map(async u => [
 		`INSERT INTO wp_users (ID, user_login, user_pass, user_nicename, user_email, user_registered, display_name)
 		 VALUES (${u.id}, ${q(u.login)}, ${q(await wp_hash_password(u.pass))}, ${q(u.login)}, ${q(u.email)}, ${q(now)}, ${q(u.login)});`,
@@ -55,7 +73,7 @@ const sql = [
 mkdirSync(join(ROOT, '.wrangler'), { recursive: true });
 const file = join(ROOT, '.wrangler/install.sql');
 writeFileSync(file, sql);
-execFileSync('npx', ['wrangler', 'd1', 'execute', 'waupress', '--local', '--file', file], { cwd: ROOT, stdio: 'inherit' });
+console.log(d1(['--file', file]).split('\n').slice(-3).join('\n'));
 // Local secret for cookies and nonces (production: `wrangler secret put AUTH_KEY`).
 const vars = join(ROOT, '.dev.vars');
 if (!existsSync(vars)) writeFileSync(vars, `AUTH_KEY='${randomBytes(32).toString('hex')}'\n`);
