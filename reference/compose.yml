@@ -1,5 +1,5 @@
 # Reference: real PHP WordPress, same version as upstream.lock, for side-by-side checks.
-#   npm run ref:up        -> http://localhost:8081  (admin / admin)
+#   npm run ref:up        -> http://localhost:8081  (admin / admin), mail at http://localhost:8025
 # Bump the image tags together with upstream.lock.
 name: waupress-ref
 services:
@@ -20,7 +20,11 @@ services:
       WORDPRESS_DB_USER: wordpress
       WORDPRESS_DB_PASSWORD: wordpress
       WORDPRESS_DB_NAME: wordpress
-    volumes: [wp:/var/www/html]
+    volumes: [wp:/var/www/html, ./mailpit.php:/var/www/html/wp-content/mu-plugins/mailpit.php:ro]
+  # Catches every email from both sites (UI + API on :8025). Nothing leaves this machine.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:8025:8025"]
   cli:
     image: wordpress:cli-php8.3
     profiles: [cli]

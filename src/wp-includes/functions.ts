@@ -1,7 +1,8 @@
 // ← wp-includes/functions.php
 import { html, raw, type Html } from '../html';
 import { nocache_headers, type WP } from '../wp-settings';
-import { wp_create_nonce } from './pluggable';
+import { blake2b } from '@noble/hashes/blake2b';
+import { wp_check_password, wp_create_nonce } from './pluggable';
 
 // The stylesheet of WordPress's default error page, copied from _default_wp_die_handler.
 const DIE_STYLE = `	<style>
@@ -136,4 +137,16 @@ export function wp_nonce_ays(wp: WP, action: string): Response {
 		return wp_die(html`${title}</p><p>Do you really want to <a href="${url}">log out</a>?`, title, 403);
 	}
 	return wp_die(html`The link you followed has expired.`, 'Something went wrong.', 403);
+}
+
+// @ports wp-includes/functions.php wp_fast_hash 7.2
+// Keyed BLAKE2b like PHP's sodium_crypto_generichash, so keys made here verify in PHP and back.
+export const wp_fast_hash = (message: string) =>
+	'$generic$' + Buffer.from(blake2b(message, { key: 'wp_fast_hash_6.8+', dkLen: 30 })).toString('base64url');
+
+// @ports wp-includes/functions.php wp_verify_fast_hash 7.2
+export async function wp_verify_fast_hash(message: string, hash: string): Promise<boolean> {
+	if (!hash.startsWith('$generic$')) return hash.startsWith('$P$') && wp_check_password(message, hash); // old phpass keys
+	const mine = wp_fast_hash(message);
+	return mine.length === hash.length && Buffer.from(mine).equals(Buffer.from(hash));
 }

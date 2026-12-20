@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { wp_hash_password } from '../src/wp-includes/pluggable';
+import { new_user_meta } from '../src/wp-includes/user';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const { values: a } = parseArgs({
@@ -30,19 +31,25 @@ const options: Record<string, string> = {
 	date_format: 'F j, Y', time_format: 'g:i a', start_of_week: '1', timezone_string: '', gmt_offset: '0',
 	permalink_structure: '/%year%/%monthnum%/%day%/%postname%/', blog_charset: 'UTF-8',
 	template: 'twentytwentyfive', stylesheet: 'twentytwentyfive',
+	admin_email_lifespan: String(Math.floor(Date.now() / 1000) + 6 * 30 * 86400), // next admin email check
 };
+
+// Users: the administrator, and "resetme" for the password-reset tests (as in reference/install.sh).
+const users = [
+	{ id: 1, login: a.user!, pass: a.pass!, email: a.email!, role: 'administrator', extra: { dismissed_wp_pointers: '', show_welcome_panel: '1' } },
+	{ id: 2, login: 'resetme', pass: 'resetme-Pass-1', email: 'resetme@example.com', role: 'subscriber', extra: {} },
+];
 
 const sql = [
 	readFileSync(join(ROOT, 'schema/wp.sql'), 'utf8'),
 	'DELETE FROM wp_options; DELETE FROM wp_users; DELETE FROM wp_usermeta;',
 	...Object.entries(options).map(([k, v]) => `INSERT INTO wp_options (option_name, option_value) VALUES (${q(k)}, ${q(v)});`),
-	`INSERT INTO wp_users (ID, user_login, user_pass, user_nicename, user_email, user_registered, display_name)
-	 VALUES (1, ${q(a.user!)}, ${q(await wp_hash_password(a.pass!))}, ${q(a.user!)}, ${q(a.email!)}, ${q(now)}, ${q(a.user!)});`,
-	...Object.entries({
-		nickname: a.user!, first_name: '', last_name: '', rich_editing: 'true', admin_color: 'fresh',
-		show_admin_bar_front: 'true', locale: '',
-		wp_capabilities: 'a:1:{s:13:"administrator";b:1;}', wp_user_level: '10',
-	}).map(([k, v]) => `INSERT INTO wp_usermeta (user_id, meta_key, meta_value) VALUES (1, ${q(k)}, ${q(v)});`),
+	...(await Promise.all(users.map(async u => [
+		`INSERT INTO wp_users (ID, user_login, user_pass, user_nicename, user_email, user_registered, display_name)
+		 VALUES (${u.id}, ${q(u.login)}, ${q(await wp_hash_password(u.pass))}, ${q(u.login)}, ${q(u.email)}, ${q(now)}, ${q(u.login)});`,
+		...Object.entries({ ...new_user_meta(u.login, u.role), ...u.extra })
+			.map(([k, v]) => `INSERT INTO wp_usermeta (user_id, meta_key, meta_value) VALUES (${u.id}, ${q(k)}, ${q(v)});`),
+	]))).flat(),
 ].join('\n');
 
 mkdirSync(join(ROOT, '.wrangler'), { recursive: true });
@@ -52,4 +59,6 @@ execFileSync('npx', ['wrangler', 'd1', 'execute', 'waupress', '--local', '--file
 // Local secret for cookies and nonces (production: `wrangler secret put AUTH_KEY`).
 const vars = join(ROOT, '.dev.vars');
 if (!existsSync(vars)) writeFileSync(vars, `AUTH_KEY='${randomBytes(32).toString('hex')}'\n`);
+// Local email goes to Mailpit (started with the reference site, http://localhost:8025).
+if (!readFileSync(vars, 'utf8').includes('MAILPIT_URL')) writeFileSync(vars, readFileSync(vars, 'utf8') + "MAILPIT_URL='http://localhost:8025'\n");
 console.log(`installed: ${a.url} as ${a.user}`);

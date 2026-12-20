@@ -9,4 +9,6 @@ if ! wp core is-installed 2>/dev/null; then
 		--admin_user=admin --admin_password=admin --admin_email=admin@example.com --skip-email
 	wp rewrite structure '/%year%/%monthnum%/%day%/%postname%/'
 fi
+# Second user for the password-reset tests (same as tools/install.ts).
+wp user get resetme >/dev/null 2>&1 || wp user create resetme resetme@example.com --role=subscriber --user_pass=resetme-Pass-1
 echo "reference: http://localhost:8081 (admin / admin)"

@@ -51,6 +51,9 @@ export function maybe_unserialize(s: string | null): PhpValue {
 	return /^(?:N;|[bid]:[^;]*;|s:\d+:".*";|a:\d+:\{.*\})$/s.test(s.trim()) ? unserialize(s.trim()) : s;
 }
 
+// @ports wp-includes/functions.php maybe_serialize 7.2 (plus how MySQL stores the scalar: true '1', false/null '')
 export function maybe_serialize(v: PhpValue): string {
+	if (v === true) return '1';
+	if (v === false || v === null) return '';
 	return typeof v === 'string' || typeof v === 'number' ? String(v) : serialize(v);
 }
