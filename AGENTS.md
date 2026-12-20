@@ -63,10 +63,13 @@ Work through `UPSTREAM-<ver>.md`, bump the image tag in `reference/compose.yml`,
 `npm run upstream registry` (WordPress's registered scripts and styles → `src/wp-includes/script-loader.json`),
 `npm run upstream editor` (the block editor's settings, block types, theme fonts and the REST responses that
 come from registries and theme files → `src/wp-includes/block-editor.json`, `src/wp-includes/rest-api/registered.json`;
-run it again after switching the reference's theme) and `npm test`.
+run it again after switching the reference's theme), `npm run upstream frontend` (the public site's theme-made styles,
+block assets and global settings → `src/wp-includes/front-end.json`; also after a theme switch) and `npm test`.
 
 The REST API (`src/wp-includes/rest-api/`) answers from the endpoint files first and falls back to
 `registered.json`. A route WordPress has but we don't answer yet returns `waupress_not_implemented` (501).
+
+Porting a public page: `npx tsx tools/htmldiff.ts <path> [--login]` shows where our HTML differs from the reference's.
 
 Porting a wp-admin screen: with the cookie `waupress_queue=1`, reference pages end with an HTML comment
 listing the scripts and styles they enqueue, in order (`reference/queue-dump.php`).

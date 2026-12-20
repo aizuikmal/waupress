@@ -10,6 +10,8 @@
 //                                       into schema/defaults.json, for tools/install.ts (needs ref:up)
 //   npm run upstream editor             dump the block editor's settings, block types and registry-made
 //                                       REST responses for the active theme (needs ref:up)
+//   npm run upstream frontend           dump the public site's theme-made styles, block assets and
+//                                       global settings for the active theme (needs ref:up)
 //
 // Our code marks what it ports with:  // @ports wp-includes/user.php wp_authenticate 7.2
 import { execFileSync } from 'node:child_process';
@@ -304,6 +306,58 @@ function editor() {
 	console.log(`block-editor.json (theme ${a.theme}): ${Object.keys(a.blocks as object).length} block types; rest-api/registered.json: ${Object.keys(rest as object).length} responses`);
 }
 
+// The public site (template-canvas.php) for the active theme: what wp_enqueue_scripts registers and
+// queues on every page (theme stylesheet, global styles, block style variations' inline CSS), the
+// theme.json CSS of each block (added to global-styles only for blocks the page renders), global
+// settings and styles (layout support reads them), block types' assets, fonts and speculation rules.
+// Run as a visitor; the registry is stored as the difference from script-loader.json.
+const FRONTEND_PHP = `
+ob_start(); do_action('wp_enqueue_scripts'); ob_end_clean();
+$out = ['theme' => get_stylesheet()];
+foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) {
+	foreach ($d->registered as $h => $r) $out[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, (object) $r->extra];
+	$out['queue'][$k] = $d->queue;
+}
+$tree = WP_Theme_JSON_Resolver::resolve_theme_file_uris(WP_Theme_JSON_Resolver::get_merged_data());
+$out['block_css'] = [];
+foreach ($tree->get_styles_block_nodes() as $m) {
+	$name = $m['name'] ?? wp_get_block_name_from_theme_json_path($m['path'] ?? []);
+	$out['block_css'][] = [$name ?: null, $tree->get_styles_for_block($m)];
+}
+$out['global_settings'] = wp_get_global_settings();
+$out['global_styles'] = wp_get_global_styles();
+$out['block_types'] = [];
+foreach (WP_Block_Type_Registry::get_instance()->get_all_registered() as $name => $t) $out['block_types'][$name] = [
+	'dynamic' => $t->is_dynamic(), 'style_handles' => $t->style_handles, 'view_style_handles' => $t->view_style_handles,
+	'script_handles' => $t->script_handles, 'view_script_handles' => $t->view_script_handles,
+	'view_script_module_ids' => $t->view_script_module_ids, 'block_hooks' => (object) $t->block_hooks, 'selectors' => (object) $t->selectors,
+];
+$out['block_styles'] = WP_Block_Styles_Registry::get_instance()->get_all_registered();
+ob_start(); wp_print_font_faces(); $out['fonts'] = ob_get_clean();
+$out['speculation_rules'] = wp_get_speculation_rules();
+$p = new ReflectionProperty(wp_script_modules(), 'queue'); $p->setAccessible(true); $out['queue']['modules'] = array_values($p->getValue(wp_script_modules()));
+echo wp_json_encode($out);`;
+function frontend() {
+	const site = 'http://localhost:8081';
+	const text = execFileSync('docker', ['compose', '-f', join(ROOT, 'reference/compose.yml'), 'run', '--rm', '-T', 'cli', 'wp', 'eval', FRONTEND_PHP],
+		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+	const out = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown> & Record<'scripts' | 'styles', Record<string, unknown>>;
+	const admin = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/script-loader.json'), 'utf8')) as Record<'scripts' | 'styles', Record<string, unknown>>;
+	const registered: Record<string, Record<string, unknown>> = { scripts: {}, styles: {} };
+	for (const k of ['scripts', 'styles'] as const) {
+		// Scripts that differ from wp-admin only carry the visitor's nonces and user id: keep wp-admin's.
+		for (const [h, r] of Object.entries(out[k])) {
+			if (h.endsWith('-editor') || (k === 'scripts' && h in admin.scripts)) continue;
+			if (JSON.stringify(r) !== JSON.stringify(admin[k][h])) registered[k][h] = r;
+		}
+		delete out[k];
+	}
+	// Absolute paths in the reference container -> paths under public/ (the 'path' of inlined styles).
+	const json = JSON.stringify({ version: readLock().wordpress, ...out, registered }).replaceAll('\\/var\\/www\\/html\\/', '/').replaceAll('/var/www/html/', '/').replaceAll('"//', '"/');
+	writeFileSync(join(ROOT, 'src/wp-includes/front-end.json'), json + '\n');
+	console.log(`front-end.json (theme ${out.theme}): ${Object.keys(registered.styles).length} styles and ${Object.keys(registered.scripts).length} scripts differ from wp-admin, ${(out.block_css as unknown[]).length} block CSS nodes, ${Object.keys(out.block_types as object).length} block types`);
+}
+
 // A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
 // Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
 // random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
@@ -340,4 +394,5 @@ else if (cmd === 'lock' && x) await lock(x);
 else if (cmd === 'registry') registry();
 else if (cmd === 'defaults') defaults();
 else if (cmd === 'editor') editor();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor');
+else if (cmd === 'frontend') frontend();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend');

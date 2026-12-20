@@ -1,0 +1,40 @@
+// Dev aid: fetch the same URL from the reference and from ours and show where the HTML differs.
+//   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all]
+// Hosts and nonces are normalised; one tag per line so the diff points at the element.
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const REF = process.env.REF_URL ?? 'http://localhost:8081';
+const OURS = process.env.OURS_URL ?? 'http://localhost:8084';
+const [path = '/', ...flags] = process.argv.slice(2);
+
+async function cookie(base: string): Promise<string> {
+	const body = new URLSearchParams({ log: 'admin', pwd: 'admin', 'wp-submit': 'Log In', testcookie: '1' });
+	const res = await fetch(`${base}/wp-login.php`, { method: 'POST', body, redirect: 'manual', headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	return res.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+}
+
+async function page(base: string): Promise<string> {
+	const headers = flags.includes('--login') ? { cookie: await cookie(base) } : undefined;
+	const res = await fetch(base + path, { headers, redirect: 'manual' });
+	const loc = res.headers.get('location');
+	const text = `${res.status}${loc ? ` -> ${loc}` : ''}\n${await res.text()}`;
+	const host = base.replace(/^https?:\/\//, '');
+	return text.replaceAll(base, 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
+		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
+		.replace(/>\s*</g, '>\n<');
+}
+
+const dir = mkdtempSync(join(tmpdir(), 'htmldiff-'));
+const [a, b] = await Promise.all([page(REF), page(OURS)]);
+writeFileSync(join(dir, 'ref.html'), a);
+writeFileSync(join(dir, 'ours.html'), b);
+let out = '';
+try { execFileSync('diff', ['-u', join(dir, 'ref.html'), join(dir, 'ours.html')], { encoding: 'utf8' }); } catch (e) { out = (e as { stdout: string }).stdout; }
+if (!out) console.log(`identical: ${path} (${a.length} bytes)`);
+else {
+	const lines = out.split('\n');
+	console.log(flags.includes('--all') ? out : lines.slice(0, 80).join('\n') + (lines.length > 80 ? `\n… ${lines.length - 80} more lines (--all); files in ${dir}` : ''));
+}
