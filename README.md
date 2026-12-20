@@ -1,15 +1,60 @@
 # WauPress
 
-A WordPress-compatible CMS written in TypeScript that runs on Cloudflare Workers with D1. No PHP.
+**WordPress, rebuilt in TypeScript for Cloudflare Workers. Same screens, same clicks, no PHP.**
 
-Editors get the screens and interactions they already know: WauPress serves WordPress's own admin
-CSS and JavaScript unchanged and replaces only the PHP server underneath. Each feature is checked
-side by side against a real PHP WordPress of the same version.
+WauPress serves WordPress's own admin CSS and JavaScript unchanged and replaces only the PHP server
+underneath with TypeScript running on Cloudflare Workers and D1. Editors get the screens they already
+know; site owners get a serverless site with WordPress's data model, so a real WordPress database
+imports by copying rows.
 
-**Status:** early. Built one feature at a time; see [PROGRESS.md](PROGRESS.md).
+Every screen is checked side by side against a real PHP WordPress of the same version: the same steps
+run on both, and the screenshots are compared pixel by pixel. Most screens match at **0.00%** difference.
 
-- Contributing (people and LLMs): [AGENTS.md](AGENTS.md)
-- Upstream version followed: [upstream.lock](upstream.lock)
+| Log in | Dashboard |
+|---|---|
+| ![The login screen](docs/login.png) | ![The dashboard](docs/dashboard.png) |
+
+## Status
+
+Early, and built one feature at a time. Tracking WordPress **7.2**.
+
+| | Feature | |
+|---|---|---|
+| ✅ | Login: log in/out, lost and reset password, registration, admin email check, session-expired dialog | 26 screens at 0.00% |
+| ✅ | Admin shell: toolbar, admin menu, Help, Screen Options, dashboard and its widgets, Quick Draft | 11 screens at 0.00–0.01% |
+| 🔨 | Posts list | in progress |
+| ⬜ | Block editor, front end, media, pages, users, settings, menus | next |
+
+The full checklist (every WordPress page, interaction and function, ticked as they land):
+**https://886f39xfhu.publish.my**. Live notes: [PROGRESS.md](PROGRESS.md).
+
+## How it works
+
+- **WordPress's front end, a new server.** The admin's CSS/JS/images come straight from the pinned
+  WordPress release. Only the server is new: [Hono](https://hono.dev) on Workers, D1 for the database.
+- **Same name, same place.** `wp-admin/edit.php` lives in `src/wp-admin/edit.ts`; ported functions keep
+  their WordPress names and carry a `// @ports <file> <function> <version>` tag.
+- **Follows upstream.** `npm run upstream diff 7.2 7.2.1` lists which of our functions a new WordPress
+  release changed, so security fixes and features can be carried over.
+- **WordPress's data.** D1 holds WordPress's own tables and columns; passwords, cookies, nonces, reset
+  keys and serialized options are byte-compatible with PHP WordPress.
+
+## Run it
+
+```sh
+npm install
+npm run upstream fetch 7.2 && npm run upstream assets   # WordPress's static files -> public/
+npm run install-site                                    # local D1 with a fresh install, admin / admin
+npm run dev                                             # http://localhost:8084
+npm run ref:up                                          # optional: PHP WordPress 7.2 on :8081 for the tests
+npx playwright test                                     # side-by-side checks
+```
+
+Contributing, by people or LLMs: start with [AGENTS.md](AGENTS.md), the one-page rulebook.
+
+## Author
+
+Built by **[Aizu Ikmal Ahmad](https://github.com/aizuikmal)** · [aizu.my](https://aizu.my)
 
 ## Licence
 
