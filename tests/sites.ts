@@ -53,3 +53,24 @@ export const normalizeMail = (m: Mail, base: string) => ({
 	subject: m.Subject,
 	text: m.Text.replaceAll(base, 'SITE').replace(/key=\w+/g, 'key=KEY').replace(/IP address [\d.:a-f]+\./, 'IP address IP.').trimEnd(),
 });
+
+// Set a usermeta value on either site. `json` is the value as JSON (arrays/objects stored the WordPress way).
+export function setUserMeta(base: string, user_id: number, key: string, json: unknown): void {
+	if (base === REF) { wpcli('eval', `update_user_meta(${user_id}, '${key}', json_decode('${JSON.stringify(json).replace(/'/g, "\\'")}', true));`); return; }
+	const value = typeof json === 'string' || typeof json === 'number' ? String(json) : phpSerialize(json);
+	d1(`INSERT INTO wp_usermeta (user_id, meta_key, meta_value) SELECT ${user_id}, '${key}', '' WHERE NOT EXISTS (SELECT 1 FROM wp_usermeta WHERE user_id = ${user_id} AND meta_key = '${key}')`);
+	d1(`UPDATE wp_usermeta SET meta_value = '${value.replace(/'/g, "''")}' WHERE user_id = ${user_id} AND meta_key = '${key}'`);
+}
+const phpSerialize = (v: unknown): string => Array.isArray(v)
+	? `a:${v.length}:{${v.map((x, i) => `i:${i};${phpSerialize(x)}`).join('')}}`
+	: typeof v === 'object' && v ? `a:${Object.keys(v).length}:{${Object.entries(v).map(([k, x]) => `s:${Buffer.byteLength(k)}:"${k}";${phpSerialize(x)}`).join('')}}`
+		: typeof v === 'number' ? `i:${v};` : `s:${Buffer.byteLength(String(v))}:"${v}";`;
+
+// The admin's dashboard as on a fresh install: no closed, hidden or moved boxes, Welcome shown, menu open.
+export function resetDashboard(base: string): void {
+	setUserMeta(base, 1, 'closedpostboxes_dashboard', []);
+	setUserMeta(base, 1, 'metaboxhidden_dashboard', []);
+	setUserMeta(base, 1, 'meta-box-order_dashboard', { normal: 'dashboard_site_health,dashboard_right_now,dashboard_activity', side: 'dashboard_quick_press,dashboard_primary', column3: '', column4: '' });
+	setUserMeta(base, 1, 'show_welcome_panel', 1);
+	setUserMeta(base, 1, 'wp_user-settings', '');
+}

@@ -8,7 +8,7 @@
 [modules]
 x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site, upstream diff, screenshot tests
 ~ | 1   | Login                       | log in/out, reset password, register, admin email check; later: postpass, confirmaction, wp-admin re-login modal
-- | 2   | Admin shell                 | dashboard, admin menu, admin bar, screen options, help tabs, notices
+~ | 2   | Admin shell                 | dashboard, admin menu, admin bar, screen options, help tabs, notices
 - | 3   | Posts list                  | list table, views, search, filters, bulk and row actions, quick edit
 - | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
 - | 5   | Front end                   | theme rendering, template hierarchy, single post, archives, admin bar
@@ -57,7 +57,7 @@ x | Login            | /wp-login.php?checkemail=registered             | "Regist
 - | Login            | /wp-login.php?action=confirmaction              | confirm a personal data request
 x | Login            | /wp-login.php?action=confirm_admin_email        | "Administration email verification"
 ~ | Login            | /wp-login.php?interim-login=1                   | re-login modal inside wp-admin
-- | Admin shell      | /wp-admin/                                      | Dashboard
+x | Admin shell      | /wp-admin/                                      | Dashboard
 - | Admin shell      | /wp-admin/about.php                             | About
 - | Admin shell      | /wp-admin/credits.php                           | Credits
 - | Admin shell      | /wp-admin/freedoms.php                          | Freedoms
@@ -206,22 +206,22 @@ x | Login            | wp-login.php        | reset password: key check, strength
 x | Login            | wp-login.php        | expired / invalid reset key errors
 x | Login            | wp-login.php        | register: username + email, sends set-password email
 - | Login            | wp-login.php        | language switcher (when languages are installed)
-~ | Login            | wp-admin            | session expiry modal, re-login without leaving the page
+x | Login            | wp-admin            | session expiry modal, re-login without leaving the page
 x | Login            | wp-login.php        | admin email verification: confirm or update
-- | Admin shell      | all admin           | admin menu: hover flyouts, current item, submenu
-- | Admin shell      | all admin           | collapse / expand menu (remembered per user)
-- | Admin shell      | all admin           | responsive menu toggle on mobile
-- | Admin shell      | all admin           | admin bar: site name menu, + New, comments bubble, updates, account menu
-- | Admin shell      | all admin           | Screen Options panel: columns, items per page, boxes
-- | Admin shell      | all admin           | Help tab panel
+x | Admin shell      | all admin           | admin menu: hover flyouts, current item, submenu
+x | Admin shell      | all admin           | collapse / expand menu (remembered per user)
+x | Admin shell      | all admin           | responsive menu toggle on mobile
+x | Admin shell      | all admin           | admin bar: site name menu, + New, comments bubble, updates, account menu
+x | Admin shell      | all admin           | Screen Options panel: columns, items per page, boxes
+x | Admin shell      | all admin           | Help tab panel
 - | Admin shell      | all admin           | dismissible admin notices
-- | Admin shell      | all admin           | admin color schemes (from profile)
-- | Admin shell      | all admin           | heartbeat: keep session alive, post locks
-- | Admin shell      | Dashboard           | widgets: At a Glance, Activity, Quick Draft, Events and News, Site Health
-- | Admin shell      | Dashboard           | Quick Draft: save draft, list recent drafts
-- | Admin shell      | Dashboard           | drag widgets between columns, collapse, hide (saved per user)
-- | Admin shell      | Dashboard           | Welcome panel: dismiss
-- | Admin shell      | Dashboard           | Events: change location
+~ | Admin shell      | all admin           | admin color schemes (from profile)
+x | Admin shell      | all admin           | heartbeat: keep session alive, post locks
+x | Admin shell      | Dashboard           | widgets: At a Glance, Activity, Quick Draft, Events and News, Site Health
+x | Admin shell      | Dashboard           | Quick Draft: save draft, list recent drafts
+~ | Admin shell      | Dashboard           | drag widgets between columns, collapse, hide (saved per user)
+x | Admin shell      | Dashboard           | Welcome panel: dismiss
+~ | Admin shell      | Dashboard           | Events: change location
 - | Posts list       | edit.php            | list table: title, author, categories, tags, comments, date columns
 - | Posts list       | edit.php            | sort by title / date / comments
 - | Posts list       | edit.php            | views with counts (All, Mine, Published, Drafts, Trash)
@@ -348,3 +348,11 @@ x | Login            | wp-login.php        | admin email verification: confirm o
 - | Multisite        | network admin       | create site, manage network users, network-activate plugins
 
 [auto]
+x | ajax | heartbeat |
+x | ajax | closed-postboxes |
+x | ajax | meta-box-order |
+x | ajax | hidden-columns |
+x | ajax | update-welcome-panel |
+x | ajax | dashboard-widgets |
+x | ajax | get-community-events |
+x | ajax | logged-in |

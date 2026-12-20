@@ -1,7 +1,7 @@
 // ← wp-includes/user.php and class-wp-user.php
 import { esc_html } from '../html';
 import { maybe_serialize, maybe_unserialize, serialize, type PhpValue } from '../php';
-import type { WP } from '../wp-settings';
+import { client_ip, type WP } from '../wp-settings';
 import { wp_fast_hash, wp_verify_fast_hash } from './functions';
 import { is_email, sanitize_title, sanitize_user } from './formatting';
 import { get_option } from './option';
@@ -141,7 +141,7 @@ export async function retrieve_password(wp: WP, user_login: string): Promise<Log
 		+ 'If this was a mistake, ignore this email and nothing will happen.\r\n\r\n'
 		+ 'To reset your password, visit the following address:\r\n\r\n'
 		+ `${wp.siteurl}/wp-login.php?login=${encodeURIComponent(user.user_login)}&key=${key}&action=rp&wp_lang=en_US\r\n\r\n`;
-	const ip = wp.req.headers.get('cf-connecting-ip') ?? wp.req.headers.get('x-real-ip') ?? '127.0.0.1';
+	const ip = client_ip(wp);
 	if (!wp.user) message += `This password reset request originated from the IP address ${ip}.\r\n`;
 	if (!(await wp_mail(wp, user.user_email, `[${site_name}] Password Reset`, message))) {
 		return [{ code: 'retrieve_password_email_failure', message: '<strong>Error:</strong> The email could not be sent. Your site may not be correctly configured to send emails. <a href="https://wordpress.org/documentation/article/reset-your-password/">Get support for resetting your password</a>.' }];

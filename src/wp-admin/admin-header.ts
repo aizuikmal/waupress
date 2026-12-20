@@ -5,7 +5,7 @@ import { esc_attr } from '../html';
 import { wp_admin_bar_render } from '../wp-includes/admin-bar';
 import { current_user_can } from '../wp-includes/capabilities';
 import { print_admin_styles, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
-import { get_option, get_user_setting } from '../wp-includes/option';
+import { get_option, get_user_setting, wp_user_settings } from '../wp-includes/option';
 import { admin_url, nocache_headers, site_url, type WP } from '../wp-settings';
 import { render_screen_meta, type ScreenMeta } from './includes/screen';
 import { adminmenu } from './menu';
@@ -65,6 +65,7 @@ let emojiLoader = '';
 // @ports wp-admin/admin-footer.php 7.2
 export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	const user = wp.user!;
+	await wp_user_settings(wp);
 	wp.admin_color = String((await wp.db.prepare("SELECT meta_value FROM wp_usermeta WHERE user_id = ? AND meta_key = 'admin_color'").bind(user.ID).first<{ meta_value: string }>())?.meta_value || 'modern');
 	const c = await counts(wp);
 	const blogname = wp.options.get('blogname') ?? '';

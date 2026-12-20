@@ -1,0 +1,191 @@
+// ← wp-admin/admin-ajax.php and wp-admin/includes/ajax-actions.php: the ajax calls of the admin screens.
+// Add an action by writing its handler below and listing it in ACTIONS.
+import type { Context } from 'hono';
+import { createHash } from 'node:crypto';
+import { parse_request, type PhpValue } from '../php';
+import { current_user_can } from '../wp-includes/capabilities';
+import { get_transient, set_transient } from '../wp-includes/option';
+import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
+import { get_user_meta, update_user_meta } from '../wp-includes/user';
+import type { WP } from '../wp-settings';
+import { client_ip, nocache_headers, home_url } from '../wp-settings';
+
+type Req = { post: Record<string, PhpValue>; get: URLSearchParams };
+type Handler = (wp: WP, r: Req) => Promise<Response>;
+
+const text = (body: string, status = 200) =>
+	new Response(body, { status, headers: { ...nocache_headers, 'Content-Type': 'text/html; charset=UTF-8', 'X-Robots-Tag': 'noindex' } });
+// @ports wp-includes/functions.php wp_send_json 7.2
+const json = (data: unknown, status = 200) =>
+	new Response(JSON.stringify(data), { status, headers: { ...nocache_headers, 'Content-Type': 'application/json; charset=UTF-8', 'X-Robots-Tag': 'noindex' } });
+const str = (v: PhpValue | undefined) => (typeof v === 'string' ? v : '');
+// PHP's empty(): '', '0', missing.
+const empty = (v: PhpValue | undefined) => !v || v === '0';
+
+// @ports wp-includes/pluggable.php check_ajax_referer 7.2 (the nonce under `field`, else _ajax_nonce or _wpnonce)
+function check_ajax_referer(wp: WP, r: Req, action: string, field?: string): boolean {
+	const nonce = field ? str(r.post[field]) || r.get.get(field) : str(r.post._ajax_nonce) || r.get.get('_ajax_nonce') || str(r.post._wpnonce) || r.get.get('_wpnonce');
+	return !!wp_verify_nonce(wp, nonce || null, action);
+}
+const valid_page = (page: string) => page === page.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+const list = (v: PhpValue | undefined) => str(v).split(',').filter(Boolean);
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_heartbeat 7.2
+// @ports wp-includes/misc.php wp_auth_check 7.2 (on heartbeat_send and heartbeat_nopriv_send)
+// @ports wp-includes/misc.php wp_refresh_heartbeat_nonces 7.2
+const heartbeat: Handler = async (wp, r) => {
+	if (!r.post._nonce) return json({ success: false });
+	const response: Record<string, unknown> = {};
+	const state = wp_verify_nonce(wp, str(r.post._nonce), 'heartbeat-nonce');
+	if (state !== 1) {
+		response.heartbeat_nonce = wp_create_nonce(wp, 'heartbeat-nonce');
+		if (state === false) return json({ ...response, nonces_expired: true });
+	}
+	response['wp-auth-check'] = true;
+	response.server_time = Math.floor(Date.now() / 1000);
+	return json(response);
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_nopriv_heartbeat 7.2
+const nopriv_heartbeat: Handler = async () => {
+	const response: Record<string, unknown> = { 'wp-auth-check': false }; // logged out: the session-expired dialog opens
+	response.server_time = Math.floor(Date.now() / 1000);
+	return json(response);
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_closed_postboxes 7.2
+const closed_postboxes: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'closedpostboxes', 'closedpostboxesnonce')) return text('-1', 403);
+	const page = str(r.post.page);
+	if (!valid_page(page)) return text('0');
+	await update_user_meta(wp.db, wp.user!.ID, `closedpostboxes_${page}`, list(r.post.closed));
+	const hidden = list(r.post.hidden).filter(h => !['submitdiv', 'linksubmitdiv', 'manage-menu', 'create-menu'].includes(h));
+	await update_user_meta(wp.db, wp.user!.ID, `metaboxhidden_${page}`, hidden);
+	return text('1');
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_meta_box_order 7.2
+const meta_box_order: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'meta-box-order')) return text('-1', 403);
+	const page = str(r.post.page);
+	if (!valid_page(page)) return text('0');
+	const columns = str(r.post.page_columns) || 'auto';
+	if (r.post.order) await update_user_meta(wp.db, wp.user!.ID, `meta-box-order_${page}`, r.post.order);
+	if (columns !== 'auto' && Number(columns)) await update_user_meta(wp.db, wp.user!.ID, `screen_layout_${page}`, Number(columns));
+	return json({ success: true });
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_hidden_columns 7.2
+const hidden_columns: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'screen-options-nonce', 'screenoptionnonce')) return text('-1', 403);
+	const page = str(r.post.page);
+	if (!valid_page(page)) return text('0');
+	await update_user_meta(wp.db, wp.user!.ID, `manage${page}columnshidden`, list(r.post.hidden));
+	return text('1');
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_update_welcome_panel 7.2
+const update_welcome_panel: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'welcome-panel-nonce', 'welcomepanelnonce')) return text('-1', 403);
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return text('-1');
+	await update_user_meta(wp.db, wp.user!.ID, 'show_welcome_panel', empty(r.post.visible) ? 0 : 1);
+	return text('1');
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_logged_in 7.2
+const logged_in: Handler = async () => text('1');
+
+// @ports wp-admin/includes/dashboard.php wp_dashboard_primary 7.2
+// @ports wp-admin/includes/dashboard.php wp_dashboard_cached_rss_widget 7.2
+// @ports wp-includes/widgets.php wp_widget_rss_output 7.2 (title links only, as the dashboard shows them)
+const dashboard_widgets: Handler = async (wp, r) => {
+	if (r.get.get('widget') !== 'dashboard_primary') return text('');
+	const key = NEWS_CACHE_KEY;
+	const cached = await get_transient(wp, key);
+	if (cached !== false) return text(String(cached));
+	const feeds: [string, number][] = [['https://wordpress.org/news/feed/', 2], ['https://planet.wordpress.org/feed/', 3]];
+	let out = '';
+	for (const [url, items] of feeds) {
+		out += '<div class="rss-widget">';
+		const xml = await fetch(url, { headers: { 'User-Agent': `WordPress/7.2; ${home_url(wp)}` } }).then(res => res.ok ? res.text() : '').catch(() => '');
+		const entries = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, items).map(m => ({
+			title: decode(tag(m[1], 'title')).replace(/<[^>]*>/g, '').trim(),
+			link: decode(tag(m[1], 'link')).trim(),
+		}));
+		out += entries.length
+			? `<ul>${entries.map(e => `<li><a class='rsswidget' href='${e.link.replace(/'/g, '%27')}'>${esc_title(e.title)}</a></li>`).join('')}</ul>`
+			: `<ul><li><strong>RSS Error:</strong> WP HTTP Error: Could not fetch the feed.</li></ul>`;
+		out += '</div>';
+	}
+	await set_transient(wp, key, out, 12 * 3600);
+	return text(out);
+};
+const tag = (xml: string, name: string) => xml.match(new RegExp(`<${name}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${name}>`))?.[1] ?? '';
+const decode = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+	.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const esc_title = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+export const NEWS_CACHE_KEY = 'dash_v2_' + createHash('md5').update('dashboard_primary_en_US').digest('hex');
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_get_community_events 7.2
+// @ports wp-admin/includes/class-wp-community-events.php WP_Community_Events::get_events 7.2
+const get_community_events: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'community_events')) return text('-1', 403);
+	const search = str(r.post.location), timezone = str(r.post.timezone);
+	const saved = (await get_user_meta(wp.db, wp.user!.ID, 'community-events-location')) as Record<string, string> | '';
+	const args = new URLSearchParams({ number: '5' });
+	const ip = anonymize_ip(client_ip(wp));
+	if (ip) args.set('ip', ip);
+	if (!search && saved && saved.latitude && saved.longitude) { args.set('latitude', saved.latitude); args.set('longitude', saved.longitude); }
+	else { args.set('locale', 'en_US'); if (timezone) args.set('timezone', timezone); if (search) args.set('location', search); }
+	const res = await fetch(`https://api.wordpress.org/events/1.0/?${args}`, { headers: { 'User-Agent': `WordPress/7.2; ${home_url(wp)}` } }).catch(() => null);
+	if (!res) return json({ success: false, data: { error: 'Unknown API error.' } });
+	if (res.status !== 200) return json({ success: false, data: { error: `Invalid API response code (${res.status}).` } });
+	const body = await res.json().catch(() => ({})) as { location?: Record<string, string>; events?: Record<string, unknown>[]; ttl?: number; error?: string };
+	if (!body.location || !body.events) return json({ success: false, data: { error: body.error ?? 'Unknown API error.' } });
+	delete body.ttl;
+	if (body.location.ip) body.location.ip = ip;
+	if (search || (body.location.ip && (!saved || saved.ip !== body.location.ip))) await update_user_meta(wp.db, wp.user!.ID, 'community-events-location', body.location);
+	body.events = trim_events(body.events);
+	return json({ success: true, data: body });
+};
+
+// @ports wp-admin/includes/class-wp-community-events.php WP_Community_Events::trim_events 7.2
+function trim_events(events: Record<string, unknown>[]) {
+	const now = Date.now() / 1000;
+	const future = events.filter(e => now < Number(e.end_unix_timestamp)).map(e => ({ ...e, title: decode(String(e.title)) }) as Record<string, unknown>);
+	const wordcamps = future.filter(e => e.type === 'wordcamp');
+	const trimmed = future.slice(0, 3);
+	if (wordcamps.length && !trimmed.some(e => e.type === 'wordcamp')) { trimmed.pop(); trimmed.push(wordcamps[0]); }
+	return trimmed;
+}
+
+// @ports wp-includes/functions.php wp_privacy_anonymize_ip 7.2 (IPv4: last octet zeroed; IPv6: first 48 bits kept)
+// '' when nothing is left (0.0.0.0 or ::), like WordPress's false: the API then locates by the request.
+function anonymize_ip(ip: string): string {
+	if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return ip === '0.0.0.0' ? '' : ip.replace(/\.\d+$/, '.0');
+	if (!ip.includes(':')) return '';
+	const [head, tail = ''] = ip.split('::');
+	const full = [...head.split(':').filter(Boolean), ...Array(8 - head.split(':').filter(Boolean).length - tail.split(':').filter(Boolean).length).fill('0'), ...tail.split(':').filter(Boolean)];
+	const kept = full.slice(0, 3).map(g => parseInt(g, 16).toString(16));
+	while (kept.length && kept[kept.length - 1] === '0') kept.pop();
+	return kept.length ? `${kept.join(':')}::` : '';
+}
+
+// action => [handler, method]; logged-out visitors only reach the nopriv ones.
+const ACTIONS: Record<string, Handler> = {
+	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
+	'hidden-columns': hidden_columns, 'update-welcome-panel': update_welcome_panel, 'logged-in': logged_in,
+	'dashboard-widgets': dashboard_widgets, 'get-community-events': get_community_events,
+};
+const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
+
+// @ports wp-admin/admin-ajax.php 7.2
+export async function admin_ajax(c: Context, wp: WP): Promise<Response> {
+	const post = c.req.method === 'POST' ? parse_request(await c.req.parseBody({ all: true }) as Record<string, string>) : {};
+	const get = wp.url.searchParams;
+	const action = str(post.action) || get.get('action') || '';
+	if (!action) return text('0', 400);
+	const handler = wp.user ? ACTIONS[action] : NOPRIV[action];
+	if (!handler) return text('0', 400);
+	return handler(wp, { post, get });
+}

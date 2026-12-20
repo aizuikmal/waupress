@@ -1,12 +1,11 @@
 // ← wp-admin/index.php: the Dashboard.
 import { brand } from '../brand';
 import { wp_localize_script } from '../wp-includes/class-wp-scripts';
+import { current_user_can } from '../wp-includes/capabilities';
 import { wp_create_nonce } from '../wp-includes/pluggable';
-import { get_user_meta, update_user_meta } from '../wp-includes/user';
 import type { WP } from '../wp-settings';
 import { admin_page, WP_VERSION } from './admin-header';
 import { COMMUNITY_EVENTS_TEMPLATES, dashboard_screen_options, welcome_panel, wp_dashboard } from './includes/dashboard';
-import { get_default_post_to_edit } from './includes/post';
 import { EDITOR_FOOTER } from './includes/editor-footer';
 
 const HELP_TABS = [
@@ -17,19 +16,8 @@ const HELP_TABS = [
 ];
 const HELP_SIDEBAR = `<p><strong>For more information:</strong></p><p><a href="https://wordpress.org/documentation/article/dashboard-screen/">Documentation on Dashboard</a></p><p><a href="https://wordpress.org/support/forums/">Support forums</a></p><p><a href="https://wordpress.org/documentation/wordpress-version/version-${WP_VERSION.replace('.', '-')}/">Version ${WP_VERSION}</a></p>`;
 
-// @ports wp-admin/includes/dashboard.php wp_dashboard_quick_press 7.2 (the auto-draft it edits)
-async function quick_press_post(wp: WP): Promise<number> {
-	const last = Number(await get_user_meta(wp.db, wp.user!.ID, 'wp_dashboard_quick_press_last_post_id')) || 0;
-	if (last) {
-		const post = await wp.db.prepare('SELECT post_status FROM wp_posts WHERE ID = ?').bind(last).first<{ post_status: string }>();
-		if (post?.post_status === 'auto-draft') return last;
-	}
-	const id = await get_default_post_to_edit(wp, 'post');
-	await update_user_meta(wp.db, wp.user!.ID, 'wp_dashboard_quick_press_last_post_id', id);
-	return id;
-}
-
 export async function dashboard(wp: WP): Promise<Response> {
+	const health = await current_user_can(wp, 'view_site_health_checks');
 	wp_localize_script(wp, 'site-health', 'SiteHealth', {
 		screen: 'dashboard',
 		nonce: { site_status: wp_create_nonce(wp, 'health-check-site-status'), site_status_result: wp_create_nonce(wp, 'health-check-site-status-result') },
@@ -37,21 +25,20 @@ export async function dashboard(wp: WP): Promise<Response> {
 	});
 	wp_localize_script(wp, 'dashboard', 'communityEventsData', { nonce: wp_create_nonce(wp, 'community_events'), cache: false, time_format: wp.options.get('time_format') ?? 'g:i a' });
 
-	const post_ID = await quick_press_post(wp);
 	const body = `<div class="wrap">
 	<h1>Dashboard</h1>
 
 	
 
 ${await welcome_panel(wp)}	
-	${await wp_dashboard(wp, post_ID)}
+	${await wp_dashboard(wp)}
 </div><!-- wrap -->
 
 ${COMMUNITY_EVENTS_TEMPLATES}`;
 	const list_args = '<script>\nvar list_args = {"class":"WP_Comments_List_Table","screen":{"id":"dashboard","base":"dashboard"}};\n</script>\n';
 	return admin_page(wp, {
 		title: 'Dashboard', hook_suffix: 'index.php', screen_id: 'dashboard', parent_file: 'index.php',
-		scripts: ['site-health', 'dashboard', 'plugin-install', 'updates', 'media-upload', 'thickbox'], styles: ['site-health', 'thickbox'],
+		scripts: [...(health ? ['site-health'] : []), 'dashboard', 'plugin-install', 'updates', 'media-upload', 'thickbox'], styles: [...(health ? ['site-health'] : []), 'thickbox'],
 		late_scripts: ['wplink'], // the comment reply editor
 		screen: { help_tabs: HELP_TABS, help_sidebar: HELP_SIDEBAR, options: await dashboard_screen_options(wp), nonce: wp_create_nonce(wp, 'screen-options-nonce') },
 		body, admin_footer: list_args + list_args, after_scripts: EDITOR_FOOTER(wp),

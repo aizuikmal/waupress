@@ -58,3 +58,31 @@ export async function set_transient(wp: WP, name: string, value: PhpValue, expir
 	if (expiration) await update_option(wp, `_transient_timeout_${name}`, Math.floor(Date.now() / 1000) + expiration);
 	await update_option(wp, `_transient_${name}`, value);
 }
+
+// @ports wp-includes/option.php wp_user_settings 7.2
+// On each admin page: keep the wp-settings-<uid> cookie (written by utils.js) and the usermeta in step.
+export async function wp_user_settings(wp: WP) {
+	if (!wp.user) return;
+	const uid = wp.user.ID;
+	const meta = async (key: string) => (await wp.db.prepare('SELECT meta_value FROM wp_usermeta WHERE user_id = ? AND meta_key = ?').bind(uid, key).first<{ meta_value: string }>())?.meta_value ?? '';
+	const set = async (key: string, value: string) => {
+		const res = await wp.db.prepare('UPDATE wp_usermeta SET meta_value = ? WHERE user_id = ? AND meta_key = ?').bind(value, uid, key).run();
+		if (!res.meta.changes) await wp.db.prepare('INSERT INTO wp_usermeta (user_id, meta_key, meta_value) VALUES (?, ?, ?)').bind(uid, key, value).run();
+	};
+	const settings = await meta('wp_user-settings');
+	const cookies = Object.fromEntries((wp.req.headers.get('cookie') ?? '').split(';').map(c => c.trim().split('=')).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
+	const now = Math.floor(Date.now() / 1000);
+	if (cookies[`wp-settings-${uid}`] !== undefined) {
+		const cookie = cookies[`wp-settings-${uid}`].replace(/[^A-Za-z0-9=&_]/g, '');
+		if (cookie === settings) return;
+		const current = Number((cookies[`wp-settings-time-${uid}`] ?? '').replace(/[^0-9]/g, '')) || 0;
+		if (current > (Number(await meta('wp_user-settings-time')) || 0)) {
+			await set('wp_user-settings', cookie);
+			await set('wp_user-settings-time', String(now - 5));
+			return;
+		}
+	}
+	const expires = new Date((now + 365 * 86400) * 1000).toUTCString();
+	wp.cookies.push(`wp-settings-${uid}=${encodeURIComponent(settings)}; Expires=${expires}; Path=/`);
+	wp.cookies.push(`wp-settings-time-${uid}=${now}; Expires=${expires}; Path=/`);
+}

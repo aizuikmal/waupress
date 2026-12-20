@@ -44,3 +44,10 @@ export const nocache_headers = {
 	'Expires': 'Wed, 11 Jan 1984 05:00:00 GMT',
 	'Cache-Control': 'no-cache, must-revalidate, max-age=0, no-store, private',
 };
+
+// The visitor's IP ($_SERVER['REMOTE_ADDR']). Local dev reaches us over IPv6 loopback; WordPress
+// served locally would see 127.0.0.1, so we report that.
+export function client_ip(wp: WP): string {
+	const ip = wp.req.headers.get('cf-connecting-ip') ?? wp.req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? '127.0.0.1';
+	return ip === '::1' ? '127.0.0.1' : ip;
+}

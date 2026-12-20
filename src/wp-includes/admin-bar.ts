@@ -128,7 +128,8 @@ export async function wp_admin_bar_render(wp: WP, pending: number): Promise<stri
 	bar.add_node({ id: 'menu-toggle', title: '<span class="screen-reader-text">Menu</span>', href: '#', icon: 'core-admin/menu' });
 
 	// @ports wp-includes/admin-bar.php wp_admin_bar_wp_menu 7.2 (the logo menu, with our brand)
-	bar.add_node({ id: 'wp-logo', title: `<span class="screen-reader-text">About ${brand.name}</span>`, href: admin_url(wp, 'about.php'), icon: 'core-admin/wordpress', meta: { menu_title: `About ${brand.name}` } });
+	bar.add_node({ id: 'wp-logo', title: `<span class="ab-icon svg-icon" aria-hidden="true"><img src="${brand.logo}" alt="" width="20" height="20" /></span><span class="screen-reader-text">About ${brand.name}</span>`,
+		href: admin_url(wp, 'about.php'), meta: { menu_title: `About ${brand.name}` } });
 	bar.add_node({ parent: 'wp-logo', id: 'about', title: `About ${brand.name}`, href: admin_url(wp, 'about.php') });
 	bar.add_node({ parent: 'wp-logo', id: 'contribute', title: 'Get Involved', href: admin_url(wp, 'contribute.php') });
 	bar.add_group({ parent: 'wp-logo', id: 'wp-logo-external', meta: { class: 'ab-sub-secondary' } });

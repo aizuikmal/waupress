@@ -13,14 +13,22 @@ async function capabilities(wp: WP, user: WP_User): Promise<Record<string, boole
 	cache.set(wp, mine);
 	if (!mine.has(user.ID)) {
 		const roles = (await get_option(wp, 'wp_user_roles', {})) as Roles;
-		mine.set(user.ID, roles[await get_user_role(wp.db, user.ID)]?.capabilities ?? {});
+		const caps = { ...roles[await get_user_role(wp.db, user.ID)]?.capabilities };
+		// @ports wp-includes/capabilities.php wp_maybe_grant_site_health_caps 7.2
+		if (caps.install_plugins) caps.view_site_health_checks = true;
+		mine.set(user.ID, caps);
 	}
 	return mine.get(user.ID)!;
 }
 
 // @ports wp-includes/capabilities.php map_meta_cap 7.2 (the rules our screens meet so far)
 async function map_meta_cap(wp: WP, capability: string): Promise<string[]> {
-	if (capability === 'manage_links') return wp.options.get('link_manager_enabled') === '1' ? ['manage_links'] : ['do_not_allow'];
+	switch (capability) {
+		case 'manage_links': return wp.options.get('link_manager_enabled') === '1' ? ['manage_links'] : ['do_not_allow'];
+		case 'customize': return ['edit_theme_options'];
+		case 'export_others_personal_data': case 'erase_others_personal_data': case 'manage_privacy_options': return ['manage_options'];
+		case 'create_posts': return ['edit_posts'];
+	}
 	return [capability];
 }
 

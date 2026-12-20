@@ -57,3 +57,18 @@ export function maybe_serialize(v: PhpValue): string {
 	if (v === false || v === null) return '';
 	return typeof v === 'string' || typeof v === 'number' ? String(v) : serialize(v);
 }
+
+// PHP's $_POST shape for bracketed names: "data[wp-auth-check]=1&order[normal]=a,b" -> nested objects.
+export function parse_request(form: Record<string, string | File | (string | File)[]>): Record<string, PhpValue> {
+	const out: Record<string, PhpValue> = {};
+	for (const [name, raw] of Object.entries(form)) {
+		const value = typeof raw === 'string' ? raw : Array.isArray(raw) ? String(raw[0]) : '';
+		const keys = name.replace(/\]/g, '').split('[');
+		let node = out as Record<string, PhpValue>;
+		keys.forEach((k, i) => {
+			if (i === keys.length - 1) node[k === '' ? String(Object.keys(node).length) : k] = value;
+			else node = (node[k] ??= {}) as Record<string, PhpValue>;
+		});
+	}
+	return out;
+}

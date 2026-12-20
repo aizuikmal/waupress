@@ -10,8 +10,10 @@ import { wp_get_icon } from '../../wp-includes/icons';
 import { get_edit_post_link, get_permalink, type PostRow } from '../../wp-includes/link-template';
 import { get_option, get_transient } from '../../wp-includes/option';
 import { wp_create_nonce } from '../../wp-includes/pluggable';
-import { get_user_meta } from '../../wp-includes/user';
+import { get_user_meta, update_user_meta } from '../../wp-includes/user';
+import { get_default_post_to_edit } from './post';
 import { WP_VERSION } from '../admin-header';
+import { NEWS_CACHE_KEY } from '../admin-ajax';
 
 type Widget = { id: string; title: string; render: () => Promise<string> };
 
@@ -137,6 +139,8 @@ type CommentRow = { comment_ID: number; comment_post_ID: number; comment_author:
 
 // @ports wp-admin/includes/dashboard.php _wp_dashboard_recent_comments_row 7.2
 async function comment_row(wp: WP, c: CommentRow, i: number, post: PostRow & { post_title: string }): Promise<string> {
+	// edit_comment = edit the post it is on (map_meta_cap).
+	const can_edit = (await current_user_can(wp, 'edit_others_posts')) || (post.post_author === wp.user!.ID && (await current_user_can(wp, 'edit_published_posts')));
 	const approve = `_wpnonce=${wp_create_nonce(wp, `approve-comment_${c.comment_ID}`)}`;
 	const del = `_wpnonce=${wp_create_nonce(wp, `delete-comment_${c.comment_ID}`)}`;
 	const q = `p=${c.comment_post_ID}&#038;c=${c.comment_ID}`;
@@ -157,7 +161,7 @@ async function comment_row(wp: WP, c: CommentRow, i: number, post: PostRow & { p
 				From <cite class="comment-author">${author}</cite> on <a href="${permalink}">${esc_html(post.post_title)}</a> <span class="approve">[Pending]</span>			</p>
 
 							<blockquote><p>${excerpt}</p></blockquote>
-						<p class="row-actions"><span class='approve'><a href="comment.php?action=approvecomment&#038;${q}&#038;${approve}" data-wp-lists="dim:the-comment-list:comment-${c.comment_ID}:unapproved:e7e7d3:e7e7d3:new=approved" class="vim-a aria-button-if-js" aria-label="Approve this comment">Approve</a></span><span class='unapprove'><a href="comment.php?action=unapprovecomment&#038;${q}&#038;${approve}" data-wp-lists="dim:the-comment-list:comment-${c.comment_ID}:unapproved:e7e7d3:e7e7d3:new=unapproved" class="vim-u aria-button-if-js" aria-label="Unapprove this comment">Unapprove</a></span><span class='reply hide-if-no-js'> | <button type="button" onclick="window.commentReply &amp;&amp; commentReply.open('${c.comment_ID}','${c.comment_post_ID}');" class="vim-r button-link hide-if-no-js" aria-label="Reply to this comment">Reply</button></span><span class='edit'> | <a href="comment.php?action=editcomment&amp;c=${c.comment_ID}" aria-label="Edit this comment">Edit</a></span><span class='spam'> | <a href="comment.php?action=spamcomment&#038;${q}&#038;${del}" data-wp-lists="delete:the-comment-list:comment-${c.comment_ID}::spam=1" class="vim-s vim-destructive aria-button-if-js" aria-label="Mark this comment as spam">Spam</a></span><span class='trash'> | <a href="comment.php?action=trashcomment&#038;${q}&#038;${del}" data-wp-lists="delete:the-comment-list:comment-${c.comment_ID}::trash=1" class="delete vim-d vim-destructive aria-button-if-js" aria-label="Move this comment to the Trash">Trash</a></span><span class='view'> | <a class="comment-link" href="${permalink}#comment-${c.comment_ID}" aria-label="View this comment">View</a></span></p>
+						${can_edit ? `<p class="row-actions"><span class='approve'><a href="comment.php?action=approvecomment&#038;${q}&#038;${approve}" data-wp-lists="dim:the-comment-list:comment-${c.comment_ID}:unapproved:e7e7d3:e7e7d3:new=approved" class="vim-a aria-button-if-js" aria-label="Approve this comment">Approve</a></span><span class='unapprove'><a href="comment.php?action=unapprovecomment&#038;${q}&#038;${approve}" data-wp-lists="dim:the-comment-list:comment-${c.comment_ID}:unapproved:e7e7d3:e7e7d3:new=unapproved" class="vim-u aria-button-if-js" aria-label="Unapprove this comment">Unapprove</a></span><span class='reply hide-if-no-js'> | <button type="button" onclick="window.commentReply &amp;&amp; commentReply.open('${c.comment_ID}','${c.comment_post_ID}');" class="vim-r button-link hide-if-no-js" aria-label="Reply to this comment">Reply</button></span><span class='edit'> | <a href="comment.php?action=editcomment&amp;c=${c.comment_ID}" aria-label="Edit this comment">Edit</a></span><span class='spam'> | <a href="comment.php?action=spamcomment&#038;${q}&#038;${del}" data-wp-lists="delete:the-comment-list:comment-${c.comment_ID}::spam=1" class="vim-s vim-destructive aria-button-if-js" aria-label="Mark this comment as spam">Spam</a></span><span class='trash'> | <a href="comment.php?action=trashcomment&#038;${q}&#038;${del}" data-wp-lists="delete:the-comment-list:comment-${c.comment_ID}::trash=1" class="delete vim-d vim-destructive aria-button-if-js" aria-label="Move this comment to the Trash">Trash</a></span><span class='view'> | <a class="comment-link" href="${permalink}#comment-${c.comment_ID}" aria-label="View this comment">View</a></span></p>` : ''}
 						</div>
 		</li>
 `;
@@ -173,6 +177,8 @@ async function recent_comments(wp: WP): Promise<string> {
 		const post = await wp.db.prepare('SELECT ID, post_title, post_name, post_type, post_status, post_date, post_author, post_parent FROM wp_posts WHERE ID = ?').bind(c.comment_post_ID).first<PostRow & { post_title: string }>();
 		if (post) rows.push(await comment_row(wp, c, i, post));
 	}
+	const reply = await wp_comment_reply(wp);
+	if (!(await current_user_can(wp, 'edit_posts'))) return `<div id="latest-comments" class="activity-block table-view-list"><h3>Recent Comments</h3><ul id="the-comment-list" data-wp-lists="list:comment">${rows.join('')}	</ul>${reply}`;
 	const n = await wp_count_comments(wp);
 	const mine = (await wp.db.prepare('SELECT COUNT(*) n FROM wp_comments WHERE user_id = ? AND comment_approved IN (\'0\',\'1\')').bind(wp.user!.ID).first<{ n: number }>())?.n ?? 0;
 	const link = (s: string) => admin_url(wp, `edit-comments.php?comment_status=${s}`);
@@ -183,7 +189,7 @@ async function recent_comments(wp: WP): Promise<string> {
 	<li class='approved'><a href="${link('approved')}">Approved <span class="count">(<span class="approved-count">${n.approved}</span>)</span></a> |</li>
 	<li class='spam'><a href="${link('spam')}">Spam <span class="count">(<span class="spam-count">${n.spam}</span>)</span></a> |</li>
 	<li class='trash'><a href="${link('trash')}">Trash <span class="count">(<span class="trash-count">${n.trash}</span>)</span></a></li>
-</ul>${await wp_comment_reply(wp)}`;
+</ul>${reply}`;
 }
 
 // @ports wp-admin/includes/template.php wp_comment_reply 7.2 (dashboard mode) and wp_comment_trashnotice
@@ -270,12 +276,26 @@ async function wp_dashboard_site_activity(wp: WP): Promise<string> {
 	return `<div id="activity-widget">${future}${recent}${comments}${empty}</div>`;
 }
 
+// The auto-draft Quick Draft writes into (dashboard_quick_press_last_post_id), made when missing.
+async function quick_press_post(wp: WP): Promise<number> {
+	const last = Number(await get_user_meta(wp.db, wp.user!.ID, 'wp_dashboard_quick_press_last_post_id')) || 0;
+	if (last) {
+		const post = await wp.db.prepare('SELECT post_status FROM wp_posts WHERE ID = ?').bind(last).first<{ post_status: string }>();
+		if (post?.post_status === 'auto-draft') return last;
+	}
+	const id = await get_default_post_to_edit(wp, 'post');
+	await update_user_meta(wp.db, wp.user!.ID, 'wp_dashboard_quick_press_last_post_id', id);
+	return id;
+}
+
 // @ports wp-admin/includes/dashboard.php wp_dashboard_quick_press 7.2
-async function wp_dashboard_quick_press(wp: WP, post_ID: number): Promise<string> {
+export async function wp_dashboard_quick_press(wp: WP, message = '', notice_type = 'error'): Promise<string> {
+	if (!(await current_user_can(wp, 'edit_posts'))) return '';
+	const post_ID = await quick_press_post(wp);
 	return `
 	<form name="post" action="${admin_url(wp, 'post.php')}" method="post" id="quick-press" class="hide-if-no-js">
 
-
+		${message ? `<div class="notice notice-${notice_type}" role="alert"><p>${message}</p></div>` : ''}
 		<div class="input-text-wrap" id="title-wrap">
 			<label for="title">
 				Title			</label>
@@ -308,16 +328,17 @@ async function wp_dashboard_recent_drafts(wp: WP): Promise<string> {
 	const items = shown.map(d => {
 		const title = esc_html(d.post_title.trim() || '(no title)');
 		const words = d.post_content.replace(/<[^>]*>/g, '').split(/\s+/).filter(Boolean);
-		const excerpt = words.length ? `<p>${words.length > 10 ? words.slice(0, 10).join(' ') + '&hellip;' : words.join(' ')}</p>` : '';
+		const excerpt = words.length ? `<p class="draft-content">${words.length > 10 ? words.slice(0, 10).join(' ') + '&hellip;' : words.join(' ')}</p>` : '';
 		const date = mysql2date(wp.options.get('date_format') ?? 'F j, Y', d.post_date);
-		return `<li>\n<div class="draft-title"><a href="${get_edit_post_link(wp, d.ID)}" aria-label="Edit Post &#8220;${title}&#8221;">${title}</a><time datetime="${mysql2date('c', d.post_date)}">${date}</time></div>${excerpt}</li>\n`;
+		return `<li>\n<div class="draft-title"><a href="${get_edit_post_link(wp, d.ID)}" aria-label="Edit &#8220;${title}&#8221;">${title}</a><time datetime="${mysql2date('c', d.post_date)}">${date}</time></div>${excerpt}</li>\n`;
 	}).join('');
 	return `<div class="drafts">${view_all}<h2 class="hide-if-no-js">Your Recent Drafts</h2>\n<ul>${items}</ul>\n</div>`;
 }
 
 // @ports wp-admin/includes/dashboard.php wp_dashboard_events_news 7.2
 // The news list loads afterwards over ajax (dashboard-widgets), like WordPress without a cached feed.
-function wp_dashboard_events_news(wp: WP): string {
+async function wp_dashboard_events_news(wp: WP): Promise<string> {
+	const news = await get_transient(wp, NEWS_CACHE_KEY);
 	return `<div class="notice notice-error community-events-errors inline hide-if-js"><p class="hide-if-js">The WordPress Events and News feeds require JavaScript.</p><p aria-hidden="true" class="community-events-error-occurred">An error occurred. Please try again.</p><p aria-hidden="true" class="community-events-could-not-locate"></p></div>	<div id="community-events" class="community-events" aria-hidden="true">
 		<div class="activity-block">
 			<p>
@@ -347,7 +368,7 @@ function wp_dashboard_events_news(wp: WP): string {
 
 
 	<div class="wordpress-news hide-if-no-js">
-		<p class="widget-loading hide-if-no-js">Loading&hellip;</p><div class="hide-if-js notice notice-error inline"><p>This widget requires JavaScript.</p></div>	</div>
+		${news !== false ? String(news) : '<p class="widget-loading hide-if-no-js">Loading&hellip;</p><div class="hide-if-js notice notice-error inline"><p>This widget requires JavaScript.</p></div>'}	</div>
 
 	<p class="community-events-footer">
 		<a href="https://make.wordpress.org/community/meetups-landing-page" target="_blank">Meetups <span class="screen-reader-text"> (opens in a new tab)</span><span aria-hidden="true" class="dashicons dashicons-external"></span></a>
@@ -416,17 +437,25 @@ async function wp_welcome_panel(wp: WP): Promise<string> {
 }
 
 // The boxes of the dashboard, in their default columns (wp_dashboard_setup).
-export const DASHBOARD_WIDGETS = [
-	{ id: 'dashboard_site_health', title: 'Site Health Status', column: 'normal' },
-	{ id: 'dashboard_right_now', title: 'At a Glance', column: 'normal' },
-	{ id: 'dashboard_activity', title: 'Activity', column: 'normal' },
-	{ id: 'dashboard_quick_press', title: '<span class="hide-if-no-js">Quick Draft</span> <span class="hide-if-js">Your Recent Drafts</span>', column: 'side', aria: 'Quick Draft Your Recent Drafts' },
-	{ id: 'dashboard_primary', title: 'WordPress Events and News', column: 'side' },
+// cap: who gets the box (wp_dashboard_setup); '' = everyone.
+const ALL_WIDGETS = [
+	{ id: 'dashboard_site_health', title: 'Site Health Status', column: 'normal', cap: 'view_site_health_checks' },
+	{ id: 'dashboard_right_now', title: 'At a Glance', column: 'normal', cap: 'edit_posts' },
+	{ id: 'dashboard_activity', title: 'Activity', column: 'normal', cap: '' },
+	{ id: 'dashboard_quick_press', title: '<span class="hide-if-no-js">Quick Draft</span> <span class="hide-if-js">Your Recent Drafts</span>', column: 'side', aria: 'Quick Draft Your Recent Drafts', cap: 'edit_posts' },
+	{ id: 'dashboard_primary', title: 'WordPress Events and News', column: 'side', cap: '' },
 ];
+
+// @ports wp-admin/includes/dashboard.php wp_dashboard_setup 7.2 (the boxes this user gets)
+export async function dashboard_widgets(wp: WP) {
+	const out: typeof ALL_WIDGETS = [];
+	for (const w of ALL_WIDGETS) if (!w.cap || (await current_user_can(wp, w.cap))) out.push(w);
+	return out;
+}
 
 // @ports wp-admin/includes/dashboard.php wp_dashboard 7.2
 // The four columns of boxes, in the user's order, with the user's closed and hidden boxes.
-export async function wp_dashboard(wp: WP, quick_press_post_ID: number): Promise<string> {
+export async function wp_dashboard(wp: WP): Promise<string> {
 	const uid = wp.user!.ID;
 	const order = await get_user_meta(wp.db, uid, 'meta-box-order_dashboard') as Record<string, string> | '';
 	const closed = (await get_user_meta(wp.db, uid, 'closedpostboxes_dashboard') || []) as string[];
@@ -435,17 +464,19 @@ export async function wp_dashboard(wp: WP, quick_press_post_ID: number): Promise
 		dashboard_site_health: () => wp_dashboard_site_health(wp),
 		dashboard_right_now: () => wp_dashboard_right_now(wp),
 		dashboard_activity: () => wp_dashboard_site_activity(wp),
-		dashboard_quick_press: () => wp_dashboard_quick_press(wp, quick_press_post_ID),
-		dashboard_primary: async () => wp_dashboard_events_news(wp),
+		dashboard_quick_press: () => wp_dashboard_quick_press(wp),
+		dashboard_primary: () => wp_dashboard_events_news(wp),
 	};
 	const columns: Record<string, string[]> = { normal: [], side: [], column3: [], column4: [] };
 	const placed = new Set<string>();
 	if (order) for (const [col, ids] of Object.entries(order)) for (const id of String(ids).split(',').filter(Boolean)) {
 		if (columns[col] && render[id] && !placed.has(id)) { columns[col].push(id); placed.add(id); }
 	}
-	for (const w of DASHBOARD_WIDGETS) if (!placed.has(w.id)) columns[w.column].push(w.id);
+	const widgets = await dashboard_widgets(wp);
+	for (const name of Object.keys(columns)) columns[name] = columns[name].filter(id => widgets.some(w => w.id === id)); // boxes this user does not get
+	for (const w of widgets) if (!placed.has(w.id)) columns[w.column].push(w.id);
 	const box = async (id: string) => {
-		const w = DASHBOARD_WIDGETS.find(x => x.id === id)!;
+		const w = widgets.find(x => x.id === id)!;
 		return postbox(w, await render[id](), Object.values(closed).includes(id), Object.values(hidden).includes(id), w.aria);
 	};
 	const col = async (n: number, name: string) => `	<div id="postbox-container-${n}" class="postbox-container">
@@ -461,6 +492,9 @@ ${await col(1, 'normal')}${await col(2, 'side')}${await col(3, 'column3')}${awai
 
 // The Welcome panel unless the user dismissed it (show_welcome_panel usermeta).
 export async function welcome_panel(wp: WP): Promise<string> {
+	// The no-JS Dismiss link (?welcome=0), handled where WordPress does: while printing Screen Options.
+	const welcome = wp.url.searchParams.get('welcome');
+	if (welcome !== null && (await current_user_can(wp, 'edit_theme_options'))) await update_user_meta(wp.db, wp.user!.ID, 'show_welcome_panel', welcome ? 1 : 0);
 	const show = await get_user_meta(wp.db, wp.user!.ID, 'show_welcome_panel');
 	const hidden = show === '0' || (show === '2' && wp.user!.user_email !== String(await get_option(wp, 'admin_email', '')));
 	if (!(await current_user_can(wp, 'edit_theme_options'))) return '';
@@ -475,7 +509,7 @@ export async function dashboard_screen_options(wp: WP): Promise<string> {
 	const hidden = (await get_user_meta(wp.db, wp.user!.ID, 'metaboxhidden_dashboard') || []) as string[];
 	const welcome = await get_user_meta(wp.db, wp.user!.ID, 'show_welcome_panel');
 	const checked = (id: string) => Object.values(hidden).includes(id) ? '' : " checked='checked'";
-	const boxes = DASHBOARD_WIDGETS.map(w =>
+	const boxes = (await dashboard_widgets(wp)).map(w =>
 		`<label for="${w.id}-hide"><input class="hide-postbox-tog" name="${w.id}-hide" type="checkbox" id="${w.id}-hide" value="${w.id}" ${checked(w.id)} />${w.title}</label>`).join('');
 	const reorder = await get_user_meta(wp.db, wp.user!.ID, 'meta-box-reordering');
 	return `		<fieldset class="metabox-prefs">
