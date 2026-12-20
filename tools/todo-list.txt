@@ -1,0 +1,350 @@
+# The hand-kept part of the TODO page (npm run todo). One row per line:
+#   status | module | name | detail
+# status: x done, ~ partly done, - not started.
+# Functions, classes, REST routes and admin-ajax actions are listed automatically from the
+# WordPress source and the reference site; a function counts as done when a // @ports tag names it.
+# To mark an ajax action or REST route: add a line under [auto], e.g.  x | ajax | heartbeat |
+
+[modules]
+x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site, upstream diff, screenshot tests
+~ | 1   | Login and sessions          | log in/out, cookies, nonces, sessions; lost-password email, register, reset to do
+- | 2   | Admin shell                 | dashboard, admin menu, admin bar, screen options, help tabs, notices
+- | 3   | Posts list                  | list table, views, search, filters, bulk and row actions, quick edit
+- | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
+- | 5   | Front end                   | theme rendering, template hierarchy, single post, archives, admin bar
+- | 6   | Media                       | library grid/list, upload, attachment details, image editing
+- | 7   | Pages                       | pages list, page editor, hierarchy, templates
+- | 7   | Categories and tags         | taxonomy screens, term edit, assign to posts
+- | 8   | Users and profiles          | users list, add/edit user, roles, profile, application passwords
+- | 8   | Settings                    | general, writing, reading, discussion, media, permalinks, privacy
+- | 9   | Menus                       | classic nav menus, locations
+- | 9   | Customizer                  | customize.php, live preview, site identity
+- | 10  | Divi (BINA)                 | run the Divi theme and builder
+- | -   | Comments                    | moderation, edit, reply, front-end comment form
+- | -   | Themes                      | browse, activate, install, theme details
+- | -   | Site editor                 | block themes: templates, parts, patterns, styles, navigation
+- | -   | Widgets                     | block widgets screen, legacy widgets
+- | -   | Plugins                     | list, activate/deactivate, install, upload, auto-updates
+- | -   | Tools                       | import, export, site health, personal data export/erase
+- | -   | Updates                     | core, plugin, theme, translation updates
+- | -   | REST API                    | /wp-json routes (grows with each feature)
+- | -   | Feeds                       | RSS2, Atom, comment feeds
+- | -   | Search                      | front-end search
+- | -   | Email                       | wp_mail via a provider (password reset, notifications)
+- | -   | Cron                        | scheduled events (Workers cron trigger)
+- | -   | Privacy                     | policy page, guide, data requests
+- | -   | Application passwords       | authorize-application.php, REST basic auth
+- | -   | Font library                | fonts screen, upload, collections
+- | -   | Connectors                  | options-connectors.php, abilities and AI client (7.x)
+- | -   | Sitemaps and robots         | wp-sitemap.xml, robots.txt
+- | -   | oEmbed                      | embed discovery, proxy, embed template
+- | -   | XML-RPC                     | xmlrpc.php, pingbacks, trackbacks
+- | -   | Links (legacy)              | link manager, hidden since WP 3.5
+- | -   | Installer                   | install.php, setup-config.php, database upgrade
+- | -   | Multisite                   | network admin, sites, signup, activation
+
+[pages]
+x | Login            | /wp-login.php                                   | log in form
+x | Login            | /wp-login.php?loggedout=true                    | "You are now logged out."
+x | Login            | /wp-login.php?action=logout                     | logout, and "Do you really want to log out?" without a nonce
+~ | Login            | /wp-login.php?action=lostpassword               | lost password form (screen only)
+- | Login            | /wp-login.php?checkemail=confirm                | "Check your email for the confirmation link"
+- | Login            | /wp-login.php?action=rp                         | choose a new password
+- | Login            | /wp-login.php?action=resetpass                  | "Your password has been reset"
+- | Login            | /wp-login.php?action=register                   | registration form (when anyone can register)
+- | Login            | /wp-login.php?checkemail=registered             | "Registration complete"
+- | Login            | /wp-login.php?action=postpass                   | password-protected post submit
+- | Login            | /wp-login.php?action=confirmaction              | confirm a personal data request
+- | Login            | /wp-login.php?action=confirm_admin_email        | "Administration email verification"
+- | Login            | /wp-login.php?interim-login=1                   | re-login modal inside wp-admin
+- | Admin shell      | /wp-admin/                                      | Dashboard
+- | Admin shell      | /wp-admin/about.php                             | About
+- | Admin shell      | /wp-admin/credits.php                           | Credits
+- | Admin shell      | /wp-admin/freedoms.php                          | Freedoms
+- | Admin shell      | /wp-admin/privacy.php                           | Privacy (about page tab)
+- | Admin shell      | /wp-admin/contribute.php                        | Get Involved
+- | Posts list       | /wp-admin/edit.php                              | All Posts
+- | Posts list       | /wp-admin/edit.php?post_status=draft            | views: All, Mine, Published, Drafts, Scheduled, Trash
+- | Posts list       | /wp-admin/edit.php?s=hello                      | search results
+- | Block editor     | /wp-admin/post-new.php                          | Add New Post
+- | Block editor     | /wp-admin/post.php?post=1&action=edit           | Edit Post
+- | Block editor     | /wp-admin/revision.php?revision=2               | Compare Revisions
+- | Block editor     | /wp-admin/post.php?post=1&action=edit&classic   | classic editor (edit-form-advanced, when blocks are off)
+- | Categories and tags | /wp-admin/edit-tags.php?taxonomy=category    | Categories
+- | Categories and tags | /wp-admin/term.php?taxonomy=category&tag_ID=1 | Edit Category
+- | Categories and tags | /wp-admin/edit-tags.php?taxonomy=post_tag    | Tags
+- | Categories and tags | /wp-admin/term.php?taxonomy=post_tag&tag_ID=2 | Edit Tag
+- | Media            | /wp-admin/upload.php                            | Media Library (grid)
+- | Media            | /wp-admin/upload.php?mode=list                  | Media Library (list)
+- | Media            | /wp-admin/upload.php?item=5                     | Attachment details modal
+- | Media            | /wp-admin/media-new.php                         | Upload New Media
+- | Media            | /wp-admin/post.php?post=5&action=edit           | Edit Media
+- | Media            | /wp-admin/media-upload.php                      | legacy media popup
+- | Pages            | /wp-admin/edit.php?post_type=page               | All Pages
+- | Pages            | /wp-admin/post-new.php?post_type=page           | Add New Page
+- | Pages            | /wp-admin/post.php?post=2&action=edit           | Edit Page
+- | Comments         | /wp-admin/edit-comments.php                     | Comments
+- | Comments         | /wp-admin/edit-comments.php?comment_status=moderated | views: All, Mine, Pending, Approved, Spam, Trash
+- | Comments         | /wp-admin/comment.php?action=editcomment&c=1    | Edit Comment
+- | Comments         | /wp-admin/comment.php?action=approve&c=1        | moderate from email link (confirm screen)
+- | Themes           | /wp-admin/themes.php                            | Themes
+- | Themes           | /wp-admin/themes.php?theme=twentytwentyfive     | Theme details overlay
+- | Themes           | /wp-admin/theme-install.php                     | Add Themes
+- | Themes           | /wp-admin/theme-editor.php                      | Theme File Editor
+- | Themes           | /wp-admin/custom-header.php                     | Custom Header (classic themes)
+- | Themes           | /wp-admin/custom-background.php                 | Custom Background (classic themes)
+- | Site editor      | /wp-admin/site-editor.php                       | Site Editor home
+- | Site editor      | /wp-admin/site-editor.php?p=/navigation         | Navigation
+- | Site editor      | /wp-admin/site-editor.php?p=/styles             | Styles
+- | Site editor      | /wp-admin/site-editor.php?p=/page               | Pages
+- | Site editor      | /wp-admin/site-editor.php?p=/template           | Templates
+- | Site editor      | /wp-admin/site-editor.php?p=/pattern            | Patterns
+- | Font library     | /wp-admin/font-library.php                      | Fonts
+- | Customizer       | /wp-admin/customize.php                         | Customizer
+- | Widgets          | /wp-admin/widgets.php                           | Widgets (block widgets editor)
+- | Widgets          | /wp-admin/widgets.php?classic                   | legacy widgets screen
+- | Menus            | /wp-admin/nav-menus.php                         | Menus
+- | Menus            | /wp-admin/nav-menus.php?action=locations        | Manage Locations
+- | Plugins          | /wp-admin/plugins.php                           | Plugins
+- | Plugins          | /wp-admin/plugin-install.php                    | Add Plugins
+- | Plugins          | /wp-admin/plugin-install.php?tab=upload         | Upload Plugin
+- | Plugins          | /wp-admin/plugin-editor.php                     | Plugin File Editor
+- | Plugins          | /wp-admin/update.php?action=upload-plugin       | install from zip, progress screen
+- | Users and profiles | /wp-admin/users.php                           | Users
+- | Users and profiles | /wp-admin/user-new.php                        | Add User
+- | Users and profiles | /wp-admin/profile.php                         | Profile
+- | Users and profiles | /wp-admin/user-edit.php?user_id=2             | Edit User
+- | Users and profiles | /wp-admin/users.php?action=delete&user=2      | Delete Users (reassign content)
+- | Application passwords | /wp-admin/authorize-application.php        | Authorize Application
+- | Tools            | /wp-admin/tools.php                             | Tools
+- | Tools            | /wp-admin/import.php                            | Import
+- | Tools            | /wp-admin/export.php                            | Export
+- | Tools            | /wp-admin/site-health.php                       | Site Health status
+- | Tools            | /wp-admin/site-health.php?tab=debug             | Site Health info
+- | Privacy          | /wp-admin/export-personal-data.php              | Export Personal Data
+- | Privacy          | /wp-admin/erase-personal-data.php               | Erase Personal Data
+- | Privacy          | /wp-admin/options-privacy.php                   | Privacy settings
+- | Privacy          | /wp-admin/privacy-policy-guide.php              | Privacy Policy Guide
+- | Settings         | /wp-admin/options-general.php                   | General Settings
+- | Settings         | /wp-admin/options-writing.php                   | Writing Settings
+- | Settings         | /wp-admin/options-reading.php                   | Reading Settings
+- | Settings         | /wp-admin/options-discussion.php                | Discussion Settings
+- | Settings         | /wp-admin/options-media.php                     | Media Settings
+- | Settings         | /wp-admin/options-permalink.php                 | Permalink Settings
+- | Settings         | /wp-admin/options.php                           | All Settings (hidden screen)
+- | Connectors       | /wp-admin/options-connectors.php                | Connectors
+- | Updates          | /wp-admin/update-core.php                       | WordPress Updates
+- | Updates          | /wp-admin/update.php?action=upgrade-plugin      | update progress screen
+- | Installer        | /wp-admin/upgrade.php                           | Database Update Required
+- | Installer        | /wp-admin/install.php                           | Install (site title, admin user)
+- | Installer        | /wp-admin/setup-config.php                      | wp-config setup
+- | Links (legacy)   | /wp-admin/link-manager.php                      | Links
+- | Links (legacy)   | /wp-admin/link-add.php                          | Add Link
+- | Links (legacy)   | /wp-admin/link.php?action=edit&link_id=1        | Edit Link
+- | Front end        | /                                               | home: latest posts
+- | Front end        | /2026/12/20/hello-world/                        | single post
+- | Front end        | /sample-page/                                   | page
+- | Front end        | /category/uncategorized/                        | category archive
+- | Front end        | /tag/news/                                      | tag archive
+- | Front end        | /author/admin/                                  | author archive
+- | Front end        | /2026/12/                                       | date archives (year, month, day)
+- | Front end        | /page/2/                                        | paged archives
+- | Front end        | /missing/                                       | 404
+- | Front end        | /hello-world/attachment/image/                  | attachment page
+- | Front end        | /?p=1&preview=true                              | preview (logged in)
+- | Front end        | /2026/12/20/locked/                             | password-protected post form
+- | Front end        | / (admin bar)                                   | admin bar on the front end
+- | Front end        | /wp-comments-post.php                           | comment form submit, moderation notice
+- | Search           | /?s=hello                                       | search results
+- | Feeds            | /feed/                                          | RSS2 feed
+- | Feeds            | /feed/atom/                                     | Atom feed
+- | Feeds            | /comments/feed/                                 | comments feed
+- | Feeds            | /category/uncategorized/feed/                   | archive feeds
+- | Sitemaps and robots | /wp-sitemap.xml                              | sitemap index and sub-sitemaps
+- | Sitemaps and robots | /robots.txt                                  | robots.txt
+- | oEmbed           | /2026/12/20/hello-world/embed/                  | embed template
+- | REST API         | /wp-json/                                       | REST index
+- | XML-RPC          | /xmlrpc.php                                     | XML-RPC endpoint
+- | XML-RPC          | /wp-trackback.php                               | trackbacks
+- | Cron             | /wp-cron.php                                    | cron runner
+- | Email            | /wp-mail.php                                    | post by email
+- | Links (legacy)   | /wp-links-opml.php                              | links OPML
+- | Multisite        | /wp-signup.php                                  | site/user signup
+- | Multisite        | /wp-activate.php                                | account activation
+- | Multisite        | /wp-admin/my-sites.php                          | My Sites
+- | Multisite        | /wp-admin/network/                              | Network Dashboard
+- | Multisite        | /wp-admin/network/sites.php                     | Sites
+- | Multisite        | /wp-admin/network/site-new.php                  | Add Site
+- | Multisite        | /wp-admin/network/site-info.php?id=1            | Edit Site: Info
+- | Multisite        | /wp-admin/network/site-users.php?id=1           | Edit Site: Users
+- | Multisite        | /wp-admin/network/site-themes.php?id=1          | Edit Site: Themes
+- | Multisite        | /wp-admin/network/site-settings.php?id=1        | Edit Site: Settings
+- | Multisite        | /wp-admin/network/users.php                     | Network Users
+- | Multisite        | /wp-admin/network/user-new.php                  | Network Add User
+- | Multisite        | /wp-admin/network/themes.php                    | Network Themes
+- | Multisite        | /wp-admin/network/theme-install.php             | Network Add Themes
+- | Multisite        | /wp-admin/network/plugins.php                   | Network Plugins
+- | Multisite        | /wp-admin/network/plugin-install.php            | Network Add Plugins
+- | Multisite        | /wp-admin/network/settings.php                  | Network Settings
+- | Multisite        | /wp-admin/network/update-core.php               | Network Updates
+- | Multisite        | /wp-admin/network/upgrade.php                   | Upgrade Network
+- | Multisite        | /wp-admin/network/setup.php                     | Create a Network (Tools > Network Setup)
+- | Multisite        | /wp-admin/user/                                 | User Dashboard (no site role)
+
+[interactions]
+x | Login            | wp-login.php        | log in with username or email + password
+x | Login            | wp-login.php        | error messages: empty fields, unknown user, unknown email, wrong password
+x | Login            | wp-login.php        | shake animation on error, focus on password, keep username
+x | Login            | wp-login.php        | show / hide password button
+x | Login            | wp-login.php        | Remember Me (14-day cookie vs session cookie)
+x | Login            | wp-login.php        | redirect_to after login; reauth=1 from wp-admin
+x | Login            | wp-login.php        | test cookie check ("Cookies are blocked")
+x | Login            | wp-login.php        | log out with nonce; without nonce asks to confirm
+x | Login            | wp-admin            | not logged in: redirect to login
+- | Login            | wp-login.php        | lost password: send reset email, generic "check your email"
+- | Login            | wp-login.php        | reset password: key check, strength meter, generate password
+- | Login            | wp-login.php        | expired / invalid reset key errors
+- | Login            | wp-login.php        | register: username + email, sends set-password email
+- | Login            | wp-login.php        | language switcher (when languages are installed)
+- | Login            | wp-admin            | session expiry modal, re-login without leaving the page
+- | Login            | wp-login.php        | admin email verification: confirm or update
+- | Admin shell      | all admin           | admin menu: hover flyouts, current item, submenu
+- | Admin shell      | all admin           | collapse / expand menu (remembered per user)
+- | Admin shell      | all admin           | responsive menu toggle on mobile
+- | Admin shell      | all admin           | admin bar: site name menu, + New, comments bubble, updates, account menu
+- | Admin shell      | all admin           | Screen Options panel: columns, items per page, boxes
+- | Admin shell      | all admin           | Help tab panel
+- | Admin shell      | all admin           | dismissible admin notices
+- | Admin shell      | all admin           | admin color schemes (from profile)
+- | Admin shell      | all admin           | heartbeat: keep session alive, post locks
+- | Admin shell      | Dashboard           | widgets: At a Glance, Activity, Quick Draft, Events and News, Site Health
+- | Admin shell      | Dashboard           | Quick Draft: save draft, list recent drafts
+- | Admin shell      | Dashboard           | drag widgets between columns, collapse, hide (saved per user)
+- | Admin shell      | Dashboard           | Welcome panel: dismiss
+- | Admin shell      | Dashboard           | Events: change location
+- | Posts list       | edit.php            | list table: title, author, categories, tags, comments, date columns
+- | Posts list       | edit.php            | sort by title / date / comments
+- | Posts list       | edit.php            | views with counts (All, Mine, Published, Drafts, Trash)
+- | Posts list       | edit.php            | search posts
+- | Posts list       | edit.php            | filter by date and category
+- | Posts list       | edit.php            | pagination (first, prev, page input, next, last)
+- | Posts list       | edit.php            | row actions: Edit, Quick Edit, Trash, Preview / View
+- | Posts list       | edit.php            | Quick Edit: title, slug, date, author, password, categories, tags, status, sticky
+- | Posts list       | edit.php            | Bulk Edit: several posts at once
+- | Posts list       | edit.php            | bulk actions: Move to Trash, Edit
+- | Posts list       | edit.php            | Trash view: Restore, Delete Permanently, Empty Trash
+- | Posts list       | edit.php            | "N posts moved to the Trash. Undo" notice
+- | Posts list       | edit.php            | checkbox select all; column toggles via Screen Options
+- | Posts list       | edit.php            | extended / compact view mode
+- | Posts list       | edit.php            | post lock indicator ("X is currently editing")
+- | Block editor     | post-new.php        | load editor with post data, blocks, inserter
+- | Block editor     | post.php            | Save draft
+- | Block editor     | post.php            | Publish, pre-publish panel
+- | Block editor     | post.php            | Schedule (future date)
+- | Block editor     | post.php            | Update published post, switch to draft
+- | Block editor     | post.php            | autosave and "restore the backup" notice
+- | Block editor     | post.php            | Preview in new tab
+- | Block editor     | post.php            | Move to trash from editor
+- | Block editor     | post.php            | post settings: status, visibility, password, sticky, author, slug, format
+- | Block editor     | post.php            | categories and tags panels (add new term inline)
+- | Block editor     | post.php            | featured image (media modal)
+- | Block editor     | post.php            | excerpt, discussion settings
+- | Block editor     | post.php            | revisions panel and compare screen, restore revision
+- | Block editor     | post.php            | post lock: take over, locked modal
+- | Block editor     | post.php            | upload images by drag and drop into blocks
+- | Block editor     | post.php            | reusable blocks / synced patterns
+- | Block editor     | post.php            | editor preferences (saved per user)
+- | Block editor     | post.php            | template selection for a post
+- | Block editor     | post.php            | custom fields panel (meta boxes)
+- | Front end        | theme               | render block theme templates (index, single, page, archive, 404)
+- | Front end        | theme               | render blocks (core blocks server-side render callbacks)
+- | Front end        | theme               | navigation block with menu
+- | Front end        | theme               | admin bar when logged in: Edit Post, Customize, Site Editor links
+- | Front end        | theme               | password-protected post: enter password, cookie
+- | Front end        | theme               | comment form: post comment, validation errors, awaiting moderation
+- | Front end        | theme               | threaded replies (comment-reply.js)
+- | Front end        | theme               | sticky posts first on home
+- | Front end        | theme               | canonical redirects (old slugs, trailing slash, ?p=1 to pretty)
+- | Media            | upload.php          | grid: infinite scroll, filter by type and date, search
+- | Media            | upload.php          | upload by drag and drop / file picker, progress bars
+- | Media            | upload.php          | attachment details: title, alt, caption, description, copy URL
+- | Media            | upload.php          | bulk select and delete
+- | Media            | upload.php          | list view: row actions, attach / detach
+- | Media            | post.php            | image editor: crop, rotate, flip, scale, restore original
+- | Media            | upload              | generate image sizes (thumbnail, medium, large), srcset
+- | Media            | upload              | file type and size limits, error messages
+- | Media            | editor              | media modal: insert, gallery, featured image
+- | Pages            | edit.php            | hierarchical list (child pages indented)
+- | Pages            | post.php            | parent page, order, page template
+- | Pages            | edit.php            | Quick Edit: parent, order, template
+- | Pages            | settings            | front page / posts page labels ("Front Page")
+- | Categories and tags | edit-tags.php    | add term form (name, slug, parent, description) via ajax
+- | Categories and tags | edit-tags.php    | list: search, sort, counts link to posts
+- | Categories and tags | edit-tags.php    | Quick Edit name and slug
+- | Categories and tags | edit-tags.php    | delete, bulk delete (default category protected)
+- | Categories and tags | term.php         | edit term, update, delete
+- | Categories and tags | edit-tags.php    | tag cloud "Most Used"
+- | Comments         | edit-comments.php   | approve, unapprove, spam, trash, restore, delete
+- | Comments         | edit-comments.php   | reply inline, quick edit inline
+- | Comments         | edit-comments.php   | bulk actions, views, search, filter by type
+- | Comments         | admin bar / menu    | pending count bubbles update
+- | Comments         | comment.php         | edit comment: author, email, URL, status, date
+- | Comments         | email               | new comment / moderation notification emails
+- | Users and profiles | users.php         | list: role views, search, sort, row actions
+- | Users and profiles | users.php         | change role, bulk change role
+- | Users and profiles | users.php         | delete user, attribute content to another user
+- | Users and profiles | users.php         | send password reset
+- | Users and profiles | user-new.php      | add user: username, email, role, generate password, send notification
+- | Users and profiles | profile.php       | personal options: editor, color scheme, shortcuts, admin bar, language
+- | Users and profiles | profile.php       | name, nickname, display name, contact, bio, avatar (Gravatar)
+- | Users and profiles | profile.php       | new password with strength meter
+- | Users and profiles | profile.php       | log out everywhere else (sessions)
+- | Users and profiles | profile.php       | email change confirmation email
+- | Application passwords | profile.php    | create, list, revoke application passwords
+- | Application passwords | authorize-application.php | approve / reject an app's request
+- | Settings         | options-general.php | site title, tagline, URLs, admin email (confirmation), membership, role, language, timezone, date/time formats, week start
+- | Settings         | options-general.php | site icon upload and crop
+- | Settings         | options-writing.php | default category, post format, post via email, update services
+- | Settings         | options-reading.php | homepage displays, posts per page, feed items, search engine visibility
+- | Settings         | options-discussion.php | comment defaults, moderation, blocklist, avatars
+- | Settings         | options-media.php   | image sizes, organize uploads by month
+- | Settings         | options-permalink.php | structure presets, custom structure tags, category/tag bases, rewrite flush
+- | Settings         | all                 | "Settings saved." notice, field validation errors
+- | Menus            | nav-menus.php       | create, rename, delete menu
+- | Menus            | nav-menus.php       | add items: pages, posts, custom links, categories (search, View All)
+- | Menus            | nav-menus.php       | drag and drop order and nesting, move up/down links
+- | Menus            | nav-menus.php       | item settings: label, title attribute, CSS classes, open in new tab
+- | Menus            | nav-menus.php       | assign to theme locations
+- | Customizer       | customize.php       | live preview iframe, publish, save draft, schedule
+- | Customizer       | customize.php       | site identity, colors, menus, widgets, homepage settings, additional CSS
+- | Customizer       | customize.php       | device preview (desktop, tablet, mobile)
+- | Themes           | themes.php          | activate, live preview, theme details, delete
+- | Themes           | theme-install.php   | search and install from the directory, upload zip
+- | Themes           | themes.php          | auto-updates toggle
+- | Site editor      | site-editor.php     | edit templates and template parts, reset to theme default
+- | Site editor      | site-editor.php     | global styles: colors, typography, layout, revisions
+- | Site editor      | site-editor.php     | patterns: create, sync, categories
+- | Site editor      | site-editor.php     | navigation menus (wp_navigation posts)
+- | Widgets          | widgets.php         | block widgets editor: add, move, save per area
+- | Plugins          | plugins.php         | activate, deactivate, delete, bulk actions
+- | Plugins          | plugins.php         | filter views, search installed plugins
+- | Plugins          | plugin-install.php  | search directory, install now, upload zip
+- | Plugins          | plugins.php         | auto-updates toggle, update now
+- | Tools            | export.php          | export WXR (all content, posts, pages, media)
+- | Tools            | import.php          | run an importer (WordPress WXR)
+- | Tools            | site-health.php     | run tests, show results, copy debug info
+- | Privacy          | export-personal-data.php | add request, send confirmation, download export
+- | Privacy          | erase-personal-data.php  | add request, confirm, erase
+- | Privacy          | options-privacy.php | choose / create policy page
+- | Updates          | update-core.php     | check for updates, update plugins / themes / translations
+- | Email            | wp_mail             | send mail via a provider binding (reset, notifications)
+- | Cron             | wp-cron             | scheduled publish of future posts
+- | Cron             | wp-cron             | delete old trash, auto-drafts, expired transients
+- | Search           | front end           | search form, results, no results
+- | Feeds            | front end           | feed autodiscovery links in head
+- | REST API         | /wp-json            | cookie + nonce auth for the editor
+- | REST API         | /wp-json            | application password basic auth
+- | Installer        | install.php         | first-run install: title, user, password, email, search visibility
+- | Multisite        | network admin       | create site, manage network users, network-activate plugins
+
+[auto]

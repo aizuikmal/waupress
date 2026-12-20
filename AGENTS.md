@@ -29,7 +29,9 @@ One feature at a time, in three commits:
 2. **Mechanism**: forms, REST and ajax calls work against D1.
 3. **Check**: `tests/<feature>.spec.ts` passes against the reference.
 
-Then tick it in `PROGRESS.md`.
+Then tick it in `PROGRESS.md`, mark its rows in `tools/todo-list.txt` (x done, ~ partly) and run
+`npm run todo`. The TODO page lists every module, page, interaction and function of WordPress;
+functions tick themselves from the `@ports` tags.
 
 ## Running
 

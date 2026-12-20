@@ -34,7 +34,7 @@ async function fetchRelease(version: string) {
 }
 
 // Every file under dir, as paths relative to dir.
-function walk(dir: string, base = dir, out: string[] = []): string[] {
+export function walk(dir: string, base = dir, out: string[] = []): string[] {
 	for (const name of readdirSync(dir)) {
 		const p = join(dir, name);
 		if (statSync(p).isDirectory()) walk(p, base, out);
@@ -62,9 +62,9 @@ function assets() {
 
 // PHP functions and methods in one file: name -> source text (from its line to the next one).
 // A plain scan, not a parser; good enough to see which functions changed.
-const FN = /^\s*(?:(?:public|private|protected|static|final|abstract)\s+)*function\s+&?\s*(\w+)\s*\(/;
-const CLASS = /^\s*(?:abstract\s+|final\s+)?(?:class|trait|interface)\s+(\w+)/;
-function phpFunctions(text: string): Map<string, string> {
+export const FN = /^\s*(?:(?:public|private|protected|static|final|abstract)\s+)*function\s+&?\s*(\w+)\s*\(/;
+export const CLASS = /^\s*(?:abstract\s+|final\s+)?(?:class|trait|interface)\s+(\w+)/;
+export function phpFunctions(text: string): Map<string, string> {
 	const out = new Map<string, string>();
 	const lines = text.split('\n');
 	let cls = '', name = '', start = 0;
@@ -72,10 +72,12 @@ function phpFunctions(text: string): Map<string, string> {
 	lines.forEach((line, i) => {
 		const c = line.match(CLASS);
 		if (c) { close(i); name = ''; cls = c[1]; return; }
+		if (line.startsWith('}')) cls = ''; // end of a class (methods close indented)
 		const f = line.match(FN);
 		if (!f) return;
 		close(i);
-		name = /^\S/.test(line) ? f[1] : `${cls}::${f[1]}`;
+		// Indented functions outside a class (pluggable.php's if-blocks) are still plain functions.
+		name = cls && /^\s/.test(line) ? `${cls}::${f[1]}` : f[1];
 		start = i;
 	});
 	close(lines.length);
@@ -83,7 +85,7 @@ function phpFunctions(text: string): Map<string, string> {
 }
 
 // "wp-includes/user.php wp_authenticate" -> ["src/wp-includes/user.ts", ...]
-function portsIndex(): Map<string, string[]> {
+export function portsIndex(): Map<string, string[]> {
 	const idx = new Map<string, string[]>();
 	for (const f of walk(join(ROOT, 'src'))) {
 		for (const m of readFileSync(join(ROOT, 'src', f), 'utf8').matchAll(/@ports\s+(\S+)\s+(\S+)/g)) {
@@ -131,8 +133,10 @@ async function lock(version: string) {
 	console.log(`upstream.lock -> ${version}`);
 }
 
+// CLI only when run directly (tools/todo.ts imports the scan helpers above).
 const [cmd, x, y] = process.argv.slice(2);
-if (cmd === 'fetch' && x) await fetchRelease(x);
+if (!process.argv[1]?.endsWith('upstream.ts')) { /* imported */ }
+else if (cmd === 'fetch' && x) await fetchRelease(x);
 else if (cmd === 'assets') assets();
 else if (cmd === 'diff' && x && y) diff(x, y);
 else if (cmd === 'lock' && x) await lock(x);
