@@ -18,6 +18,7 @@ export type WP = {
 	assets: Assets;                  // scripts and styles queued for this page
 	admin_color: string;             // the user's admin color scheme
 	persisted_preferences?: unknown; // the user's block editor preferences (usermeta), for wp-preferences
+	user_settings?: string;          // admin UI settings after wp_user_settings() ran ("mfold=f&posts_list_mode=list")
 };
 
 export async function bootstrap(env: Env, req: Request): Promise<WP> {

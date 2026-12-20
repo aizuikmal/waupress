@@ -48,6 +48,9 @@ npm run ref:up                                          # reference: http://loca
 npm test                                                # side-by-side specs
 ```
 
+`npm test` first resets **both local** sites to the same data (tests/global-setup.ts: the reference is
+reinstalled with fixture posts, then copied into our D1 by tools/clone-ref.ts). `SKIP_RESET=1` skips it.
+
 ## Following WordPress releases
 
 ```sh

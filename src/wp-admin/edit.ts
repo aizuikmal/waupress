@@ -1,0 +1,107 @@
+// ← wp-admin/edit.php: the Posts list.
+import { esc_html } from '../html';
+import { current_user_can } from '../wp-includes/capabilities';
+import { wp_create_nonce } from '../wp-includes/pluggable';
+import { get_user_meta } from '../wp-includes/user';
+import { admin_url, type WP } from '../wp-settings';
+import { admin_page } from './admin-header';
+import { esc_url } from './includes/class-wp-list-table';
+import { WP_Posts_List_Table } from './includes/class-wp-posts-list-table';
+
+const HELP_TABS = [
+	{ id: 'overview', title: 'Overview', content: '<p>This screen provides access to all of your posts. You can customize the display of this screen to suit your workflow.</p>' },
+	{ id: 'screen-content', title: 'Screen Content', content: '<p>You can customize the display of this screen&#8217;s contents in a number of ways:</p><ul><li>You can hide/display columns based on your needs and decide how many posts to list per screen using the Screen Options tab.</li><li>You can filter the list of posts by post status using the text links above the posts list to only show posts with that status. The default view is to show all posts.</li><li>You can view posts in a simple title list or with an excerpt using the Screen Options tab.</li><li>You can refine the list to show only posts in a specific category or from a specific month by using the dropdown menus above the posts list. Click the Filter button after making your selection. You also can refine the list by clicking on the post author, category or tag in the posts list.</li></ul>' },
+	{ id: 'action-links', title: 'Available Actions', content: '<p>Hovering over a row in the posts list will display action links that allow you to manage your post. You can perform the following actions:</p><ul><li><strong>Edit</strong> takes you to the editing screen for that post. You can also reach that screen by clicking on the post title.</li><li><strong>Quick Edit</strong> provides inline access to the metadata of your post, allowing you to update post details without leaving this screen.</li><li><strong>Trash</strong> removes your post from this list and places it in the Trash, from which you can permanently delete it.</li><li><strong>Preview</strong> will show you what your draft post will look like if you publish it. View will take you to your live site to view the post. Which link is available depends on your post&#8217;s status.</li></ul>' },
+	{ id: 'bulk-actions', title: 'Bulk actions', content: '<p>You can also edit or move multiple posts to the Trash at once. Select the posts you want to act on using the checkboxes, then select the action you want to take from the Bulk actions menu and click Apply.</p><p>When using Bulk Edit, you can change the metadata (categories, author, etc.) for all selected posts at once. To remove a post from the grouping, just click the <span class="dashicons dashicons-dismiss" aria-hidden="true" style="font-size: 16px; width: 16px; vertical-align: middle;"></span><span class="screen-reader-text">remove</span> button next to its name in the Bulk Edit area that appears.</p>' },
+];
+const HELP_SIDEBAR = '<p><strong>For more information:</strong></p><p><a href="https://wordpress.org/documentation/article/posts-screen/">Documentation on Managing Posts</a></p><p><a href="https://wordpress.org/support/forums/">Support forums</a></p>';
+
+// @ports wp-admin/includes/class-wp-screen.php WP_Screen::render_screen_options 7.2 (list screens: columns, per page, view mode)
+function screen_options(table: WP_Posts_List_Table, hidden: string[], per_page: number): string {
+	const columns = Object.entries(table.get_columns()).filter(([k]) => !['cb', 'title'].includes(k));
+	return `		<fieldset class="metabox-prefs">
+		<legend>Columns</legend>
+		${columns.map(([k, label]) => `<label><input class="hide-column-tog" name="${k}-hide" type="checkbox" id="${k}-hide" value="${k}"${hidden.includes(k) ? '' : " checked='checked'"} />${label.replace(/<span class="vers[^>]*><\/span><span class="screen-reader-text">([^<]*)<\/span>/, '$1')}</label>\n`).join('')}		</fieldset>
+				<fieldset class="screen-options">
+		<legend>Pagination</legend>
+							<label for="edit_post_per_page">Number of items per page:</label>
+				<input type="number" step="1" min="1" max="999" class="screen-per-page small-text" name="wp_screen_options[value]"
+					id="edit_post_per_page"
+					value="${per_page}" />
+							<input type="hidden" name="wp_screen_options[option]" value="edit_post_per_page" />
+		</fieldset>
+				<fieldset class="metabox-prefs view-mode">
+			<legend>View mode</legend>
+			<label for="list-view-mode">
+				<input id="list-view-mode" type="radio" name="mode" value="list" ${table.mode === 'list' ? " checked='checked'" : ''} />
+				Compact view			</label>
+			<label for="excerpt-view-mode">
+				<input id="excerpt-view-mode" type="radio" name="mode" value="excerpt" ${table.mode === 'excerpt' ? " checked='checked'" : ''} />
+				Extended view			</label>
+		</fieldset>
+		<p class="submit"><input type="submit" name="screen-options-apply" id="screen-options-apply" class="button button-primary" value="Apply"  /></p>
+`;
+}
+
+// The notice after a row or bulk action (?trashed=1&ids=… etc.).
+function bulk_notice(wp: WP): string {
+	const q = wp.url.searchParams;
+	const n = (k: string) => Number(q.get(k)) || 0;
+	const plural = (count: number, one: string, many: string) => (count === 1 ? one : many).replace('%s', String(count));
+	const messages: string[] = [];
+	if (n('updated')) messages.push(plural(n('updated'), '%s post updated.', '%s posts updated.'));
+	if (n('locked')) messages.push(n('locked') === 1 ? '1 post not updated, somebody is editing it.' : `${n('locked')} posts not updated, somebody is editing them.`);
+	if (n('deleted')) messages.push(plural(n('deleted'), '%s post permanently deleted.', '%s posts permanently deleted.'));
+	if (n('trashed')) {
+		messages.push(plural(n('trashed'), '%s post moved to the Trash.', '%s posts moved to the Trash.'));
+		if (q.get('ids')) {
+			const ids = q.get('ids')!.replace(/[^0-9,]/g, '');
+			messages.push(`<a href="${esc_url(`edit.php?post_type=post&doaction=undo&action=untrash&ids=${ids}&_wpnonce=${wp_create_nonce(wp, 'bulk-posts')}`)}">Undo</a>`);
+		}
+	}
+	if (n('untrashed')) {
+		messages.push(plural(n('untrashed'), '%s post restored from the Trash.', '%s posts restored from the Trash.'));
+		const ids = (q.get('ids') ?? '').split(',').filter(Boolean);
+		if (ids.length === 1) messages.push(`<a href="${admin_url(wp, `post.php?post=${ids[0]}&amp;action=edit`)}">Edit Post</a>`);
+	}
+	return messages.length ? `<div id="message" class="updated notice is-dismissible"><p>${messages.join(' ')}</p></div>` : '';
+}
+
+export async function edit_php(wp: WP): Promise<Response> {
+	const table = new WP_Posts_List_Table(wp, 'post');
+	await table.prepare_items();
+	const s = wp.url.searchParams.get('s') ?? '';
+	const status = wp.url.searchParams.get('post_status');
+	const hidden = Object.values((await get_user_meta(wp.db, wp.user!.ID, 'manageedit-postcolumnshidden')) || {}) as string[];
+	const per_page = Number(await get_user_meta(wp.db, wp.user!.ID, 'edit_post_per_page')) || 20;
+	const author = wp.url.searchParams.get('author');
+	const body = `<div class="wrap">
+<h1 class="wp-heading-inline">
+Posts</h1>
+
+${(await current_user_can(wp, 'edit_posts')) ? ` <a href="${admin_url(wp, 'post-new.php')}" class="page-title-action">Add Post</a>` : ''}${s ? `<span class="subtitle">Search results for: <strong>${esc_html(s)}</strong></span>` : ''}
+<hr class="wp-header-end">
+
+${bulk_notice(wp)}
+${table.views(table.get_views(), 'Filter posts list')}
+<form id="posts-filter" method="get">
+${table.search_box('Search Posts', 'post')}
+<input type="hidden" name="post_status" class="post_status_page" value="${esc_html(status || 'all')}" />
+<input type="hidden" name="post_type" class="post_type_page" value="post" />
+${author ? `<input type="hidden" name="author" value="${esc_html(author)}" />\n` : ''}${wp.url.searchParams.get('show_sticky') ? '<input type="hidden" name="show_sticky" value="1" />\n' : ''}
+
+${table.display(wp_create_nonce(wp, 'bulk-posts'), 'Posts list')}
+</form>
+
+${table.has_items() ? await table.inline_edit() : ''}
+<div id="ajax-response"></div>
+<div class="clear"></div>
+</div>
+`;
+	return admin_page(wp, {
+		title: 'Posts', hook_suffix: 'edit.php', screen_id: 'edit-post', parent_file: 'edit.php', submenu_file: 'edit.php', typenow: 'post',
+		scripts: ['inline-edit-post', 'heartbeat'], styles: [],
+		screen: { help_tabs: HELP_TABS, help_sidebar: HELP_SIDEBAR, options: screen_options(table, hidden, per_page), nonce: wp_create_nonce(wp, 'screen-options-nonce') },
+		body,
+	});
+}

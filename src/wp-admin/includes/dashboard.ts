@@ -118,7 +118,13 @@ async function wp_dashboard_right_now(wp: WP): Promise<string> {
 
 // @ports wp-admin/includes/dashboard.php wp_dashboard_recent_posts 7.2
 async function recent_posts(wp: WP, id: string, title: string, status: string, order: 'ASC' | 'DESC'): Promise<string> {
-	const { results } = await wp.db.prepare(`SELECT ID, post_title, post_name, post_type, post_status, post_date, post_author, post_parent FROM wp_posts WHERE post_type = 'post' AND post_status = ? ORDER BY post_date ${order} LIMIT 5`)
+	// Scheduled posts are listed with perm 'editable': only those the user may edit.
+	let mine = '';
+	if (status === 'future') {
+		if (!(await current_user_can(wp, 'edit_posts'))) return '';
+		if (!(await current_user_can(wp, 'edit_others_posts'))) mine = ` AND post_author = ${wp.user!.ID}`;
+	}
+	const { results } = await wp.db.prepare(`SELECT ID, post_title, post_name, post_type, post_status, post_date, post_author, post_parent FROM wp_posts WHERE post_type = 'post' AND post_status = ?${mine} ORDER BY post_date ${order} LIMIT 5`)
 		.bind(status).all<PostRow & { post_title: string }>();
 	if (!results.length) return '';
 	const now = current_time_mysql();

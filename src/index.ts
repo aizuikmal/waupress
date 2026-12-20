@@ -1,12 +1,14 @@
 // Worker entry. WordPress's static files (public/) are served before this runs; every
 // request that reaches here is a "PHP" route, handled by the TS file of the same name.
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { Env } from './env';
 import { dashboard } from './wp-admin';
 import { admin_ajax } from './wp-admin/admin-ajax';
 import { post_php } from './wp-admin/post';
+import { edit_php } from './wp-admin/edit';
 import { auth_redirect } from './wp-includes/pluggable';
-import { bootstrap } from './wp-settings';
+import { bootstrap, type WP } from './wp-settings';
+import { wp_user_settings } from './wp-includes/option';
 import { wpLogin } from './wp-login';
 
 const app = new Hono<{ Bindings: Env }>();
@@ -14,16 +16,21 @@ const app = new Hono<{ Bindings: Env }>();
 app.all('/wp-login.php', async c => wpLogin(c, await bootstrap(c.env, c.req.raw)));
 
 app.get('/wp-admin', c => c.redirect('/wp-admin/', 301));
-app.get('/wp-admin/', async c => {
+// Admin pages: logged in, then admin_init's wp_user_settings(), then the page.
+const admin = (page: (c: Context, wp: WP) => Promise<Response>) => async (c: Context) => {
 	const wp = await bootstrap(c.env, c.req.raw);
-	return auth_redirect(wp) ?? dashboard(wp);
-});
+	const login = auth_redirect(wp);
+	if (login) return login;
+	await wp_user_settings(wp);
+	return page(c, wp);
+};
+
+app.get('/wp-admin/', admin((_c, wp) => dashboard(wp)));
 
 app.all('/wp-admin/admin-ajax.php', async c => admin_ajax(c, await bootstrap(c.env, c.req.raw)));
-app.all('/wp-admin/post.php', async c => {
-	const wp = await bootstrap(c.env, c.req.raw);
-	return auth_redirect(wp) ?? post_php(c, wp);
-});
+app.all('/wp-admin/post.php', admin(post_php));
+
+app.all('/wp-admin/edit.php', admin((_c, wp) => edit_php(wp)));
 
 app.get('/', c => c.text('WauPress is running. Front end arrives in Feature 5.'));
 

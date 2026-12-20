@@ -5,7 +5,7 @@ import { esc_attr } from '../html';
 import { wp_admin_bar_render } from '../wp-includes/admin-bar';
 import { current_user_can } from '../wp-includes/capabilities';
 import { print_admin_styles, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
-import { get_option, get_user_setting, wp_user_settings } from '../wp-includes/option';
+import { get_option, get_user_setting } from '../wp-includes/option';
 import { admin_url, nocache_headers, site_url, type WP } from '../wp-settings';
 import { render_screen_meta, type ScreenMeta } from './includes/screen';
 import { adminmenu } from './menu';
@@ -18,6 +18,7 @@ export type AdminPage = {
 	screen_id: string;        // "dashboard" -> pagenow
 	parent_file: string;      // the menu item to open
 	submenu_file?: string;    // the submenu item to mark current
+	typenow?: string;         // the post type a list or editor is about
 	screen: ScreenMeta;
 	scripts?: string[];       // the page's own script handles (queued after common and admin-bar)
 	styles?: string[];        // the page's own style handles
@@ -65,7 +66,6 @@ let emojiLoader = '';
 // @ports wp-admin/admin-footer.php 7.2
 export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	const user = wp.user!;
-	await wp_user_settings(wp);
 	wp.admin_color = String((await wp.db.prepare("SELECT meta_value FROM wp_usermeta WHERE user_id = ? AND meta_key = 'admin_color'").bind(user.ID).first<{ meta_value: string }>())?.meta_value || 'modern');
 	const c = await counts(wp);
 	const blogname = wp.options.get('blogname') ?? '';
@@ -82,7 +82,9 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	let body_class = adminpage;
 	if ((await get_user_setting(wp, 'mfold')) === 'f') body_class += ' folded';
 	if (!(await get_user_setting(wp, 'unfold'))) body_class += ' auto-fold';
-	body_class += ` admin-bar branch-${WP_VERSION.split('.').slice(0, 2).join('-')} version-${WP_VERSION.replaceAll('.', '-')} admin-color-${wp.admin_color} locale-en-us no-customize-support svg wp-theme-${wp.options.get('template') ?? ''}`;
+	body_class += ' admin-bar';
+	if (page.typenow) body_class += ` post-type-${page.typenow}`;
+	body_class += ` branch-${WP_VERSION.split('.').slice(0, 2).join('-')} version-${WP_VERSION.replaceAll('.', '-')} admin-color-${wp.admin_color} locale-en-us no-customize-support svg wp-theme-${wp.options.get('template') ?? ''}`;
 
 	const menu = await adminmenu(wp, c, page.parent_file, page.hook_suffix, page.submenu_file);
 	const bar = await wp_admin_bar_render(wp, c.pending);
@@ -111,7 +113,7 @@ function addLoadEvent( func ) {
 }
 </script>
 <script>
-Object.assign( window, ${JSON.stringify({ ajaxurl: '/wp-admin/admin-ajax.php', pagenow: page.screen_id, typenow: '', adminpage, thousandsSeparator: ',', decimalPoint: '.', isRtl: 0 })} );
+Object.assign( window, ${JSON.stringify({ ajaxurl: '/wp-admin/admin-ajax.php', pagenow: page.screen_id, typenow: page.typenow ?? '', adminpage, thousandsSeparator: ',', decimalPoint: '.', isRtl: 0 })} );
 </script>
 ${print_admin_styles(wp)}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
 <script>var _wpColorScheme = ${JSON.stringify({ icons: SCHEME_ICONS[wp.admin_color] ?? SCHEME_ICONS.modern })};</script>

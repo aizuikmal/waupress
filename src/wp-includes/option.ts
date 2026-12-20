@@ -34,6 +34,7 @@ export async function update_option(wp: WP, name: string, value: PhpValue): Prom
 // else the wp_user-settings usermeta. Format "mfold=f&editor=tinymce".
 export async function get_all_user_settings(wp: WP): Promise<Record<string, string>> {
 	if (!wp.user) return {};
+	if (wp.user_settings !== undefined) return Object.fromEntries(new URLSearchParams(wp.user_settings));
 	const cookie = (wp.req.headers.get('cookie') ?? '').split(';').map(c => c.trim()).find(c => c.startsWith(`wp-settings-${wp.user!.ID}=`));
 	let raw = cookie ? decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1)).replace(/[^A-Za-z0-9=&_-]/g, '') : '';
 	if (!raw) {
@@ -70,6 +71,7 @@ export async function wp_user_settings(wp: WP) {
 		if (!res.meta.changes) await wp.db.prepare('INSERT INTO wp_usermeta (user_id, meta_key, meta_value) VALUES (?, ?, ?)').bind(uid, key, value).run();
 	};
 	const settings = await meta('wp_user-settings');
+	wp.user_settings = settings;
 	const cookies = Object.fromEntries((wp.req.headers.get('cookie') ?? '').split(';').map(c => c.trim().split('=')).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
 	const now = Math.floor(Date.now() / 1000);
 	if (cookies[`wp-settings-${uid}`] !== undefined) {
@@ -79,10 +81,23 @@ export async function wp_user_settings(wp: WP) {
 		if (current > (Number(await meta('wp_user-settings-time')) || 0)) {
 			await set('wp_user-settings', cookie);
 			await set('wp_user-settings-time', String(now - 5));
+			wp.user_settings = cookie;
 			return;
 		}
 	}
 	const expires = new Date((now + 365 * 86400) * 1000).toUTCString();
 	wp.cookies.push(`wp-settings-${uid}=${encodeURIComponent(settings)}; Expires=${expires}; Path=/`);
 	wp.cookies.push(`wp-settings-time-${uid}=${now}; Expires=${expires}; Path=/`);
+}
+
+// @ports wp-includes/option.php set_user_setting 7.2 (with wp_set_all_user_settings: saved to usermeta at once)
+export async function set_user_setting(wp: WP, name: string, value: string) {
+	if (!wp.user) return;
+	const all = { ...(await get_all_user_settings(wp)), [name]: value };
+	const settings = new URLSearchParams(all).toString();
+	for (const [key, v] of [['wp_user-settings', settings], ['wp_user-settings-time', String(Math.floor(Date.now() / 1000))]]) {
+		const res = await wp.db.prepare('UPDATE wp_usermeta SET meta_value = ? WHERE user_id = ? AND meta_key = ?').bind(v, wp.user.ID, key).run();
+		if (!res.meta.changes) await wp.db.prepare('INSERT INTO wp_usermeta (user_id, meta_key, meta_value) VALUES (?, ?, ?)').bind(wp.user.ID, key, v).run();
+	}
+	wp.user_settings = settings;
 }
