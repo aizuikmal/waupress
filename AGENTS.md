@@ -40,6 +40,7 @@ npm install
 npm run upstream fetch 7.2 && npm run upstream assets   # WordPress's static files -> public/
 npm run install-site                                    # local D1: tables, options, admin/admin
 npm run dev                                             # ours:      http://localhost:8084
+# Email from both sites lands in Mailpit (http://localhost:8025, started by ref:up; ours via MAILPIT_URL in .dev.vars)
 npm run ref:up                                          # reference: http://localhost:8081 (Docker)
 npm test                                                # side-by-side specs
 ```

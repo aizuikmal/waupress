@@ -7,7 +7,7 @@
 
 [modules]
 x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site, upstream diff, screenshot tests
-~ | 1   | Login                       | log in/out, cookies, nonces, sessions; lost-password email, register, reset to do
+~ | 1   | Login                       | log in/out, reset password, register, admin email check; later: postpass, confirmaction, wp-admin re-login modal
 - | 2   | Admin shell                 | dashboard, admin menu, admin bar, screen options, help tabs, notices
 - | 3   | Posts list                  | list table, views, search, filters, bulk and row actions, quick edit
 - | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
@@ -47,16 +47,16 @@ x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site,
 x | Login            | /wp-login.php                                   | log in form
 x | Login            | /wp-login.php?loggedout=true                    | "You are now logged out."
 x | Login            | /wp-login.php?action=logout                     | logout, and "Do you really want to log out?" without a nonce
-~ | Login            | /wp-login.php?action=lostpassword               | lost password form (screen only)
-- | Login            | /wp-login.php?checkemail=confirm                | "Check your email for the confirmation link"
-- | Login            | /wp-login.php?action=rp                         | choose a new password
-- | Login            | /wp-login.php?action=resetpass                  | "Your password has been reset"
-- | Login            | /wp-login.php?action=register                   | registration form (when anyone can register)
-- | Login            | /wp-login.php?checkemail=registered             | "Registration complete"
+x | Login            | /wp-login.php?action=lostpassword               | lost password form (screen only)
+x | Login            | /wp-login.php?checkemail=confirm                | "Check your email for the confirmation link"
+x | Login            | /wp-login.php?action=rp                         | choose a new password
+x | Login            | /wp-login.php?action=resetpass                  | "Your password has been reset"
+x | Login            | /wp-login.php?action=register                   | registration form (when anyone can register)
+x | Login            | /wp-login.php?checkemail=registered             | "Registration complete"
 - | Login            | /wp-login.php?action=postpass                   | password-protected post submit
 - | Login            | /wp-login.php?action=confirmaction              | confirm a personal data request
-- | Login            | /wp-login.php?action=confirm_admin_email        | "Administration email verification"
-- | Login            | /wp-login.php?interim-login=1                   | re-login modal inside wp-admin
+x | Login            | /wp-login.php?action=confirm_admin_email        | "Administration email verification"
+~ | Login            | /wp-login.php?interim-login=1                   | re-login modal inside wp-admin
 - | Admin shell      | /wp-admin/                                      | Dashboard
 - | Admin shell      | /wp-admin/about.php                             | About
 - | Admin shell      | /wp-admin/credits.php                           | Credits
@@ -201,13 +201,13 @@ x | Login            | wp-login.php        | redirect_to after login; reauth=1 f
 x | Login            | wp-login.php        | test cookie check ("Cookies are blocked")
 x | Login            | wp-login.php        | log out with nonce; without nonce asks to confirm
 x | Login            | wp-admin            | not logged in: redirect to login
-- | Login            | wp-login.php        | lost password: send reset email, generic "check your email"
-- | Login            | wp-login.php        | reset password: key check, strength meter, generate password
-- | Login            | wp-login.php        | expired / invalid reset key errors
-- | Login            | wp-login.php        | register: username + email, sends set-password email
+x | Login            | wp-login.php        | lost password: send reset email, generic "check your email"
+x | Login            | wp-login.php        | reset password: key check, strength meter, generate password
+x | Login            | wp-login.php        | expired / invalid reset key errors
+x | Login            | wp-login.php        | register: username + email, sends set-password email
 - | Login            | wp-login.php        | language switcher (when languages are installed)
-- | Login            | wp-admin            | session expiry modal, re-login without leaving the page
-- | Login            | wp-login.php        | admin email verification: confirm or update
+~ | Login            | wp-admin            | session expiry modal, re-login without leaving the page
+x | Login            | wp-login.php        | admin email verification: confirm or update
 - | Admin shell      | all admin           | admin menu: hover flyouts, current item, submenu
 - | Admin shell      | all admin           | collapse / expand menu (remembered per user)
 - | Admin shell      | all admin           | responsive menu toggle on mobile
