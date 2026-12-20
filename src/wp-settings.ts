@@ -1,0 +1,42 @@
+// ← wp-settings.php: per-request bootstrap. Every handler gets one `wp` object.
+import type { Env } from './env';
+import { wp_load_alloptions } from './wp-includes/option';
+import { wp_validate_auth_cookie } from './wp-includes/pluggable';
+import type { WP_User } from './wp-includes/user';
+
+export type WP = {
+	env: Env;
+	db: D1Database;
+	req: Request;
+	url: URL;
+	options: Map<string, string>;   // raw option_value by name (autoloaded, then cached on read)
+	siteurl: string;                 // no trailing slash
+	user: WP_User | null;            // logged-in user
+	token: string;                   // logged-in session token ('' when logged out)
+	cookies: string[];               // Set-Cookie headers to send
+};
+
+export async function bootstrap(env: Env, req: Request): Promise<WP> {
+	const options = await wp_load_alloptions(env.DB);
+	const wp: WP = {
+		env, db: env.DB, req, url: new URL(req.url), options,
+		siteurl: (options.get('siteurl') ?? new URL(req.url).origin).replace(/\/$/, ''),
+		user: null, token: '', cookies: [],
+	};
+	const auth = await wp_validate_auth_cookie(wp);
+	if (auth) { wp.user = auth.user; wp.token = auth.token; }
+	return wp;
+}
+
+// @ports wp-includes/link-template.php site_url 7.2
+export const site_url = (wp: WP, path = '') => wp.siteurl + (path ? '/' + path.replace(/^\//, '') : '');
+// @ports wp-includes/link-template.php admin_url 7.2
+export const admin_url = (wp: WP, path = '') => site_url(wp, 'wp-admin/' + path.replace(/^\//, ''));
+// @ports wp-includes/link-template.php home_url 7.2
+export const home_url = (wp: WP, path = '') => (wp.options.get('home') ?? wp.siteurl).replace(/\/$/, '') + '/' + path.replace(/^\//, '');
+
+// @ports wp-includes/functions.php nocache_headers 7.2
+export const nocache_headers = {
+	'Expires': 'Wed, 11 Jan 1984 05:00:00 GMT',
+	'Cache-Control': 'no-cache, must-revalidate, max-age=0, no-store, private',
+};

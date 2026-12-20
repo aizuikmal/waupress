@@ -1,8 +1,10 @@
 // Create a fresh local site: WP tables + core options + one administrator.
 //   npm run install-site [-- --url http://localhost:8084 --user admin --pass admin --title "WauPress Dev"]
-// Writes .wrangler/install.sql and loads it into the local D1 (wrangler dev uses the same store).
+// Writes .wrangler/install.sql, loads it into the local D1 (wrangler dev uses the same store),
+// and creates .dev.vars with a random AUTH_KEY if there is none. Restart `npm run dev` afterwards.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { wp_hash_password } from '../src/wp-includes/pluggable';
@@ -47,4 +49,7 @@ mkdirSync(join(ROOT, '.wrangler'), { recursive: true });
 const file = join(ROOT, '.wrangler/install.sql');
 writeFileSync(file, sql);
 execFileSync('npx', ['wrangler', 'd1', 'execute', 'waupress', '--local', '--file', file], { cwd: ROOT, stdio: 'inherit' });
+// Local secret for cookies and nonces (production: `wrangler secret put AUTH_KEY`).
+const vars = join(ROOT, '.dev.vars');
+if (!existsSync(vars)) writeFileSync(vars, `AUTH_KEY='${randomBytes(32).toString('hex')}'\n`);
 console.log(`installed: ${a.url} as ${a.user}`);

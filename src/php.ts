@@ -1,0 +1,56 @@
+// PHP built-ins that WordPress data depends on. serialize() is how WP stores arrays in
+// wp_options and wp_usermeta, so we read and write the exact same format.
+// PHP strings are bytes: s:<n> counts UTF-8 bytes, not characters.
+
+export type PhpValue = null | boolean | number | string | PhpValue[] | { [key: string]: PhpValue };
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+export function serialize(v: PhpValue): string {
+	if (v === null) return 'N;';
+	if (typeof v === 'boolean') return `b:${v ? 1 : 0};`;
+	if (typeof v === 'number') return Number.isInteger(v) ? `i:${v};` : `d:${v};`;
+	if (typeof v === 'string') return `s:${enc.encode(v).length}:"${v}";`;
+	const entries = Array.isArray(v) ? v.map((x, i) => [i, x] as const) : Object.entries(v);
+	const body = entries.map(([k, x]) => (typeof k === 'number' || /^(0|-?[1-9]\d*)$/.test(k) ? `i:${k};` : serialize(k)) + serialize(x)).join('');
+	return `a:${entries.length}:{${body}}`;
+}
+
+// Arrays come back as plain objects (keys as strings), like PHP's associative arrays.
+export function unserialize(s: string): PhpValue {
+	const bytes = enc.encode(s);
+	let i = 0;
+	const until = (ch: string) => { const j = bytes.indexOf(ch.charCodeAt(0), i); const t = dec.decode(bytes.subarray(i, j)); i = j + 1; return t; };
+	const read = (): PhpValue => {
+		const type = String.fromCharCode(bytes[i]); i += 2;
+		switch (type) {
+			case 'N': return null;
+			case 'b': return until(';') === '1';
+			case 'i': case 'd': return Number(until(';'));
+			case 's': {
+				const n = Number(until(':')); i++; // skip "
+				const t = dec.decode(bytes.subarray(i, i + n)); i += n + 2; // skip ";
+				return t;
+			}
+			case 'a': {
+				const n = Number(until(':')); i++; // skip {
+				const out: Record<string, PhpValue> = {};
+				for (let k = 0; k < n; k++) out[String(read())] = read();
+				i++; // skip }
+				return out;
+			}
+			default: throw new Error(`unserialize: unsupported type ${type}`);
+		}
+	};
+	return read();
+}
+
+// @ports wp-includes/functions.php maybe_unserialize 7.2
+export function maybe_unserialize(s: string | null): PhpValue {
+	if (s === null) return null;
+	return /^(?:N;|[bid]:[^;]*;|s:\d+:".*";|a:\d+:\{.*\})$/s.test(s.trim()) ? unserialize(s.trim()) : s;
+}
+
+export function maybe_serialize(v: PhpValue): string {
+	return typeof v === 'string' || typeof v === 'number' ? String(v) : serialize(v);
+}
