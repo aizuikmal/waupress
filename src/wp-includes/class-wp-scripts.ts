@@ -2,13 +2,16 @@
 // Enqueue scripts and styles by handle; print them in dependency order with WordPress's exact tags.
 // What is registered comes from src/wp-includes/script-loader.json (npm run upstream registry).
 import registry from './script-loader.json';
+import front from './front-end.json';
 import type { WP } from '../wp-settings';
 import { wp_create_nonce } from './pluggable';
+import { esc_attr } from '../html';
 
 export type Entry = [src: string | boolean, deps: string[], ver: string | false | null, args: unknown, extra: Extra];
-type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; dynamic?: string[]; module_dependencies?: { id: string }[] };
+type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; dynamic?: string[]; module_dependencies?: { id: string }[]; path?: string; inlined_src?: string };
 type Kind = 'scripts' | 'styles';
-type Module = { src: string; version: string | false | null; dependencies: { id: string }[] };
+type Module = { src: string; version: string | false | null; dependencies: { id: string; import?: string }[]; in_footer?: boolean; fetchpriority?: string };
+const FRONT = front as unknown as { registered: Record<Kind, Record<string, Entry>> };
 const REG = registry as unknown as { default_version: string; modules: Record<string, Module> } & Record<Kind, Record<string, Entry>>;
 
 // Per request: what is queued, what was printed, and inline code added by the page.
@@ -19,18 +22,19 @@ export type Assets = Record<Kind, { queue: string[]; done: Set<string> }> & {
 	style_after: Map<string, string[]>;    // style handle -> inline CSS printed after it
 	override: Record<Kind, Map<string, Extra>>; // what a page changed in a handle's registered extra (replaces those fields)
 	modules: string[];                     // enqueued script modules
+	modules_done: string[];                // script modules printed
 	registered: Record<Kind, Map<string, Entry>>; // handles the page registered itself
 };
 export const new_assets = (): Assets => ({
 	scripts: { queue: [], done: new Set() }, styles: { queue: [], done: new Set() },
 	data: new Map(), before: new Map(), after: new Map(), style_after: new Map(),
-	override: { scripts: new Map(), styles: new Map() }, modules: [], registered: { scripts: new Map(), styles: new Map() },
+	override: { scripts: new Map(), styles: new Map() }, modules: [], modules_done: [], registered: { scripts: new Map(), styles: new Map() },
 });
 
 // A handle's registered extra with the page's changes (localized data, inline code, group) applied.
 // A handle as registered: in the registry, or by the page (wp_register_script while it prepared).
-const reg = (wp: WP, kind: Kind, h: string): Entry | undefined => REG[kind][h] ?? wp.assets.registered[kind].get(h);
-const extra_of = (wp: WP, kind: Kind, h: string): Extra => ({ ...reg(wp, kind, h)![4], ...wp.assets.override[kind].get(h) });
+const reg = (wp: WP, kind: Kind, h: string): Entry | undefined => wp.assets.registered[kind].get(h) ?? REG[kind][h];
+export const extra_of = (wp: WP, kind: Kind, h: string): Extra => ({ ...reg(wp, kind, h)![4], ...wp.assets.override[kind].get(h) });
 
 // @ports wp-includes/functions.wp-scripts.php wp_register_script 7.2 (a handle the registry does not have)
 export const wp_register = (wp: WP, kind: Kind, handle: string, entry: Entry) => { wp.assets.registered[kind].set(handle, entry); };
@@ -41,10 +45,14 @@ export function wp_override_extra(wp: WP, kind: Kind, handle: string, fields: Ex
 	wp.assets.override[kind].set(handle, { ...wp.assets.override[kind].get(handle), ...fields });
 }
 
+const enqueue = (queue: string[], handles: string[]) => { for (const h of handles) if (!queue.includes(h)) queue.push(h); };
 // @ports wp-includes/functions.wp-scripts.php wp_enqueue_script 7.2
-export const wp_enqueue_script = (wp: WP, ...handles: string[]) => { wp.assets.scripts.queue.push(...handles); };
+export const wp_enqueue_script = (wp: WP, ...handles: string[]) => enqueue(wp.assets.scripts.queue, handles);
 // @ports wp-includes/functions.wp-styles.php wp_enqueue_style 7.2
-export const wp_enqueue_style = (wp: WP, ...handles: string[]) => { wp.assets.styles.queue.push(...handles); };
+export const wp_enqueue_style = (wp: WP, ...handles: string[]) => enqueue(wp.assets.styles.queue, handles);
+// @ports wp-includes/functions.wp-styles.php wp_dequeue_style 7.2
+// @ports wp-includes/functions.wp-scripts.php wp_dequeue_script 7.2
+export const wp_dequeue = (wp: WP, kind: Kind, handles: string[]) => { wp.assets[kind].queue = wp.assets[kind].queue.filter(h => !handles.includes(h)); };
 
 // @ports wp-includes/functions.wp-scripts.php wp_localize_script 7.2
 export function wp_localize_script(wp: WP, handle: string, name: string, data: unknown) {
@@ -60,6 +68,7 @@ export function wp_add_inline_script(wp: WP, handle: string, code: string, posit
 
 // @ports wp-includes/functions.wp-styles.php wp_add_inline_style 7.2
 export function wp_add_inline_style(wp: WP, handle: string, css: string) {
+	if (!css) return; // WP_Styles::add_inline_style
 	wp.assets.style_after.set(handle, [...(wp.assets.style_after.get(handle) ?? []), css]);
 }
 
@@ -126,14 +135,48 @@ function script_tag(wp: WP, h: string): string {
 
 // @ports wp-includes/class-wp-styles.php WP_Styles::do_item 7.2
 function style_tag(wp: WP, h: string): string {
-	const [src, , ver] = reg(wp, 'styles', h)!;
+	const [registered_src, , ver, args] = reg(wp, 'styles', h)!;
 	const extra = extra_of(wp, 'styles', h);
+	const src = extra.inlined_src ? false : registered_src;
 	// 'colors' is the user's admin color scheme (wp_style_loader_src).
 	const href = h === 'colors' ? `/wp-admin/css/colors/${wp.admin_color}/colors.min.css` : src;
-	let out = typeof href === 'string' && href ? `<link rel='stylesheet' id='${h}-css' href='${url(wp, href, ver)}' media='all' />\n` : '';
+	const media = typeof args === 'string' ? args : 'all';
+	let out = typeof href === 'string' && href ? `<link rel='stylesheet' id='${h}-css' href='${url(wp, href, ver)}' media='${media}' />\n` : '';
 	const after = [...(extra.after ?? []).filter(Boolean) as string[], ...(wp.assets.style_after.get(h) ?? [])].map(c => fill(wp, c));
-	if (after.length) out += `<style id="${h}-inline-css">\n${after.join('\n')}\n/*# sourceURL=${h}-inline-css */\n</style>\n`;
+	// One inline style that is the inlined file: its URL is the sourceURL; otherwise the handle's.
+	if (after.length) out += `<style id="${h}-inline-css">\n${after.join('\n')}\n/*# sourceURL=${after.length === 1 && extra.inlined_src ? fill(wp, extra.inlined_src) : `${h}-inline-css`} */\n</style>\n`;
 	return out;
+}
+
+// @ports wp-includes/script-loader.php _wp_normalize_relative_css_links 7.2
+const _wp_normalize_relative_css_links = (css: string, stylesheet_url: string) =>
+	css.replace(/(url\s*\(\s*['"]?\s*)([^'")]+)/g, (m, prefix: string, u: string) => {
+		if (/^(https?:|\/|#|data:)/.test(u)) return m;
+		const absolute = (stylesheet_url.slice(0, stylesheet_url.lastIndexOf('/')) + '/' + u).replaceAll('/./', '/');
+		return prefix + absolute.replace(/^https?:\/\/[^/]+/, '');
+	});
+
+// @ports wp-includes/script-loader.php wp_maybe_inline_styles 7.2
+// The queued styles that have a file ('path') print inline, smallest first, up to 40 000 bytes in all.
+export async function wp_maybe_inline_styles(wp: WP) {
+	const styles: { handle: string; src: string; path: string; size: number; css: string }[] = [];
+	for (const h of wp.assets.styles.queue) {
+		const r = reg(wp, 'styles', h);
+		const extra = r && extra_of(wp, 'styles', h);
+		if (!r || !extra?.path || !r[0] || extra.inlined_src) continue;
+		const res = await wp.env.ASSETS.fetch(new Request(wp.siteurl + extra.path.replace(/^\/var\/www\/html\/+/, '/'))); // wp-admin's registry keeps the reference's paths
+		if (!res.ok) continue;
+		const css = await res.text();
+		styles.push({ handle: h, src: fill(wp, String(r[0])), path: extra.path, size: new TextEncoder().encode(css).length, css });
+	}
+	styles.sort((a, b) => a.size - b.size);
+	let total = 0;
+	for (const style of styles) {
+		if (total + style.size > 40000) break;
+		const after = extra_of(wp, 'styles', style.handle).after ?? [];
+		wp_override_extra(wp, 'styles', style.handle, { inlined_src: style.src, after: [_wp_normalize_relative_css_links(style.css, style.src), ...after] });
+		total += style.size;
+	}
 }
 
 // Print what is queued and not printed yet. group 0 = head, 1 = footer (scripts); styles print all.
@@ -179,9 +222,72 @@ export function print_import_map(wp: WP): string {
 // @ports wp-includes/script-modules.php wp_enqueue_script_module 7.2
 export const wp_enqueue_script_module = (wp: WP, id: string) => { if (!wp.assets.modules.includes(id)) wp.assets.modules.push(id); };
 
+// @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::get_dependencies 7.2
+function module_dependencies(ids: string[], types = ['static', 'dynamic']): string[] {
+	const all: string[] = [], queue = [...ids];
+	while (queue.length) {
+		const m = REG.modules[queue.shift()!];
+		for (const d of m?.dependencies ?? []) if (!all.includes(d.id) && types.includes(d.import ?? 'static') && REG.modules[d.id]) { all.push(d.id); queue.push(d.id); }
+	}
+	return all;
+}
+// @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::get_sorted_dependencies 7.2
+function sorted_modules(ids: string[], types = ['static', 'dynamic']): string[] {
+	const sorted: string[] = [];
+	const visit = (id: string) => {
+		for (const d of REG.modules[id]?.dependencies ?? []) if (types.includes(d.import ?? 'static')) visit(d.id);
+		if (!sorted.includes(id)) sorted.push(id);
+	};
+	ids.forEach(visit);
+	return sorted;
+}
+const dependents = (id: string) => Object.keys(REG.modules).filter(m => module_dependencies([m]).includes(id));
+const highest_fetchpriority = (ids: string[]) => {
+	const p = ids.map(id => REG.modules[id]?.fetchpriority ?? 'auto');
+	return p.includes('high') ? 'high' : p.includes('auto') ? 'auto' : p.length ? 'low' : 'auto';
+};
+// Core block modules load again when the Interactivity router navigates (wp_default_script_modules ->
+// WP_Interactivity_API::add_client_navigation_support_to_script_module).
+const loads_on_client_navigation = (id: string) => id.startsWith('@wordpress/block-library');
+
+// @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::print_script_module_preloads 7.2
+export function print_script_module_preloads(wp: WP): string {
+	let out = '';
+	for (const id of sorted_modules(wp.assets.modules, ['static'])) {
+		if (wp.assets.modules.includes(id) || !REG.modules[id]) continue;
+		const m = REG.modules[id];
+		const fp = highest_fetchpriority(dependents(id).filter(d => wp.assets.modules.includes(d)));
+		out += `<link rel="modulepreload" href="${url(wp, m.src, m.version)}" id="${id}-js-modulepreload"`;
+		if (fp !== 'auto') out += ` fetchpriority="${fp}"`;
+		if (fp !== m.fetchpriority && m.fetchpriority !== 'auto') out += ` data-wp-fetchpriority="${m.fetchpriority}"`;
+		out += '>\n';
+	}
+	return out;
+}
+
 // @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::print_enqueued_script_modules 7.2
-export const print_enqueued_script_modules = (wp: WP) => wp.assets.modules.filter(id => REG.modules[id])
-	.map(id => `<script id="${id}-js-module" src="${url(wp, REG.modules[id].src, REG.modules[id].version)}" type="module"></script>\n`).join('');
+// @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::print_script_module 7.2
+export function print_enqueued_script_modules(wp: WP, where: 'head' | 'footer' | 'all' = 'all'): string {
+	let out = '';
+	for (const id of sorted_modules(wp.assets.modules)) {
+		const m = REG.modules[id];
+		if (!m || !wp.assets.modules.includes(id) || wp.assets.modules_done.includes(id)) continue;
+		if (where === 'head' && (m.in_footer || module_dependencies([id]).some(d => wp.assets.modules.includes(d) && REG.modules[d]?.in_footer))) continue;
+		wp.assets.modules_done.push(id);
+		const attrs: Record<string, string> = { type: 'module', src: url(wp, m.src, m.version), id: `${id}-js-module` };
+		const fp = highest_fetchpriority([id, ...dependents(id).filter(d => wp.assets.modules.includes(d))]);
+		if (fp !== 'auto') attrs.fetchpriority = fp;
+		if (fp !== (m.fetchpriority ?? 'auto')) attrs['data-wp-fetchpriority'] = m.fetchpriority ?? 'auto';
+		if (loads_on_client_navigation(id)) attrs['data-wp-router-options'] = JSON.stringify({ loadOnClientNavigation: true });
+		out += `<script ${Object.keys(attrs).sort().map(k => `${k}="${esc_attr(attrs[k])}"`).join(' ')}></script>\n`;
+	}
+	return out;
+}
 
 // Whether a handle is registered (for pages that enqueue optional extras).
 export const wp_script_is_registered = (h: string) => h in REG.scripts;
+
+// @ports wp-includes/script-loader.php wp_default_styles 7.2 (what the public site registers differently: front-end.json)
+export function wp_register_front_end_assets(wp: WP) {
+	for (const kind of ['scripts', 'styles'] as const) for (const [h, entry] of Object.entries(FRONT.registered[kind])) wp.assets.registered[kind].set(h, entry);
+}

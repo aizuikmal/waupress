@@ -22,7 +22,7 @@ async function page(base: string): Promise<string> {
 	const loc = res.headers.get('location');
 	const text = `${res.status}${loc ? ` -> ${loc}` : ''}\n${await res.text()}`;
 	const host = base.replace(/^https?:\/\//, '');
-	return text.replaceAll(base, 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
+	return text.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
 		.replace(/>\s*</g, '>\n<');
 }

@@ -8,14 +8,14 @@ WAUPRESS - PROGRESS                                     updated 2026-12-20
  2    Admin shell (dashboard, menu)    [x]     [x]     [x]     11 screens 0.00-0.01%
  3    Posts list                       [x]     [x]     [x]     29 screens 0.00-0.03%
  4    Block editor save/publish        [x]     [x]     [x]     20 screens 0.00-0.03%
- 5    Front end (public site)          [~]     [ ]     [ ]     5a done; 5b home
+ 5    Front end (public site)          [~]     [~]     [ ]     5b home identical
  6    Media                            [ ]     [ ]     [ ]
  7    Pages, categories, tags          [ ]     [ ]     [ ]
  8    Users, Settings                  [ ]     [ ]     [ ]
  9    Menus, Customizer                [ ]     [ ]     [ ]
  10   Divi (BINA)                      [ ]     [ ]     [ ]     user's own Divi.zip
 
- NOW   Feature 5b: home page (router, query, templates, block renderer)
+ NOW   Feature 5c: single post + comments, archives (render), then 5d interactions
  LATER Login: postpass (F5), confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Editor: lock takeover dialog, schedule/private UI checks, featured image (F6), block-renderer + the_content (F5), non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)

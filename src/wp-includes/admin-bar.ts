@@ -1,13 +1,14 @@
 // ← wp-includes/admin-bar.php and class-wp-admin-bar.php: the toolbar at the top of every admin page.
 // Nodes are added like WordPress does (add_node with parent / group), then bound into groups and rendered.
 import { createHash } from 'node:crypto';
+import { esc_url } from './formatting';
 import { brand } from '../brand';
 import { esc_attr, esc_html } from '../html';
 import type { WP } from '../wp-settings';
 import { admin_url, home_url } from '../wp-settings';
-import { current_user_can } from './capabilities';
+import { can_post, current_user_can } from './capabilities';
 import { wp_get_icon, wp_is_valid_icon_name } from './icons';
-import { get_permalink, get_preview_post_link, type PostRow } from './link-template';
+import { get_permalink, get_edit_post_link, get_preview_post_link, type PostRow } from './link-template';
 import { get_option } from './option';
 import { wp_create_nonce } from './pluggable';
 
@@ -104,18 +105,20 @@ const _wp_admin_bar_icon = (name: string) => {
 };
 
 // @ports wp-includes/pluggable.php get_avatar 7.2 (Gravatar, as WordPress builds it)
-export async function get_avatar(wp: WP, email: string, size: number, extra_class = ''): Promise<string> {
+export async function get_avatar(wp: WP, email: string, size: number, extra_class = '', alt = '', extra_attr = ''): Promise<string> {
 	const hash = createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
 	const d = { mystery: 'mm', mm: 'mm' }[String(await get_option(wp, 'avatar_default', 'mystery'))] ?? String(await get_option(wp, 'avatar_default', 'mm'));
 	const r = String(await get_option(wp, 'avatar_rating', 'G')).toLowerCase();
 	const url = (s: number) => `https://secure.gravatar.com/avatar/${hash}?s=${s}&#038;d=${d}&#038;r=${r}`;
-	return `<img alt='' src='${url(size)}' srcset='${url(size * 2)} 2x' class='avatar avatar-${size} photo${extra_class ? ' ' + extra_class : ''}' height='${size}' width='${size}' loading='lazy' decoding='async'/>`;
+	const attrs = [extra_attr, "loading='lazy'", "decoding='async'"].filter(Boolean).join(' ');
+	return `<img alt='${esc_attr(alt)}' src='${url(size)}' srcset='${url(size * 2)} 2x' class='avatar avatar-${size} photo${extra_class ? ' ' + extra_class : ''}' height='${size}' width='${size}' ${attrs}/>`;
 }
 
 // The menus WordPress adds to the toolbar in wp-admin (WP_Admin_Bar::add_menus), in hook order.
 // `pending` = comments awaiting moderation.
 // `editing` = the post an editor screen shows (not a new one): the toolbar links to it.
-export async function wp_admin_bar_render(wp: WP, pending: number, editing?: PostRow): Promise<string> {
+// `front` = the public site: its menus link to wp-admin, and Edit links follow the page shown.
+export async function wp_admin_bar_render(wp: WP, pending: number, editing?: PostRow, front?: { queried_object: unknown; template_id: string }): Promise<string> {
 	const bar = new WP_Admin_Bar();
 	const user = wp.user!;
 	const blogname = wp.options.get('blogname') ?? '';
@@ -141,12 +144,26 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 	bar.add_node({ parent: 'wp-logo-external', id: 'support-forums', title: 'Support', href: 'https://wordpress.org/support/forums/' });
 	bar.add_node({ parent: 'wp-logo-external', id: 'feedback', title: 'Feedback', href: 'https://wordpress.org/support/forum/requests-and-feedback' });
 
-	// @ports wp-includes/admin-bar.php wp_admin_bar_site_menu 7.2 (in wp-admin: links to the site)
-	bar.add_node({ id: 'site-name', title: esc_html(blogname), href: home_url(wp), icon: 'core-admin/home', meta: { menu_title: blogname } });
-	bar.add_node({ parent: 'site-name', id: 'view-site', title: 'Visit Site', href: home_url(wp) });
+	// @ports wp-includes/admin-bar.php wp_admin_bar_site_menu 7.2 (in wp-admin: links to the site; on the site: to wp-admin)
+	if (!front) {
+		bar.add_node({ id: 'site-name', title: esc_html(blogname), href: home_url(wp), icon: 'core-admin/home', meta: { menu_title: blogname } });
+		bar.add_node({ parent: 'site-name', id: 'view-site', title: 'Visit Site', href: home_url(wp) });
+	} else {
+		bar.add_node({ id: 'site-name', title: esc_html(blogname), href: admin_url(wp), icon: 'core-admin/dashboard', meta: { menu_title: blogname } });
+		bar.add_node({ parent: 'site-name', id: 'dashboard', title: 'Dashboard', href: admin_url(wp) });
+		// @ports wp-includes/admin-bar.php wp_admin_bar_appearance_menu 7.2 (a block theme: no menus or widgets)
+		bar.add_group({ parent: 'site-name', id: 'appearance' });
+		if (await current_user_can(wp, 'switch_themes')) bar.add_node({ parent: 'appearance', id: 'themes', title: 'Themes', href: admin_url(wp, 'themes.php') });
+		if (await current_user_can(wp, 'activate_plugins')) bar.add_node({ parent: 'site-name', id: 'plugins', title: 'Plugins', href: admin_url(wp, 'plugins.php') });
+		// @ports wp-includes/admin-bar.php wp_admin_bar_edit_site_menu 7.2
+		if (await current_user_can(wp, 'edit_theme_options')) {
+			bar.add_node({ id: 'site-editor', icon: 'core-admin/brush', title: 'Edit Site',
+				href: admin_url(wp, `site-editor.php?postType=wp_template&#038;postId=${encodeURIComponent(front.template_id)}&#038;canvas=edit`) });
+		}
+	}
 
-	// @ports wp-includes/admin-bar.php wp_admin_bar_command_palette_menu 7.2
-	bar.add_node({ id: 'command-palette', href: '#', icon: 'core-admin/search',
+	// @ports wp-includes/admin-bar.php wp_admin_bar_command_palette_menu 7.2 (wp-admin only)
+	if (!front) bar.add_node({ id: 'command-palette', href: '#', icon: 'core-admin/search',
 		title: '<span class="ab-label"><kbd>Ctrl+K</kbd><span class="screen-reader-text"> Open command palette</span></span>',
 		meta: { class: 'hide-if-no-js', onclick: 'wp.data.dispatch( "core/commands" ).open(); return false;', html: COMMAND_PALETTE_SCRIPT } });
 
@@ -175,6 +192,18 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 		else bar.add_node({ id: 'view', title, href: get_permalink(wp, editing) });
 	}
 
+	// On the site: Edit Post, Edit Category… for the page shown.
+	const obj = front?.queried_object as { ID?: number; post_type?: string; term_id?: number; taxonomy?: string; user_login?: string } | null | undefined;
+	if (obj?.post_type && obj.ID) {
+		const row = obj as unknown as PostRow;
+		if (await can_post(wp, { ...row, post_author: row.post_author }, 'edit')) bar.add_node({ id: 'edit', icon: 'core-admin/pencil', title: obj.post_type === 'page' ? 'Edit Page' : 'Edit Post', href: get_edit_post_link(wp, obj.ID) });
+	} else if (obj?.taxonomy && obj.term_id) {
+		const label = obj.taxonomy === 'category' ? 'Edit Category' : 'Edit Tag';
+		if (await current_user_can(wp, obj.taxonomy === 'category' ? 'manage_categories' : 'manage_categories')) bar.add_node({ id: 'edit', icon: 'core-admin/pencil', title: label, href: admin_url(wp, `term.php?taxonomy=${obj.taxonomy}&#038;tag_ID=${obj.term_id}&#038;post_type=post`) });
+	} else if (obj?.user_login && obj.ID && (obj.ID === wp.user!.ID || (await current_user_can(wp, 'edit_users')))) {
+		bar.add_node({ id: 'edit', icon: 'core-admin/pencil', title: 'Edit User', href: obj.ID === wp.user!.ID ? admin_url(wp, 'profile.php') : admin_url(wp, `user-edit.php?user_id=${obj.ID}`) });
+	}
+
 	// @ports wp-includes/admin-bar.php wp_admin_bar_add_secondary_groups 7.2
 	bar.add_group({ id: 'top-secondary', meta: { class: 'ab-top-secondary' } });
 
@@ -182,6 +211,12 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 	bar.add_node({ id: 'my-account', parent: 'top-secondary', href: admin_url(wp, 'profile.php'),
 		title: `<span class="display-name user-display-name">${esc_html(user.display_name)}</span>${await get_avatar(wp, user.user_email, 28)}`,
 		meta: { class: 'with-avatar', menu_title: user.display_name } });
+
+	// @ports wp-includes/admin-bar.php wp_admin_bar_search_menu 7.2
+	if (front) {
+		const form = `<form action="${esc_url(home_url(wp))}" method="get" id="adminbarsearch">${_wp_admin_bar_icon('core-admin/search')}<input class="adminbar-input" name="s" id="adminbar-search" type="text" value="" maxlength="150" /><label for="adminbar-search" class="screen-reader-text">Search</label><input type="submit" class="adminbar-button" value="Search" /></form>`;
+		bar.add_node({ parent: 'top-secondary', id: 'search', title: form, meta: { class: 'admin-bar-search', tabindex: -1 } });
+	}
 
 	return bar.render();
 }

@@ -42,3 +42,41 @@ export async function rest_get_avatar_urls(wp: WP, email: string): Promise<Recor
 	for (const size of [24, 48, 96]) out[size] = await get_avatar_url(wp, email, size);
 	return out;
 }
+
+// @ports wp-includes/link-template.php get_pagenum_link 7.2 (pretty permalinks: …/page/N/ keeps the query string)
+export function get_pagenum_link(wp: WP, pagenum = 1): string {
+	const home = (wp.options.get('home') ?? wp.siteurl).replace(/\/$/, '');
+	let request = wp.url.pathname.replace(/^\/+/, '');
+	const qs = new URLSearchParams(wp.url.search);
+	qs.delete('paged');
+	const query_string = qs.toString() ? '?' + qs.toString().replace(/%2F/g, '/') : '';
+	if (!wp.options.get('permalink_structure')) {
+		const base = `${home}/${request}`;
+		return pagenum > 1 ? add_query_arg_raw(base + query_string, 'paged', pagenum) : base + query_string;
+	}
+	request = request.replace(/page\/\d+\/?$/, '').replace(/^index\.php/i, '').replace(/^\/+/, '');
+	const parts = [home, request.replace(/\/+$/, ''), ...(pagenum > 1 ? ['page', String(pagenum)] : [])].filter(Boolean);
+	let result = parts.join('/');
+	if ((wp.options.get('permalink_structure') ?? '').endsWith('/')) result = result.replace(/\/?$/, '/'); // user_trailingslashit
+	return esc_url_link(result + query_string);
+}
+const add_query_arg_raw = (url: string, key: string, value: number) => `${url}${url.includes('?') ? '&' : '?'}${key}=${value}`;
+const esc_url_link = (url: string) => url.replace(/&(?!#038;)/g, '&#038;');
+
+// @ports wp-includes/link-template.php get_next_posts_link 7.2
+export function get_next_posts_link(wp: WP, label: string, max_page = 0, attr = ''): string | null {
+	const q = wp.globals.wp_query;
+	if (!q) return null;
+	if (!max_page) max_page = q.max_num_pages;
+	const paged = Number(q.query_vars.paged) || 1;
+	if (q.is_single || paged + 1 > max_page) return null;
+	return `<a href="${get_pagenum_link(wp, paged + 1)}" ${attr}>${label.replace(/&([^#])(?![a-z]{1,8};)/gi, '&#038;$1')}</a>`;
+}
+
+// @ports wp-includes/link-template.php get_previous_posts_link 7.2
+export function get_previous_posts_link(wp: WP, label: string, attr = ''): string | null {
+	const q = wp.globals.wp_query;
+	const paged = Number(q?.query_vars.paged) || 0;
+	if (!q || q.is_single || paged <= 1) return null;
+	return `<a href="${get_pagenum_link(wp, Math.max(1, paged - 1))}" ${attr}>${label.replace(/&([^#])(?![a-z]{1,8};)/gi, '&#038;$1')}</a>`;
+}

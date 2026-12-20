@@ -170,6 +170,11 @@ export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing
 		if (data.page_template === 'default' || !data.page_template) await delete_post_meta(wp, id, '_wp_page_template');
 		else await update_post_meta(wp, id, '_wp_page_template', data.page_template);
 	}
+	// A post needs at least one category (wp_insert_post): the default one when it has none.
+	if (next.post_type === 'post' && next.post_status !== 'auto-draft'
+		&& !(await wp.db.prepare("SELECT 1 FROM wp_term_relationships r JOIN wp_term_taxonomy x ON x.term_taxonomy_id = r.term_taxonomy_id WHERE r.object_id = ? AND x.taxonomy = 'category'").bind(id).first())) {
+		await wp_set_post_terms(wp, id, 'category', []);
+	}
 	if ((post.post_status === 'publish') !== (next.post_status === 'publish')) await update_post_term_count(wp, await post_tt_ids(wp, id));
 	if (!doing_autosave && (post.post_type === 'post' || post.post_type === 'page')) await wp_save_post_revision(wp, id);
 	return true;

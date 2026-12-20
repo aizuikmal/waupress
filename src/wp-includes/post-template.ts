@@ -2,17 +2,29 @@
 // needs. The full the_content chain (do_blocks, wptexturize, wpautop, shortcodes…) comes with the front end.
 import type { Post } from './class-wp-query';
 import type { Term } from './taxonomy';
+import { wpautop, wptexturize } from './formatting';
+import type { WP } from '../wp-settings';
+import { esc_attr } from '../html';
+import { do_blocks, render_block } from './blocks';
+import { has_blocks, parse_blocks, type ParsedBlock } from './class-wp-block-parser';
+import { wp_enqueue_style } from './class-wp-scripts';
+import { get_permalink } from './link-template';
+import { COOKIEHASH, getCookie, phpass_check } from './pluggable';
 
-// @ports wp-includes/post-template.php get_post_class 7.2 (no sticky/thumbnail classes yet)
+// @ports wp-includes/post-template.php get_post_class 7.2 (no thumbnails yet)
 // Outside wp-admin (the front end, the REST API) the post type is a class too.
-export function get_post_class(post: Post, terms: Term[] = [], is_admin = false): string[] {
-	const classes = [`post-${post.ID}`, ...(is_admin ? [] : [post.post_type]), `type-${post.post_type}`, `status-${post.post_status}`];
+export function get_post_class(post: Post, terms: Term[] = [], is_admin = false, extra: { css_class?: string; sticky_on_home?: boolean; password_required?: boolean } = {}): string[] {
+	const classes = [...(extra.css_class ? [extra.css_class] : []), `post-${post.ID}`, ...(is_admin ? [] : [post.post_type]), `type-${post.post_type}`, `status-${post.post_status}`];
 	if (post.post_type === 'post') classes.push('format-standard');
-	if (post.post_password) classes.push('post-password-required');
+	if (extra.password_required ?? !!post.post_password) classes.push('post-password-required');
+	else if (post.post_password) classes.push('post-password-protected');
+	if (extra.sticky_on_home) classes.push('sticky');
 	classes.push('hentry');
 	for (const t of terms) classes.push(`${t.taxonomy === 'post_tag' ? 'tag' : t.taxonomy}-${t.slug}`);
-	return classes;
+	return [...new Set(classes)];
 }
+
+export { wpautop };
 
 // What the_content prints for block content, for now: block delimiters removed, and the class name
 // block supports give a paragraph. Classic (non-block) content gets wpautop's paragraphs.
@@ -23,13 +35,6 @@ export function the_content(content: string): string {
 	return content
 		.replace(/<!-- \/?wp:[\s\S]*?-->/g, '')
 		.replace(/<p(?=[\s>])(?![^>]*\bclass=)/g, '<p class="wp-block-paragraph"');
-}
-
-// @ports wp-includes/formatting.php wpautop 7.2 (paragraphs and line breaks; no block-level analysis)
-export function wpautop(text: string): string {
-	if (!text.trim()) return '';
-	return text.replace(/\r\n?/g, '\n').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)
-		.map(p => `<p>${p.replace(/\n/g, '<br />\n')}</p>\n`).join('');
 }
 
 // @ports wp-includes/formatting.php wp_trim_excerpt 7.2 (55 words, " [&hellip;]")
@@ -44,3 +49,87 @@ export function get_the_excerpt_rendered(post: Post): string {
 
 // @ports wp-includes/blocks.php block_version 7.2
 export const block_version = (content: string) => (content.includes('<!-- wp:') ? 1 : 0);
+
+// @ports wp-includes/post-template.php get_the_title 7.2 (and the the_title filters: wptexturize, convert_chars, trim)
+export function get_the_title(post: Post): string {
+	let title = post.post_title ?? '';
+	if (post.post_password) title = `Protected: ${title}`;
+	else if (post.post_status === 'private') title = `Private: ${title}`;
+	return wptexturize(title).replace(/&(?![a-zA-Z#][a-zA-Z0-9]*;)/g, '&#038;').trim();
+}
+
+// @ports wp-includes/post-template.php post_password_required 7.2
+export function post_password_required(wp: WP, post: Post): boolean {
+	if (!post.post_password) return false;
+	const hash = getCookie(wp, `wp-postpass_${COOKIEHASH(wp)}`);
+	if (!hash) return true;
+	return !hash.startsWith('$P$B') || !phpass_check(post.post_password, hash);
+}
+
+// @ports wp-includes/post-template.php get_the_password_form 7.2 (block theme, no invalid-password notice yet)
+export function get_the_password_form(wp: WP, post: Post): string {
+	const id = `pwbox-${post.ID}`;
+	wp_enqueue_style(wp, 'wp-block-button');
+	return `<form action="${wp.siteurl}/wp-login.php?action=postpass" class="post-password-form" method="post"><input type="hidden" name="redirect_to" value="${esc_attr(get_permalink(wp, post))}" />
+	<p>This content is password-protected. To view it, please enter the password below.</p>
+	<p><label for="${id}">Password: <input name="post_password" id="${id}" type="password" spellcheck="false" required size="20" /></label> <span class="wp-block-button"><input type="submit" name="Submit" class="wp-block-button__link wp-element-button" value="Enter" /></span></p></form>
+	`;
+}
+
+// @ports wp-includes/post-template.php get_the_content 7.2 (password form; the <!--more--> teaser comes later)
+export const get_the_content = (wp: WP, post: Post) => (post_password_required(wp, post) ? get_the_password_form(wp, post) : post.post_content);
+
+// @ports wp-includes/formatting.php capital_P_dangit 7.2
+const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220;'"])Wordpress\b|\bWordpress(?=[\s.,:;!?)<'"])/g, 'WordPress');
+
+// apply_filters( 'the_content', … ): do_blocks 9, wptexturize 10, wpautop 10 (not for block content), capital_P_dangit 11.
+export async function apply_the_content(wp: WP, content: string): Promise<string> {
+	const blocks = has_blocks(content);
+	content = await do_blocks(wp, content);
+	content = wptexturize(content);
+	if (!blocks) content = wpautop(content);
+	return capital_P_dangit(content);
+}
+
+// @ports wp-includes/formatting.php wp_trim_words 7.2 (words, not characters)
+export function wp_trim_words(text: string, num_words = 55, more = '&hellip;'): string {
+	const words = text.replace(/<(script|style)[^>]*?>[\s\S]*?<\/\1>/gi, '').replace(/<[^>]*>/g, '').trim().split(/[\n\r\t ]+/).filter(Boolean);
+	return words.length > num_words ? words.slice(0, num_words).join(' ') + more : words.join(' ');
+}
+
+const EXCERPT_INNER = [null, 'core/freeform', 'core/heading', 'core/html', 'core/list', 'core/list-item', 'core/media-text', 'core/paragraph', 'core/preformatted', 'core/pullquote', 'core/quote', 'core/table', 'core/verse'];
+const EXCERPT_WRAPPERS = ['core/columns', 'core/column', 'core/group', 'core/list'];
+// @ports wp-includes/blocks.php excerpt_remove_blocks 7.2
+// @ports wp-includes/blocks.php _excerpt_render_inner_blocks 7.2
+async function excerpt_remove_blocks(wp: WP, content: string): Promise<string> {
+	if (!has_blocks(content)) return content;
+	const allowed = [...EXCERPT_INNER, ...EXCERPT_WRAPPERS];
+	const inner = async (block: ParsedBlock): Promise<string> => {
+		let out = '';
+		for (const b of block.innerBlocks) {
+			if (b.attrs?.metadata?.blockVisibility === false || !allowed.includes(b.blockName)) continue;
+			out += b.innerBlocks.length ? await inner(b) : await render_block(wp, b);
+		}
+		return out;
+	};
+	let out = '';
+	for (const block of parse_blocks(content)) {
+		if (block.attrs?.metadata?.blockVisibility === false || !allowed.includes(block.blockName)) continue;
+		if (block.innerBlocks.length) {
+			if (EXCERPT_WRAPPERS.includes(block.blockName!)) { out += await inner(block); continue; }
+			if (block.innerBlocks.some(b => !EXCERPT_INNER.includes(b.blockName) || b.innerBlocks.length)) continue;
+		}
+		out += await render_block(wp, block);
+	}
+	return out;
+}
+
+// @ports wp-includes/post-template.php get_the_excerpt 7.2 (with wp_trim_excerpt)
+// @ports wp-includes/formatting.php wp_trim_excerpt 7.2
+export async function get_the_excerpt(wp: WP, post: Post, excerpt_length = 55, excerpt_more = ' [&hellip;]'): Promise<string> {
+	if (post_password_required(wp, post)) return 'There is no excerpt because this is a protected post.';
+	if (post.post_excerpt.trim() !== '') return post.post_excerpt;
+	let text = await excerpt_remove_blocks(wp, get_the_content(wp, post));
+	text = capital_P_dangit(wpautop(wptexturize(text)));
+	return wp_trim_words(text.replaceAll(']]>', ']]&gt;'), excerpt_length, excerpt_more);
+}

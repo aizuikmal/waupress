@@ -4,9 +4,9 @@ import type { Context } from 'hono';
 import { brand } from './brand';
 import { esc_html, html, raw, type Html } from './html';
 import { user_can } from './wp-includes/capabilities';
-import { wp_nonce_ays } from './wp-includes/functions';
+import { wp_nonce_ays, wp_get_referer } from './wp-includes/functions';
 import { get_option, update_option } from './wp-includes/option';
-import { COOKIEHASH, getCookie, TEST_COOKIE, wp_check_password, wp_create_nonce, wp_generate_password, wp_logout, wp_set_auth_cookie, wp_verify_nonce, wp_clear_auth_cookie } from './wp-includes/pluggable';
+import { COOKIEHASH, getCookie, phpass_hash, TEST_COOKIE, wp_check_password, wp_create_nonce, wp_generate_password, wp_logout, wp_set_auth_cookie, wp_verify_nonce, wp_clear_auth_cookie } from './wp-includes/pluggable';
 import { check_password_reset_key, register_new_user, reset_password, retrieve_password, wp_authenticate, type LoginError } from './wp-includes/user';
 import { admin_url, home_url, nocache_headers, site_url, type WP } from './wp-settings';
 
@@ -133,6 +133,17 @@ export async function wpLogin(c: Context, wp: WP): Promise<Response> {
 	const http_post = c.req.method === 'POST';
 
 	switch (action) {
+		// @ports wp-login.php postpass 7.2
+		// The password of a protected post, kept 10 days in a cookie as a phpass hash.
+		case 'postpass': {
+			const redirect_to = post('redirect_to') ?? wp_get_referer(wp);
+			const password = post('post_password');
+			if (password === undefined) return wp_safe_redirect(wp, redirect_to);
+			const expires = new Date(Date.now() + 10 * 86400_000).toUTCString().replace(/ /g, ' ');
+			wp.cookies.push(`wp-postpass_${COOKIEHASH(wp)}=${encodeURIComponent(phpass_hash(password))}; Expires=${expires}; Path=/${redirect_to.startsWith('https:') ? '; Secure' : ''}`);
+			return wp_safe_redirect(wp, redirect_to);
+		}
+
 		case 'logout':
 			if (!wp_verify_nonce(wp, get('_wpnonce'), 'log-out')) return wp_nonce_ays(wp, 'log-out');
 			await wp_logout(wp);

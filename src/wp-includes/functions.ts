@@ -3,6 +3,7 @@ import { brand } from '../brand';
 import { html, raw, type Html } from '../html';
 import { nocache_headers, type WP } from '../wp-settings';
 import { blake2b } from '@noble/hashes/blake2b';
+import { createHash } from 'node:crypto';
 import { wp_check_password, wp_create_nonce } from './pluggable';
 
 // The stylesheet of WordPress's default error page, copied from _default_wp_die_handler.
@@ -113,8 +114,9 @@ const DIE_STYLE = `	<style>
 
 // @ports wp-includes/functions.php _default_wp_die_handler 7.2
 // title '' = WordPress's default "WordPress › Error", with our brand.
-export function wp_die(message: Html, title = '', status = 500): Response {
+export function wp_die(message: Html, title = '', status = 500, back_link = false): Response {
 	title ||= `${brand.name} &rsaquo; Error`;
+	if (back_link) message = raw(`${message.value}\n<p><a href='javascript:history.back()'>&laquo; Back</a></p>`);
 	const body = html`<!DOCTYPE html>
 <html lang="en-US">
 <head>
@@ -218,4 +220,77 @@ export function remove_query_arg(keys: string[], url: string): string {
 	for (const k of keys) params.delete(k);
 	const qs = params.toString();
 	return qs ? `${base}?${qs}` : base;
+}
+
+// @ports wp-includes/functions.php wp_json_encode 7.2
+// PHP's json_encode: "/" escaped, non-ASCII as \u escapes, an empty array or object as [].
+export function wp_json_encode(value: unknown, flags: { unescaped_slashes?: boolean; unescaped_unicode?: boolean; hex_tag?: boolean; hex_apos?: boolean; hex_quot?: boolean; hex_amp?: boolean } = {}): string {
+	let out = JSON.stringify(value, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length ? [] : v)) ?? 'null';
+	if (!flags.unescaped_slashes) out = out.replace(/\//g, '\\/');
+	if (!flags.unescaped_unicode) out = out.replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+	if (flags.hex_tag) out = out.replace(/</g, '\\u003C').replace(/>/g, '\\u003E');
+	if (flags.hex_apos) out = out.replace(/'/g, '\\u0027');
+	if (flags.hex_quot) out = out.replace(/\\"/g, '\\u0022');
+	if (flags.hex_amp) out = out.replace(/&/g, '\\u0026');
+	return out;
+}
+
+// @ports wp-includes/functions.php wp_unique_id 7.2
+export const wp_unique_id = (wp: WP, prefix = '') => prefix + String(++wp.globals.id_counter);
+
+// @ports wp-includes/functions.php wp_unique_prefixed_id 7.2
+export function wp_unique_prefixed_id(wp: WP, prefix = ''): string {
+	const n = (wp.globals.prefixed_ids.get(prefix) ?? 0) + 1;
+	wp.globals.prefixed_ids.set(prefix, n);
+	return prefix + String(n);
+}
+
+// @ports wp-includes/functions.php wp_unique_id_from_values 7.2
+export const wp_unique_id_from_values = (data: unknown, prefix = '') =>
+	prefix + createHash('md5').update(wp_json_encode(data)).digest('hex').slice(0, 8);
+
+// @ports wp-includes/functions.php _wp_array_get 7.2
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function _wp_array_get(input: any, path: (string | number)[], default_value: any = null): any {
+	let v = input;
+	for (const key of path) {
+		if (v === null || typeof v !== 'object' || !(key in v)) return default_value;
+		v = v[key];
+	}
+	return v;
+}
+// @ports wp-includes/functions.php _wp_array_set 7.2
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function _wp_array_set(input: any, path: (string | number)[], value: unknown) {
+	let v = input;
+	path.slice(0, -1).forEach(key => { if (v[key] === null || typeof v[key] !== 'object') v[key] = {}; v = v[key]; });
+	v[path[path.length - 1]] = value;
+}
+
+// @ports wp-includes/functions.php _wp_to_kebab_case 7.2 (ASCII words: "fontSize" -> "font-size", "accent5" -> "accent-5")
+export const _wp_to_kebab_case = (s: string) =>
+	(s.replace(/'/g, '').match(/[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+/g) ?? []).join('-').toLowerCase();
+
+// @ports wp-includes/functions.php wp_parse_args 7.2
+export const wp_parse_args = <T extends object>(args: Partial<T> | undefined, defaults: T): T => ({ ...defaults, ...args });
+
+// @ports wp-includes/functions.php wp_date 7.2 (the site's UTC offset; no named time zones yet)
+export const wp_date = (wp: WP, format: string, timestamp: number) =>
+	mysql2date(format, new Date(timestamp * 1000 + Number(wp.options.get('gmt_offset') ?? 0) * 3600_000).toISOString().slice(0, 19).replace('T', ' '));
+
+// The local post date as a Unix timestamp (strtotime of get_the_date( 'c' )).
+export const local_to_timestamp = (wp: WP, mysql: string) =>
+	Date.parse(mysql.replace(' ', 'T') + 'Z') / 1000 - Number(wp.options.get('gmt_offset') ?? 0) * 3600;
+
+// @ports wp-includes/formatting.php human_time_diff 7.2
+export function human_time_diff(from: number, to = Math.floor(Date.now() / 1000)): string {
+	const diff = Math.abs(to - from);
+	const n = (value: number, one: string) => { const v = Math.max(1, Math.round(value)); return `${v} ${one}${v === 1 ? '' : 's'}`; };
+	if (diff < 60) return n(diff, 'second');
+	if (diff < 3600) return n(diff / 60, 'min');
+	if (diff < 86400) return n(diff / 3600, 'hour');
+	if (diff < 604800) return n(diff / 86400, 'day');
+	if (diff < 2592000) return n(diff / 604800, 'week');
+	if (diff < 31536000) return n(diff / 2592000, 'month');
+	return n(diff / 31536000, 'year');
 }

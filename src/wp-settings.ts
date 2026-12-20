@@ -4,6 +4,26 @@ import { new_assets, type Assets } from './wp-includes/class-wp-scripts';
 import { wp_load_alloptions } from './wp-includes/option';
 import { wp_validate_auth_cookie } from './wp-includes/pluggable';
 import type { WP_User } from './wp-includes/user';
+import type { ParsedBlock } from './wp-includes/class-wp-block-parser';
+import type { Post, WP_Query } from './wp-includes/class-wp-query';
+import type { CSSRule } from './wp-includes/style-engine';
+import type { Interactivity } from './wp-includes/interactivity-api/interactivity-api';
+
+// WordPress's per-request globals for rendering the public site ($post, $wp_query, counters, stores).
+export type Globals = {
+	post: Post | null;                                  // global $post (the loop's current post)
+	wp_query: WP_Query | null;                          // the main query
+	id_counter: number;                                 // wp_unique_id()
+	prefixed_ids: Map<string, number>;                  // wp_unique_prefixed_id()
+	style_stores: Map<string, Map<string, CSSRule>>;    // style engine stores ('block-supports', …)
+	block_to_render: ParsedBlock | null;                // WP_Block_Supports::$block_to_render
+	template_content: string;                           // $_wp_current_template_content
+	template_id: string;                                // $_wp_current_template_id
+	interactivity: Interactivity;                       // wp_interactivity(): state, config, root block
+	context_filters: ((context: Record<string, unknown>) => Record<string, unknown>)[]; // render_block_context filters added while a loop renders
+	more: boolean;                                      // global $more: show the whole post, not up to <!--more-->
+	admin_bar: boolean;                                 // is_admin_bar_showing() on the public site
+};
 
 export type WP = {
 	env: Env;
@@ -19,6 +39,7 @@ export type WP = {
 	admin_color: string;             // the user's admin color scheme
 	persisted_preferences?: unknown; // the user's block editor preferences (usermeta), for wp-preferences
 	user_settings?: string;          // admin UI settings after wp_user_settings() ran ("mfold=f&posts_list_mode=list")
+	globals: Globals;
 };
 
 export async function bootstrap(env: Env, req: Request): Promise<WP> {
@@ -27,6 +48,10 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 		env, db: env.DB, req, url: new URL(req.url), options,
 		siteurl: (options.get('siteurl') ?? new URL(req.url).origin).replace(/\/$/, ''),
 		user: null, token: '', cookies: [], assets: new_assets(), admin_color: 'modern',
+		globals: {
+			post: null, wp_query: null, id_counter: 0, prefixed_ids: new Map(), style_stores: new Map(), block_to_render: null,
+			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false,
+		},
 	};
 	const auth = await wp_validate_auth_cookie(wp);
 	if (auth) { wp.user = auth.user; wp.token = auth.token; }

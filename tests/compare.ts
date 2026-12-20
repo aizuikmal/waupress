@@ -12,12 +12,13 @@ type Steps = (page: Page, base: string) => Promise<void>;
 type Options = {
 	mask?: string[];      // selectors to black out on both sides (logo, dates, …)
 	maxRatio?: number;    // share of pixels allowed to differ (default 0.5%)
+	width?: number;       // viewport width (default 1280; 375 for a phone)
 };
 
 export async function compare(browser: Browser, name: string, steps: Steps, opts: Options = {}) {
 	const shots: Buffer[] = [];
 	for (const base of [REF, OURS]) {
-		const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+		const context = await browser.newContext({ viewport: { width: opts.width ?? 1280, height: 800 } });
 		const page = await context.newPage();
 		await steps(page, base);
 		await page.addStyleTag({ content: '*{animation:none!important;transition:none!important;caret-color:transparent!important}' });

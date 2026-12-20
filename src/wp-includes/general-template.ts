@@ -1,0 +1,194 @@
+// ← wp-includes/general-template.php, post-template.php (body_class), default-filters.php (wp_head and
+// wp_footer callbacks, in their priority order), feed.php, embed.php, link-template.php, rest-api.php.
+import type { WP } from '../wp-settings';
+import { esc_attr, esc_html } from '../html';
+import { get_queried_object, type Post, type WP_Query } from './class-wp-query';
+import { mysql2date } from './functions';
+import { wptexturize } from './formatting';
+import { get_permalink } from './link-template';
+import { get_page_template_slug } from './post';
+import type { Term } from './taxonomy';
+import type { WP_User } from './user';
+
+const WP_VERSION = '7.2';
+
+// @ports wp-includes/general-template.php get_bloginfo 7.2 ('display': texturized and escaped)
+export const get_bloginfo_display = (wp: WP, show: 'name' | 'description') =>
+	esc_html(wptexturize(wp.options.get(show === 'name' ? 'blogname' : 'blogdescription') ?? '')).replace(/&amp;(#?\w+;)/g, '&$1');
+
+// @ports wp-includes/general-template.php get_search_query 7.2
+export const get_search_query = (q: WP_Query) => esc_attr(String(q.query_vars.s ?? ''));
+
+// @ports wp-includes/general-template.php wp_get_document_title 7.2
+export async function wp_get_document_title(wp: WP, q: WP_Query): Promise<string> {
+	const parts: string[] = [];
+	const obj = await get_queried_object(wp, q);
+	const date_of = () => (wp.globals.post ? wp.globals.post.post_date : '');
+	let title = '';
+	if (q.is_404) title = 'Page not found';
+	else if (q.is_search) title = `Search Results for &#8220;${get_search_query(q)}&#8221;`;
+	else if (q.is_front_page) title = get_bloginfo_display(wp, 'name');
+	else if (q.is_home || q.is_singular) title = obj && 'post_title' in obj ? wptexturize(esc_html_title((obj as Post).post_title)) : '';
+	else if (q.is_category || q.is_tag) title = obj && 'name' in obj ? wptexturize(esc_html_title((obj as Term).name)) : '';
+	else if (q.is_author && obj) title = esc_html((obj as WP_User).display_name);
+	else if (q.is_year) title = mysql2date('Y', date_of());
+	else if (q.is_month) title = mysql2date('F Y', date_of());
+	else if (q.is_day) title = mysql2date(wp.options.get('date_format') ?? 'F j, Y', date_of());
+	parts.push(title);
+	const paged = Number(q.query_vars.paged ?? 0), page = Number(q.query_vars.page ?? 0);
+	if ((paged >= 2 || page >= 2) && !q.is_404) parts.push(`Page ${Math.max(paged, page)}`);
+	parts.push(q.is_front_page ? get_bloginfo_display(wp, 'description') : get_bloginfo_display(wp, 'name'));
+	return parts.filter(Boolean).join(' &#8211; ');
+}
+const esc_html_title = (s: string) => s.replace(/<[^>]*>/g, '');
+
+// @ports wp-includes/post-template.php get_body_class 7.2
+export async function get_body_class(wp: WP, q: WP_Query, admin_bar: boolean): Promise<string[]> {
+	const c: string[] = [];
+	if (q.is_front_page) c.push('home');
+	if (q.is_home) c.push('blog');
+	if (q.is_privacy_policy) c.push('privacy-policy');
+	if (q.is_archive) c.push('archive');
+	if (q.is_date) c.push('date');
+	if (q.is_search) c.push('search', q.posts.length ? 'search-results' : 'search-no-results');
+	if (q.is_paged) c.push('paged');
+	if (q.is_404) c.push('error404');
+	if (q.is_singular) {
+		const post = (await get_queried_object(wp, q)) as Post;
+		c.push('wp-singular');
+		const slug = await get_page_template_slug(wp, post.ID);
+		if (slug) {
+			c.push(`${post.post_type}-template`);
+			for (const part of slug.split('/')) c.push(`${post.post_type}-template-${sanitize_html_class(part.replace(/\.php$/, '').replace(/[./]/g, '-'))}`);
+			c.push(`${post.post_type}-template-${sanitize_html_class(slug.replace(/\./g, '-'))}`);
+		} else c.push(`${post.post_type}-template-default`);
+		if (q.is_single) c.push('single', `single-${sanitize_html_class(post.post_type)}`, `postid-${post.ID}`, ...(post.post_type === 'post' ? ['single-format-standard'] : []));
+		if (q.is_page) {
+			c.push('page', `page-id-${post.ID}`);
+			if (await wp.db.prepare("SELECT 1 FROM wp_posts WHERE post_parent = ? AND post_type = 'page' AND post_status = 'publish' LIMIT 1").bind(post.ID).first()) c.push('page-parent');
+			if (post.post_parent) c.push('page-child', `parent-pageid-${post.post_parent}`);
+		}
+	} else if (q.is_archive) {
+		const obj = await get_queried_object(wp, q);
+		if (q.is_author) { c.push('author'); if (obj) c.push(`author-${sanitize_html_class((obj as WP_User).user_nicename) || (obj as WP_User).ID}`, `author-${(obj as WP_User).ID}`); }
+		else if (q.is_category || q.is_tag) {
+			const prefix = q.is_category ? 'category' : 'tag', term = obj as Term | null;
+			c.push(prefix);
+			if (term) {
+				let cls: string | number = sanitize_html_class(term.slug);
+				if (/^\d+$/.test(cls) || !cls.replace(/^-+|-+$/g, '')) cls = term.term_id;
+				c.push(`${prefix}-${cls}`, `${prefix}-${term.term_id}`);
+			}
+		}
+	}
+	if (wp.user) c.push('logged-in');
+	if (admin_bar) c.push('admin-bar', 'no-customize-support');
+	c.push('wp-embed-responsive');
+	let page = Number(q.query_vars.page ?? 0);
+	if (!page || page < 2) page = Number(q.query_vars.paged ?? 0);
+	if (page > 1 && !q.is_404) {
+		c.push(`paged-${page}`);
+		const kind = q.is_single ? 'single' : q.is_page ? 'page' : q.is_category ? 'category' : q.is_tag ? 'tag' : q.is_date ? 'date' : q.is_author ? 'author' : q.is_search ? 'search' : '';
+		if (kind) c.push(`${kind}-paged-${page}`);
+	}
+	c.push(`wp-theme-${sanitize_html_class(wp.options.get('template') ?? '')}`);
+	return [...new Set(c.map(esc_attr))];
+}
+
+// @ports wp-includes/formatting.php sanitize_html_class 7.2
+export const sanitize_html_class = (s: string) => s.replace(/%[a-fA-F0-9][a-fA-F0-9]/g, '').replace(/[^A-Za-z0-9_-]/g, '');
+
+// @ports wp-includes/robots-template.php wp_robots 7.2
+// @ports wp-includes/robots-template.php wp_robots_noindex 7.2
+// @ports wp-includes/robots-template.php wp_robots_noindex_search 7.2
+// @ports wp-includes/robots-template.php wp_robots_no_robots 7.2
+// @ports wp-includes/robots-template.php wp_robots_max_image_preview_large 7.2
+export function wp_robots(wp: WP, q: WP_Query): string {
+	const pub = wp.options.get('blog_public') !== '0';
+	const robots: string[] = [];
+	if (!pub || q.is_search) robots.push('noindex', pub ? 'follow' : 'nofollow');
+	if (pub) robots.push('max-image-preview:large');
+	return robots.length ? `<meta name='robots' content='${robots.join(', ')}' />\n` : '';
+}
+
+// @ports wp-includes/general-template.php feed_links 7.2
+export function feed_links(wp: WP): string {
+	const name = get_bloginfo_display(wp, 'name');
+	return `<link rel="alternate" type="application/rss+xml" title="${esc_attr(`${name} &raquo; Feed`)}" href="${wp.siteurl}/feed/" />\n`
+		+ `<link rel="alternate" type="application/rss+xml" title="${esc_attr(`${name} &raquo; Comments Feed`)}" href="${wp.siteurl}/comments/feed/" />\n`;
+}
+
+// @ports wp-includes/general-template.php feed_links_extra 7.2
+export async function feed_links_extra(wp: WP, q: WP_Query): Promise<string> {
+	const name = get_bloginfo_display(wp, 'name');
+	const obj = await get_queried_object(wp, q);
+	const link = (title: string, href: string) => `<link rel="alternate" type="application/rss+xml" title="${esc_attr(title)}" href="${href}" />\n`;
+	if (q.is_singular && obj) {
+		const post = obj as Post;
+		if (post.comment_status === 'open' || post.ping_status === 'open' || post.comment_count > 0) return link(`${name} &raquo; ${wptexturize(esc_html_title(post.post_title))} Comments Feed`, get_permalink(wp, post).replace(/\/?$/, '/') + 'feed/');
+	} else if (q.is_category && obj) return link(`${name} &raquo; ${(obj as Term).name} Category Feed`, `${wp.siteurl}/category/${(obj as Term).slug}/feed/`);
+	else if (q.is_tag && obj) return link(`${name} &raquo; ${(obj as Term).name} Tag Feed`, `${wp.siteurl}/tag/${(obj as Term).slug}/feed/`);
+	else if (q.is_author && obj) return link(`${name} &raquo; Posts by ${(obj as WP_User).display_name} Feed`, `${wp.siteurl}/author/${(obj as WP_User).user_nicename}/feed/`);
+	else if (q.is_search) return link(`${name} &raquo; Search Results for &#8220;${get_search_query(q)}&#8221; Feed`, `${wp.siteurl}/search/${encodeURIComponent(String(q.query_vars.s))}/feed/rss2/`);
+	return '';
+}
+
+// @ports wp-includes/embed.php wp_oembed_add_discovery_links 7.2
+export function wp_oembed_add_discovery_links(wp: WP, q: WP_Query): string {
+	if (!q.is_singular || !q.posts[0]) return '';
+	const url = `${wp.siteurl}/wp-json/oembed/1.0/embed?url=${encodeURIComponent(get_permalink(wp, q.posts[0]))}`;
+	return `<link rel="alternate" title="oEmbed (JSON)" type="application/json+oembed" href="${url}" />\n<link rel="alternate" title="oEmbed (XML)" type="text/xml+oembed" href="${url}&#038;format=xml" />\n`;
+}
+
+// @ports wp-includes/rest-api.php rest_output_link_wp_head 7.2
+// @ports wp-includes/rest-api.php wp_get_rest_url_for_current_page 7.2 (posts, pages, terms, authors)
+export async function rest_output_link_wp_head(wp: WP, q: WP_Query): Promise<string> {
+	let out = `<link rel="https://api.w.org/" href="${wp.siteurl}/wp-json/" />`;
+	const obj = await get_queried_object(wp, q);
+	let route = '';
+	if (q.is_singular && obj) route = `wp/v2/${(obj as Post).post_type === 'page' ? 'pages' : 'posts'}/${(obj as Post).ID}`;
+	else if ((q.is_category || q.is_tag) && obj) route = `wp/v2/${q.is_category ? 'categories' : 'tags'}/${(obj as Term).term_id}`;
+	else if (q.is_author && obj) route = `wp/v2/users/${(obj as WP_User).ID}`;
+	if (route) out += `<link rel="alternate" title="JSON" type="application/json" href="${wp.siteurl}/wp-json/${route}" />`;
+	return out;
+}
+
+// @ports wp-includes/general-template.php rsd_link 7.2
+export const rsd_link = (wp: WP) => `<link rel="EditURI" type="application/rsd+xml" title="RSD" href="${wp.siteurl}/xmlrpc.php?rsd" />\n`;
+// @ports wp-includes/general-template.php wp_generator 7.2
+export const wp_generator = () => `<meta name="generator" content="WordPress ${WP_VERSION}" />\n`;
+
+// @ports wp-includes/link-template.php rel_canonical 7.2
+// @ports wp-includes/link-template.php wp_shortlink_wp_head 7.2
+export function rel_canonical_and_shortlink(wp: WP, q: WP_Query): string {
+	if (!q.is_singular || !q.posts[0]) return '';
+	const post = q.posts[0];
+	let out = `<link rel="canonical" href="${get_permalink(wp, post)}" />\n`;
+	// @ports wp-includes/link-template.php wp_get_shortlink 7.2
+	const front = post.post_type === 'page' && wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front')) === post.ID;
+	out += `<link rel='shortlink' href='${front ? wp.siteurl + '/' : `${wp.siteurl}/?p=${post.ID}`}' />\n`;
+	return out;
+}
+
+let emoji_loader = '';
+// @ports wp-includes/formatting.php print_emoji_detection_script 7.2
+export async function print_emoji_detection_script(wp: WP): Promise<string> {
+	emoji_loader ||= (await (await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-includes/js/wp-emoji-loader.min.js`))).text()).trim();
+	const settings = { baseUrl: 'https://s.w.org/images/core/emoji/17.0.2/72x72/', ext: '.png', svgUrl: 'https://s.w.org/images/core/emoji/17.0.2/svg/', svgExt: '.svg', source: { concatemoji: `${wp.siteurl}/wp-includes/js/wp-emoji-release.min.js?ver=${WP_VERSION}` } };
+	return `<script id="wp-emoji-settings" type="application/json">\n${JSON.stringify(settings)}\n</script>\n<script type="module">\n${emoji_loader}\n//# sourceURL=${wp.siteurl}/wp-includes/js/wp-emoji-loader.min.js\n</script>\n`;
+}
+
+// @ports wp-includes/general-template.php get_the_archive_title 7.2 (categories, tags, authors, dates)
+export async function get_the_archive_title(wp: WP, q: WP_Query, show_prefix = true): Promise<string> {
+	let title = 'Archives', prefix = '';
+	const obj = await get_queried_object(wp, q);
+	const date = wp.globals.post?.post_date ?? '';
+	if (q.is_category) { title = obj ? (obj as Term).name : ''; prefix = 'Category:'; }
+	else if (q.is_tag) { title = obj ? (obj as Term).name : ''; prefix = 'Tag:'; }
+	else if (q.is_author) { title = obj ? esc_html((obj as WP_User).display_name) : ''; prefix = 'Author:'; }
+	else if (q.is_year) { title = mysql2date('Y', date); prefix = 'Year:'; }
+	else if (q.is_month) { title = mysql2date('F Y', date); prefix = 'Month:'; }
+	else if (q.is_day) { title = mysql2date('F j, Y', date); prefix = 'Day:'; }
+	if (!show_prefix) prefix = '';
+	return prefix ? `${prefix} <span>${title}</span>` : title;
+}

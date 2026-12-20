@@ -46,6 +46,9 @@ export default function globalSetup() {
 	// The editor: admin has closed the Welcome Guide (its own test opens it), and the user styles post
 	// exists, so new posts get the same IDs on both sites whatever the editor creates on first load.
 	wp('--user=admin', 'eval', `update_user_meta(1, 'wp_persisted_preferences', ['core/edit-post' => ['welcomeGuide' => false], '_modified' => '2026-12-20T00:00:00.000Z']); WP_Theme_JSON_Resolver::get_user_global_styles_post_id();`);
+	// The public site: the first page view creates the Navigation block's fallback menu (a wp_navigation
+	// post). Create it now, so it is cloned and later posts keep the same IDs on both sites.
+	wp('eval', `WP_Navigation_Fallback::get_fallback();`);
 	run('npx', ['tsx', 'tools/install.ts', '--reset']);
 	run('npx', ['tsx', 'tools/clone-ref.ts']);
 }

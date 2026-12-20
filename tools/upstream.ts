@@ -333,7 +333,26 @@ foreach (WP_Block_Type_Registry::get_instance()->get_all_registered() as $name =
 	'view_script_module_ids' => $t->view_script_module_ids, 'block_hooks' => (object) $t->block_hooks, 'selectors' => (object) $t->selectors,
 ];
 $out['block_styles'] = WP_Block_Styles_Registry::get_instance()->get_all_registered();
+// wp_render_block_style_variation_support_styles() for every theme.json variation, instance number {{n}}.
+$theme_json = WP_Theme_JSON_Resolver::get_merged_data()->get_raw_data();
+$out['variation_css'] = (object) [];
+remove_filter('wp_theme_json_get_style_nodes', 'wp_filter_out_block_nodes');
+foreach ($theme_json['styles']['blocks'] ?? [] as $block_name => $b) foreach ($b['variations'] ?? [] as $variation => $variation_data) {
+	wp_resolve_block_style_variation_ref_values($variation_data, $theme_json);
+	$variation_instance = "$variation--987654321";
+	$elements_data = $variation_data['elements'] ?? []; $blocks_data = $variation_data['blocks'] ?? [];
+	unset($variation_data['elements'], $variation_data['blocks']);
+	_wp_array_set($blocks_data, [$block_name, 'variations', $variation_instance], $variation_data);
+	$config = ['version' => WP_Theme_JSON::LATEST_SCHEMA, 'settings' => ['spacing' => ['blockGap' => true]], 'styles' => ['elements' => $elements_data, 'blocks' => $blocks_data]];
+	if (isset($theme_json['settings']['viewport'])) $config['settings']['viewport'] = $theme_json['settings']['viewport'];
+	$registry = WP_Block_Styles_Registry::get_instance();
+	$registry->register($block_name, ['name' => $variation_instance]);
+	$css = (new WP_Theme_JSON($config, 'blocks'))->get_stylesheet(['styles'], ['custom'], ['include_block_style_variations' => true, 'skip_root_layout_styles' => true, 'scope' => ".is-style-$variation_instance"]);
+	$registry->unregister($block_name, $variation_instance);
+	$out['variation_css']->{"$block_name/$variation"} = str_replace('987654321', '{{n}}', $css);
+}
 ob_start(); wp_print_font_faces(); $out['fonts'] = ob_get_clean();
+$out['social_link_services'] = block_core_social_link_services(); // names and icons of the Social Icon block
 $out['speculation_rules'] = wp_get_speculation_rules();
 $p = new ReflectionProperty(wp_script_modules(), 'queue'); $p->setAccessible(true); $out['queue']['modules'] = array_values($p->getValue(wp_script_modules()));
 echo wp_json_encode($out);`;

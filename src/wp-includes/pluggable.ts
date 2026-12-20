@@ -1,6 +1,6 @@
 // ← wp-includes/pluggable.php
 import bcrypt from 'bcryptjs';
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { brand } from '../brand';
 import { home_url, type WP } from '../wp-settings';
 import { get_option } from './option';
@@ -45,6 +45,11 @@ function phpassCrypt(password: string, setting: string): string {
 	for (let i = 0; i < count; i++) hash = createHash('md5').update(Buffer.concat([hash, pw])).digest();
 	return setting.slice(0, 12) + encode64(hash, 16);
 }
+
+// @ports wp-includes/class-phpass.php PasswordHash::HashPassword 7.2 (portable "$P$B" hashes, as the post password cookie uses)
+export const phpass_hash = (password: string) => phpassCrypt(password, '$P$' + ITOA64[13] + encode64(randomBytes(6), 6));
+// @ports wp-includes/class-phpass.php PasswordHash::CheckPassword 7.2
+export const phpass_check = (password: string, hash: string) => safeEqual(hash, phpassCrypt(password, hash));
 
 // @ports wp-includes/class-phpass.php PasswordHash::encode64 7.2
 function encode64(input: Buffer, count: number): string {

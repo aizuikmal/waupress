@@ -48,3 +48,26 @@ export async function wp_terms_checklist(wp: WP): Promise<string> {
 	}).join('\n') + (parent ? '\n' : '');
 	return walk(0);
 }
+
+// @ports wp-includes/taxonomy.php get_term_link 7.2 (categories with their parents' slugs, tags)
+export async function get_term_link(wp: WP, term: Term): Promise<string> {
+	const base = term.taxonomy === 'category' ? 'category' : term.taxonomy === 'post_tag' ? 'tag' : term.taxonomy;
+	if (!wp.options.get('permalink_structure')) return `${wp.siteurl}/?${term.taxonomy === 'category' ? `cat=${term.term_id}` : `tag=${term.slug}`}`;
+	let path = term.slug;
+	for (let parent = term.parent; parent;) {
+		const p = await wp.db.prepare('SELECT t.slug, tt.parent FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE t.term_id = ? AND tt.taxonomy = ?').bind(parent, term.taxonomy).first<{ slug: string; parent: number }>();
+		if (!p) break;
+		path = `${p.slug}/${path}`;
+		parent = p.parent;
+	}
+	return `${wp.siteurl}/${base}/${path}/`;
+}
+
+// @ports wp-includes/category-template.php get_the_term_list 7.2
+export async function get_the_term_list(wp: WP, post_id: number, taxonomy: string, before = '', sep = '', after = ''): Promise<string> {
+	const terms = (await get_the_terms(wp, [post_id], taxonomy)).get(post_id) ?? [];
+	if (!terms.length) return '';
+	const links: string[] = [];
+	for (const t of terms) links.push(`<a href="${await get_term_link(wp, t)}" rel="tag">${t.name}</a>`);
+	return before + links.join(sep) + after;
+}

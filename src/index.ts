@@ -11,10 +11,13 @@ import { bootstrap, type WP } from './wp-settings';
 import { wp_user_settings } from './wp-includes/option';
 import { set_screen_options } from './wp-admin/includes/misc';
 import { wpLogin } from './wp-login';
+import { template_canvas } from './wp-includes/template-canvas';
+import { wp_comments_post } from './wp-comments-post';
 import { serve_request } from './wp-includes/rest-api/class-wp-rest-server';
 
 const app = new Hono<{ Bindings: Env }>();
 
+app.all('/wp-comments-post.php', async c => wp_comments_post(c, await bootstrap(c.env, c.req.raw)));
 app.all('/wp-login.php', async c => wpLogin(c, await bootstrap(c.env, c.req.raw)));
 
 app.get('/wp-admin', c => c.redirect('/wp-admin/', 301));
@@ -42,8 +45,11 @@ app.all('/wp-json/*', async c => serve_request(await bootstrap(c.env, c.req.raw)
 app.get('/', async c => {
 	const rest_route = new URL(c.req.url).searchParams.get('rest_route');
 	if (rest_route !== null) return serve_request(await bootstrap(c.env, c.req.raw), rest_route || '/');
-	return c.text('WauPress is running. Front end arrives in Feature 5.');
+	return template_canvas(await bootstrap(c.env, c.req.raw));
 });
+
+// Everything else is the public site (wp-blog-header.php): WP::main, then the template.
+app.get('*', async c => template_canvas(await bootstrap(c.env, c.req.raw)));
 
 app.notFound(c => c.text('Not Found', 404));
 
