@@ -20,6 +20,9 @@ Read this page before changing anything. It is the whole rulebook.
    no framework beyond Hono. A newcomer (or an LLM) should follow any file top to bottom.
 6. **Proof = what the user sees.** Each feature has a Playwright spec in `tests/` that runs the same
    flow on the reference PHP site and on ours and compares screenshots (`tests/compare.ts`).
+7. **No third-party themes or plugins in the repo.** Commercial ones (Divi) are loaded from the
+   user's own zip at build time, the same way `npm run upstream` fetches WordPress. Nothing of
+   theirs is committed.
 
 ## Building a feature
 

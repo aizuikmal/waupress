@@ -13,7 +13,7 @@ WAUPRESS - PROGRESS                                     updated 2026-12-20
  7    Pages, categories, tags          [ ]     [ ]     [ ]
  8    Users, Settings                  [ ]     [ ]     [ ]
  9    Menus, Customizer                [ ]     [ ]     [ ]
- 10   Divi (BINA)                      [ ]     [ ]     [ ]
+ 10   Divi (BINA)                      [ ]     [ ]     [ ]     user's own Divi.zip
 
  NOW   Feature 2 Admin shell: screen
  LATER Login: postpass (F5), confirmaction (privacy), wp-admin re-login modal (F2), production email
