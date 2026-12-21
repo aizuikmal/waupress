@@ -53,3 +53,81 @@ There is no robots meta.
 `header.php` calls `wp_nav_menu( theme_location primary-menu, fallback_cb '' )`. When that returns nothing, it calls
 `show_page_menu()`, which uses `wp_list_pages` with depth 1 and Divi's page options, and then `show_categories_menu()`
 (`wp_list_categories` with Divi's options).
+
+## Hooks with Divi active (reference, after the `wp` action)
+
+What runs on the hooks that build a page, with priorities, in order. Core's callbacks are listed too, because the port
+registers them at the same priorities so Divi's land between them as in WordPress.
+
+- **wp_head:**
+  - 0: wp_enqueue_img_auto_sizes_contain_css_fix
+  - 1: _wp_render_title_tag, wp_enqueue_scripts, wp_preload_resources, wp_robots, wp_post_preview_js,
+    wp_print_auto_sizes_contain_css_fix, wp_maybe_inline_styles, ET_Builder_JQuery_Body::add_jquery_sub
+  - 2: wp_resource_hints, feed_links
+  - 3: feed_links_extra
+  - 4: wp_oembed_add_discovery_links
+  - 7: head_addons
+  - 8: wp_print_styles
+  - 9: wp_print_head_scripts
+  - 10: rest_output_link_wp_head, rsd_link, locale_stylesheet, wp_generator, rel_canonical, wp_shortlink_wp_head,
+    _custom_logo_header_styles, wp_oembed_add_discovery_links, wp_oembed_add_host_js, et_add_viewport_meta,
+    et_common_global_js_vars, add_favicon, _custom_background_cb
+  - 12: integration_head
+  - 50: wp_print_font_faces
+  - 99: wp_site_icon, ET_Core_PageResource::head_output_cb
+  - 100: et_add_custom_css
+  - 101: wp_custom_css_cb
+  - 103: ET_Core_PageResource::head_late_output_cb
+- **wp_footer:**
+  - 1: wp_enqueue_global_styles, wp_enqueue_stored_styles, wp_maybe_inline_styles
+  - 10: wp_print_speculation_rules, the_block_template_skip_link, WP_Duotone::output_footer_assets,
+    et_customizer_preview_footer_action, the script module printers (import map, modules, preloads, data),
+    ET_GB_Block_Layout footer, ET_Builder_Library::render_session_expired_modal,
+    ET_Dynamic_Assets (process_late_detection_and_output, enqueue_dynamic_scripts_late,
+    maybe_inject_fallback_dynamic_assets), et_builder_get_modules_js_data, et_builder_print_font,
+    ET_Core_SupportCenter safe mode indicator, _action_et_pb_box_shadow_overlay
+  - 12: integration_body
+  - 19: et_builder_maybe_ensure_heartbeat_script, ET_Builder_Element::set_advanced_styles,
+    ET_Builder_Element::maybe_force_inline_styles
+  - 20: wp_print_footer_scripts, print_a11y_script_module_html, ET_Core_PageResource::footer_output_cb
+  - 21: print_script_module_translations
+  - 1000: wp_admin_bar_render, ET_Builder_Module_Use_Detection::footer
+- **wp_enqueue_scripts:**
+  - 1: block style variation styles, block custom CSS
+  - 9: WP_Duotone::output_block_styles, et_builder_preconnect_google_fonts
+  - 10: core (emoji styles, block styles, classic theme styles, global styles, stored styles, admin bar), then
+    et_divi_load_fonts, et_divi_load_scripts_styles, et_divi_enqueue_stylesheet, et_enqueue_smoothscroll,
+    et_enqueue_magnific_popup, et_divi_customize_preview_js_context, et_divi_customizer_styles, the code snippets VB,
+    ReCaptcha, ET_Builder_Library::enqueue_scripts, ET_Dynamic_Assets (enqueue_dynamic_assets,
+    enqueue_dynamic_scripts_early), ET_Builder_JQuery_Body::remove_jquery_sub, et_builder_preprint_font,
+    et_shortcodes_css_and_js
+  - 11: WP_Duotone::output_global_styles, ET_Core_PageResource::head_early_output_cb,
+    et_builder_load_global_functions_script, et_builder_load_modules_styles
+  - 15: et_core_register_common_assets, ET_GB_Block_Layout preview styles
+  - 100: et_dequeue_block_css
+  - 1000: wp_localize_jquery_ui_datepicker
+  - 99999998: et_divi_replace_parent_stylesheet, et_divi_print_stylesheet
+  - 99999999: et_requeue_child_theme_styles
+- **body_class:**
+  - 9: et_theme_builder_frontend_add_body_classes
+  - 10: et_customizer_color_scheme_class, et_customizer_button_class, et_add_wp_version, et_layout_body_class,
+    et_divi_sidebar_class, et_divi_customize_preview_class, et_divi_theme_body_class, ET_GB_Block_Layout,
+    et_builder_add_body_class, et_builder_body_classes, et_builder_wc_body_class
+- **the_content:**
+  - 0: et_pb_the_content_prep_code_module_for_wpautop
+  - 1: ET_GB_Block_Layout::modify_layout_content_output
+  - 8: block hooks, WP_Embed (run_shortcode, autoembed)
+  - 9: do_blocks
+  - 10: wptexturize, wpautop, shortcode_unautop, prepend_attachment, wp_replace_insecure_home_url,
+    et_delete_post_gallery, et_builder_add_builder_content_wrapper, et_pb_fix_builder_shortcodes,
+    et_remove_blockquote_from_content
+  - 11: capital_P_dangit, do_shortcode
+  - 12: wp_filter_content_tags, et_builder_filter_content_image_tags
+  - 20: convert_smilies
+  - 1500: et_pb_content_main_query
+  - 9999: ET_Builder_Section::reset_element_indexes
+- **Others:**
+  - et_head_meta: et_force_edge_compatibility_mode
+  - pre_get_document_title: elegant_titles_filter
+  - post_class: et_layout_post_class, et_pb_post_class
+  - wp_print_footer_scripts: et_builder_dequeue_minified_scripts (9), _wp_footer_scripts (10)
