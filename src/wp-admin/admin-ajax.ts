@@ -7,7 +7,7 @@ import { esc_html } from '../html';
 import { createHash } from 'node:crypto';
 import { parse_request, type PhpValue } from '../php';
 import { can_post, current_user_can } from '../wp-includes/capabilities';
-import { get_post, get_post_meta, update_post_meta, wp_check_post_lock, wp_delete_attachment, wp_delete_post, wp_set_post_lock, wp_update_post, type PostUpdate } from '../wp-includes/post';
+import { get_post, get_post_meta, update_post_meta, wp_check_post_lock, wp_delete_attachment, wp_delete_post, wp_insert_attachment, wp_set_post_lock, wp_update_attachment_metadata, wp_update_post, type PostUpdate } from '../wp-includes/post';
 import { get_avatar_url } from '../wp-includes/link-template';
 import { edit_post } from './includes/post';
 import { WP_Posts_List_Table } from './includes/class-wp-posts-list-table';
@@ -21,7 +21,9 @@ import { WP_Session_Tokens } from '../wp-includes/class-wp-session-tokens';
 import settings from './settings.json';
 import type { WP } from '../wp-settings';
 import { wp_query, type Post, type QueryVars } from '../wp-includes/class-wp-query';
-import { wp_prepare_attachment_for_js } from '../wp-includes/media';
+import { wp_get_registered_image_subsizes, wp_prepare_attachment_for_js } from '../wp-includes/media';
+import { wp_copy_parent_attachment_properties, wp_crop_image, wp_generate_attachment_metadata } from './includes/image';
+import { WP_Site_Icon } from './includes/class-wp-site-icon';
 import { stream_preview_image, wp_image_editor, wp_restore_image, wp_save_image, type EditMessage } from './includes/image-edit';
 import { client_ip, nocache_headers, home_url } from '../wp-settings';
 
@@ -512,6 +514,38 @@ const format_preview: Handler = async (wp, r) => {
 	return text(mysql2date(format, current_time_mysql(Number(wp.options.get('gmt_offset') ?? 0))));
 };
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_crop_image 7.2 (contexts: site-icon, and any other as a plain cropped copy)
+const crop_image: Handler = async (wp, r) => {
+	const id = Math.abs(parseInt(str(r.post.id), 10) || 0);
+	if (!check_ajax_referer(wp, r, `image_editor-${id}`, 'nonce')) return text('-1', 403);
+	const original = id ? await get_post(wp, id) : null;
+	if (!original || !(await can_post(wp, original, 'edit'))) return json({ success: false });
+	const context = str(r.post.context).replaceAll('_', '-');
+	const details = (r.post.cropDetails ?? {}) as Record<string, PhpValue>;
+	const n = (k: string) => Math.abs(parseInt(str(details[k]), 10) || 0);
+	const cropped = await wp_crop_image(wp, id, n('x1'), n('y1'), n('width'), n('height'), n('dst_width'), n('dst_height'));
+	if (!cropped) return json({ success: false, data: { message: 'Image could not be processed.' } });
+	let attachment_id = id;
+	let size_names: string[] | undefined;
+	if (context === 'site-icon') {
+		size_names = Object.keys(WP_Site_Icon.additional_sizes({}));
+		if (String(await get_post_meta(wp, id, '_wp_attachment_context') ?? '') === context) {
+			await wp.env.UPLOADS.delete(cropped); // already a Site Icon: the temporary crop is not needed
+		} else {
+			const attachment = await wp_copy_parent_attachment_properties(wp, cropped, id, context);
+			attachment_id = await wp_insert_attachment(wp, attachment, cropped);
+			const bytes = new Uint8Array(await (await wp.env.UPLOADS.get(cropped))!.arrayBuffer());
+			await wp_update_attachment_metadata(wp, attachment_id, await wp_generate_attachment_metadata(wp, attachment_id, cropped, bytes, true, WP_Site_Icon.additional_sizes(wp_get_registered_image_subsizes(wp))));
+		}
+	} else {
+		const attachment = await wp_copy_parent_attachment_properties(wp, cropped, id, context);
+		attachment_id = await wp_insert_attachment(wp, attachment, cropped);
+		const bytes = new Uint8Array(await (await wp.env.UPLOADS.get(cropped))!.arrayBuffer());
+		await wp_update_attachment_metadata(wp, attachment_id, await wp_generate_attachment_metadata(wp, attachment_id, cropped, bytes));
+	}
+	return json({ success: true, data: await wp_prepare_attachment_for_js(wp, (await get_post(wp, attachment_id))!, size_names) });
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
@@ -521,7 +555,7 @@ const ACTIONS: Record<string, Handler> = {
 	'save-attachment': save_attachment, 'save-attachment-compat': save_attachment_compat, 'delete-post': delete_post, 'find_posts': find_posts,
 	'image-editor': image_editor, 'imgedit-preview': imgedit_preview,
 	'add-tag': add_tag, 'delete-tag': delete_tag, 'inline-save-tax': inline_save_tax,
-	'date_format': format_preview, 'time_format': format_preview,
+	'crop-image': crop_image, 'date_format': format_preview, 'time_format': format_preview,
 	'destroy-sessions': destroy_sessions, 'send-password-reset': send_password_reset, 'save-user-color-scheme': save_user_color_scheme,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };

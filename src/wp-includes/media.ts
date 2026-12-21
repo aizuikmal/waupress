@@ -218,7 +218,8 @@ export async function wp_get_original_image_url(wp: WP, post: Post): Promise<str
 }
 
 // @ports wp-includes/media.php wp_prepare_attachment_for_js 7.2 (no audio/video id3 data yet)
-export async function wp_prepare_attachment_for_js(wp: WP, attachment: Post): Promise<Record<string, unknown> | null> {
+// `size_names`: the image_size_names_choose filter (the Site Icon's crop answers with its own sizes).
+export async function wp_prepare_attachment_for_js(wp: WP, attachment: Post, size_names = ['thumbnail', 'medium', 'large']): Promise<Record<string, unknown> | null> {
 	if (attachment.post_type !== 'attachment') return null;
 	const meta = await wp_get_attachment_metadata(wp, attachment.ID);
 	const [type, subtype] = attachment.post_mime_type.includes('/') ? attachment.post_mime_type.split('/') : [attachment.post_mime_type, ''];
@@ -259,7 +260,7 @@ export async function wp_prepare_attachment_for_js(wp: WP, attachment: Post): Pr
 	if (await can_post(wp, attachment, 'delete')) nonces.delete = wp_create_nonce(wp, `delete-post_${attachment.ID}`);
 	if (meta && (type === 'image' || meta.sizes && Object.keys(meta.sizes).length)) {
 		const sizes: Record<string, Record<string, unknown>> = {};
-		for (const size of ['thumbnail', 'medium', 'large']) {
+		for (const size of size_names) {
 			const size_meta = meta.sizes?.[size];
 			if (!size_meta) continue;
 			const [width, height] = image_constrain_size_for_editor(wp, size_meta.width, size_meta.height, size);

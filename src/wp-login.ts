@@ -1,5 +1,6 @@
 // ← wp-login.php: log in and out, lost and reset password, registration, admin email check,
 // and the interim (session expired) login.
+import { wp_site_icon } from './wp-includes/general-template';
 import type { Context } from 'hono';
 import { brand } from './brand';
 import { esc_html, html, raw, type Html } from './html';
@@ -57,7 +58,7 @@ function login_header(wp: WP, title: string, action: string, { top, errors = [],
 ${head ?? ''}${css.map(([id, href]) => html`<link rel='stylesheet' id='${id}-css' href='${site_url(wp, href)}?ver=7.2' media='all' />\n`)}	<style>.login h1 a{background-image:url("${raw(brand.logo)}");}</style>
 	<meta name='referrer' content='strict-origin-when-cross-origin' />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		${interim ? raw('	<style>html{background-color: transparent;}</style>\n			') : ''}</head>
+		${raw(wp.globals.site_icon)}${interim ? raw('	<style>html{background-color: transparent;}</style>\n			') : ''}</head>
 	<body class="login no-js ${classes.join(' ')}">
 	<script>
 document.body.className = document.body.className.replace('no-js','js');
@@ -125,6 +126,7 @@ export function wp_safe_redirect(wp: WP, location: string, fallback = admin_url(
 const wp_login_url = (wp: WP, redirect = '') => site_url(wp, 'wp-login.php') + (redirect ? `?redirect_to=${encodeURIComponent(redirect)}` : '');
 
 export async function wpLogin(c: Context, wp: WP): Promise<Response> {
+	wp.globals.site_icon = await wp_site_icon(wp); // login_head, priority 99
 	const action = wp.url.searchParams.get('action') ?? (wp.url.searchParams.has('checkemail') ? 'checkemail' : 'login');
 	const form = c.req.method === 'POST' ? await c.req.parseBody() : {};
 	const post = (k: string) => (typeof form[k] === 'string' ? (form[k] as string) : undefined);

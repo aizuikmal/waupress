@@ -42,7 +42,7 @@ export const settings_fields = (wp: WP, group: string) =>
 
 // An options-*.php screen: its help, the Settings menu, and options-head.php's notices before the page.
 export async function options_page(wp: WP, page: { key: string; title: string; hook_suffix: string; body: string; scripts?: string[]; head?: string } & Partial<AdminPage>): Promise<Response> {
-	const help = OPTIONS_HELP[page.key];
+	const help = OPTIONS_HELP[page.key] ?? { tabs: [], sidebar: '' }; // options.php has no help
 	const fill = (s: string) => s.replaceAll('{{siteurl}}', wp.siteurl);
 	// @ports wp-admin/options-head.php 7.2
 	const notices = await settings_errors(wp);

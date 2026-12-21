@@ -31,6 +31,7 @@ export type Globals = {
 	pipeline_settings_added: boolean;                   // media-upload-pipeline's settings are printed once
 	high_priority_element: boolean;                     // wp_high_priority_element_flag(): no fetchpriority="high" yet
 	doing_the_content: boolean;                         // doing_filter( 'the_content' )
+	site_icon: string;                                  // wp_site_icon(), worked out ahead for the login screens' head
 };
 
 export type WP = {
@@ -62,7 +63,7 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 		globals: {
 			post: null, wp_query: null, id_counter: 0, prefixed_ids: new Map(), style_stores: new Map(), block_to_render: null,
 			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false, in_the_loop: false, media_count: 0,
-			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false,
+			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false, site_icon: '',
 		},
 	};
 	const auth = await wp_validate_auth_cookie(wp);

@@ -4,7 +4,7 @@ import type { WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { get_queried_object, type Post, type WP_Query } from './class-wp-query';
 import { mysql2date } from './functions';
-import { wptexturize } from './formatting';
+import { esc_url, wptexturize } from './formatting';
 import { get_permalink } from './link-template';
 import { get_page_template_slug } from './post';
 import { get_option } from './option';
@@ -209,4 +209,19 @@ export async function get_site_icon_url(wp: WP, size = 512, url = ''): Promise<s
 		if (src) url = src[0];
 	}
 	return url;
+}
+
+// @ports wp-includes/general-template.php has_site_icon 7.2
+export const has_site_icon = async (wp: WP) => !!(await get_site_icon_url(wp));
+
+// @ports wp-includes/general-template.php wp_site_icon 7.2 (the favicon and app icons in wp_head, admin_head, login_head)
+export async function wp_site_icon(wp: WP): Promise<string> {
+	if (!(await has_site_icon(wp))) return '';
+	const tags: string[] = [];
+	const icon_32 = await get_site_icon_url(wp, 32), icon_192 = await get_site_icon_url(wp, 192), icon_180 = await get_site_icon_url(wp, 180), icon_270 = await get_site_icon_url(wp, 270);
+	if (icon_32) tags.push(`<link rel="icon" href="${esc_url(icon_32)}" sizes="32x32" />`);
+	if (icon_192) tags.push(`<link rel="icon" href="${esc_url(icon_192)}" sizes="192x192" />`);
+	if (icon_180) tags.push(`<link rel="apple-touch-icon" href="${esc_url(icon_180)}" />`);
+	if (icon_270) tags.push(`<meta name="msapplication-TileImage" content="${esc_url(icon_270)}" />`);
+	return tags.map(t => `${t}\n`).join('');
 }

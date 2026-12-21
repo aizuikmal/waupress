@@ -199,3 +199,51 @@ test('Privacy: choose another page, then back', async ({ browser }) => {
 		await context.close();
 	}
 });
+
+test('Site Icon: choose an image, crop it, save; the site and the toolbar show it', async ({ browser }) => {
+	await compare(browser, 'settings-site-icon-crop', async (page, base) => {
+		await open(page, base, 'options-general.php');
+		await page.click('#choose-from-library-button');
+		await page.getByRole('tab', { name: 'Media Library' }).click();
+		await page.locator('.media-modal .attachment[data-id="32"]').click();
+		await page.getByRole('button', { name: 'Set as Site Icon' }).click();
+		await page.locator('.media-modal .crop-content img').first().waitFor();
+		await page.waitForTimeout(800);
+		await settle(page);
+	}, { mask });
+	await compare(browser, 'settings-site-icon-saved', async (page, base) => {
+		await open(page, base, 'options-general.php');
+		await page.click('#choose-from-library-button');
+		await page.getByRole('tab', { name: 'Media Library' }).click();
+		await page.locator('.media-modal .attachment[data-id="32"]').click();
+		await page.getByRole('button', { name: 'Set as Site Icon' }).click();
+		await page.locator('.media-modal .crop-content img').first().waitFor();
+		await Promise.all([page.waitForResponse(r => r.url().includes('admin-ajax.php') && r.request().postData()?.includes('crop-image') === true), page.getByRole('button', { name: 'Crop image' }).click()]);
+		await expect(page.locator('#site-icon-preview')).not.toHaveClass(/hidden/);
+		await save(page);
+	}, { mask });
+	await compare(browser, 'settings-site-icon-on-site', async (page, base) => {
+		await login(page, base);
+		await page.goto(`${base}/`);
+		await page.waitForLoadState('load');
+		await expect(page.locator('link[rel="icon"][sizes="32x32"]')).toHaveCount(1);
+	}, { mask: ['#wp-admin-bar-wp-logo'] });
+	// The same icon tags in the site's head, the admin's and the login screen's, and the toolbar's icon.
+	const tags: Record<string, string[]> = {};
+	for (const base of [REF, OURS]) {
+		const context = await browser.newContext();
+		const page = await context.newPage();
+		const head = async () => (await page.locator('link[rel="icon"], link[rel="apple-touch-icon"], meta[name="msapplication-TileImage"]').evaluateAll(els => els.map(e => e.outerHTML))).map(t => t.replaceAll(base, 'SITE'));
+		await page.goto(`${base}/wp-login.php`);
+		const login_tags = await head();
+		await login(page, base);
+		const admin = [...await head(), (await page.locator('#wp-admin-bar-site-name img.site-icon').evaluate(e => e.outerHTML)).replaceAll(base, 'SITE')];
+		await page.goto(`${base}/`);
+		tags[base] = [...login_tags, ...admin, ...await head()];
+		await context.close();
+	}
+	expect(tags[OURS]).toEqual(tags[REF]);
+	expect(tags[REF].length).toBe(13);
+	// Remove it again.
+	await set(browser, 'options-general.php', async page => { await page.click('#js-remove-site-icon'); });
+});

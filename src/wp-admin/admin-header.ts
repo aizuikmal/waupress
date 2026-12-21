@@ -1,5 +1,6 @@
 // ← wp-admin/admin-header.php and admin-footer.php: the frame of every admin page.
 // A page calls admin_page() with its title, its place in the menu, its Help/Screen Options and its body.
+import { wp_site_icon } from '../wp-includes/general-template';
 import { brand } from '../brand';
 import { esc_attr } from '../html';
 import { esc_url } from '../wp-includes/formatting';
@@ -154,7 +155,7 @@ ${print_admin_styles(wp)}${wp_print_font_faces(wp)}${page.head ?? ''}${print_hea
 			window.history.replaceState( null, null, document.getElementById( 'wp-admin-canonical' ).href + window.location.hash );
 		}
 	</script>
-	<meta name="viewport" content="width=device-width,initial-scale=1.0">${page.admin_head ?? ''}</head>
+${await wp_site_icon(wp)}	<meta name="viewport" content="width=device-width,initial-scale=1.0">${page.admin_head ?? ''}</head>
 <body class="wp-admin wp-core-ui no-js ${esc_attr(body_class)}">
 <script>
 document.body.className = document.body.className.replace( 'no-js', 'js' );

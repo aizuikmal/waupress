@@ -1,6 +1,7 @@
 // ← wp-includes/template-canvas.php, and the wp_head / wp_footer callbacks a block theme page runs
 // (default-filters.php), in their priority order. The template renders first, so blocks can enqueue
 // the styles and script modules the head prints.
+import { wp_site_icon } from './general-template';
 import front from './front-end.json';
 import type { WP } from '../wp-settings';
 import { redirect_canonical } from './canonical';
@@ -89,6 +90,7 @@ async function wp_head(wp: WP, q: WP_Query): Promise<string> {
 	out += await rest_output_link_wp_head(wp, q) + rsd_link(wp) + wp_generator() + rel_canonical_and_shortlink(wp, q);
 	out += print_import_map(wp) + print_enqueued_script_modules(wp, 'head') + print_script_module_preloads(wp);
 	out += F.fonts.replaceAll('{{siteurl}}', wp.siteurl);
+	out += await wp_site_icon(wp); // priority 99
 	return out;
 }
 

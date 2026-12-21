@@ -159,11 +159,14 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 	bar.add_node({ parent: 'wp-logo-external', id: 'feedback', title: 'Feedback', href: 'https://wordpress.org/support/forum/requests-and-feedback' });
 
 	// @ports wp-includes/admin-bar.php wp_admin_bar_site_menu 7.2 (in wp-admin: links to the site; on the site: to wp-admin)
+	const { get_site_icon_url } = await import('./general-template');
+	const icon_32 = await get_site_icon_url(wp, 32), icon_64 = await get_site_icon_url(wp, 64);
+	const site_icon = icon_32 ? `<img class="site-icon" src="${esc_url(icon_32)}"${icon_64 && icon_64 !== icon_32 ? ` srcset="${esc_url(icon_64)} 2x"` : ''} alt="" width="20" height="20" />` : '';
 	if (!front) {
-		bar.add_node({ id: 'site-name', title: esc_html(blogname), href: home_url(wp), icon: 'core-admin/home', meta: { menu_title: blogname } });
+		bar.add_node({ id: 'site-name', title: site_icon + esc_html(blogname), href: home_url(wp), icon: 'core-admin/home', meta: { menu_title: blogname, ...(site_icon ? { class: 'has-site-icon' } : {}) } });
 		bar.add_node({ parent: 'site-name', id: 'view-site', title: 'Visit Site', href: home_url(wp) });
 	} else {
-		bar.add_node({ id: 'site-name', title: esc_html(blogname), href: admin_url(wp), icon: 'core-admin/dashboard', meta: { menu_title: blogname } });
+		bar.add_node({ id: 'site-name', title: site_icon + esc_html(blogname), href: admin_url(wp), icon: 'core-admin/dashboard', meta: { menu_title: blogname, ...(site_icon ? { class: 'has-site-icon' } : {}) } });
 		bar.add_node({ parent: 'site-name', id: 'dashboard', title: 'Dashboard', href: admin_url(wp) });
 		// @ports wp-includes/admin-bar.php wp_admin_bar_appearance_menu 7.2 (a block theme: no menus or widgets)
 		bar.add_group({ parent: 'site-name', id: 'appearance' });

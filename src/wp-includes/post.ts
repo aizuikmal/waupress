@@ -341,6 +341,8 @@ export async function wp_delete_attachment(wp: WP, id: number): Promise<Post | f
 	const meta = await wp_get_attachment_metadata(wp, id);
 	const backup_sizes = (await get_post_meta(wp, id, '_wp_attachment_backup_sizes')) as Record<string, { file: string }> | '';
 	const file = await get_attached_file(wp, id);
+	// WP_Site_Icon::delete_attachment_data: the Site Icon is gone with its image.
+	if (Number(wp.options.get('site_icon') ?? 0) === id) { await wp.db.prepare("DELETE FROM wp_options WHERE option_name = 'site_icon'").run(); wp.options.delete('site_icon'); }
 	await wp.db.batch([
 		wp.db.prepare("DELETE FROM wp_postmeta WHERE meta_key = '_thumbnail_id' AND meta_value = ?").bind(String(id)),
 		wp.db.prepare('DELETE FROM wp_commentmeta WHERE comment_id IN (SELECT comment_ID FROM wp_comments WHERE comment_post_ID = ?)').bind(id),
@@ -368,7 +370,7 @@ export const update_attached_file = (wp: WP, id: number, key: string) =>
 export const wp_update_attachment_metadata = (wp: WP, id: number, data: AttachmentMetadata) =>
 	update_post_meta(wp, id, '_wp_attachment_metadata', data as PhpValue);
 
-export type AttachmentInsert = { post_title: string; post_content?: string; post_excerpt?: string; post_parent?: number; post_mime_type: string; guid: string; post_author?: number; post_date?: string };
+export type AttachmentInsert = { post_title: string; post_content?: string; post_excerpt?: string; post_parent?: number; post_mime_type: string; guid: string; post_author?: number; post_date?: string; context?: string; alt?: string };
 // @ports wp-includes/post.php wp_insert_attachment 7.2
 // @ports wp-includes/post.php wp_insert_post 7.2 (a new attachment: slug, dates, comment and ping status)
 export async function wp_insert_attachment(wp: WP, a: AttachmentInsert, file: string): Promise<number> {
@@ -383,5 +385,8 @@ export async function wp_insert_attachment(wp: WP, a: AttachmentInsert, file: st
 			name, date, date_gmt, a.post_parent ?? 0, a.guid, a.post_mime_type).run();
 	const id = res.meta.last_row_id;
 	if (file) await update_attached_file(wp, id, file);
+	// 'context' becomes _wp_attachment_context; meta_input the alt text.
+	if (a.context) await update_post_meta(wp, id, '_wp_attachment_context', a.context);
+	if (a.alt) await update_post_meta(wp, id, '_wp_attachment_image_alt', a.alt);
 	return id;
 }

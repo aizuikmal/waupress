@@ -94,6 +94,8 @@ test('Screen Options: hide a column, 5 per page, kept after reload', async ({ br
 		await page.check('#tags-hide');
 		await page.fill('#edit_post_per_page', '20');
 		await Promise.all([page.waitForNavigation(), page.click('#screen-options-apply')]);
+		await page.waitForLoadState('load');
+		await settle(page); // let the page's view transition finish
 	}, { mask });
 });
 

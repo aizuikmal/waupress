@@ -27,7 +27,7 @@ async function _wp_image_meta_replace_original(wp: WP, saved: { path: string; wi
 
 // @ports wp-admin/includes/image.php wp_create_image_subsizes 7.2
 // `generate` false: what REST does when the browser makes the sizes (generate_sub_sizes=false): no scaling, no sizes.
-export async function wp_create_image_subsizes(wp: WP, file: string, id: number, bytes: Uint8Array, generate = true): Promise<AttachmentMetadata> {
+export async function wp_create_image_subsizes(wp: WP, file: string, id: number, bytes: Uint8Array, generate = true, sizes = wp_get_registered_image_subsizes(wp)): Promise<AttachmentMetadata> {
 	const imagesize = await wp_getimagesize(wp, bytes);
 	if (!imagesize) return {};
 	let image_meta: AttachmentMetadata = { width: imagesize.width, height: imagesize.height, file: relative(file), filesize: bytes.length, sizes: {} };
@@ -44,7 +44,7 @@ export async function wp_create_image_subsizes(wp: WP, file: string, id: number,
 		}
 	}
 	await wp_update_attachment_metadata(wp, id, image_meta);
-	return _wp_make_subsizes(wp, wp_get_registered_image_subsizes(wp), file, image_meta, id, bytes);
+	return _wp_make_subsizes(wp, sizes, file, image_meta, id, bytes);
 }
 
 // @ports wp-admin/includes/image.php _wp_make_subsizes 7.2
@@ -67,11 +67,12 @@ export async function _wp_make_subsizes(wp: WP, new_sizes: Record<string, { widt
 }
 
 // @ports wp-admin/includes/image.php wp_generate_attachment_metadata 7.2 (images; other files get their size; PDFs no preview)
-export async function wp_generate_attachment_metadata(wp: WP, id: number, file: string, bytes: Uint8Array, generate_sub_sizes = true): Promise<AttachmentMetadata> {
+// `sizes`: the intermediate_image_sizes_advanced filter (the Site Icon's own sizes).
+export async function wp_generate_attachment_metadata(wp: WP, id: number, file: string, bytes: Uint8Array, generate_sub_sizes = true, sizes?: Parameters<typeof _wp_make_subsizes>[1]): Promise<AttachmentMetadata> {
 	const attachment = await get_post(wp, id);
 	let metadata: AttachmentMetadata = {};
 	if (attachment && /^image\//.test(attachment.post_mime_type) && attachment.post_mime_type !== 'image/svg+xml') {
-		metadata = await wp_create_image_subsizes(wp, file, id, bytes, generate_sub_sizes);
+		metadata = await wp_create_image_subsizes(wp, file, id, bytes, generate_sub_sizes, sizes);
 	}
 	if (metadata.filesize === undefined) metadata.filesize = bytes.length;
 	return metadata;
@@ -95,4 +96,43 @@ export async function wp_get_missing_image_subsizes(wp: WP, id: number): Promise
 	return Object.entries(wp_get_registered_image_subsizes(wp))
 		.filter(([name, s]) => !meta.sizes?.[name] && image_resize_dimensions(w, h, s.width, s.height, s.crop))
 		.map(([name]) => name);
+}
+
+// @ports wp-admin/includes/image.php wp_crop_image 7.2 (an attachment: the crop is saved next to it as cropped-<name>)
+export async function wp_crop_image(wp: WP, id: number, src_x: number, src_y: number, src_w: number, src_h: number, dst_w: number, dst_h: number): Promise<string | null> {
+	const { get_attached_file } = await import('../../wp-includes/post');
+	const { wp_unique_filename } = await import('../../wp-includes/functions');
+	const file = await get_attached_file(wp, id);
+	if (!file) return null;
+	const editor = await WP_Image_Editor.load(wp, file);
+	if (!editor || !editor.crop(src_x, src_y, src_w, src_h, dst_w, dst_h)) return null;
+	const dir = file.slice(0, file.lastIndexOf('/'));
+	const name = await wp_unique_filename(wp, dir, `cropped-${file.slice(file.lastIndexOf('/') + 1)}`);
+	return (await editor.save(`${dir}/${name}`)).path;
+}
+
+// @ports wp-admin/includes/image.php wp_copy_parent_attachment_properties 7.2
+export async function wp_copy_parent_attachment_properties(wp: WP, cropped: string, parent_id: number, context = '') {
+	const { get_post_meta, wp_get_attachment_url } = await import('../../wp-includes/post');
+	const { sanitize_file_name } = await import('../../wp-includes/formatting');
+	const parent = (await get_post(wp, parent_id))!;
+	const parent_url = (await wp_get_attachment_url(wp, parent)) || '';
+	const parent_basename = parent_url.slice(parent_url.lastIndexOf('/') + 1);
+	const cropped_basename = cropped.slice(cropped.lastIndexOf('/') + 1);
+	const url = parent_url.replace(parent_basename, cropped_basename);
+	const bytes = await wp.env.UPLOADS.get(cropped);
+	const size = bytes ? await wp_getimagesize(wp, new Uint8Array(await bytes.arrayBuffer())) : null;
+	const sanitized_title = await sanitize_file_name(parent.post_title);
+	const use_original_title = parent.post_title.trim() !== '' && parent_basename !== sanitized_title && parent_basename.replace(/\.[^.]*$/, '') !== sanitized_title;
+	const alt = String(await get_post_meta(wp, parent_id, '_wp_attachment_image_alt') ?? '');
+	return {
+		post_title: use_original_title ? parent.post_title : cropped_basename,
+		post_content: parent.post_content.trim() !== '' ? parent.post_content : url,
+		post_mime_type: size?.mime ?? 'image/jpeg',
+		guid: url,
+		context,
+		...(parent.post_excerpt.trim() !== '' ? { post_excerpt: parent.post_excerpt } : {}),
+		...(alt.trim() !== '' ? { alt } : {}),
+		post_parent: parent_id,
+	};
 }

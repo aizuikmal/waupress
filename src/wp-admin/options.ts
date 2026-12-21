@@ -107,7 +107,7 @@ export async function options_php(wp: WP, form: FormData | null): Promise<Respon
 	}
 
 	// All Settings: every option, editable unless serialized.
-	const { results } = await wp.db.prepare('SELECT option_name, option_value FROM wp_options ORDER BY option_name').all<{ option_name: string; option_value: string }>();
+	const { results } = await wp.db.prepare('SELECT option_name, option_value FROM wp_options ORDER BY option_name COLLATE NOCASE').all<{ option_name: string; option_value: string }>();
 	const to_update: string[] = [];
 	const rows = results.filter(o => o.option_name !== '').map(o => {
 		let value = o.option_value, disabled = false;
@@ -136,11 +136,11 @@ export async function options_php(wp: WP, form: FormData | null): Promise<Respon
 ${rows.join('\n')}
   </table>
 
-<input type="hidden" name="page_options" value="${esc_attr(to_update.sort().join(','))}" />
+<input type="hidden" name="page_options" value="${esc_attr(to_update.join(','))}" />
 
-<p class="submit"><input type="submit" name="Update" id="submit" class="button button-primary" value="Save Changes"  /></p>
+<p class="submit"><input type="submit" name="Update" id="Update" class="button button-primary" value="Save Changes"  /></p>
   </form>
 </div>
 `;
-	return options_page(wp, { key: 'general', title: 'Settings', hook_suffix: 'options.php', body });
+	return options_page(wp, { key: 'options', title: 'Settings', hook_suffix: 'options.php', body });
 }

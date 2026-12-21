@@ -15,8 +15,8 @@ x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site,
 x | 6   | Media                       | library grid/list, upload, attachment details, image editing
 x | 7   | Pages                       | pages list, page editor, hierarchy, templates
 x | 7   | Categories and tags         | taxonomy screens, term edit, assign to posts
-- | 8   | Users and profiles          | users list, add/edit user, roles, profile, application passwords
-- | 8   | Settings                    | general, writing, reading, discussion, media, permalinks, privacy
+x | 8   | Users and profiles          | users list, add/edit user, roles, profile, application passwords
+x | 8   | Settings                    | general, writing, reading, discussion, media, permalinks, privacy
 - | 9   | Menus                       | classic nav menus, locations
 - | 9   | Customizer                  | customize.php, live preview, site identity
 - | 10  | Divi (BINA)                 | run the Divi theme and builder
@@ -303,7 +303,7 @@ x | Users and profiles | profile.php       | email change confirmation email
 - | Application passwords | profile.php    | create, list, revoke application passwords
 - | Application passwords | authorize-application.php | approve / reject an app's request
 x | Settings         | options-general.php | site title, tagline, URLs, admin email (confirmation), membership, role, language, timezone, date/time formats, week start
-- | Settings         | options-general.php | site icon upload and crop
+x | Settings         | options-general.php | site icon upload and crop
 x | Settings         | options-writing.php | default category, post format, post via email, update services
 x | Settings         | options-reading.php | homepage displays, posts per page, feed items, search engine visibility
 x | Settings         | options-discussion.php | comment defaults, moderation, blocklist, avatars
