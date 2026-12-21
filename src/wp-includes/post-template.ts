@@ -52,12 +52,15 @@ export function get_the_excerpt_rendered(post: Post): string {
 // @ports wp-includes/blocks.php block_version 7.2
 export const block_version = (content: string) => (content.includes('<!-- wp:') ? 1 : 0);
 
-// @ports wp-includes/post-template.php get_the_title 7.2 (and the the_title filters: wptexturize, convert_chars, trim)
+// apply_filters( 'the_title', … ): wptexturize, convert_chars, trim.
+export const apply_the_title = (title: string) => wptexturize(title).replace(/&(?![a-zA-Z#][a-zA-Z0-9]*;)/g, '&#038;').trim();
+
+// @ports wp-includes/post-template.php get_the_title 7.2 (and the the_title filters)
 export function get_the_title(post: Post): string {
 	let title = post.post_title ?? '';
 	if (post.post_password) title = `Protected: ${title}`;
 	else if (post.post_status === 'private') title = `Private: ${title}`;
-	return wptexturize(title).replace(/&(?![a-zA-Z#][a-zA-Z0-9]*;)/g, '&#038;').trim();
+	return apply_the_title(title);
 }
 
 // @ports wp-includes/post-template.php post_password_required 7.2
