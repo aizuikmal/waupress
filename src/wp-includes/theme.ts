@@ -51,3 +51,15 @@ export async function switch_theme(wp: WP, stylesheet: string): Promise<void> {
 export async function check_theme_switched(wp: WP): Promise<void> {
 	if (wp.options.get('theme_switched') && wp.options.get('theme_switched') !== '0') await update_option(wp, 'theme_switched', false);
 }
+
+// $_wp_theme_features per theme: what each theme's functions.php declares with add_theme_support().
+const theme_features = new Map<string, Map<string, unknown[] | true>>();
+// @ports wp-includes/theme.php add_theme_support 7.2 (`theme`: the theme whose functions.php adds it)
+export function add_theme_support(theme: string, feature: string, ...args: unknown[]) {
+	if (!theme_features.has(theme)) theme_features.set(theme, new Map());
+	theme_features.get(theme)!.set(feature, args.length ? args : true);
+}
+// @ports wp-includes/theme.php current_theme_supports 7.2
+export const current_theme_supports = (wp: WP, feature: string) => theme_features.get(wp.options.get('template') ?? '')?.has(feature) ?? false;
+// @ports wp-includes/theme.php get_theme_support 7.2
+export const get_theme_support = (wp: WP, feature: string) => theme_features.get(wp.options.get('template') ?? '')?.get(feature) ?? false;

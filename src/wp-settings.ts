@@ -54,6 +54,8 @@ export type WP = {
 	pages: Map<number, { name: string; parent: number }>; // every page's slug and parent, for get_page_uri
 	theme_json: ResolvedThemeJson;  // the active theme's theme.json with the user's styles (WP_Theme_JSON_Resolver)
 	customize?: Customizer & { channel: string }; // the Customizer's preview of the site (is_customize_preview())
+	hooks_removed?: Map<string, Set<string>>;     // remove_action / remove_filter on this request (plugin.ts)
+	actions_done?: Map<string, number>;          // did_action()
 	globals: Globals;
 };
 

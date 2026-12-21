@@ -26,6 +26,9 @@ import {
 } from './general-template';
 import { wp_style_engine_get_stylesheet_from_context } from './style-engine';
 import { template_loader } from './template';
+import { add_action, do_action } from './plugin';
+import { current_theme_supports } from './theme';
+import { wp_is_block_theme } from '../wp-content/themes';
 import '../wp-content/themes/ipsum/functions';
 import themes from './themes.json' with { type: 'json' };
 import { wp_get_global_settings, wp_get_global_stylesheet, wp_styles_for_blocks } from './global-styles-and-settings';
@@ -85,8 +88,9 @@ function theme_enqueue_styles(wp: WP) {
 	}
 }
 
-// do_action( 'wp_enqueue_scripts' ) on a block theme page.
-async function wp_enqueue_scripts(wp: WP) {
+// The wp_enqueue_scripts callbacks of a block theme page, in their order.
+add_action('wp_enqueue_scripts', 'wp_common_block_scripts_and_styles', async wp => { if (block(wp)) await block_theme_enqueue_scripts(wp); }, 10);
+async function block_theme_enqueue_scripts(wp: WP) {
 	wp_enqueue_style(wp, 'block-style-variation-styles');   // wp_enqueue_block_style_variation_styles (priority 1)
 	wp_enqueue_style(wp, 'wp-emoji-styles');                // wp_enqueue_emoji_styles
 	wp_enqueue_style(wp, 'wp-block-library');               // wp_common_block_scripts_and_styles
@@ -124,39 +128,54 @@ function wp_enqueue_img_auto_sizes_contain_css_fix(wp: WP) {
 	wp.assets.styles.queue.unshift('wp-img-auto-sizes-contain');
 }
 
-// @ports wp-includes/general-template.php wp_head 7.2
-async function wp_head(wp: WP, q: WP_Query): Promise<string> {
-	wp_enqueue_img_auto_sizes_contain_css_fix(wp);
-	let out = '<meta name="viewport" content="width=device-width, initial-scale=1" />\n'; // _block_template_viewport_meta_tag
-	out += wp_robots(wp, q, is_customize_preview(wp));
-	// @ports wp-includes/functions.php wp_post_preview_js 7.2
-	if (q.is_preview && wp.globals.post) out += `<script>\n\t( function() {\n\t\tvar query = document.location.search;\n\n\t\tif ( query && query.indexOf( 'preview=true' ) !== -1 ) {\n\t\t\twindow.name = 'wp-preview-${wp.globals.post.ID}';\n\t\t}\n\n\t\tif ( window.addEventListener ) {\n\t\t\twindow.addEventListener( 'pagehide', function() { window.name = ''; } );\n\t\t}\n\t}());\n\t//# sourceURL=wp_post_preview_js\t\n</script>\n`;
-	out += `<title>${await wp_get_document_title(wp, q)}</title>\n`;
-	await wp_enqueue_scripts(wp);
-	await wp_maybe_inline_styles(wp);
-	out += feed_links(wp) + await feed_links_extra(wp, q) + wp_oembed_add_discovery_links(wp, q);
-	out += print_admin_styles(wp) + print_head_scripts(wp);
-	out += await rest_output_link_wp_head(wp, q) + rsd_link(wp) + wp_generator() + rel_canonical_and_shortlink(wp, q);
-	out += print_import_map(wp) + print_enqueued_script_modules(wp, 'head') + print_script_module_preloads(wp);
-	if (is_customize_preview(wp)) out += customize_preview_head(wp);
-	out += wp_print_font_faces(get_fonts_from_theme_json(wp_get_global_settings(wp), `${wp.siteurl}/wp-content/themes/${wp.theme_json.src.slug}`));
-	out += await wp_site_icon(wp, is_customize_preview(wp)); // priority 99
-	return out;
-}
+const query_of = (wp: WP) => wp.globals.wp_query!;
+const block = (wp: WP) => wp_is_block_theme(wp);
 
-// @ports wp-includes/general-template.php wp_footer 7.2
-async function wp_footer(wp: WP): Promise<string> {
-	// @ports wp-includes/speculative-loading.php wp_print_speculation_rules 7.2 (visitors only: wp_get_speculation_rules_configuration)
-	// The rules leave out the theme's folder: the dumped theme's, swapped for the active one's.
+// default-filters.php (and what a block template adds): the wp_head callbacks, by priority.
+// @ports wp-includes/block-template.php _block_template_viewport_meta_tag 7.2
+add_action('wp_head', '_block_template_viewport_meta_tag', wp => (block(wp) ? '<meta name="viewport" content="width=device-width, initial-scale=1" />\n' : ''), 0);
+add_action('wp_head', 'wp_enqueue_img_auto_sizes_contain_css_fix', wp => { wp_enqueue_img_auto_sizes_contain_css_fix(wp); }, 0);
+// @ports wp-includes/general-template.php _wp_render_title_tag 7.2 (a classic theme with title-tag support)
+add_action('wp_head', '_wp_render_title_tag', async wp => (!block(wp) && current_theme_supports(wp, 'title-tag') ? `<title>${await wp_get_document_title(wp, query_of(wp))}</title>\n` : ''), 1);
+add_action('wp_head', 'wp_enqueue_scripts', async wp => { await do_action(wp, 'wp_enqueue_scripts'); }, 1);
+add_action('wp_head', 'wp_robots', wp => wp_robots(wp, query_of(wp), is_customize_preview(wp)), 1);
+// @ports wp-includes/functions.php wp_post_preview_js 7.2
+add_action('wp_head', 'wp_post_preview_js', wp => (query_of(wp).is_preview && wp.globals.post ? `<script>\n\t( function() {\n\t\tvar query = document.location.search;\n\n\t\tif ( query && query.indexOf( 'preview=true' ) !== -1 ) {\n\t\t\twindow.name = 'wp-preview-${wp.globals.post.ID}';\n\t\t}\n\n\t\tif ( window.addEventListener ) {\n\t\t\twindow.addEventListener( 'pagehide', function() { window.name = ''; } );\n\t\t}\n\t}());\n\t//# sourceURL=wp_post_preview_js\t\n</script>\n` : ''), 1);
+// @ports wp-includes/block-template.php _block_template_render_title_tag 7.2 (a block template's title tag, after the priority-1 callbacks above)
+add_action('wp_head', '_block_template_render_title_tag', async wp => (block(wp) ? `<title>${await wp_get_document_title(wp, query_of(wp))}</title>\n` : ''), 1);
+add_action('wp_head', 'wp_maybe_inline_styles', async wp => { await wp_maybe_inline_styles(wp); }, 1);
+add_action('wp_head', 'feed_links', wp => feed_links(wp), 2);
+add_action('wp_head', 'feed_links_extra', wp => feed_links_extra(wp, query_of(wp)), 3);
+add_action('wp_head', 'wp_oembed_add_discovery_links', wp => wp_oembed_add_discovery_links(wp, query_of(wp)), 4);
+add_action('wp_head', 'wp_print_styles', wp => print_admin_styles(wp), 8);
+add_action('wp_head', 'wp_print_head_scripts', wp => print_head_scripts(wp), 9);
+add_action('wp_head', 'rest_output_link_wp_head', wp => rest_output_link_wp_head(wp, query_of(wp)), 10);
+add_action('wp_head', 'rsd_link', wp => rsd_link(wp), 10);
+add_action('wp_head', 'wp_generator', () => wp_generator(), 10);
+add_action('wp_head', 'rel_canonical', wp => rel_canonical_and_shortlink(wp, query_of(wp)), 10);
+// WP_Script_Modules::add_hooks: a block theme prints its script modules in the head, a classic one in the footer.
+add_action('wp_head', 'WP_Script_Modules::print_import_map', wp => (block(wp) ? print_import_map(wp) + print_enqueued_script_modules(wp, 'head') + print_script_module_preloads(wp) : ''), 10);
+add_action('wp_head', 'WP_Customize_Manager::customize_preview_head', wp => (is_customize_preview(wp) ? customize_preview_head(wp) : ''), 10);
+add_action('wp_head', 'wp_print_font_faces', wp => wp_print_font_faces(get_fonts_from_theme_json(wp_get_global_settings(wp), `${wp.siteurl}/wp-content/themes/${wp.theme_json.src.slug}`)), 50);
+add_action('wp_head', 'wp_site_icon', wp => wp_site_icon(wp, is_customize_preview(wp)), 99);
+
+// The wp_footer callbacks, by priority.
+add_action('wp_footer', 'WP_Customize_Nav_Menus::export_preview_data', wp => (is_customize_preview(wp) ? customize_preview_footer_early(wp) : ''), 1);
+// @ports wp-includes/speculative-loading.php wp_print_speculation_rules 7.2 (visitors only: wp_get_speculation_rules_configuration)
+// The rules leave out the theme's folder: the dumped theme's, swapped for the active one's.
+add_action('wp_footer', 'wp_print_speculation_rules', wp => {
+	if (wp.user) return '';
 	const rules = JSON.stringify(F.speculation_rules).replaceAll(`/wp-content/themes/${F.theme}/*`, `/wp-content/themes/${wp.theme_json.src.slug}/*`);
-	let out = is_customize_preview(wp) ? customize_preview_footer_early(wp) : '';
-	out += wp.user ? '' : `<script type="speculationrules">\n${rules.replace(/</g, '\\u003C').replace(/>/g, '\\u003E')}\n</script>\n`;
-	out += print_enqueued_script_modules(wp, 'footer');
-	out += print_footer_scripts(wp);
-	out += await print_emoji_detection_script(wp);
-	if (is_customize_preview(wp)) out += await customize_preview_footer_late(wp);
-	return out;
-}
+	return `<script type="speculationrules">\n${rules.replace(/</g, '\\u003C').replace(/>/g, '\\u003E')}\n</script>\n`;
+}, 10);
+add_action('wp_footer', 'WP_Script_Modules::print_enqueued_script_modules', wp => (block(wp) ? print_enqueued_script_modules(wp, 'footer') : print_import_map(wp) + print_enqueued_script_modules(wp, 'all') + print_script_module_preloads(wp)), 10);
+add_action('wp_footer', 'wp_print_footer_scripts', async wp => print_footer_scripts(wp) + await print_emoji_detection_script(wp), 20);
+add_action('wp_footer', 'WP_Customize_Manager::customize_preview_settings', wp => (is_customize_preview(wp) ? customize_preview_footer_late(wp) : ''), 20);
+
+// @ports wp-includes/general-template.php wp_head 7.2
+export const wp_head = (wp: WP) => do_action(wp, 'wp_head');
+// @ports wp-includes/general-template.php wp_footer 7.2
+export const wp_footer = (wp: WP) => do_action(wp, 'wp_footer');
 
 // @ports wp-includes/template-canvas.php 7.2
 export async function template_canvas(wp: WP): Promise<Response> {
@@ -174,7 +193,7 @@ export async function template_canvas(wp: WP): Promise<Response> {
 	if (is_customize_preview(wp)) customize_preview_enqueue(wp);
 	await template_loader(wp, query);
 	const template_html = await get_the_block_template_html(wp);
-	const head = await wp_head(wp, query);
+	const head = await wp_head(wp);
 	const admin_bar = await is_admin_bar_showing(wp);
 	const body_class = (await get_body_class(wp, query, admin_bar)).join(' ');
 	// wp_body_open: the toolbar (wp_admin_bar_render at priority 0).
