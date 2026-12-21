@@ -6,13 +6,21 @@ import { get_page_template_slug } from './post';
 import type { Term } from './taxonomy';
 import type { WP_User } from './user';
 import { locate_block_template } from './block-template';
+import { locate_template, wp_is_block_theme } from '../wp-content/themes';
 
 const decoded = (slug: string) => { try { return decodeURIComponent(slug); } catch { return slug; } };
 // "name-{slug}": the decoded slug, then the raw one when it differs.
 const by_slug = (prefix: string, slug: string) => (decoded(slug) !== slug ? [`${prefix}-${decoded(slug)}`, `${prefix}-${slug}`] : [`${prefix}-${slug}`]);
 
-// @ports wp-includes/template.php get_query_template 7.2
-const get_query_template = (wp: WP, type: string, templates: string[] = []) => locate_block_template(wp, type, templates.length ? templates : [type]);
+// @ports wp-includes/template.php get_query_template 7.2 (a block theme: its block template; a classic one: the first
+// PHP template it has, kept in wp.globals.classic_template)
+async function get_query_template(wp: WP, type: string, templates: string[] = []): Promise<boolean> {
+	const names = templates.length ? templates : [type];
+	if (wp_is_block_theme(wp)) return locate_block_template(wp, type, names);
+	const located = locate_template(wp, names.map(t => `${t}.php`));
+	if (located) wp.globals.classic_template = located;
+	return !!located;
+}
 
 // @ports wp-includes/template.php get_single_template 7.2
 async function get_single_template(wp: WP, q: WP_Query) {
@@ -75,5 +83,6 @@ export async function template_loader(wp: WP, q: WP_Query): Promise<boolean> {
 		[q.is_archive, () => get_query_template(wp, 'archive')],
 	];
 	for (const [is, get] of tags) if (is && (await get())) return true;
+	if (!wp_is_block_theme(wp)) { wp.globals.classic_template = locate_template(wp, ['index.php']); return !!wp.globals.classic_template; }
 	return get_query_template(wp, 'index');
 }

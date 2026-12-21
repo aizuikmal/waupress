@@ -1837,7 +1837,30 @@
      }
     }
    },
-   "wporg": false
+   "wporg": false,
+   "php_templates": [
+    "404.php",
+    "comments.php",
+    "footer.php",
+    "functions.php",
+    "header.php",
+    "index.php",
+    "options_divi.php",
+    "page-template-blank.php",
+    "page.php",
+    "post_thumbnails_divi.php",
+    "sidebar-footer.php",
+    "sidebar.php",
+    "single-et_pb_layout.php",
+    "single-project.php",
+    "single.php",
+    "theme-after-footer.php",
+    "theme-after-header.php",
+    "theme-after-wrappers.php",
+    "theme-before-wrappers.php",
+    "theme-footer.php",
+    "theme-header.php"
+   ]
   },
   "ipsum": {
    "headers": {
@@ -5373,7 +5396,8 @@
      }
     }
    },
-   "wporg": true
+   "wporg": true,
+   "php_templates": []
   },
   "twentytwentyfive": {
    "headers": {
@@ -9910,7 +9934,8 @@
      }
     }
    },
-   "wporg": true
+   "wporg": true,
+   "php_templates": []
   },
   "twentytwentyfour": {
    "headers": {
@@ -13449,7 +13474,8 @@
      }
     }
    },
-   "wporg": true
+   "wporg": true,
+   "php_templates": []
   },
   "twentytwentythree": {
    "headers": {
@@ -15526,7 +15552,8 @@
      }
     }
    },
-   "wporg": true
+   "wporg": true,
+   "php_templates": []
   }
  },
  "features": {

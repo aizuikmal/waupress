@@ -488,8 +488,12 @@ function themes() {
 		const screenshot = ['png', 'gif', 'jpg', 'jpeg', 'webp', 'avif'].map(e => `screenshot.${e}`).find(f => existsSync(join(dir, slug, f))) ?? '';
 		// wporg: a theme of the WordPress release, which api.wordpress.org knows (the update_themes transient lists it,
 		// so its auto-updates are supported); not a vendor zip's.
-		out[slug] = { ...before[slug], headers, screenshot, block_theme: existsSync(join(dir, slug, 'templates/index.html')) || existsSync(join(dir, slug, 'block-templates/index.html')),
-			wporg: !existsSync(join(VENDOR_THEMES, slug)) };
+		const block_theme = existsSync(join(dir, slug, 'templates/index.html')) || existsSync(join(dir, slug, 'block-templates/index.html'));
+		// A classic theme's templates (locate_template looks for them): its top-level PHP files, read from the full
+		// theme (a vendor theme's PHP is not in public/).
+		const full = existsSync(join(VENDOR_THEMES, slug)) ? join(VENDOR_THEMES, slug) : join(dir, slug);
+		const php_templates = block_theme ? [] : readdirSync(full).filter(f => f.endsWith('.php')).sort();
+		out[slug] = { ...before[slug], headers, screenshot, block_theme, php_templates, wporg: !existsSync(join(VENDOR_THEMES, slug)) };
 	}
 	const features = JSON.parse(refPhp('admin', `require_once ABSPATH . 'wp-admin/includes/theme.php'; $f = []; foreach (get_theme_feature_list(false) as $group) foreach ($group as $k => $v) $f[$k] = $v; echo wp_json_encode($f);`));
 	writeFileSync(file, JSON.stringify({ version: readLock().wordpress, themes: out, features }, null, 1) + '\n');
