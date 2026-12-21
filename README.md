@@ -60,7 +60,7 @@ npx playwright test                                     # side-by-side checks
 ```
 
 **Online dev copy:** https://waupress-dev.aizu-ikmal.workers.dev (`npx wrangler deploy --env dev`, its own D1
-`waupress-dev` and R2 `waupress-dev-uploads` on Aizu's account; Smart Placement keeps the Worker by the database).
+`waupress-dev` and R2 `waupress-dev-uploads` on Aizu's account; the Worker is pinned to Singapore, next to the database).
 Its content was copied once from the local site, with the site URL rewritten (serialized values included) and
 random passwords.
 

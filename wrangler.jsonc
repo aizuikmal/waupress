@@ -27,8 +27,9 @@
     "dev": {
       "name": "waupress-dev",
       "account_id": "fd8d7da66e86f77343c7e173ef11122a",
-      // Run next to the database (APAC): a page makes many queries in a row, and visitors can land on far edges.
-      "placement": { "mode": "smart" },
+      // Run next to the database (APAC, Singapore): a page makes many queries in a row, and visitors can land on far
+      // edges (Malaysia lands on Los Angeles from workers.dev).
+      "placement": { "mode": "targeted", "region": "aws:ap-southeast-1" },
       "d1_databases": [
         { "binding": "DB", "database_name": "waupress-dev", "database_id": "8c15aae0-fcd0-44dc-a2a6-ad8e0300de38" }
       ],

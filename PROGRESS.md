@@ -21,4 +21,4 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)
  RUN   ours http://localhost:8084 (npm run dev) | ref http://localhost:8081 (npm run ref:up)
- ONLINE https://waupress-dev.aizu-ikmal.workers.dev (npx wrangler deploy --env dev; slow until Smart Placement moves it next to D1)
+ ONLINE https://waupress-dev.aizu-ikmal.workers.dev (npx wrangler deploy --env dev; pinned to Singapore by the database: 2.7-3.7 s a page)
