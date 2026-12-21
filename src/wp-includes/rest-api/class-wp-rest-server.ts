@@ -7,6 +7,7 @@ import { nocache_headers, type WP } from '../../wp-settings';
 import { current_user_can } from '../capabilities';
 import { wp_create_nonce, wp_verify_nonce } from '../pluggable';
 import { READABLE, registered_response, rest_ensure_response, rest_error, route, rest_filter_response_fields, rest_url, wp_parse_list, type Link, type Route, type WP_REST_Request, type WP_REST_Response } from '../rest-api';
+import { get_user_global_styles_post_id } from '../class-wp-theme-json-resolver';
 import { routes as attachments } from './endpoints/class-wp-rest-attachments-controller';
 import { routes as autosaves } from './endpoints/class-wp-rest-autosaves-controller';
 import { routes as comments } from './endpoints/class-wp-rest-comments-controller';
@@ -92,7 +93,11 @@ export async function dispatch(wp: WP, req: WP_REST_Request): Promise<WP_REST_Re
 		return res;
 	}
 	const res = registered_response(wp, req.method, req.route, new URL(`http://x${req.route}?${new URLSearchParams(Object.entries(req.params).filter(([, v]) => typeof v === 'string') as [string, string][])}`).searchParams);
-	return res ?? rest_error('rest_no_route', 'No route was found matching the URL and request method.', 404);
+	if (!res) return rest_error('rest_no_route', 'No route was found matching the URL and request method.', 404);
+	// The site's own global styles post (the active theme's user-global-styles link).
+	const json = JSON.stringify(res.data);
+	if (json.includes('{{global_styles_id}}')) res.data = JSON.parse(json.replaceAll('{{global_styles_id}}', String(await get_user_global_styles_post_id(wp))));
+	return res;
 }
 
 // @ports wp-includes/rest-api/class-wp-rest-server.php WP_REST_Server::get_target_hints_for_link 7.2

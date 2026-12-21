@@ -39,6 +39,8 @@ test('unlock a password-protected post', async ({ browser }) => {
 		await page.locator('input[name="post_password"]').fill('secret');
 		await page.locator('.post-password-form input[type="submit"]').click();
 		await expect(page.locator('.post-password-form')).toHaveCount(0);
+		await page.waitForLoadState('load');
+		await page.waitForTimeout(500); // let the page's view transition finish
 	});
 });
 
@@ -57,6 +59,8 @@ test('post a comment: the error page, then awaiting moderation', async ({ browse
 		await page.locator('#email').fill('dana@example.com');
 		await page.locator('#submit').click();
 		await page.locator('.comment-awaiting-moderation').waitFor();
+		await page.waitForLoadState('load');
+		await page.waitForTimeout(500); // let the page's view transition finish
 	});
 });
 

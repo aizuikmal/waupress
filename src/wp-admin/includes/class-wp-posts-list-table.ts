@@ -1,4 +1,5 @@
 // ← wp-admin/includes/class-wp-posts-list-table.php: the Posts list (and later Pages).
+import { get_the_excerpt } from '../../wp-includes/post-template';
 import { esc_attr, esc_html } from '../../html';
 import type { WP } from '../../wp-settings';
 import { admin_url } from '../../wp-settings';
@@ -22,14 +23,6 @@ const STATUS_LABELS: Record<string, [string, string]> = {
 
 type Author = { ID: number; display_name: string; user_login: string };
 
-// @ports wp-includes/post-template.php get_the_excerpt 7.2 (generated from content when empty: wp_trim_excerpt)
-export function get_the_excerpt(post: Post): string {
-	if (post.post_password) return 'There is no excerpt because this is a protected post.';
-	if (post.post_excerpt) return post.post_excerpt;
-	const words = post.post_content.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ' ').trim().split(/\s+/).filter(Boolean);
-	return words.length > 55 ? words.slice(0, 55).join(' ') + ' [&hellip;]' : words.join(' ');
-}
-
 // @ports wp-admin/includes/template.php _draft_or_post_title 7.2
 const draft_or_post_title = (post: Post) => esc_html(post.post_title.trim() || '(no title)');
 
@@ -46,6 +39,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	private authors = new Map<number, Author>();
 	private categories = new Map<number, Term[]>();
 	private thumbnails = new Set<number>(); // posts with a featured image (_thumbnail_id)
+	private excerpts = new Map<number, string>(); // the_excerpt() of each row, in Extended view
 	private tags = new Map<number, Term[]>();
 	private pending = new Map<number, number>();
 	private templates = new Map<number, string>();
@@ -126,6 +120,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			for (const r of thumbs.results) this.thumbnails.add(r.id);
 		}
 		for (const p of posts) this.rights.set(p.ID, { edit: await can_post(wp, p, 'edit'), delete: await can_post(wp, p, 'delete') });
+		if (this.mode === 'excerpt') for (const p of posts) this.excerpts.set(p.ID, p.post_password ? 'There is no excerpt because this is a protected post.' : await get_the_excerpt(wp, p));
 	}
 
 	// One row, as the Quick Edit ajax response prints it (display_rows for a single post).
@@ -262,7 +257,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 		out += can_edit && post.post_status !== 'trash' ? `<a class="row-title" href="${get_edit_post_link(this.wp, post.ID)}">${title}</a>` : `<span>${title}</span>`;
 		out += this.post_states(post) + '</strong>\n';
 		if (this.mode === 'excerpt') {
-			const excerpt = esc_html(get_the_excerpt(post)).replace(/&amp;hellip;/g, '&hellip;');
+			const excerpt = esc_html(this.excerpts.get(post.ID) ?? '').replace(/&amp;hellip;/g, '&hellip;');
 			out += post.post_password ? `<span class="protected-post-excerpt">${excerpt}</span>` : excerpt;
 		}
 		if (can_edit) out += this.inline_data(post);

@@ -6,7 +6,8 @@ import { home_url } from '../wp-settings';
 import { get_queried_object, type QV, type WP_Query } from './class-wp-query';
 import { current_user_can } from './capabilities';
 import { get_author_posts_url, get_permalink } from './link-template';
-import { get_post } from './post';
+import { wp_get_attachment_url, get_post, get_post_status } from './post';
+import { get_attachment_link } from './link-template';
 import { get_term_link, type Term } from './taxonomy';
 import { get_user_by } from './user';
 
@@ -39,9 +40,9 @@ function _remove_qs_args_if_not_in_url(qs: string, args: string[], url: string):
 }
 const rawurlencode = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 
-// @ports wp-includes/post.php is_post_publicly_viewable 7.2 (post, page and attachment are viewable types)
-const is_post_publicly_viewable = (post: { post_status: string; post_type: string }) =>
-	['post', 'page', 'attachment'].includes(post.post_type) && post.post_status === 'publish';
+// @ports wp-includes/post.php is_post_publicly_viewable 7.2 (post, page and attachment are viewable types; get_post_status)
+const is_post_publicly_viewable = async (wp: WP, post: { ID: number; post_status: string; post_type: string; post_parent?: number }) =>
+	['post', 'page', 'attachment'].includes(post.post_type) && (post.post_type === 'attachment' ? await get_post_status(wp, post as Parameters<typeof get_post_status>[1]) : post.post_status) === 'publish';
 
 // @ports wp-includes/canonical.php redirect_guess_404_permalink 7.2 (no feeds)
 async function redirect_guess_404_permalink(wp: WP, v: QV): Promise<string | false> {
@@ -62,7 +63,7 @@ async function redirect_guess_404_permalink(wp: WP, v: QV): Promise<string | fal
 	return get_permalink(wp, post);
 }
 
-// @ports wp-includes/canonical.php redirect_canonical 7.2 (pretty permalinks; no feeds, sitemaps, attachments or multisite)
+// @ports wp-includes/canonical.php redirect_canonical 7.2 (pretty permalinks; no feeds, sitemaps or multisite)
 // The URL to send the visitor to, or null when the request is already canonical.
 export async function redirect_canonical(wp: WP, q: WP_Query, requested_url: string, do_redirect = true): Promise<string | null> {
 	// Only GET and HEAD requests reach the public site's router (index.ts), so no method check.
@@ -125,7 +126,12 @@ export async function redirect_canonical(wp: WP, q: WP_Query, requested_url: str
 		}
 	} else if (wp.options.get('permalink_structure')) {
 		const show_on_front = wp.options.get('show_on_front');
-		if (q.is_single && get.p && !redirect_url) {
+		if (q.is_attachment && Object.keys(q.query).every(k => k === 'attachment' || k === 'attachment_id') && !redirect_url) {
+			const attachment = await get_post(wp, Number(get.attachment_id ? v.attachment_id : q.posts[0]?.ID) || 0);
+			redirect_url = attachment ? await get_attachment_link(wp, attachment) : false;
+			if (attachment) redirect_obj = attachment;
+			if (get.attachment_id && redirect_url) redirect.query = remove_qs(['attachment_id'], redirect.query);
+		} else if (q.is_single && get.p && !redirect_url) {
 			redirect_url = await permalink_of(Number(v.p));
 			if (redirect_url) redirect.query = remove_qs(['p', 'post_type'], redirect.query);
 		} else if (q.is_single && get.name && !redirect_url) {
@@ -213,6 +219,19 @@ export async function redirect_canonical(wp: WP, q: WP_Query, requested_url: str
 		}
 	}
 
+	// Attachment pages are off by default (wp_attachment_pages_enabled): the visitor goes to the file.
+	let is_attachment_redirect = false;
+	if (q.is_attachment && wp.options.get('wp_attachment_pages_enabled') !== '1') {
+		const attachment = await get_post(wp, Number(v.attachment_id) || q.posts[0]?.ID || 0);
+		const attachment_url = attachment ? await wp_get_attachment_url(wp, attachment) : false;
+		if (attachment_url !== redirect_url) {
+			// Attached to a post, it shares the post's status: that post decides whether to redirect.
+			if (attachment?.post_parent) redirect_obj = await get_post(wp, attachment.post_parent);
+			redirect_url = attachment_url;
+		}
+		is_attachment_redirect = true;
+	}
+
 	redirect.query = redirect.query.replace(/^\??&*?/, '');
 	if (redirect_url && redirect.query) {
 		const parsed = parse_str(redirect.query);
@@ -240,7 +259,7 @@ export async function redirect_canonical(wp: WP, q: WP_Query, requested_url: str
 	}
 	redirect.path = redirect.path.replace('/index.php/', '/');
 
-	if (wp.options.get('permalink_structure') && !q.is_404 && (!q.is_front_page || (q.is_front_page && Number(v.paged) > 1))) {
+	if (wp.options.get('permalink_structure') && !is_attachment_redirect && !q.is_404 && (!q.is_front_page || (q.is_front_page && Number(v.paged) > 1))) {
 		redirect.path = user_trailingslashit(wp, redirect.path);
 	} else if (q.is_front_page) {
 		redirect.path = trailingslashit(redirect.path);
@@ -263,7 +282,7 @@ export async function redirect_canonical(wp: WP, q: WP_Query, requested_url: str
 	if (redirect_obj) {
 		const obj: { ID: number; post_status: string; post_type: string } = redirect_obj;
 		const may_read_private = obj.post_status === 'private' && (await current_user_can(wp, 'read_private_posts'));
-		if (!may_read_private && !is_post_publicly_viewable(obj)) return null;
+		if (!may_read_private && !(await is_post_publicly_viewable(wp, obj))) return null;
 	}
 	const strip_fragment = (u: string) => u.replace(/#.*$/, '');
 	if (strip_fragment(redirect_url) === strip_fragment(requested_url)) return null;

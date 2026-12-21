@@ -1,5 +1,4 @@
 // ← wp-includes/formatting.php (esc_html / esc_attr live in src/html.ts)
-import { get_allowed_mime_types, wp_check_filetype, wp_get_mime_types } from './functions';
 
 // @ports wp-includes/formatting.php wp_strip_all_tags 7.2
 export const wp_strip_all_tags = (s: string) =>
@@ -229,7 +228,9 @@ function wp_replace_in_html_tags(haystack: string, needle: string, replace: stri
 }
 
 // @ports wp-includes/formatting.php sanitize_file_name 7.2
-export function sanitize_file_name(filename: string): string {
+// Async: the file types come from functions.ts, which this file must not load up front (the unit specs import it).
+export async function sanitize_file_name(filename: string): Promise<string> {
+	const { get_allowed_mime_types, wp_check_filetype, wp_get_mime_types } = await import('./functions');
 	const special = ['?', '[', ']', '/', '\\', '=', '<', '>', ':', ';', ',', "'", '"', '&', '$', '#', '*', '(', ')', '|', '~', '`', '!', '{', '}', '%', '+', '’', '«', '»', '”', '“', '\0'];
 	filename = remove_accents(filename).replace(/\p{Zs}/gu, ' ');
 	for (const c of special) filename = filename.split(c).join('');

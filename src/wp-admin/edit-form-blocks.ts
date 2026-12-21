@@ -4,7 +4,8 @@
 // theme comes from block-editor.json (npm run upstream editor).
 import { esc_attr, esc_html } from '../html';
 import { current_user_can } from '../wp-includes/capabilities';
-import { wp_add_inline_script, wp_enqueue_script, wp_enqueue_script_module, wp_override_extra, wp_register, type Entry } from '../wp-includes/class-wp-scripts';
+import { wp_add_inline_script, wp_dequeue, wp_enqueue_script, wp_enqueue_script_module, wp_override_extra, wp_register, type Entry } from '../wp-includes/class-wp-scripts';
+import { wp_enqueue_media, wp_set_up_cross_origin_isolation } from '../wp-includes/media';
 import type { Post } from '../wp-includes/class-wp-query';
 import { get_user_global_styles_post_id } from '../wp-includes/class-wp-theme-json-resolver';
 import { wp_get_referer } from '../wp-includes/functions';
@@ -91,8 +92,11 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 	for (const k of Object.keys(page_values)) settings[k] = page_values[k];
 
 	// What WordPress's editor assets change in registered scripts and styles (media, TinyMCE, block styles).
-	wp_enqueue_script(wp, 'media-editor', 'media-audiovideo', 'mce-view', 'image-edit', 'editor', 'quicktags', 'wplink', 'jquery-ui-autocomplete', 'media-upload',
-		'wp-block-styles', 'wp-block-directory', 'wp-format-library');
+	// The block editor's screen is isolated (wp_set_up_cross_origin_isolation), so the browser can resize uploads.
+	await wp_set_up_cross_origin_isolation(wp);
+	await wp_enqueue_media(wp, { post, is_block_editor: true });
+	wp_dequeue(wp, 'styles', ['media-views', 'imgareaselect']); // the page lists them in its own order
+	wp_enqueue_script(wp, 'editor', 'quicktags', 'wplink', 'jquery-ui-autocomplete', 'media-upload', 'wp-block-styles', 'wp-block-directory', 'wp-format-library');
 	wp_enqueue_script_module(wp, '@wordpress/latex-to-mathml/loader');
 	const extras = JSON.parse(JSON.stringify(editor.extra).replaceAll('{{post}}', String(post.ID))) as Record<'scripts' | 'styles', Record<string, Extra>>;
 	for (const kind of ['scripts', 'styles'] as const) {

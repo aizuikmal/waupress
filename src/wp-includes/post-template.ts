@@ -85,11 +85,20 @@ const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220;'"])Wo
 
 // apply_filters( 'the_content', … ): do_blocks 9, wptexturize 10, wpautop 10 (not for block content), capital_P_dangit 11.
 export async function apply_the_content(wp: WP, content: string): Promise<string> {
-	const blocks = has_blocks(content);
-	content = await do_blocks(wp, content);
-	content = wptexturize(content);
-	if (!blocks) content = wpautop(content);
-	return capital_P_dangit(content);
+	const g = wp.globals, was = g.doing_the_content;
+	g.doing_the_content = true;
+	try {
+		const blocks = has_blocks(content);
+		content = await do_blocks(wp, content);
+		content = wptexturize(content);
+		if (!blocks) content = wpautop(content);
+		if (g.post?.post_type === 'attachment') content = await prepend_attachment(wp, g.post, content);
+		const { wp_filter_content_tags } = await import('./media');
+		content = await wp_filter_content_tags(wp, content, 'the_content');
+		return capital_P_dangit(content);
+	} finally {
+		g.doing_the_content = was;
+	}
 }
 
 // @ports wp-includes/formatting.php wp_trim_words 7.2 (words, not characters)
@@ -135,15 +144,16 @@ export async function get_the_excerpt(wp: WP, post: Post, excerpt_length = 55, e
 	return wp_trim_words(text.replaceAll(']]>', ']]&gt;'), excerpt_length, excerpt_more);
 }
 
-// @ports wp-includes/post-template.php prepend_attachment 7.2 (with what the_content's wp_filter_content_tags adds to its image)
+// @ports wp-includes/post-template.php prepend_attachment 7.2
 // @ports wp-includes/post-template.php wp_get_attachment_link 7.2 ('medium', linked to the file)
 export async function prepend_attachment(wp: WP, post: Post, content: string): Promise<string> {
 	const { wp_get_attachment_image } = await import('./media');
 	const { wp_get_attachment_url } = await import('./post');
 	const url = await wp_get_attachment_url(wp, post) || '';
-	let text = await wp_get_attachment_image(wp, post, 'medium', false, {}, 'the_content_prepend');
-	// wp_img_tag_add_loading_optimization_attrs and wp_img_tag_add_auto_sizes, as the_content runs them.
-	if (text) text = ('<img loading="lazy" decoding="async"' + text.slice(4)).replace(' sizes="', ' sizes="auto, ');
-	else text = esc_html(post.post_title) || '(no title)';
+	const g = wp.globals, was = g.doing_the_content;
+	g.doing_the_content = true; // inside the_content: its filter (wp_filter_content_tags) adds the loading attributes
+	let text: string;
+	try { text = await wp_get_attachment_image(wp, post, 'medium'); } finally { g.doing_the_content = was; }
+	if (!text) text = esc_html(post.post_title) || '(no title)';
 	return `<p class="attachment"><a href='${url}'>${text}</a></p>\n${content}`;
 }

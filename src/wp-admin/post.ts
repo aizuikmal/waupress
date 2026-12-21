@@ -4,7 +4,7 @@ import { html as h } from '../html';
 import { can_post, current_user_can } from '../wp-includes/capabilities';
 import { current_time_mysql, wp_die, wp_get_referer, wp_nonce_ays } from '../wp-includes/functions';
 import { wp_verify_nonce } from '../wp-includes/pluggable';
-import { get_post, get_post_meta, update_post_meta, wp_delete_attachment, wp_delete_post, wp_trash_post, wp_untrash_post, wp_update_post, type PostUpdate } from '../wp-includes/post';
+import { get_post, get_post_meta, update_post_meta, wp_set_post_terms, wp_delete_attachment, wp_delete_post, wp_trash_post, wp_untrash_post, wp_update_post, type PostUpdate } from '../wp-includes/post';
 import { admin_url, nocache_headers, type WP } from '../wp-settings';
 import { add_query_arg, remove_query_arg } from '../wp-includes/functions';
 import { wp_dashboard_quick_press } from './includes/dashboard';
@@ -115,6 +115,8 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 			await wp.db.prepare(`UPDATE wp_posts SET post_title = ?, post_content = ?, post_status = 'draft', post_date = ?, post_modified = ?, post_modified_gmt = ?,
 				comment_status = ?, ping_status = ? WHERE ID = ? AND post_status = 'auto-draft' AND post_author = ?`)
 				.bind(title, body, now, now, now, wp.options.get('default_comment_status') ?? 'open', wp.options.get('default_ping_status') ?? 'open', Number(req('post_ID')), wp.user!.ID).run();
+			// wp_insert_post: a post with no category gets the default one.
+			await wp_set_post_terms(wp, Number(req('post_ID')), 'category', []);
 			return html(await wp_dashboard_quick_press(wp, 'Draft created successfully.', 'success'));
 		}
 	}

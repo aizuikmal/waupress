@@ -277,6 +277,7 @@ $rest = array_reduce($paths, 'rest_preload_api_request', []);
 foreach ($rest['OPTIONS'] as $p => $r) $rest['OPTIONS ' . preg_replace('#/\\\\d+(?=/|$)#', '/{id}', $p)] = $r;
 unset($rest['OPTIONS']);
 $out['rest'] = $rest;
+$out['gs_id'] = $gs;
 $out['nonces'] = ['media-form' => wp_create_nonce('media-form'), 'media-send-to-editor' => wp_create_nonce('media-send-to-editor'),
 	'set-attachment-thumbnail' => wp_create_nonce('set-attachment-thumbnail'), 'update-post_{{post}}' => wp_create_nonce('update-post_1')];
 echo wp_json_encode($out);`;
@@ -287,8 +288,11 @@ function editor() {
 		const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
 		for (const [action, nonce] of Object.entries(nonces)) text = text.replaceAll(nonce, `{{nonce:${action}}}`);
 		text = text.replaceAll('\\"post\\":{\\"id\\":1,', '\\"post\\":{\\"id\\":{{post}},');
+		// The user's global styles post: its ID differs per site (filled in by the REST server).
+		const gs = /"gs_id":(\d+)/.exec(text)?.[1];
+		if (gs) text = text.replaceAll(`global-styles\\/${gs}"`, 'global-styles\\/{{global_styles_id}}"');
 		const out = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
-		delete out.nonces;
+		delete out.nonces; delete out.gs_id;
 		return out;
 	});
 	// Anything that still differs between the two dumps would be served wrong to someone: stop.

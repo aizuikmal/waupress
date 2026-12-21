@@ -41,7 +41,14 @@ export async function prepare_item_for_response(wp: WP, post: Post, ctx: string,
 	const want = (f: string) => !fields.length || fields.includes(f);
 	const meta = await wp_get_attachment_metadata(wp, post.ID);
 	const is_image = wp_attachment_is_image(post);
-	if (want('description')) d.description = { raw: post.post_content, rendered: await prepend_attachment(wp, post, wpautop(post.post_content)) };
+	if (want('description')) {
+		// the_content for the attachment (global $post is the item): wpautop, prepend_attachment, wp_filter_content_tags.
+		const { wp_filter_content_tags } = await import('../../media');
+		const was = wp.globals.doing_the_content;
+		wp.globals.doing_the_content = true;
+		try { d.description = { raw: post.post_content, rendered: await wp_filter_content_tags(wp, await prepend_attachment(wp, post, wpautop(post.post_content))) }; }
+		finally { wp.globals.doing_the_content = was; }
+	}
 	if (want('caption')) d.caption = { raw: post.post_excerpt, rendered: post.post_excerpt ? wpautop(post.post_excerpt) + '\n' : '' };
 	if (want('alt_text')) d.alt_text = String(await get_post_meta(wp, post.ID, '_wp_attachment_image_alt'));
 	if (want('media_type')) d.media_type = is_image ? 'image' : 'file';

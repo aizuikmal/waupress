@@ -1,7 +1,7 @@
 // Feature 6: Media. Both sites hold the same uploads (tests/global-setup.ts imports tests/fixtures into the
 // reference; tools/clone-ref.ts copies its files into our R2), so screenshots compare without masking data.
-import { firefox, test, type Page } from '@playwright/test';
-import { compare } from './compare';
+import { expect, firefox, test, type Page } from '@playwright/test';
+import { compare, OURS, REF } from './compare';
 
 test.setTimeout(120_000);
 const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou'];
@@ -77,8 +77,9 @@ async function upload_in_grid(page: Page, base: string, file: string) {
 	await grid(page, base);
 	await page.click('.page-title-action');
 	await page.setInputFiles('.uploader-inline input[type=file], .moxie-shim input[type=file]', `tests/fixtures/${file}`);
-	await page.locator('.attachments-browser .attachment.save-ready').first().waitFor({ timeout: 60_000 });
-	await page.waitForFunction('!document.querySelector(".attachments-browser .attachment.uploading")');
+	const name = file.replace(/\.[^.]+$/, '');
+	await page.locator(`.attachments-browser .attachment.save-ready[aria-label="${name}"]`).waitFor({ timeout: 60_000 });
+	await page.waitForFunction('!document.querySelector(".attachments-browser .uploading")');
 	await imagesLoaded(page, '.attachment img');
 	await page.click('.uploader-inline .close');
 	await settle(page);
@@ -237,6 +238,7 @@ async function save_edits(page: Page, id: number) {
 	await saved;
 	await page.locator(`#media-head-${id}`).waitFor();
 	await imagesLoaded(page, `#thumbnail-head-${id} img`);
+	await page.evaluate('window.scrollTo(0, 0)');
 	await settle(page);
 }
 
@@ -274,21 +276,115 @@ test('image editor: flip, crop, save, then restore', async ({ browser }) => {
 		await page.locator('#image-editor-32 input[value="Restore image"]').click();
 		await done;
 		await imagesLoaded(page, '#image-preview-32');
+		await page.evaluate('window.scrollTo(0, 0)');
 		await settle(page);
 	}, { mask, maxRatio: 0.02 });
 });
 
 test('image editor: scale', async ({ browser }) => {
 	await compare(browser, 'media-editor-scaled', async (page, base) => {
-		await open_editor(page, base, 36);
+		await open_editor(page, base, 34);
 		await page.waitForTimeout(1000);
-		await page.click('#image-editor-36 .imgedit-scale');
-		await page.fill('#imgedit-scale-width-36', '256');
-		await page.locator('#imgedit-scale-width-36').blur();
+		await page.click('#image-editor-34 .imgedit-scale');
+		await page.fill('#imgedit-scale-width-34', '1200');
+		await page.locator('#imgedit-scale-width-34').blur();
 		const done = page.waitForResponse(r => r.url().includes('admin-ajax.php') && (r.request().postData() ?? '').includes('do=scale'));
 		await page.click('#imgedit-scale-button');
 		await done;
-		await imagesLoaded(page, '#image-preview-36');
+		await imagesLoaded(page, '#image-preview-34');
+		await page.evaluate('window.scrollTo(0, 0)');
 		await settle(page);
 	}, { mask, maxRatio: 0.02 });
+});
+
+// The block editor's media: the Featured image panel, the media modal, uploads into an Image block.
+const canvas = (page: Page) => page.frameLocator('iframe[name="editor-canvas"]');
+async function edit(page: Page, base: string, path = '/wp-admin/post-new.php') {
+	await login(page, base);
+	await page.goto(base + path);
+	await canvas(page).locator('.editor-post-title').waitFor();
+	await page.waitForTimeout(800);
+}
+async function image_block(page: Page) {
+	await canvas(page).locator('.editor-post-title').click();
+	await page.keyboard.type('Photos');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('/image');
+	await page.locator('.components-autocomplete__result', { hasText: /^Image$/ }).first().waitFor();
+	await page.keyboard.press('Enter');
+	await canvas(page).locator('.wp-block-image .components-placeholder').waitFor();
+}
+
+test('block editor: featured image panel', async ({ browser }) => {
+	await compare(browser, 'media-editor-featured', async (page, base) => {
+		await edit(page, base, '/wp-admin/post.php?post=24&action=edit');
+		await page.locator('img.media-edit__thumbnail').waitFor(); // 7.2's Post panel shows it at the top
+		await imagesLoaded(page, 'img.media-edit__thumbnail');
+		await canvas(page).locator('.wp-block-image img').waitFor();
+		await page.waitForFunction(`[...document.querySelector('iframe[name="editor-canvas"]').contentDocument.querySelectorAll('.wp-block-image img')].every(i => i.complete && i.naturalWidth)`);
+		await settle(page);
+	}, { mask });
+});
+
+test('block editor: an image from the media library, then an upload', async ({ browser }) => {
+	test.setTimeout(240_000);
+	await compare(browser, 'media-editor-modal', async (page, base) => {
+		await edit(page, base);
+		await image_block(page);
+		await canvas(page).getByRole('button', { name: 'Media Library' }).click();
+		await page.locator('.media-modal .attachments-browser .attachment').first().waitFor();
+		await imagesLoaded(page, '.media-modal .attachment img');
+		await settle(page);
+	}, { mask });
+	await compare(browser, 'media-editor-inserted', async (page, base) => {
+		await edit(page, base);
+		await image_block(page);
+		await canvas(page).getByRole('button', { name: 'Media Library' }).click();
+		await page.locator('.media-modal .attachment[aria-label="Hill station morning"]').click();
+		await page.locator('.media-modal .media-button-select').click();
+		await canvas(page).locator('.wp-block-image img').waitFor();
+		await page.waitForFunction(`[...document.querySelector('iframe[name="editor-canvas"]').contentDocument.querySelectorAll('.wp-block-image img')].every(i => i.complete && i.naturalWidth)`);
+		await settle(page);
+	}, { mask });
+	await compare(browser, 'media-editor-uploaded', async (page, base) => {
+		await edit(page, base);
+		await image_block(page);
+		await canvas(page).locator('.wp-block-image input[type=file]').setInputFiles('tests/fixtures/sunset.jpg');
+		await page.waitForResponse(r => r.url().includes('/finalize'), { timeout: 60_000 });
+		await canvas(page).locator('.wp-block-image img[src*="sunset"]').waitFor();
+		await page.waitForFunction(`[...document.querySelector('iframe[name="editor-canvas"]').contentDocument.querySelectorAll('.wp-block-image img')].every(i => i.complete && i.naturalWidth)`);
+		await settle(page);
+	}, { mask, maxRatio: 0.01 });
+});
+
+// Every image loaded and decoded (the public site's images are decoding="async", some loading="lazy").
+async function imagesDecoded(page: Page) {
+	await page.evaluate(`Promise.all([...document.images].map(i => { i.loading = 'eager'; return i.decode().catch(() => {}); }))`);
+	await page.waitForTimeout(300);
+}
+// The public site: featured images in the loop, an image block in a post (srcset, sizes, loading).
+for (const width of [1280, 375]) {
+	test(`front end with images at ${width}`, async ({ browser }) => {
+		await compare(browser, `media-front-home-${width}`, async (page, base) => {
+			await page.goto(`${base}/`);
+			await imagesDecoded(page);
+			await settle(page);
+		}, { width });
+		await compare(browser, `media-front-post-${width}`, async (page, base) => {
+			await page.goto(`${base}/2026/12/01/harbour-lights/`);
+			await imagesDecoded(page);
+			await settle(page);
+		}, { width });
+	});
+}
+
+// Attachment pages are off by default: their URLs redirect to the file, as in WordPress.
+test('attachment URLs redirect to the file', async ({ request }) => {
+	for (const path of ['/2026/12/01/harbour-lights/harbour-at-dusk/', '/site-logo/', '/?attachment_id=35']) {
+		const [ref, ours] = await Promise.all([REF, OURS].map(base => request.get(base + path, { maxRedirects: 0 })));
+		expect(ours.status(), path).toBe(ref.status());
+		// An edited image's file name carries the time it was saved (-e<13 digits>).
+		const where = (r: typeof ours, base: string) => r.headers().location?.replace(base, '').replace(/-e\d{13}/, '-e…');
+		expect(where(ours, OURS), path).toBe(where(ref, REF));
+	}
 });

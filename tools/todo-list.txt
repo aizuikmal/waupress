@@ -12,7 +12,7 @@ x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site,
 ~ | 3   | Posts list                  | list table, views, search, filters, bulk and row actions, quick edit
 ~ | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
 ~ | 5   | Front end                   | theme rendering, template hierarchy, single post, archives, admin bar; later: feeds, attachment pages, classic themes
-- | 6   | Media                       | library grid/list, upload, attachment details, image editing
+x | 6   | Media                       | library grid/list, upload, attachment details, image editing
 - | 7   | Pages                       | pages list, page editor, hierarchy, templates
 - | 7   | Categories and tags         | taxonomy screens, term edit, assign to posts
 - | 8   | Users and profiles          | users list, add/edit user, roles, profile, application passwords
@@ -78,7 +78,7 @@ x | Media            | /wp-admin/upload.php                            | Media L
 x | Media            | /wp-admin/upload.php?mode=list                  | Media Library (list)
 x | Media            | /wp-admin/upload.php?item=5                     | Attachment details modal
 x | Media            | /wp-admin/media-new.php                         | Upload New Media
-~ | Media            | /wp-admin/post.php?post=5&action=edit           | Edit Media
+x | Media            | /wp-admin/post.php?post=5&action=edit           | Edit Media
 - | Media            | /wp-admin/media-upload.php                      | legacy media popup
 - | Pages            | /wp-admin/edit.php?post_type=page               | All Pages
 - | Pages            | /wp-admin/post-new.php?post_type=page           | Add New Page
@@ -150,7 +150,7 @@ x | Front end        | /author/admin/                                  | author 
 x | Front end        | /2026/12/                                       | date archives (year, month, day)
 x | Front end        | /page/2/                                        | paged archives
 x | Front end        | /missing/                                       | 404
-- | Front end        | /hello-world/attachment/image/                  | attachment page
+~ | Front end        | /hello-world/attachment/image/                  | attachment page
 x | Front end        | /?p=1&preview=true                              | preview (logged in)
 x | Front end        | /2026/12/20/locked/                             | password-protected post form
 x | Front end        | / (admin bar)                                   | admin bar on the front end
@@ -247,11 +247,11 @@ x | Block editor     | post.php            | Publish, pre-publish panel
 x | Block editor     | post.php            | Move to trash from editor
 ~ | Block editor     | post.php            | post settings: status, visibility, password, sticky, author, slug, format
 x | Block editor     | post.php            | categories and tags panels (add new term inline)
-- | Block editor     | post.php            | featured image (media modal)
+~ | Block editor     | post.php            | featured image (media modal)
 ~ | Block editor     | post.php            | excerpt, discussion settings
 - | Block editor     | post.php            | revisions panel and compare screen, restore revision
 ~ | Block editor     | post.php            | post lock: take over, locked modal
-- | Block editor     | post.php            | upload images by drag and drop into blocks
+~ | Block editor     | post.php            | upload images by drag and drop into blocks
 - | Block editor     | post.php            | reusable blocks / synced patterns
 x | Block editor     | post.php            | editor preferences (saved per user)
 ~ | Block editor     | post.php            | template selection for a post
@@ -271,9 +271,9 @@ x | Media            | upload.php          | attachment details: title, alt, cap
 x | Media            | upload.php          | bulk select and delete
 x | Media            | upload.php          | list view: row actions, attach / detach
 x | Media            | post.php            | image editor: crop, rotate, flip, scale, restore original
-~ | Media            | upload              | generate image sizes (thumbnail, medium, large), srcset
+x | Media            | upload              | generate image sizes (thumbnail, medium, large), srcset
 x | Media            | upload              | file type and size limits, error messages
-- | Media            | editor              | media modal: insert, gallery, featured image
+~ | Media            | editor              | media modal: insert, gallery, featured image
 - | Pages            | edit.php            | hierarchical list (child pages indented)
 - | Pages            | post.php            | parent page, order, page template
 - | Pages            | edit.php            | Quick Edit: parent, order, template

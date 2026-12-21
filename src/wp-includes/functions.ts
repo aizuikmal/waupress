@@ -358,7 +358,7 @@ async function list_folder(wp: WP, dir: string): Promise<string[]> {
 // (WP_REST_Attachments_Controller::filter_wp_unique_filename).
 export async function wp_unique_filename(wp: WP, dir: string, filename: string, attachment_filename = ''): Promise<string> {
 	const { sanitize_file_name } = await import('./formatting');
-	filename = sanitize_file_name(filename);
+	filename = await sanitize_file_name(filename);
 	const dot = filename.lastIndexOf('.');
 	const ext = dot > 0 ? filename.slice(dot) : '';
 	const fname = dot > 0 ? filename.slice(0, dot) : filename;

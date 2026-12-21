@@ -3,6 +3,7 @@ import type { WP } from '../../wp-settings';
 import { esc_attr } from '../../html';
 import type { BlockAttrs } from '../class-wp-block-parser';
 import { WP_Block } from '../class-wp-block';
+import { has_post_thumbnail } from '../post-thumbnail-template';
 import { register_block_type } from '../class-wp-block-type-registry';
 import { get_block_wrapper_attributes } from '../class-wp-block-supports';
 import { new_wp_query, type WP_Query } from '../class-wp-query';
@@ -40,7 +41,7 @@ export async function render_block_core_post_template(wp: WP, attributes: BlockA
 		const block_content = await new WP_Block(wp, { ...block.parsed_block, blockName: 'core/null' }).render({ dynamic: false });
 		wp.globals.context_filters.splice(wp.globals.context_filters.indexOf(filter), 1);
 		const sticky = !!main?.is_home && !main.is_paged && (await is_sticky(wp, post.ID));
-		const classes = get_post_class(post, [...(terms[0].get(post.ID) ?? []), ...(terms[1].get(post.ID) ?? [])], false, { css_class: 'wp-block-post', sticky_on_home: sticky, password_required: post_password_required(wp, post) });
+		const classes = get_post_class(post, [...(terms[0].get(post.ID) ?? []), ...(terms[1].get(post.ID) ?? [])], false, { css_class: 'wp-block-post', sticky_on_home: sticky, password_required: post_password_required(wp, post), has_thumbnail: await has_post_thumbnail(wp, post.ID) });
 		content += `<li${enhanced ? ` data-wp-key="post-template-item-${post.ID}"` : ''} class="${esc_attr(classes.join(' '))}">${block_content}</li>`;
 	}
 	if (main_loop) wp.globals.in_the_loop = false; // have_posts() at the end: loop_end

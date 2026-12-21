@@ -1,6 +1,7 @@
 // ← wp-includes/class-wp-query.php: the part of WP_Query the admin lists use so far.
 import type { WP } from '../wp-settings';
 import { can_post, current_user_can } from './capabilities';
+import { get_post_status } from './post';
 import { maybe_unserialize } from '../php';
 import type { Term } from './taxonomy';
 import { get_user_by, type WP_User } from './user';
@@ -200,7 +201,10 @@ export async function parse_query(wp: WP, query: QV, main = false): Promise<WP_Q
 	v.author = str(v.author).replace(/[^0-9,-]/g, '');
 	for (const k of ['pagename', 'name', 'author_name', 'category_name', 'tag']) v[k] = str(v[k]).trim();
 	if (typeof v.s !== 'string' || v.s.length > 1600) v.s = '';
-	if (v.name) q.is_single = true;
+	v.attachment = str(v.attachment).trim();
+	v.attachment_id = absint(v.attachment_id);
+	if (v.attachment || v.attachment_id) { q.is_single = true; q.is_attachment = true; }
+	else if (v.name) q.is_single = true;
 	else if (v.p) q.is_single = true;
 	else if (v.pagename || v.page_id) { q.is_page = true; q.is_single = false; }
 	else {
@@ -265,13 +269,15 @@ export async function get_page_by_path(wp: WP, path: string, post_type = 'page')
 	const { results } = await wp.db.prepare(`SELECT * FROM wp_posts WHERE post_name IN (${parts.map(() => '?').join(',')}) AND post_type IN (?, 'attachment')`)
 		.bind(...parts, post_type).all<Post>();
 	const by_id = new Map(results.map(r => [r.ID, r]));
-	for (const page of results.filter(r => r.post_name === parts[parts.length - 1] && r.post_type === post_type)) {
-		// Walk up: each ancestor must match the path, and the top one must have no parent.
+	// Walk up: each ancestor must match the path, and the top one must have no parent. A match of the asked-for
+	// type wins; an attachment is the fallback.
+	let found: Post | null = null;
+	for (const page of results.filter(r => r.post_name === parts[parts.length - 1])) {
 		let p: Post | undefined = page, i = parts.length - 1;
 		while (p && i > 0 && p.post_parent && by_id.get(p.post_parent)?.post_name === parts[i - 1]) { p = by_id.get(p.post_parent); i--; }
-		if (i === 0 && p && !p.post_parent) return page;
+		if (i === 0 && p && !p.post_parent) { found = page; if (page.post_type === post_type) break; }
 	}
-	return null;
+	return found;
 }
 
 const like_param = (s: string) => `%${s.replace(/[\\%_]/g, c => '\\' + c)}%`;
@@ -298,7 +304,15 @@ export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
 		const page = q.queried_object_id ? q.queried_object as Post : await get_page_by_path(wp, v.pagename);
 		where.push('p.ID = ?'); args.push(page?.ID ?? 0);
 		if (!post_type) post_type = 'page';
+		// A path that names an attachment.
+		if (page?.post_type === 'attachment') { q.is_attachment = true; post_type = 'attachment'; v.post_type = 'attachment'; q.is_page = true; v.attachment_id = page.ID; }
+	} else if (v.attachment) {
+		v.attachment = sanitize_title_for_query(v.attachment.split('/').filter(Boolean).pop() ?? '');
+		v.name = v.attachment;
+		where.push('p.post_name = ?'); args.push(v.attachment);
 	} else if (v.page_id) { where.push('p.ID = ?'); args.push(v.page_id); if (!post_type) post_type = 'page'; }
+	// An attachment asked for by number wins over a post number.
+	if (v.attachment_id && !v.p) { v.p = v.attachment_id; where.push('p.ID = ?'); args.push(v.p); }
 	if (v.year) { where.push("substr(p.post_date, 1, 4) = ?"); args.push(String(v.year).padStart(4, '0')); }
 	if (v.monthnum) { where.push("CAST(substr(p.post_date, 6, 2) AS INTEGER) = ?"); args.push(v.monthnum); }
 	if (v.day) { where.push("CAST(substr(p.post_date, 9, 2) AS INTEGER) = ?"); args.push(v.day); }
@@ -366,7 +380,7 @@ export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
 
 	// Post types and statuses.
 	const searchable = ['post', 'page'];
-	const types = post_type === 'any' ? searchable : Array.isArray(post_type) ? post_type : post_type ? [post_type] : [q.is_page ? 'page' : 'post'];
+	const types = q.is_attachment ? ['attachment'] : post_type === 'any' ? searchable : Array.isArray(post_type) ? post_type : post_type ? [post_type] : [q.is_page ? 'page' : 'post'];
 	if (v.post_status && !q.is_singular) {
 		const statuses = (Array.isArray(v.post_status) ? v.post_status : String(v.post_status).split(',')).map((s: string) => s.trim());
 		where.push(`p.post_type IN (${types.map(t => `'${t}'`).join(',')})`);
@@ -403,7 +417,9 @@ export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
 
 	// A single post that is not published: drafts only for those who may edit them (preview), private for readers.
 	if (q.posts.length && (q.is_single || q.is_page)) {
-		const post = q.posts[0], status = post.post_status;
+		const post = q.posts[0];
+		if (post.post_type === 'attachment' && !post.post_parent) { q.is_page = false; q.is_single = true; q.is_attachment = true; }
+		const status = post.post_type === 'attachment' ? await get_post_status(wp, post) : post.post_status; // an attachment has its parent's status
 		if (status !== 'publish') {
 			const type = post.post_type === 'page' ? 'page' : 'post';
 			if (!wp.user) q.posts = [];

@@ -5,7 +5,6 @@ import type { Post } from './class-wp-query';
 import { current_user_can } from './capabilities';
 import { mysql2date, size_format } from './functions';
 import { esc_attr } from '../html';
-import { wp_get_loading_optimization_attributes } from './admin-bar';
 import { get_attachment_link } from './link-template';
 import { get_attached_file, get_post, get_post_meta, wp_get_attachment_metadata, wp_get_attachment_url, wp_mime_type_icon, type AttachmentMetadata } from './post';
 import { can_post } from './capabilities';
@@ -176,7 +175,8 @@ export const wp_calculate_image_sizes = (size: [number, number]) => (size[0] ? `
 const wp_sizes_attribute_includes_valid_auto = (sizes: string) => /^auto(?:\s*,|$)/i.test(sizes.trim());
 
 // @ports wp-includes/media.php wp_get_attachment_image 7.2
-export async function wp_get_attachment_image(wp: WP, post: Post, size: SizeArg = 'thumbnail', icon = false, attr: Record<string, string> = {}, context = 'wp_get_attachment_image'): Promise<string> {
+// `post_thumbnail`: the wp_get_attachment_image_attributes filter get_the_post_thumbnail() adds (class "wp-post-image").
+export async function wp_get_attachment_image(wp: WP, post: Post, size: SizeArg = 'thumbnail', icon = false, attr: Record<string, string> = {}, context = 'wp_get_attachment_image', post_thumbnail = false): Promise<string> {
 	const image = await wp_get_attachment_image_src(wp, post, size, icon);
 	if (!image) return '';
 	let [src, width, height] = image;
@@ -185,7 +185,8 @@ export async function wp_get_attachment_image(wp: WP, post: Post, size: SizeArg 
 	const a: Record<string, string | number> = { src, class: `attachment-${size_class} size-${size_class}`, alt, ...attr };
 	if (a.width === undefined || isNaN(Number(a.width))) a.width = width;
 	if (a.height === undefined || isNaN(Number(a.height))) a.height = height;
-	Object.assign(a, wp_get_loading_optimization_attributes(wp, 'img', { width: Number(a.width), height: Number(a.height) }, context));
+	const opt_attr = (k: string) => (a[k] === undefined ? undefined : String(a[k]));
+	Object.assign(a, wp_get_loading_optimization_attributes(wp, 'img', { width: Number(a.width), height: Number(a.height), loading: opt_attr('loading'), fetchpriority: opt_attr('fetchpriority'), decoding: opt_attr('decoding') }, context));
 	if (!['async', 'sync', 'auto'].includes(String(a.decoding ?? ''))) delete a.decoding;
 	if (!a.srcset) {
 		const meta = await wp_get_attachment_metadata(wp, post.ID);
@@ -197,6 +198,8 @@ export async function wp_get_attachment_image(wp: WP, post: Post, size: SizeArg 
 		}
 	}
 	if (a.loading === 'lazy' && a.sizes !== undefined && !wp_sizes_attribute_includes_valid_auto(String(a.sizes))) a.sizes = `auto, ${a.sizes}`;
+	// @ports wp-includes/media.php _wp_post_thumbnail_class_filter 7.2
+	if (post_thumbnail) a.class = `${a.class} wp-post-image`;
 	width = Math.abs(Number(a.width)); height = Math.abs(Number(a.height));
 	delete a.width; delete a.height;
 	// @ports wp-includes/media.php image_hwstring 7.2
@@ -310,6 +313,7 @@ export async function wp_set_up_cross_origin_isolation(wp: WP): Promise<boolean>
 
 // @ports wp-includes/media.php _wp_enqueue_media_upload_pipeline_script 7.2
 function _wp_enqueue_media_upload_pipeline_script(wp: WP, handle: string, is_block_editor = false) {
+	// The block editor configures the upload-media store itself; the pipeline waits for it.
 	if (!wp.globals.cross_origin_isolated) return;
 	wp_enqueue_script(wp, handle);
 	if (wp.globals.pipeline_settings_added) return;
@@ -318,7 +322,7 @@ function _wp_enqueue_media_upload_pipeline_script(wp: WP, handle: string, is_blo
 	wp_add_inline_script(wp, 'media-upload-pipeline', `( ( settings ) => {\n\twindow._wpMediaUploadPipelineSettings = settings;\n} )( ${JSON.stringify(settings).replace(/</g, '\\u003C').replace(/>/g, '\\u003E')} );`, 'before');
 }
 // @ports wp-includes/media.php wp_enqueue_media_frame_upload 7.2
-export const wp_enqueue_media_frame_upload = (wp: WP) => _wp_enqueue_media_upload_pipeline_script(wp, 'media-frame-upload');
+export const wp_enqueue_media_frame_upload = (wp: WP, is_block_editor = false) => _wp_enqueue_media_upload_pipeline_script(wp, 'media-frame-upload', is_block_editor);
 // @ports wp-includes/media.php wp_enqueue_media_new_upload 7.2
 export const wp_enqueue_media_new_upload = (wp: WP) => _wp_enqueue_media_upload_pipeline_script(wp, 'media-new-upload');
 
@@ -329,7 +333,7 @@ export function wp_plupload_default_settings(wp: WP) {
 }
 
 // @ports wp-includes/media.php wp_enqueue_media 7.2 (for the post being edited, or none)
-export async function wp_enqueue_media(wp: WP, args: { post?: Post } = {}) {
+export async function wp_enqueue_media(wp: WP, args: { post?: Post; is_block_editor?: boolean } = {}) {
 	if (wp.globals.did_enqueue_media) return;
 	wp.globals.did_enqueue_media = true;
 	const s = media_data.settings as Record<string, unknown>;
@@ -347,10 +351,10 @@ export async function wp_enqueue_media(wp: WP, args: { post?: Post } = {}) {
 		const post = settings.post as Record<string, unknown>;
 		post.id = args.post.ID;
 		post.nonce = wp_create_nonce(wp, `update-post_${args.post.ID}`);
-		if (['post', 'page'].includes(args.post.post_type)) post.featuredImageId = Number(await get_post_meta(wp, args.post.ID, '_thumbnail_id')) || -1;
+		if (['post', 'page'].includes(args.post.post_type)) post.featuredImageId = String(await get_post_meta(wp, args.post.ID, '_thumbnail_id')) || -1; // the meta string, or -1
 	}
 	wp_enqueue_script(wp, 'media-editor');
-	wp_enqueue_media_frame_upload(wp);
+	wp_enqueue_media_frame_upload(wp, args.is_block_editor);
 	wp_localize_script(wp, 'media-views', '_wpMediaViewsL10n', { ...media_data.strings, settings });
 	wp_enqueue_script(wp, 'media-audiovideo');
 	wp_enqueue_style(wp, 'media-views');
@@ -366,3 +370,112 @@ const get_user_option = async (wp: WP, key: string) => {
 
 // The templates wp_print_media_templates() prints in the admin footer (dumped with the editor's data).
 export const wp_print_media_templates = (wp: WP) => editor_data.media_templates.replaceAll('{{siteurl}}', wp.siteurl);
+
+type LoadingAttrs = { decoding?: string; loading?: string; fetchpriority?: string };
+
+// @ports wp-includes/media.php wp_maybe_add_fetchpriority_high_attr 7.2
+// @ports wp-includes/media.php wp_high_priority_element_flag 7.2 (once per page: wp.globals.high_priority_element)
+function wp_maybe_add_fetchpriority_high_attr(wp: WP, out: LoadingAttrs, tag: string, attr: { width?: number; height?: number; fetchpriority?: string }) {
+	if (tag !== 'img') return out;
+	const existing = attr.fetchpriority;
+	if (existing && existing !== 'auto') {
+		if (existing === 'high') { out.fetchpriority = 'high'; wp.globals.high_priority_element = false; }
+		return out;
+	}
+	if (out.loading === 'lazy' || !wp.globals.high_priority_element) return out;
+	if (50000 <= Number(attr.width) * Number(attr.height)) { // wp_min_priority_img_pixels
+		if (existing !== 'auto') out.fetchpriority = 'high';
+		wp.globals.high_priority_element = false;
+	}
+	return out;
+}
+
+// @ports wp-includes/media.php wp_get_loading_optimization_attributes 7.2
+// @ports wp-includes/media.php wp_increase_content_media_count 7.2 (wp.globals.media_count)
+// @ports wp-includes/media.php wp_omit_loading_attr_threshold 7.2 (3)
+// In the main loop the first 3 images load eagerly and the first big one gets fetchpriority="high"; later ones are lazy.
+// Inside the_content (wp.globals.doing_the_content) only its own filter adds them.
+export function wp_get_loading_optimization_attributes(wp: WP, tag: 'img' | 'iframe', attr: { width?: number; height?: number; loading?: string; fetchpriority?: string; decoding?: string }, context: string): LoadingAttrs {
+	const g = wp.globals;
+	if (context === 'template' || (context !== 'the_content' && g.doing_the_content)) return {};
+	const out: LoadingAttrs = {};
+	if (tag === 'img') out.decoding = attr.decoding ?? 'async';
+	if (attr.width === undefined || attr.height === undefined) return out;
+	let in_viewport: boolean | null = null, increase = false, maybe_increase = false;
+	if (attr.loading) in_viewport = attr.loading !== 'lazy';
+	const fp = attr.fetchpriority, low = fp === 'low';
+	if (fp === 'high') { if (in_viewport === false) out.fetchpriority = 'high'; else in_viewport = true; }
+	else if (low) { in_viewport = false; out.fetchpriority = 'low'; }
+	else if (fp === 'auto') out.fetchpriority = 'auto';
+	if (in_viewport === null) {
+		if (context === 'template_part_header' || context === 'get_header_image_tag') { in_viewport = true; maybe_increase = true; }
+		else if (!wp.url.pathname.startsWith('/wp-admin/') && g.in_the_loop) { increase = true; in_viewport = g.media_count < 3; }
+	}
+	if (in_viewport) wp_maybe_add_fetchpriority_high_attr(wp, out, tag, attr);
+	else if (!low) out.loading = 'lazy';
+	if (fp !== 'auto') {
+		if (increase) g.media_count++;
+		else if (maybe_increase && 50000 <= attr.width * attr.height) g.media_count++;
+	}
+	return out;
+}
+
+// @ports wp-includes/media.php wp_image_src_get_dimensions 7.2
+function wp_image_src_get_dimensions(image_src: string, meta: AttachmentMetadata): [number, number] | false {
+	if (meta.file && image_src.includes(meta.file.slice(meta.file.lastIndexOf('/') + 1))) return [Number(meta.width), Number(meta.height)];
+	const name = image_src.slice(image_src.lastIndexOf('/') + 1);
+	for (const s of Object.values(meta.sizes ?? {})) if (s.file === name) return [Number(s.width), Number(s.height)];
+	return false;
+}
+
+// @ports wp-includes/media.php wp_filter_content_tags 7.2 (images; no iframes yet)
+// @ports wp-includes/media.php wp_img_tag_add_width_and_height_attr 7.2
+// @ports wp-includes/media.php wp_img_tag_add_srcset_and_sizes_attr 7.2
+// @ports wp-includes/media.php wp_image_add_srcset_and_sizes 7.2
+// @ports wp-includes/media.php wp_img_tag_add_loading_optimization_attrs 7.2
+// @ports wp-includes/media.php wp_img_tag_add_auto_sizes 7.2
+export async function wp_filter_content_tags(wp: WP, content: string, context = 'the_content'): Promise<string> {
+	const tags = [...new Set(content.match(/<img\s[^>]+>/g) ?? [])];
+	for (const tag of tags) {
+		let image = tag;
+		const id = Number(/wp-image-([0-9]+)/i.exec(image)?.[1] ?? 0);
+		const post = id ? await get_post(wp, id) : null;
+		const meta = post ? await wp_get_attachment_metadata(wp, id) : false;
+		const src = (/src="([^"]+)"/.exec(image)?.[1] ?? '').split('?')[0];
+		if (meta && src && !image.includes(' width=') && !image.includes(' height=')) {
+			const size = wp_image_src_get_dimensions(src, meta);
+			if (size && size[0] && size[1]) {
+				const style_width = Number(/style="width:\s*(\d+)px;"/.exec(image)?.[1] ?? 0);
+				if (style_width) { size[1] = Math.round(size[1] * style_width / size[0]); size[0] = style_width; }
+				image = image.replace('<img', `<img width="${size[0]}" height="${size[1]}"`);
+			}
+		}
+		if (meta && src && !image.includes(' srcset=') && meta.sizes && Object.keys(meta.sizes).length) {
+			const edit_hash = meta.file ? /-e[0-9]{13}/.exec(meta.file)?.[0] : undefined;
+			if (!edit_hash || src.slice(src.lastIndexOf('/') + 1).includes(edit_hash)) {
+				const w = Number(/ width="([0-9]+)"/.exec(image)?.[1] ?? 0), h = Number(/ height="([0-9]+)"/.exec(image)?.[1] ?? 0);
+				const size_array = w && h ? [w, h] as [number, number] : wp_image_src_get_dimensions(src, meta);
+				const srcset = size_array ? wp_calculate_image_srcset(wp, size_array, src, meta) : false;
+				const sizes = srcset && size_array ? (image.indexOf(' sizes=') > 0 ? true : wp_calculate_image_sizes(size_array)) : false;
+				if (srcset && sizes) image = image.replace(/<img ([^>]+?)[\/ ]*>/, (_m, attrs: string) => `<img ${attrs} srcset="${esc_attr(srcset)}"${typeof sizes === 'string' ? ` sizes="${esc_attr(sizes)}"` : ''} />`);
+			}
+		}
+		// Loading optimization: decoding first, then loading, then fetchpriority, each put right after "<img".
+		const width = /\swidth=["']([0-9]+)["']/.exec(image)?.[1], height = /\sheight=["']([0-9]+)["']/.exec(image)?.[1];
+		const loading = / loading=["']([A-Za-z]+)["']/.exec(image)?.[1], fetchpriority = / fetchpriority=["']([A-Za-z]+)["']/.exec(image)?.[1], decoding = / decoding=["']([A-Za-z]+)["']/.exec(image)?.[1];
+		const opt = wp_get_loading_optimization_attributes(wp, 'img', { width: width ? Number(width) : undefined, height: height ? Number(height) : undefined, loading, fetchpriority, decoding }, context);
+		if (image.includes(' src="')) {
+			if (!decoding && opt.decoding) image = image.replace('<img', `<img decoding="${opt.decoding}"`);
+			if (image.includes(' width="') && image.includes(' height="')) {
+				if (!loading && opt.loading) image = image.replace('<img', `<img loading="${opt.loading}"`);
+			}
+			if (!fetchpriority && opt.fetchpriority) image = image.replace('<img', `<img fetchpriority="${opt.fetchpriority}"`);
+		}
+		if (/ loading="lazy"/i.test(image) && / width="/.test(image)) {
+			const sizes = / sizes="([^"]*)"/.exec(image)?.[1];
+			if (sizes !== undefined && !/^auto(?:\s*,|$)/i.test(sizes.trim())) image = image.replace(` sizes="${sizes}"`, ` sizes="auto, ${sizes}"`);
+		}
+		if (image !== tag) content = content.split(tag).join(image);
+	}
+	return content;
+}

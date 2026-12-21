@@ -1,6 +1,7 @@
 // ← wp-includes/admin-bar.php and class-wp-admin-bar.php: the toolbar at the top of every admin page.
 // Nodes are added like WordPress does (add_node with parent / group), then bound into groups and rendered.
 import { get_attachment_link } from './link-template';
+import { wp_get_loading_optimization_attributes } from './media';
 import { createHash } from 'node:crypto';
 import { esc_url } from './formatting';
 import { brand } from '../brand';
@@ -241,16 +242,4 @@ const COMMAND_PALETTE_SCRIPT = `<script>
 </script>
 `;
 
-// @ports wp-includes/media.php wp_get_loading_optimization_attributes 7.2 (the first 3 images in the main loop load eagerly)
-export function wp_get_loading_optimization_attributes(wp: WP, _tag: 'img' | 'iframe', attr: { width: number; height: number }, context: string): { loading?: string; decoding?: string } {
-	if (context === 'template' || context === 'the_content_prepend') return {}; // inside the_content: its filter adds them
-	const g = wp.globals;
-	let in_viewport: boolean | null = null, increase = false;
-	if (context === 'template_part_header') in_viewport = true;
-	else if (g.in_the_loop && !wp.url.pathname.startsWith('/wp-admin/')) { in_viewport = g.media_count < 3; increase = true; }
-	const out: { loading?: string; decoding?: string } = { decoding: 'async' };
-	if (!in_viewport) out.loading = 'lazy';
-	if (increase) g.media_count++;
-	void attr;
-	return out;
-}
+export { wp_get_loading_optimization_attributes } from './media';
