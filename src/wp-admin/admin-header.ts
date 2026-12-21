@@ -35,9 +35,12 @@ export type AdminPage = {
 	scripts?: string[];       // the page's own script handles (queued after common and admin-bar)
 	styles?: string[];        // the page's own style handles
 	late_scripts?: string[];  // queued while the page body prints (editors, dialogs)
+	late?: () => Promise<string>; // runs after the head has printed (wp_enqueue_media in a page body); returns footer HTML
 	body: string;             // what the page prints inside #wpbody-content
 	admin_footer?: string;    // printed by the page's admin_footer hooks
 	head?: string;            // printed by the page's admin_head hooks (before the head scripts)
+	admin_head?: string;      // printed by admin_head hooks that run after the viewport meta (options_general_add_js)
+	footer_script?: string;   // admin_print_footer_scripts hooks (before the emoji loader)
 	after_scripts?: string;   // printed after the footer scripts (editor init, dialogs)
 	body_class?: string;      // the admin_body_class filter (printed first)
 	is_block_editor?: boolean; // the block editor: its body classes, and no emoji loader (it does not suit React)
@@ -151,7 +154,7 @@ ${print_admin_styles(wp)}${wp_print_font_faces(wp)}${page.head ?? ''}${print_hea
 			window.history.replaceState( null, null, document.getElementById( 'wp-admin-canonical' ).href + window.location.hash );
 		}
 	</script>
-	<meta name="viewport" content="width=device-width,initial-scale=1.0"></head>
+	<meta name="viewport" content="width=device-width,initial-scale=1.0">${page.admin_head ?? ''}</head>
 <body class="wp-admin wp-core-ui no-js ${esc_attr(body_class)}">
 <script>
 document.body.className = document.body.className.replace( 'no-js', 'js' );
@@ -178,7 +181,7 @@ ${page.body}
 		Version ${WP_VERSION}	</p>
 	<div class="clear"></div>
 </div>
-${page.admin_footer ?? ''}${wp_auth_check_html(wp)}	`;
+${page.admin_footer ?? ''}${page.late ? await page.late() : ''}${wp_auth_check_html(wp)}	`;
 	// Footer scripts last, so everything the page enqueued above is in.
 	wp_enqueue_script(wp, ...(page.late_scripts ?? []));
 	emojiLoader ||= await (await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-includes/js/wp-emoji-loader.min.js`))).text();
@@ -190,7 +193,7 @@ ${emojiLoader.trim()}
 //# sourceURL=${site_url(wp, 'wp-includes/js/wp-emoji-loader.min.js')}
 </script>
 `;
-	const foot = `${print_import_map(wp)}${print_enqueued_script_modules(wp)}${print_late_styles(wp)}${print_footer_scripts(wp)}${emoji}${page.after_scripts ?? ''}
+	const foot = `${print_import_map(wp)}${print_enqueued_script_modules(wp)}${print_late_styles(wp)}${print_footer_scripts(wp)}${page.footer_script ?? ''}${emoji}${page.after_scripts ?? ''}
 <div class="clear"></div></div><!-- wpwrap -->
 <script>
 if ( typeof wpOnload === 'function' ) {

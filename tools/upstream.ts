@@ -426,6 +426,8 @@ register_admin_color_schemes();
 $o = ['admin_colors' => [], 'translations' => array_values(array_map(fn($t) => ['language' => $t['language'], 'native_name' => $t['native_name'], 'iso' => array_values($t['iso'])], wp_get_available_translations()))];
 foreach ($_wp_admin_css_colors as $k => $c) $o['admin_colors'][$k] = ['name' => $c->name, 'url' => $c->url, 'colors' => $c->colors, 'icon_colors' => $c->icon_colors];
 $o['timezones'] = wp_timezone_choice('{{selected}}');
+require_once ABSPATH . 'wp-admin/includes/class-wp-privacy-policy-content.php';
+$o['privacy_policy_content'] = WP_Privacy_Policy_Content::get_default_content();
 echo wp_json_encode($o);`;
 function settings() {
 	const site = 'http://localhost:8081';

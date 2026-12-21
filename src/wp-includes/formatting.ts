@@ -264,3 +264,95 @@ export async function sanitize_file_name(filename: string): Promise<string> {
 	}
 	return `${out}.${extension}`;
 }
+
+// @ports wp-includes/formatting.php sanitize_email 7.2
+export function sanitize_email(email: string): string {
+	email = email.trim();
+	if (email.length < 6) return '';
+	const at = email.indexOf('@', 1);
+	if (at < 1) return '';
+	const local = email.slice(0, at).replace(/[^a-zA-Z0-9!#$%&'*+/=?^_`{|}~.-]/g, '');
+	if (!local) return '';
+	let domain = email.slice(at + 1).replace(/\.{2,}/g, '').replace(/^[ \t\n\r\0\x0B.]+|[ \t\n\r\0\x0B.]+$/g, '');
+	const subs = domain.split('.').map(sub => sub.replace(/^[ \t\n\r\0\x0B-]+|[ \t\n\r\0\x0B-]+$/g, '').replace(/[^a-z0-9-]+/gi, '')).filter(Boolean);
+	if (subs.length < 2) return '';
+	domain = subs.join('.');
+	return `${local}@${domain}`;
+}
+
+// @ports wp-includes/formatting.php sanitize_url 7.2 (esc_url for the database: no entities)
+export const sanitize_url = (url: string) => {
+	url = url.trim().replace(/ /g, '%20').replace(/[^a-z0-9-~+_.?#=!&;,/:%@$|*'()[\]\x80-\xff]/gi, '');
+	if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith('/') && !url.startsWith('#') && !url.startsWith('?') && !/^[a-z0-9-]+?\.php/i.test(url)) url = `http://${url}`;
+	return url;
+};
+
+// @ports wp-includes/formatting.php sanitize_option 7.2 (the options the Settings screens save)
+// An invalid value keeps the old one and reports `error` (add_settings_error).
+export function sanitize_option(option: string, value: string | null, current: () => string, add_error: (code: string, message: string) => void): string {
+	const absint = (v: string | null) => String(Math.abs(parseInt(v ?? '', 10) || 0));
+	let error: string | null = null;
+	let out: string = value ?? '';
+	switch (option) {
+		case 'admin_email': case 'new_admin_email':
+			out = sanitize_email(out);
+			if (!is_email(out)) error = 'The email address entered did not appear to be a valid email address. Please enter a valid email address.';
+			break;
+		case 'thumbnail_size_w': case 'thumbnail_size_h': case 'medium_size_w': case 'medium_size_h': case 'medium_large_size_w': case 'medium_large_size_h':
+		case 'large_size_w': case 'large_size_h': case 'mailserver_port': case 'comment_max_links': case 'page_on_front': case 'page_for_posts':
+		case 'rss_excerpt_length': case 'default_category': case 'default_email_category': case 'default_link_category': case 'close_comments_days_old':
+		case 'comments_per_page': case 'thread_comments_depth': case 'users_can_register': case 'start_of_week': case 'site_icon': case 'fileupload_maxk':
+			out = absint(value);
+			break;
+		case 'posts_per_page': case 'posts_per_rss': {
+			let n = parseInt(out, 10) || 0;
+			if (!n) n = 1;
+			if (n < -1) n = Math.abs(n);
+			out = String(n);
+			break;
+		}
+		case 'default_ping_status': case 'default_comment_status':
+			if (out === '0' || out === '') out = 'closed';
+			break;
+		case 'blogdescription': case 'blogname':
+			out = out.replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9]*|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+			break;
+		case 'blog_public':
+			out = value === null ? '1' : String(parseInt(value, 10) || 0);
+			break;
+		case 'date_format': case 'time_format': case 'mailserver_url': case 'mailserver_login': case 'mailserver_pass': case 'upload_path':
+			out = out.replace(/<[^>]*>/g, '');
+			break;
+		case 'ping_sites':
+			out = out.split('\n').map(s => s.trim()).filter(Boolean).map(sanitize_url).filter(Boolean).join('\n');
+			break;
+		case 'gmt_offset':
+			out = out !== '' && !Number.isNaN(Number(out)) ? out.replace(/[^0-9:.-]/g, '') : '';
+			break;
+		case 'siteurl': case 'home':
+			if (/http(s?):\/\/(.+)/i.test(out)) out = sanitize_url(out);
+			else error = option === 'siteurl' ? 'The WordPress address you entered did not appear to be a valid URL. Please enter a valid URL.' : 'The Site address you entered did not appear to be a valid URL. Please enter a valid URL.';
+			break;
+		case 'WPLANG':
+			if (out) out = current(); // only English is installed
+			break;
+		case 'permalink_structure': case 'category_base': case 'tag_base': case 'wp_random_base':
+			out = sanitize_url(out).replace('http://', '');
+			if (option === 'permalink_structure' && out !== '' && !/%[^/%]+%/.test(out)) error = 'A structure tag is required when using custom permalinks. <a href="https://wordpress.org/documentation/article/customize-permalinks/#choosing-your-permalink-structure">Learn more</a>';
+			break;
+		case 'show_on_front':
+			if (out !== 'page') out = 'posts';
+			break;
+		case 'default_role':
+			if (!['administrator', 'editor', 'author', 'contributor', 'subscriber'].includes(out)) out = 'subscriber';
+			break;
+		case 'moderation_keys': case 'disallowed_keys':
+			out = [...new Set(out.split('\n').map(s => s.trim()).filter(Boolean))].join('\n');
+			break;
+	}
+	if (error !== null) {
+		add_error(`invalid_${option}`, error);
+		return current();
+	}
+	return out;
+}

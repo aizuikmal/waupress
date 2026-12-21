@@ -8,12 +8,25 @@ export type PostRow = { ID: number; post_name: string; post_type: string; post_s
 // leavename keeps %postname% in place (get_sample_permalink).
 export function get_permalink(wp: WP, post: PostRow, leavename = false): string {
 	const structure = wp.options.get('permalink_structure') ?? '';
-	if (post.post_type === 'page') return structure ? home_url(wp, `${leavename ? '%pagename%' : post.post_name}/`) : home_url(wp, `?page_id=${post.ID}`);
+	// @ports wp-includes/link-template.php _get_page_link 7.2 (drafts and pending pages keep ?page_id=)
+	if (post.post_type === 'page') return structure && !['draft', 'pending', 'auto-draft'].includes(post.post_status) ? home_url(wp, `${leavename ? '%pagename%' : get_page_uri(wp, post)}/`) : home_url(wp, `?page_id=${post.ID}`);
 	if (!structure || ['draft', 'pending', 'auto-draft', 'future'].includes(post.post_status)) return home_url(wp, `?p=${post.ID}`);
 	const [y, m, d, h, i, s] = post.post_date.split(/[- :]/);
 	const tags: Record<string, string> = { year: y, monthnum: m, day: d, hour: h, minute: i, second: s, post_id: String(post.ID) };
 	if (!leavename) tags.postname = post.post_name;
 	return home_url(wp, structure.replace(/%(\w+)%/g, (all, tag: string) => tags[tag] ?? all).replace(/^\//, ''));
+}
+
+// @ports wp-includes/post.php get_page_uri 7.2 (the page's slug after its parents')
+export function get_page_uri(wp: WP, page: PostRow & { post_parent?: number }): string {
+	let uri = page.post_name;
+	for (let parent = page.post_parent ?? wp.pages.get(page.ID)?.parent ?? 0, n = 0; parent && n < 100; n++) {
+		const p = wp.pages.get(parent);
+		if (!p) break;
+		uri = `${p.name}/${uri}`;
+		parent = p.parent;
+	}
+	return uri;
 }
 
 // @ports wp-includes/link-template.php get_edit_post_link 7.2

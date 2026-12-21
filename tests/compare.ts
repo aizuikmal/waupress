@@ -8,6 +8,9 @@ import { PNG } from 'pngjs';
 export const REF = process.env.REF_URL ?? 'http://localhost:8081';
 export const OURS = process.env.OURS_URL ?? 'http://localhost:8084';
 
+// A 1×1 grey PNG.
+const GREY = PNG.sync.write(Object.assign(new PNG({ width: 1, height: 1 }), { data: Buffer.from([0xc3, 0xc4, 0xc7, 0xff]) }));
+
 type Steps = (page: Page, base: string) => Promise<void>;
 type Options = {
 	mask?: string[];      // selectors to black out on both sides (logo, dates, …)
@@ -19,6 +22,8 @@ export async function compare(browser: Browser, name: string, steps: Steps, opts
 	const shots: Buffer[] = [];
 	for (const base of [REF, OURS]) {
 		const context = await browser.newContext({ viewport: { width: opts.width ?? 1280, height: 800 } });
+		// Gravatar is on the internet and sometimes slow: both sites get the same local grey image instead.
+		await context.route('https://secure.gravatar.com/**', route => route.fulfill({ contentType: 'image/png', body: GREY }));
 		const page = await context.newPage();
 		await steps(page, base);
 		await page.addStyleTag({ content: '*{animation:none!important;transition:none!important;caret-color:transparent!important}' });

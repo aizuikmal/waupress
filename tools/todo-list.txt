@@ -123,15 +123,15 @@ x | Users and profiles | /wp-admin/users.php?action=delete&user=2      | Delete 
 - | Tools            | /wp-admin/site-health.php?tab=debug             | Site Health info
 - | Privacy          | /wp-admin/export-personal-data.php              | Export Personal Data
 - | Privacy          | /wp-admin/erase-personal-data.php               | Erase Personal Data
-- | Privacy          | /wp-admin/options-privacy.php                   | Privacy settings
+x | Privacy          | /wp-admin/options-privacy.php                   | Privacy settings
 - | Privacy          | /wp-admin/privacy-policy-guide.php              | Privacy Policy Guide
-- | Settings         | /wp-admin/options-general.php                   | General Settings
-- | Settings         | /wp-admin/options-writing.php                   | Writing Settings
-- | Settings         | /wp-admin/options-reading.php                   | Reading Settings
-- | Settings         | /wp-admin/options-discussion.php                | Discussion Settings
-- | Settings         | /wp-admin/options-media.php                     | Media Settings
-- | Settings         | /wp-admin/options-permalink.php                 | Permalink Settings
-- | Settings         | /wp-admin/options.php                           | All Settings (hidden screen)
+x | Settings         | /wp-admin/options-general.php                   | General Settings
+x | Settings         | /wp-admin/options-writing.php                   | Writing Settings
+x | Settings         | /wp-admin/options-reading.php                   | Reading Settings
+x | Settings         | /wp-admin/options-discussion.php                | Discussion Settings
+x | Settings         | /wp-admin/options-media.php                     | Media Settings
+x | Settings         | /wp-admin/options-permalink.php                 | Permalink Settings
+x | Settings         | /wp-admin/options.php                           | All Settings (hidden screen)
 - | Connectors       | /wp-admin/options-connectors.php                | Connectors
 - | Updates          | /wp-admin/update-core.php                       | WordPress Updates
 - | Updates          | /wp-admin/update.php?action=upgrade-plugin      | update progress screen
@@ -277,7 +277,7 @@ x | Media            | upload              | file type and size limits, error me
 x | Pages            | edit.php            | hierarchical list (child pages indented)
 x | Pages            | post.php            | parent page, order, page template
 x | Pages            | edit.php            | Quick Edit: parent, order, template
-- | Pages            | settings            | front page / posts page labels ("Front Page")
+x | Pages            | settings            | front page / posts page labels ("Front Page")
 x | Categories and tags | edit-tags.php    | add term form (name, slug, parent, description) via ajax
 x | Categories and tags | edit-tags.php    | list: search, sort, counts link to posts
 x | Categories and tags | edit-tags.php    | Quick Edit name and slug
@@ -302,14 +302,14 @@ x | Users and profiles | profile.php       | log out everywhere else (sessions)
 x | Users and profiles | profile.php       | email change confirmation email
 - | Application passwords | profile.php    | create, list, revoke application passwords
 - | Application passwords | authorize-application.php | approve / reject an app's request
-- | Settings         | options-general.php | site title, tagline, URLs, admin email (confirmation), membership, role, language, timezone, date/time formats, week start
+x | Settings         | options-general.php | site title, tagline, URLs, admin email (confirmation), membership, role, language, timezone, date/time formats, week start
 - | Settings         | options-general.php | site icon upload and crop
-- | Settings         | options-writing.php | default category, post format, post via email, update services
-- | Settings         | options-reading.php | homepage displays, posts per page, feed items, search engine visibility
-- | Settings         | options-discussion.php | comment defaults, moderation, blocklist, avatars
-- | Settings         | options-media.php   | image sizes, organize uploads by month
-- | Settings         | options-permalink.php | structure presets, custom structure tags, category/tag bases, rewrite flush
-- | Settings         | all                 | "Settings saved." notice, field validation errors
+x | Settings         | options-writing.php | default category, post format, post via email, update services
+x | Settings         | options-reading.php | homepage displays, posts per page, feed items, search engine visibility
+x | Settings         | options-discussion.php | comment defaults, moderation, blocklist, avatars
+x | Settings         | options-media.php   | image sizes, organize uploads by month
+x | Settings         | options-permalink.php | structure presets, custom structure tags, category/tag bases, rewrite flush
+x | Settings         | all                 | "Settings saved." notice, field validation errors
 - | Menus            | nav-menus.php       | create, rename, delete menu
 - | Menus            | nav-menus.php       | add items: pages, posts, custom links, categories (search, View All)
 - | Menus            | nav-menus.php       | drag and drop order and nesting, move up/down links
@@ -335,7 +335,7 @@ x | Users and profiles | profile.php       | email change confirmation email
 - | Tools            | site-health.php     | run tests, show results, copy debug info
 - | Privacy          | export-personal-data.php | add request, send confirmation, download export
 - | Privacy          | erase-personal-data.php  | add request, confirm, erase
-- | Privacy          | options-privacy.php | choose / create policy page
+x | Privacy          | options-privacy.php | choose / create policy page
 - | Updates          | update-core.php     | check for updates, update plugins / themes / translations
 - | Email            | wp_mail             | send mail via a provider binding (reset, notifications)
 - | Cron             | wp-cron             | scheduled publish of future posts

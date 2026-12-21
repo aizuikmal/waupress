@@ -317,6 +317,10 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 		if (post.post_status === 'pending' && view !== 'pending') states.push('Pending');
 		if (this.sticky_posts.includes(post.ID)) states.push('Sticky');
 		if (post.post_status === 'future') states.push('Scheduled');
+		if (this.wp.options.get('show_on_front') === 'page') {
+			if (Number(this.wp.options.get('page_on_front')) === post.ID) states.push('Front Page');
+			if (Number(this.wp.options.get('page_for_posts')) === post.ID) states.push('Posts Page');
+		}
 		if (Number(this.wp.options.get('wp_page_for_privacy_policy')) === post.ID) states.push('Privacy Policy Page');
 		return states.length ? ' &mdash; ' + states.map((s, i) => `<span class='post-state'>${s}${i < states.length - 1 ? ', ' : ''}</span>`).join('') : '';
 	}
@@ -480,7 +484,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 		const mm = first ? mysql2date('m', first.post_date) : '01';
 		const month_options = months.map((m, i) => `\t\t\t<option value="${String(i + 1).padStart(2, '0')}" data-text="${m}" ${String(i + 1).padStart(2, '0') === mm ? " selected='selected'" : ''}>${String(i + 1).padStart(2, '0')}-${m}</option>\n`).join('');
 		const d = (f: string) => (first ? mysql2date(f, first.post_date) : '');
-		const authors = await authors_dropdown(wp);
+		const authors = await authors_dropdown(wp, this.post_type === 'page' ? 'edit_pages' : 'edit_posts');
 		const templates = await page_templates(wp, this.post_type);
 		const checklist = await wp_terms_checklist(wp);
 		const can_publish = this.can.publish_posts;
@@ -518,11 +522,11 @@ ${templates.map(([slug, title]) => `\t<option value='${slug}' >${title}</option>
 	}
 }
 
-// @ports wp-includes/user.php wp_dropdown_users 7.2 (capability edit_posts, "display name (login)")
-async function authors_dropdown(wp: WP): Promise<(bulk: boolean) => string> {
+// @ports wp-includes/user.php wp_dropdown_users 7.2 (capability: the post type's edit_posts, "display name (login)")
+async function authors_dropdown(wp: WP, cap = 'edit_posts'): Promise<(bulk: boolean) => string> {
 	const { results } = await wp.db.prepare(`SELECT u.ID, u.display_name, u.user_login, m.meta_value caps FROM wp_users u JOIN wp_usermeta m ON m.user_id = u.ID AND m.meta_key = 'wp_capabilities' ORDER BY u.display_name COLLATE NOCASE`).all<Author & { caps: string }>();
 	const roles = (await get_option(wp, 'wp_user_roles', {})) as Record<string, { capabilities: Record<string, boolean> }>;
-	const users = results.filter(u => [...u.caps.matchAll(/s:\d+:"([^"]+)";b:1/g)].some(m => roles[m[1]]?.capabilities.edit_posts));
+	const users = results.filter(u => [...u.caps.matchAll(/s:\d+:"([^"]+)";b:1/g)].some(m => roles[m[1]]?.capabilities[cap]));
 	return (bulk: boolean) => `<select name='post_author' class='authors'>\n${bulk ? "\t<option value='-1'>&mdash; No Change &mdash;</option>\n" : ''}${users.map(u => `\t<option value='${u.ID}'>${esc_html(u.display_name)} (${esc_html(u.user_login)})</option>\n`).join('')}</select>`;
 }
 

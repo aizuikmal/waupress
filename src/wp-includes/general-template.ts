@@ -7,8 +7,9 @@ import { mysql2date } from './functions';
 import { wptexturize } from './formatting';
 import { get_permalink } from './link-template';
 import { get_page_template_slug } from './post';
+import { get_option } from './option';
 import { get_the_title } from './post-template';
-import type { Term } from './taxonomy';
+import { get_term_link, type Term } from './taxonomy';
 import type { WP_User } from './user';
 
 const WP_VERSION = '7.2';
@@ -130,8 +131,8 @@ export async function feed_links_extra(wp: WP, q: WP_Query): Promise<string> {
 	if (q.is_singular && obj) {
 		const post = obj as Post;
 		if (post.comment_status === 'open' || post.ping_status === 'open' || post.comment_count > 0) return link(`${name} &raquo; ${esc_html_title(get_the_title(post))} Comments Feed`, get_permalink(wp, post).replace(/\/?$/, '/') + 'feed/');
-	} else if (q.is_category && obj) return link(`${name} &raquo; ${(obj as Term).name} Category Feed`, `${wp.siteurl}/category/${(obj as Term).slug}/feed/`);
-	else if (q.is_tag && obj) return link(`${name} &raquo; ${(obj as Term).name} Tag Feed`, `${wp.siteurl}/tag/${(obj as Term).slug}/feed/`);
+	} else if (q.is_category && obj) return link(`${name} &raquo; ${(obj as Term).name} Category Feed`, `${await get_term_link(wp, obj as Term)}feed/`);
+	else if (q.is_tag && obj) return link(`${name} &raquo; ${(obj as Term).name} Tag Feed`, `${await get_term_link(wp, obj as Term)}feed/`);
 	else if (q.is_author && obj) return link(`${name} &raquo; Posts by ${(obj as WP_User).display_name} Feed`, `${wp.siteurl}/author/${(obj as WP_User).user_nicename}/feed/`);
 	else if (q.is_search) return link(`${name} &raquo; Search Results for &#8220;${get_search_query(q)}&#8221; Feed`, `${wp.siteurl}/search/${encodeURIComponent(String(q.query_vars.s))}/feed/rss2/`);
 	return '';
@@ -195,4 +196,17 @@ export async function get_the_archive_title(wp: WP, q: WP_Query, show_prefix = t
 	else if (q.is_day) { title = mysql2date('F j, Y', date); prefix = 'Day:'; }
 	if (!show_prefix) prefix = '';
 	return prefix ? `${prefix} <span>${title}</span>` : title;
+}
+
+// @ports wp-includes/general-template.php get_site_icon_url 7.2
+export async function get_site_icon_url(wp: WP, size = 512, url = ''): Promise<string> {
+	const id = Number(await get_option(wp, 'site_icon', 0)) || 0;
+	if (id) {
+		const { get_post } = await import('./post');
+		const { wp_get_attachment_image_src } = await import('./media');
+		const post = await get_post(wp, id);
+		const src = post ? await wp_get_attachment_image_src(wp, post, size >= 512 ? 'full' : [size, size]) : false;
+		if (src) url = src[0];
+	}
+	return url;
 }

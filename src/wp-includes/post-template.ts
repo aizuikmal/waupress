@@ -160,9 +160,11 @@ export async function prepend_attachment(wp: WP, post: Post, content: string): P
 
 // @ports wp-includes/post-template.php wp_dropdown_pages 7.2 (published pages, menu_order then title, hierarchical)
 // @ports wp-includes/post-template.php walk_page_dropdown_tree 7.2
-export async function wp_dropdown_pages(wp: WP, a: { name: string; id?: string; selected?: number; show_option_none?: string; option_none_value?: string | number; show_option_no_change?: string; exclude_tree?: number }): Promise<string> {
-	const { results } = await wp.db.prepare("SELECT ID, post_title, post_parent FROM wp_posts WHERE post_type = 'page' AND post_status = 'publish' ORDER BY menu_order ASC, post_title COLLATE NOCASE ASC")
-		.all<{ ID: number; post_title: string; post_parent: number }>();
+export async function wp_dropdown_pages(wp: WP, a: { name: string; id?: string; selected?: number; show_option_none?: string; option_none_value?: string | number; show_option_no_change?: string; exclude_tree?: number; sort_column?: 'menu_order, post_title' | 'post_title'; post_status?: string[] }): Promise<string> {
+	const statuses = a.post_status ?? ['publish'];
+	const order = (a.sort_column ?? 'menu_order, post_title') === 'post_title' ? 'post_title COLLATE NOCASE ASC' : 'menu_order ASC, post_title COLLATE NOCASE ASC';
+	const { results } = await wp.db.prepare(`SELECT ID, post_title, post_parent FROM wp_posts WHERE post_type = 'page' AND post_status IN (${statuses.map(() => '?').join(',')}) ORDER BY ${order}`)
+		.bind(...statuses).all<{ ID: number; post_title: string; post_parent: number }>();
 	let pages = results;
 	if (a.exclude_tree) {
 		const drop = new Set([a.exclude_tree]);

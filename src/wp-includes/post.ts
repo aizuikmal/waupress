@@ -169,6 +169,7 @@ export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing
 		comment_status = ?, ping_status = ?, post_parent = ?, menu_order = ?, post_modified = ?, post_modified_gmt = ? WHERE ID = ?`)
 		.bind(next.post_title, next.post_content, next.post_excerpt, next.post_name, next.post_date, next.post_date_gmt, next.post_author, next.post_password, next.post_status,
 			next.comment_status, next.ping_status, next.post_parent, next.menu_order, time, time, id).run();
+	if (next.post_type === 'page') wp.pages.set(id, { name: next.post_name, parent: next.post_parent });
 	if (data.page_template !== undefined) {
 		if (data.page_template === 'default' || !data.page_template) await delete_post_meta(wp, id, '_wp_page_template');
 		else await update_post_meta(wp, id, '_wp_page_template', data.page_template);

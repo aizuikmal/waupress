@@ -29,6 +29,18 @@ export async function update_option(wp: WP, name: string, value: PhpValue): Prom
 	wp.options.set(name, v);
 }
 
+// @ports wp-includes/option.php delete_option 7.2
+export async function delete_option(wp: WP, name: string): Promise<void> {
+	await wp.db.prepare('DELETE FROM wp_options WHERE option_name = ?').bind(name).run();
+	wp.options.delete(name);
+}
+
+// @ports wp-includes/option.php delete_transient 7.2
+export async function delete_transient(wp: WP, name: string): Promise<void> {
+	await delete_option(wp, `_transient_${name}`);
+	await delete_option(wp, `_transient_timeout_${name}`);
+}
+
 // @ports wp-includes/option.php get_all_user_settings 7.2
 // Admin UI settings (menu folded, editor mode, …): the wp-settings-<uid> cookie written by utils.js,
 // else the wp_user-settings usermeta. Format "mfold=f&editor=tinymce".

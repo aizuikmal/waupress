@@ -110,14 +110,22 @@ const _wp_admin_bar_icon = (name: string) => {
 };
 
 // @ports wp-includes/pluggable.php get_avatar 7.2 (Gravatar, as WordPress builds it)
-export async function get_avatar(wp: WP, email: string, size: number, extra_class = '', alt = '', extra_attr = ''): Promise<string> {
+// @ports wp-includes/link-template.php get_avatar_data 7.2 (default image, force_default, the initials avatar's letters)
+export async function get_avatar(wp: WP, email: string, size: number, extra_class = '', alt = '', extra_attr = '', args: { default?: string; force_default?: boolean; name?: string } = {}): Promise<string> {
 	const hash = createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
-	const d = { mystery: 'mm', mm: 'mm' }[String(await get_option(wp, 'avatar_default', 'mystery'))] ?? String(await get_option(wp, 'avatar_default', 'mm'));
+	const chosen = args.default ?? String(await get_option(wp, 'avatar_default', 'mystery'));
+	const d = ['mystery', 'mysteryman', 'mm'].includes(chosen) ? 'mm' : chosen === 'gravatar_default' ? '' : chosen;
 	const r = String(await get_option(wp, 'avatar_rating', 'G')).toLowerCase();
-	const url = (s: number) => `https://secure.gravatar.com/avatar/${hash}?s=${s}&#038;d=${d}&#038;r=${r}`;
+	let initials = '';
+	if (chosen === 'initials') {
+		const name = args.name ?? (email.includes('@') ? email.slice(0, email.indexOf('@')).replace(/[._-]/g, ' ') : '');
+		if (name) initials = !name.includes(' ') ? [...name].slice(0, 2).join('') : [...name][0] + [...name.slice(name.lastIndexOf(' ') + 1)][0];
+	}
+	const query = (s: number) => [`s=${s}`, d ? `d=${encodeURIComponent(d)}` : '', args.force_default ? 'f=y' : '', `r=${r}`, initials ? `initials=${encodeURIComponent(initials)}` : ''].filter(Boolean).join('&#038;');
+	const url = (s: number) => `https://secure.gravatar.com/avatar/${hash}?${query(s)}`;
 	const loading = wp_get_loading_optimization_attributes(wp, 'img', { width: size, height: size }, 'get_avatar');
 	const attrs = [extra_attr, ...(loading.loading ? [`loading='${loading.loading}'`] : []), "decoding='async'"].filter(Boolean).join(' ');
-	return `<img alt='${esc_attr(alt)}' src='${url(size)}' srcset='${url(size * 2)} 2x' class='avatar avatar-${size} photo${extra_class ? ' ' + extra_class : ''}' height='${size}' width='${size}' ${attrs}/>`;
+	return `<img alt='${esc_attr(alt)}' src='${url(size)}' srcset='${url(size * 2)} 2x' class='avatar avatar-${size} photo${args.force_default ? ' avatar-default' : ''}${extra_class ? ' ' + extra_class : ''}' height='${size}' width='${size}' ${attrs}/>`;
 }
 
 // The menus WordPress adds to the toolbar in wp-admin (WP_Admin_Bar::add_menus), in hook order.
@@ -132,7 +140,7 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 	// @ports wp-includes/admin-bar.php wp_admin_bar_my_account_menu 7.2
 	bar.add_group({ parent: 'my-account', id: 'user-actions' });
 	bar.add_node({ parent: 'user-actions', id: 'user-info', href: admin_url(wp, 'profile.php'),
-		title: `${await get_avatar(wp, user.user_email, 64)}<span class='display-name howdy'>Howdy, <span class='user-display-name'>${esc_html(user.display_name)}</span></span><span class='username' hidden>${esc_html(user.user_login)}</span><span class='display-name edit-profile'>Edit Profile</span>` });
+		title: `${await get_avatar(wp, user.user_email, 64)}<span class='display-name howdy'>Howdy, <span class='user-display-name'>${esc_html(user.display_name)}</span></span><span class='username'${user.display_name === user.user_login ? ' hidden' : ''}>${esc_html(user.user_login)}</span><span class='display-name edit-profile'>Edit Profile</span>` });
 	bar.add_node({ parent: 'user-actions', id: 'logout', title: 'Log Out', href: `${wp.siteurl}/wp-login.php?action=logout&#038;_wpnonce=${wp_create_nonce(wp, 'log-out')}` });
 
 	// @ports wp-includes/admin-bar.php wp_admin_bar_sidebar_toggle 7.2 (wp-admin only)

@@ -1,4 +1,5 @@
 // ← wp-settings.php: per-request bootstrap. Every handler gets one `wp` object.
+import { wp_timezone_override_offset } from './wp-includes/functions';
 import type { Env } from './env';
 import { new_assets, type Assets } from './wp-includes/class-wp-scripts';
 import { wp_load_alloptions } from './wp-includes/option';
@@ -46,15 +47,18 @@ export type WP = {
 	admin_color: string;             // the user's admin color scheme
 	persisted_preferences?: unknown; // the user's block editor preferences (usermeta), for wp-preferences
 	user_settings?: string;          // admin UI settings after wp_user_settings() ran ("mfold=f&posts_list_mode=list")
+	pages: Map<number, { name: string; parent: number }>; // every page's slug and parent, for get_page_uri
 	globals: Globals;
 };
 
 export async function bootstrap(env: Env, req: Request): Promise<WP> {
 	const options = await wp_load_alloptions(env.DB);
+	wp_timezone_override_offset(options);
 	const wp: WP = {
 		env, db: env.DB, req, url: new URL(req.url), options,
 		siteurl: (options.get('siteurl') ?? new URL(req.url).origin).replace(/\/$/, ''),
 		user: null, token: '', cookies: [], assets: new_assets(), admin_color: 'modern',
+		pages: new Map((await env.DB.prepare("SELECT ID, post_name, post_parent FROM wp_posts WHERE post_type = 'page'").all<{ ID: number; post_name: string; post_parent: number }>()).results.map(p => [p.ID, { name: p.post_name, parent: p.post_parent }])),
 		globals: {
 			post: null, wp_query: null, id_counter: 0, prefixed_ids: new Map(), style_stores: new Map(), block_to_render: null,
 			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false, in_the_loop: false, media_count: 0,

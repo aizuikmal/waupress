@@ -1,4 +1,5 @@
 // ← wp-includes/functions.php
+import settings_dump from '../wp-admin/settings.json';
 import { brand } from '../brand';
 import { html, raw, type Html } from '../html';
 import { nocache_headers, type WP } from '../wp-settings';
@@ -413,4 +414,26 @@ export async function wp_check_filetype_and_ext(bytes: Uint8Array, filename: str
 	if (type === 'application/pdf' && String.fromCharCode(...bytes.slice(0, 5)) !== '%PDF-') { ext = false; type = false; }
 	if (type && !Object.values(get_allowed_mime_types()).includes(type)) { ext = false; type = false; }
 	return { ext, type, proper_filename };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Timezones: PHP's zone list (from the reference, src/wp-admin/settings.json) and offsets from Intl.
+
+let zones: string[] | null = null;
+// @ports wp-includes/functions.php timezone_identifiers_list 7.2 (DateTimeZone::ALL_WITH_BC as wp_timezone_choice lists it)
+export const timezone_identifiers = () => (zones ??= [...settings_dump.timezones.matchAll(/<option value="([^"]+)"/g)].map(m => m[1]).filter(z => !z.startsWith('UTC') || z === 'UTC'));
+
+// A zone's UTC offset in hours at a moment (DST included).
+export function timezone_offset(zone: string, at = Date.now()): number {
+	try {
+		const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(new Date(at)).find(p => p.type === 'timeZoneName')?.value ?? 'GMT';
+		const m = name.match(/GMT([+-])(\d{2}):(\d{2})/);
+		return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) + Number(m[3]) / 60) : 0;
+	} catch { return 0; }
+}
+
+// @ports wp-includes/functions.php wp_timezone_override_offset 7.2 (gmt_offset follows timezone_string)
+export function wp_timezone_override_offset(options: Map<string, string>) {
+	const zone = options.get('timezone_string');
+	if (zone && timezone_identifiers().includes(zone)) options.set('gmt_offset', String(timezone_offset(zone)));
 }

@@ -1,7 +1,8 @@
 // ← wp-admin/admin-ajax.php and wp-admin/includes/ajax-actions.php: the ajax calls of the admin screens.
 // Add an action by writing its handler below and listing it in ACTIONS.
 import type { Context } from 'hono';
-import { mysql2date } from '../wp-includes/functions';
+import { current_time_mysql, mysql2date } from '../wp-includes/functions';
+import { sanitize_option } from '../wp-includes/formatting';
 import { esc_html } from '../html';
 import { createHash } from 'node:crypto';
 import { parse_request, type PhpValue } from '../php';
@@ -503,6 +504,14 @@ const save_user_color_scheme: Handler = async (wp, r) => {
 	return json({ success: true, data: { previousScheme: `admin-color-${previous}`, currentScheme: `admin-color-${scheme}` } });
 };
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_date_format 7.2
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_time_format 7.2
+// The preview next to a custom date or time format on General Settings.
+const format_preview: Handler = async (wp, r) => {
+	const format = sanitize_option('date_format', str(r.post.date), () => '', () => {});
+	return text(mysql2date(format, current_time_mysql(Number(wp.options.get('gmt_offset') ?? 0))));
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
@@ -512,6 +521,7 @@ const ACTIONS: Record<string, Handler> = {
 	'save-attachment': save_attachment, 'save-attachment-compat': save_attachment_compat, 'delete-post': delete_post, 'find_posts': find_posts,
 	'image-editor': image_editor, 'imgedit-preview': imgedit_preview,
 	'add-tag': add_tag, 'delete-tag': delete_tag, 'inline-save-tax': inline_save_tax,
+	'date_format': format_preview, 'time_format': format_preview,
 	'destroy-sessions': destroy_sessions, 'send-password-reset': send_password_reset, 'save-user-color-scheme': save_user_color_scheme,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };

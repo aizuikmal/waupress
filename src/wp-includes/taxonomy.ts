@@ -4,6 +4,7 @@ import type { WP } from '../wp-settings';
 import { current_user_can } from './capabilities';
 import { sanitize_text_field, sanitize_title, wpautop, wptexturize } from './formatting';
 import { update_post_term_count } from './post';
+import { term_base } from './class-wp-rewrite';
 
 export type Term = { term_id: number; name: string; slug: string; term_taxonomy_id: number; taxonomy: string; parent: number; count: number };
 const TERM_COLS = 't.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count';
@@ -53,7 +54,7 @@ export async function wp_terms_checklist(wp: WP): Promise<string> {
 
 // @ports wp-includes/taxonomy.php get_term_link 7.2 (categories with their parents' slugs, tags)
 export async function get_term_link(wp: WP, term: Term): Promise<string> {
-	const base = term.taxonomy === 'category' ? 'category' : term.taxonomy === 'post_tag' ? 'tag' : term.taxonomy;
+	const base = ['category', 'post_tag', 'post_format'].includes(term.taxonomy) ? term_base(wp, term.taxonomy) : term.taxonomy;
 	if (!wp.options.get('permalink_structure')) return `${wp.siteurl}/?${term.taxonomy === 'category' ? `cat=${term.term_id}` : `tag=${term.slug}`}`;
 	let path = term.slug;
 	for (let parent = term.parent; parent;) {

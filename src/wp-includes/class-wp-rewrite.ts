@@ -14,7 +14,15 @@ const TAGS: [string, string, string][] = [
 	['%category%', '(.+?)', 'category_name='], ['%post_tag%', '([^/]+)', 'tag='], ['%post_format%', '([^/]+)', 'post_format='],
 ];
 // The taxonomies' permastructs (register_taxonomy -> add_permastruct): name, struct, ep_mask.
-const EXTRA_PERMASTRUCTS: [string, string, number][] = [['category', 'category/%category%', EP_CATEGORIES], ['post_tag', 'tag/%post_tag%', EP_TAGS], ['post_format', 'type/%post_format%', EP_NONE]];
+// The taxonomies' permastructs (register_taxonomy, with_front): the permalink front, then the base set on Permalink Settings.
+export function term_base(wp: WP, taxonomy: string): string {
+	const structure = wp.options.get('permalink_structure') ?? '';
+	const front = structure.includes('%') ? structure.slice(0, structure.indexOf('%')) : '/';
+	const option = taxonomy === 'category' ? wp.options.get('category_base') : taxonomy === 'post_tag' ? wp.options.get('tag_base') : '';
+	const base = (option ?? '').replace(/^\/+|\/+$/g, '') || (taxonomy === 'category' ? 'category' : taxonomy === 'post_tag' ? 'tag' : 'type');
+	return `${front.replace(/^\//, '')}${base}`;
+}
+const extra_permastructs = (wp: WP): [string, string, number][] => [['category', `${term_base(wp, 'category')}/%category%`, EP_CATEGORIES], ['post_tag', `${term_base(wp, 'post_tag')}/%post_tag%`, EP_TAGS], ['post_format', `${term_base(wp, 'post_format')}/%post_format%`, EP_NONE]];
 // add_rewrite_rule( …, 'top' ): the REST API and the sitemaps.
 const EXTRA_RULES_TOP: [string, string][] = [
 	['^wp-json/?$', 'index.php?rest_route=/'], ['^wp-json/(.*)?', 'index.php?rest_route=/$matches[1]'],
@@ -109,17 +117,18 @@ const cache = new Map<string, [string, string][]>();
 export function rewrite_rules(wp: WP): [string, string][] {
 	const permalink_structure = wp.options.get('permalink_structure') ?? '';
 	const page_on_front = Number(wp.options.get('page_on_front') ?? 0);
-	const key = `${permalink_structure}|${page_on_front}`;
+	const random_base = (wp.options.get('wp_random_base') ?? '').replace(/^\/+|\/+$/g, '') || 'random';
+	const key = `${permalink_structure}|${page_on_front}|${term_base(wp, 'category')}|${term_base(wp, 'post_tag')}|${random_base}`;
 	const hit = cache.get(key);
 	if (hit) return hit;
 	if (!permalink_structure) return [];
 	const front = permalink_structure.slice(0, permalink_structure.indexOf('%'));
-	const extra_top = merge(new Map(EXTRA_RULES_TOP), ...EXTRA_PERMASTRUCTS.map(([, struct, ep]) => generate_rewrite_rules(struct, ep, true, true, false, false, page_on_front)));
+	const extra_top = merge(new Map(EXTRA_RULES_TOP), ...extra_permastructs(wp).map(([, struct, ep]) => generate_rewrite_rules(struct, ep, true, true, false, false, page_on_front)));
 	const date_endian = ['%year%/%monthnum%/%day%', '%day%/%monthnum%/%year%', '%monthnum%/%day%/%year%'].find(e => permalink_structure.includes(e)) ?? '%year%/%monthnum%/%day%';
 	const date_front = (permalink_structure.match(/%.+?%/g) ?? []).slice(0, 3).includes('%post_id%') ? front + 'date/' : front;
 	// @ports wp-includes/class-wp-rewrite.php WP_Rewrite::random_rewrite_rules 7.2 (no post type archives)
-	const random: Rules = new Map([['random/?$', 'index.php?random=1']]);
-	for (const s of ['random/author/%author%', 'random/category/%category%', 'random/tag/%post_tag%', 'random/type/%post_format%']) {
+	const random: Rules = new Map([[`${random_base}/?$`, 'index.php?random=1']]);
+	for (const s of [`${random_base}/author/%author%`, `${random_base}/category/%category%`, `${random_base}/tag/%post_tag%`, `${random_base}/type/%post_format%`]) {
 		for (const [k, v] of generate_rewrite_rules(s, EP_NONE, false, false, false, false)) random.set(k, v + '&random=1');
 	}
 	for (const k of extra_top.keys()) random.delete(k);

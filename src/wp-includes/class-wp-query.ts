@@ -302,7 +302,9 @@ export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
 	else if (Array.isArray(v.post__in) && v.post__in.length) { where.push(`p.ID IN (${v.post__in.map(() => '?').join(',')})`); args.push(...v.post__in); }
 	if (Array.isArray(v.post__not_in) && v.post__not_in.length) where.push(`p.ID NOT IN (${[...v.post__not_in].sort((a, b) => a - b).map(Number).join(',')})`);
 	if (v.name) { where.push('p.post_name = ?'); args.push(v.name); }
-	else if (v.pagename) {
+	else if (v.pagename && q.is_posts_page) {
+		// The page for posts (Reading Settings) lists the posts, like the home page.
+	} else if (v.pagename) {
 		const page = q.queried_object_id ? q.queried_object as Post : await get_page_by_path(wp, v.pagename);
 		where.push('p.ID = ?'); args.push(page?.ID ?? 0);
 		if (!post_type) post_type = 'page';
