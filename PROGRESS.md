@@ -15,7 +15,7 @@ WAUPRESS - PROGRESS                                     updated 2026-12-21
  9    Menus, Customizer                [ ]     [ ]     [ ]
  10   Divi (BINA)                      [ ]     [ ]     [ ]     user's own Divi.zip
 
- NOW   Feature 7 done; next is Feature 8 (Users, Settings)
+ NOW   Feature 8a: Users list
  LATER Pages: Front Page / Posts Page labels (with Reading settings) | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)

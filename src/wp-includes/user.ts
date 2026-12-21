@@ -207,3 +207,116 @@ export async function register_new_user(wp: WP, user_login: string, user_email: 
 	await wp_new_user_notification(wp, (await get_user_by(wp.db, 'id', user_id))!); // default 'register_new_user' action
 	return user_id;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Users screens: queries, roles, deleting.
+
+export type UserRow = WP_User & { user_url: string; user_registered: string; first_name: string; last_name: string; roles: string[] };
+type Roles = Record<string, { name: string; capabilities: Record<string, boolean> }>;
+
+// The roles as registered (wp_user_roles), in their order: administrator, editor, author, contributor, subscriber.
+export const wp_roles = async (wp: WP) => (await get_option(wp, 'wp_user_roles', {})) as Roles;
+
+const roles_of = (caps: string) => {
+	const v = maybe_unserialize(caps ?? '');
+	return v && typeof v === 'object' ? Object.entries(v as Record<string, PhpValue>).filter(([, on]) => on).map(([r]) => r) : [];
+};
+
+type UserQuery = { role?: string; include?: number[]; exclude?: number[]; search?: string; orderby?: string; order?: string; number?: number; offset?: number };
+
+// @ports wp-includes/class-wp-user-query.php WP_User_Query::prepare_query 7.2 (role, include/exclude, search with * wildcards, login/email/display_name order)
+export async function get_users(wp: WP, q: UserQuery = {}): Promise<{ users: UserRow[]; total: number }> {
+	const where: string[] = ['1 = 1'], args: (string | number)[] = [];
+	if (q.include) { where.push(`u.ID IN (${q.include.map(() => '?').join(',') || '0'})`); args.push(...q.include); }
+	if (q.exclude?.length) { where.push(`u.ID NOT IN (${q.exclude.map(() => '?').join(',')})`); args.push(...q.exclude); }
+	if (q.role) { where.push(`u.ID IN (SELECT user_id FROM wp_usermeta WHERE meta_key = 'wp_capabilities' AND meta_value LIKE ?)`); args.push(`%"${q.role}"%`); }
+	if (q.search) {
+		// get_search_sql: leading/trailing * are wildcards; the columns depend on what the term looks like.
+		const s = q.search;
+		const lead = s.startsWith('*'), trail = s.endsWith('*');
+		const term = s.replace(/^\*|\*$/g, '');
+		const like = `${lead ? '%' : ''}${term.replace(/[\\%_]/g, '\\$&')}${trail || !lead ? '%' : ''}`;
+		const cols = term.includes('@') ? ['user_email'] : /^\d+$/.test(term) ? ['user_login', 'ID']
+			: /^https?:/.test(term) ? ['user_url'] : ['user_login', 'user_url', 'user_email', 'user_nicename', 'display_name'];
+		where.push(`(${cols.map(c => (c === 'ID' ? 'u.ID = ?' : `u.${c} LIKE ? ESCAPE '\\'`)).join(' OR ')})`);
+		args.push(...cols.map(c => (c === 'ID' ? Number(term) : like)));
+	}
+	const column: Record<string, string> = { login: 'u.user_login', user_login: 'u.user_login', email: 'u.user_email', user_email: 'u.user_email', name: 'u.display_name', display_name: 'u.display_name', ID: 'u.ID', id: 'u.ID', registered: 'u.user_registered', url: 'u.user_url', nicename: 'u.user_nicename' };
+	const by = column[q.orderby ?? 'login'] ?? 'u.user_login';
+	const order = (q.order ?? 'ASC').toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+	const sql_where = where.join(' AND ');
+	const total = (await wp.db.prepare(`SELECT COUNT(*) n FROM wp_users u WHERE ${sql_where}`).bind(...args).first<{ n: number }>())?.n ?? 0;
+	const limit = q.number ? ` LIMIT ${Number(q.number)} OFFSET ${Number(q.offset) || 0}` : '';
+	const { results } = await wp.db.prepare(`SELECT u.ID, u.user_login, u.user_pass, u.user_email, u.user_nicename, u.display_name, u.user_activation_key, u.user_url, u.user_registered,
+		(SELECT meta_value FROM wp_usermeta WHERE user_id = u.ID AND meta_key = 'first_name') first_name,
+		(SELECT meta_value FROM wp_usermeta WHERE user_id = u.ID AND meta_key = 'last_name') last_name,
+		(SELECT meta_value FROM wp_usermeta WHERE user_id = u.ID AND meta_key = 'wp_capabilities') caps
+		FROM wp_users u WHERE ${sql_where} ORDER BY ${by} COLLATE NOCASE ${order}${limit}`).bind(...args).all<UserRow & { caps: string }>();
+	return { users: results.map(({ caps, ...u }) => ({ ...u, first_name: u.first_name ?? '', last_name: u.last_name ?? '', roles: roles_of(caps) })), total };
+}
+
+// @ports wp-includes/user.php count_users 7.2 ('time' strategy: users per role, and users with no role)
+export async function count_users(wp: WP): Promise<{ total_users: number; avail_roles: Record<string, number> }> {
+	const { results } = await wp.db.prepare("SELECT u.ID, m.meta_value caps FROM wp_users u LEFT JOIN wp_usermeta m ON m.user_id = u.ID AND m.meta_key = 'wp_capabilities'").all<{ ID: number; caps: string | null }>();
+	const avail_roles: Record<string, number> = {};
+	const known = Object.keys(await wp_roles(wp));
+	for (const r of results) {
+		const roles = roles_of(r.caps ?? '').filter(x => known.includes(x));
+		for (const role of roles) avail_roles[role] = (avail_roles[role] ?? 0) + 1;
+		if (!roles.length) avail_roles.none = (avail_roles.none ?? 0) + 1;
+	}
+	return { total_users: results.length, avail_roles };
+}
+
+// @ports wp-includes/user.php count_many_users_posts 7.2 (posts, published and private)
+export async function count_many_users_posts(wp: WP, ids: number[]): Promise<Map<number, number>> {
+	const out = new Map<number, number>();
+	if (!ids.length) return out;
+	const { results } = await wp.db.prepare(`SELECT post_author a, COUNT(*) n FROM wp_posts WHERE post_type = 'post' AND post_status IN ('publish', 'private') AND post_author IN (${ids.map(() => '?').join(',')}) GROUP BY post_author`)
+		.bind(...ids).all<{ a: number; n: number }>();
+	for (const r of results) out.set(r.a, r.n);
+	return out;
+}
+
+// @ports wp-includes/class-wp-user.php WP_User::set_role 7.2 ('' removes every role)
+export async function set_role(wp: WP, user_id: number, role: string): Promise<void> {
+	await update_user_meta(wp.db, user_id, 'wp_capabilities', role ? { [role]: true } : {});
+	await update_user_meta(wp.db, user_id, 'wp_user_level', String(ROLE_LEVEL[role] ?? 0));
+}
+
+// @ports wp-admin/includes/user.php get_editable_roles 7.2
+export const get_editable_roles = wp_roles;
+
+// @ports wp-admin/includes/template.php wp_dropdown_roles 7.2 (the editable roles, lowest first)
+export async function wp_dropdown_roles(wp: WP, selected = ''): Promise<string> {
+	return Object.entries(await get_editable_roles(wp)).reverse()
+		.map(([role, { name }]) => `\n\t<option ${role === selected ? "selected='selected' " : ''}value='${esc_html(role)}'>${name}</option>`).join('');
+}
+
+// @ports wp-admin/includes/user.php wp_delete_user 7.2
+// Their content goes to `reassign`, or is deleted (posts and pages to the Trash, media and revisions for good).
+export async function wp_delete_user(wp: WP, id: number, reassign = 0): Promise<boolean> {
+	const user = await get_user_by(wp.db, 'id', id);
+	if (!user) return false;
+	const { wp_delete_post, wp_trash_post, wp_delete_attachment } = await import('./post');
+	if (reassign) {
+		if (!(await get_user_by(wp.db, 'id', reassign))) return false;
+		await wp.db.prepare('UPDATE wp_posts SET post_author = ? WHERE post_author = ?').bind(reassign, id).run();
+		await wp.db.prepare('UPDATE wp_links SET link_owner = ? WHERE link_owner = ?').bind(reassign, id).run();
+	} else {
+		const { results } = await wp.db.prepare("SELECT ID, post_type, post_status FROM wp_posts WHERE post_author = ? AND post_type IN ('post', 'page', 'attachment', 'revision')").bind(id).all<{ ID: number; post_type: string; post_status: string }>();
+		for (const p of results) {
+			if (p.post_type === 'attachment') await wp_delete_attachment(wp, p.ID);
+			else if (['post', 'page'].includes(p.post_type) && p.post_status !== 'trash') await wp_trash_post(wp, p.ID);
+			else if (p.post_type === 'revision' || p.post_status === 'trash') await wp_delete_post(wp, p.ID);
+		}
+		await wp.db.prepare('DELETE FROM wp_links WHERE link_owner = ?').bind(id).run();
+	}
+	await wp.db.prepare('DELETE FROM wp_usermeta WHERE user_id = ?').bind(id).run();
+	await wp.db.prepare('DELETE FROM wp_users WHERE ID = ?').bind(id).run();
+	return true;
+}
+
+// @ports wp-includes/link-template.php get_edit_user_link 7.2
+export const get_edit_user_link = (wp: WP, user_id: number) =>
+	wp.user?.ID === user_id ? `${wp.siteurl}/wp-admin/profile.php` : `${wp.siteurl}/wp-admin/user-edit.php?user_id=${user_id}`;

@@ -110,11 +110,11 @@ x | Pages            | /wp-admin/post.php?post=2&action=edit           | Edit Pa
 - | Plugins          | /wp-admin/plugin-install.php?tab=upload         | Upload Plugin
 - | Plugins          | /wp-admin/plugin-editor.php                     | Plugin File Editor
 - | Plugins          | /wp-admin/update.php?action=upload-plugin       | install from zip, progress screen
-- | Users and profiles | /wp-admin/users.php                           | Users
+x | Users and profiles | /wp-admin/users.php                           | Users
 - | Users and profiles | /wp-admin/user-new.php                        | Add User
 - | Users and profiles | /wp-admin/profile.php                         | Profile
 - | Users and profiles | /wp-admin/user-edit.php?user_id=2             | Edit User
-- | Users and profiles | /wp-admin/users.php?action=delete&user=2      | Delete Users (reassign content)
+x | Users and profiles | /wp-admin/users.php?action=delete&user=2      | Delete Users (reassign content)
 - | Application passwords | /wp-admin/authorize-application.php        | Authorize Application
 - | Tools            | /wp-admin/tools.php                             | Tools
 - | Tools            | /wp-admin/import.php                            | Import
@@ -290,10 +290,10 @@ x | Categories and tags | term.php         | edit term, update, delete
 - | Comments         | admin bar / menu    | pending count bubbles update
 - | Comments         | comment.php         | edit comment: author, email, URL, status, date
 - | Comments         | email               | new comment / moderation notification emails
-- | Users and profiles | users.php         | list: role views, search, sort, row actions
-- | Users and profiles | users.php         | change role, bulk change role
-- | Users and profiles | users.php         | delete user, attribute content to another user
-- | Users and profiles | users.php         | send password reset
+x | Users and profiles | users.php         | list: role views, search, sort, row actions
+x | Users and profiles | users.php         | change role, bulk change role
+x | Users and profiles | users.php         | delete user, attribute content to another user
+x | Users and profiles | users.php         | send password reset
 - | Users and profiles | user-new.php      | add user: username, email, role, generate password, send notification
 - | Users and profiles | profile.php       | personal options: editor, color scheme, shortcuts, admin bar, language
 - | Users and profiles | profile.php       | name, nickname, display name, contact, bio, avatar (Gravatar)
