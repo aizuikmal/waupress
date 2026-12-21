@@ -814,6 +814,18 @@ function customize() {
 	writeFileSync(join(ROOT, 'src/wp-admin/customize.json'), JSON.stringify({ version: readLock().wordpress, themes: out }) + '\n');
 }
 
+// The Shortcode API against WordPress: tests/fixtures/shortcodes/cases.json through do_shortcode, shortcode_parse_atts and
+// shortcode_unautop with one test shortcode ([echo], which prints what it was given) -> tests/fixtures/shortcodes/php.json.
+// The parsed attributes are [key, value] pairs, so their order (names and positions as written) survives JSON.
+function shortcodes() {
+	const cases = readFileSync(join(ROOT, 'tests/fixtures/shortcodes/cases.json'), 'utf8');
+	const out = refPhp('admin', `add_shortcode('echo', function ($a, $c, $t) { return '{' . wp_json_encode([$a, $c, $t]) . '}'; });
+		$out = []; foreach (json_decode(${JSON.stringify(cases)}) as $x) $out[] = ['do_shortcode' => do_shortcode($x), 'shortcode_parse_atts' => array_map(fn($k, $v) => [(string) $k, $v], array_keys($a = shortcode_parse_atts($x)), $a), 'shortcode_unautop' => shortcode_unautop("<p>$x</p>")];
+		echo wp_json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);`);
+	writeFileSync(join(ROOT, 'tests/fixtures/shortcodes/php.json'), out + '\n');
+	console.log(`tests/fixtures/shortcodes/php.json: ${JSON.parse(out).length} cases`);
+}
+
 // A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
 // Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
 // random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
@@ -859,4 +871,5 @@ else if (cmd === 'theme-rest') theme_rest();
 else if (cmd === 'site-editor') site_editor();
 else if (cmd === 'customize') customize();
 else if (cmd === 'theme' && x) theme(x);
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | theme <zip>');
+else if (cmd === 'shortcodes') shortcodes();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | theme <zip> | shortcodes');

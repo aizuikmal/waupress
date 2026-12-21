@@ -115,3 +115,50 @@ export function wp_kses_post(html: string): string {
 	}
 	return out;
 }
+
+// wp_kses_uri_attributes(): attributes whose values are URIs.
+const URI_ATTRS = new Set(['action', 'archive', 'background', 'cite', 'classid', 'codebase', 'data', 'formaction', 'href', 'icon', 'longdesc', 'manifest', 'poster', 'profile', 'src', 'usemap', 'xmlns']);
+// wp_allowed_protocols()
+const PROTOCOLS = ['http', 'https', 'ftp', 'ftps', 'mailto', 'news', 'irc', 'irc6', 'ircs', 'gopher', 'nntp', 'feed', 'telnet', 'mms', 'rtsp', 'sms', 'svn', 'tel', 'fax', 'xmpp', 'webcal', 'urn'];
+// @ports wp-includes/kses.php wp_kses_bad_protocol 7.2 (a scheme that is not allowed is removed, as often as it repeats)
+function wp_kses_bad_protocol(value: string): string {
+	for (let i = 0; i < 6; i++) {
+		const m = /^((&[^;]*;|[\sA-Za-z0-9])*?)(:|&#0*58;|&#x0*3a;)/i.exec(value);
+		if (!m) break;
+		const scheme = m[1].replace(/&[^;]*;|\s/g, '').toLowerCase();
+		if (PROTOCOLS.includes(scheme)) break;
+		value = value.slice(m[0].length);
+	}
+	return value;
+}
+// @ports wp-includes/kses.php wp_kses_one_attr 7.2 (the post context's allowed attributes: POST_TAGS, GLOBAL_ATTRS, TAG_ATTRS)
+export function wp_kses_one_attr(attr: string, element: string): string {
+	attr = attr.replace(/\x00+/g, '');
+	const lead = /^\s*/.exec(attr)![0], trail = /\s*$/.exec(attr)![0];
+	attr = attr.slice(lead.length, trail ? attr.length - trail.length : undefined);
+	const eq = /\s*=\s*/.exec(attr);
+	const name = eq ? attr.slice(0, eq.index) : attr;
+	let value = '';
+	if (eq) {
+		value = attr.slice(eq.index + eq[0].length);
+		let quote = value === '' ? '' : value[0];
+		if (quote === '"' || quote === "'") {
+			if (!value.endsWith(quote)) return '';
+			value = value.slice(1, -1);
+		} else quote = '"';
+		value = value.replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9]*|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+		if (URI_ATTRS.has(name.toLowerCase())) value = wp_kses_bad_protocol(value);
+		attr = `${name}=${quote}${value}${quote}`;
+	}
+	// @ports wp-includes/kses.php wp_kses_attr_check 7.2 (allowed by name; a style is filtered)
+	const el = element.toLowerCase(), low = name.toLowerCase();
+	if (!POST_TAGS.has(el)) return lead + trail;
+	const allowed = GLOBAL_ATTRS.has(low) || (TAG_ATTRS[el] ?? []).includes(low) || /^data-[a-z0-9_-]+$/.test(low);
+	if (!allowed) return lead + trail;
+	if (low === 'style') {
+		const filtered = safecss_filter_attr(value);
+		if (!filtered) return lead + trail;
+		if (filtered !== value) attr = attr.replace(value, filtered);
+	}
+	return lead + attr + trail;
+}

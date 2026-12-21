@@ -1,0 +1,15 @@
+[
+ "[echo a=\"1\" b='two' c=3 \"pos\" 'p2' bare /]",
+ "x [[echo]] y",
+ "<p>[echo]</p>",
+ "[echo x=\"<b>ok</b>\"]in[/echo] [echo y=\"<bad\"]",
+ "<a href=\"[echo]\" title='[echo z=1]'>[echo]</a>",
+ "[echo]a[echo k=v]b[/echo]c[/echo]",
+ "<!-- [echo] --> &#91;echo&#93;",
+ "[echo a=\"x\\x41\\101\\n\"]",
+ "[nope] [echo/]",
+ "[echo a=1][/echo]",
+ "[echo]\n<p>text</p>\n[/echo]",
+ "<p>  [echo x=\"y\"]  </p>",
+ "[echo a=\"&#8220;q&#8221;\" b=\"\\u00e9\"]"
+]

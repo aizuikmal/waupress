@@ -3,6 +3,7 @@
 import type { Post } from './class-wp-query';
 import type { Term } from './taxonomy';
 import { wpautop, wptexturize } from './formatting';
+import { do_shortcode, shortcode_unautop } from './shortcodes';
 import type { WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { do_blocks, render_block } from './blocks';
@@ -83,7 +84,8 @@ export const get_the_content = (wp: WP, post: Post) => (post_password_required(w
 // @ports wp-includes/formatting.php capital_P_dangit 7.2
 const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220;'"])Wordpress\b|\bWordpress(?=[\s.,:;!?)<'"])/g, 'WordPress');
 
-// apply_filters( 'the_content', … ): do_blocks 9, wptexturize 10, wpautop 10 (not for block content), capital_P_dangit 11.
+// apply_filters( 'the_content', … ): do_blocks 9, wptexturize 10, wpautop 10 (not for block content), shortcode_unautop 10,
+// prepend_attachment 10, capital_P_dangit 11, do_shortcode 11, wp_filter_content_tags 12.
 export async function apply_the_content(wp: WP, content: string): Promise<string> {
 	const g = wp.globals, was = g.doing_the_content;
 	g.doing_the_content = true;
@@ -92,10 +94,12 @@ export async function apply_the_content(wp: WP, content: string): Promise<string
 		content = await do_blocks(wp, content);
 		content = wptexturize(content);
 		if (!blocks) content = wpautop(content);
+		content = shortcode_unautop(wp, content);
 		if (g.post?.post_type === 'attachment') content = await prepend_attachment(wp, g.post, content);
+		content = capital_P_dangit(content);
+		content = await do_shortcode(wp, content);
 		const { wp_filter_content_tags } = await import('./media');
-		content = await wp_filter_content_tags(wp, content, 'the_content');
-		return capital_P_dangit(content);
+		return await wp_filter_content_tags(wp, content, 'the_content');
 	} finally {
 		g.doing_the_content = was;
 	}

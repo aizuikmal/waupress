@@ -1,0 +1,248 @@
+[
+    {
+        "do_shortcode": "{[{\"a\":\"1\",\"b\":\"two\",\"c\":\"3\",\"0\":\"pos\",\"1\":\"p2\",\"2\":\"bare\"},\"\",\"echo\"]}",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "[echo"
+            ],
+            [
+                "a",
+                "1"
+            ],
+            [
+                "b",
+                "two"
+            ],
+            [
+                "c",
+                "3"
+            ],
+            [
+                "1",
+                "pos"
+            ],
+            [
+                "2",
+                "p2"
+            ],
+            [
+                "3",
+                "bare"
+            ],
+            [
+                "4",
+                "\/]"
+            ]
+        ],
+        "shortcode_unautop": "[echo a=\"1\" b='two' c=3 \"pos\" 'p2' bare \/]"
+    },
+    {
+        "do_shortcode": "x [echo] y",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "x"
+            ],
+            [
+                "1",
+                "[[echo]]"
+            ],
+            [
+                "2",
+                "y"
+            ]
+        ],
+        "shortcode_unautop": "<p>x [[echo]] y<\/p>"
+    },
+    {
+        "do_shortcode": "<p>{[[],\"\",\"echo\"]}<\/p>",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "<p>[echo]<\/p>"
+            ]
+        ],
+        "shortcode_unautop": "<p>[echo]<\/p>"
+    },
+    {
+        "do_shortcode": "{[{\"x\":\"<b>ok<\\\/b>\"},\"in\",\"echo\"]} [echo y=\"<bad\"]",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "[echo"
+            ],
+            [
+                "1",
+                "x=\"<b>ok<\/b>\"]in[\/echo]"
+            ],
+            [
+                "2",
+                "[echo"
+            ],
+            [
+                "3",
+                ""
+            ]
+        ],
+        "shortcode_unautop": "<p>[echo x=\"<b>ok<\/b>\"]in[\/echo] [echo y=\"<bad\"]<\/p>"
+    },
+    {
+        "do_shortcode": "<a href=\"{[[],&quot;&quot;,&quot;echo&quot;]}\" title='{[{&quot;z&quot;:&quot;1&quot;},&quot;&quot;,&quot;echo&quot;]}'>{[[],\"\",\"echo\"]}<\/a>",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                ""
+            ],
+            [
+                "href",
+                "[echo]"
+            ],
+            [
+                "1",
+                "title='[echo"
+            ],
+            [
+                "2",
+                "z=1]'>[echo]<\/a>"
+            ]
+        ],
+        "shortcode_unautop": "<p><a href=\"[echo]\" title='[echo z=1]'>[echo]<\/a><\/p>"
+    },
+    {
+        "do_shortcode": "{[[],\"a[echo k=v]b\",\"echo\"]}c[\/echo]",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "[echo]a[echo"
+            ],
+            [
+                "k",
+                "v]b[\/echo]c[\/echo]"
+            ]
+        ],
+        "shortcode_unautop": "<p>[echo]a[echo k=v]b[\/echo]c[\/echo]<\/p>"
+    },
+    {
+        "do_shortcode": "<!-- [echo] --> &#091;echo&#093;",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                ""
+            ],
+            [
+                "1",
+                "[echo]"
+            ],
+            [
+                "2",
+                "-->"
+            ],
+            [
+                "3",
+                "&#91;echo&#93;"
+            ]
+        ],
+        "shortcode_unautop": "<p><!-- [echo] --> &#91;echo&#93;<\/p>"
+    },
+    {
+        "do_shortcode": "{[{\"a\":\"xAA\\n\"},\"\",\"echo\"]}",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "[echo"
+            ],
+            [
+                "1",
+                "a=\"xAA\n\"]"
+            ]
+        ],
+        "shortcode_unautop": "[echo a=\"x\\x41\\101\\n\"]"
+    },
+    {
+        "do_shortcode": "[nope] {[[],\"\",\"echo\"]}",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "[nope]"
+            ],
+            [
+                "1",
+                "[echo\/]"
+            ]
+        ],
+        "shortcode_unautop": "<p>[nope] [echo\/]<\/p>"
+    },
+    {
+        "do_shortcode": "{[{\"a\":\"1\"},\"\",\"echo\"]}",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "[echo"
+            ],
+            [
+                "a",
+                "1][\/echo]"
+            ]
+        ],
+        "shortcode_unautop": "[echo a=1][\/echo]"
+    },
+    {
+        "do_shortcode": "{[[],\"\\n<p>text<\\\/p>\\n\",\"echo\"]}",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "[echo]"
+            ],
+            [
+                "1",
+                "<p>text<\/p>"
+            ],
+            [
+                "2",
+                "[\/echo]"
+            ]
+        ],
+        "shortcode_unautop": "[echo]\n<p>text<\/p>\n[\/echo]"
+    },
+    {
+        "do_shortcode": "<p>  {[{\"x\":\"y\"},\"\",\"echo\"]}  <\/p>",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "<p>"
+            ],
+            [
+                "1",
+                "[echo"
+            ],
+            [
+                "2",
+                "x=\"y\"]"
+            ],
+            [
+                "3",
+                "<\/p>"
+            ]
+        ],
+        "shortcode_unautop": "<p>[echo x=\"y\"]<\/p>"
+    },
+    {
+        "do_shortcode": "{[{\"a\":\"&#8220;q&#8221;\",\"b\":\"u00e9\"},\"\",\"echo\"]}",
+        "shortcode_parse_atts": [
+            [
+                "0",
+                "[echo"
+            ],
+            [
+                "a",
+                "&#8220;q&#8221;"
+            ],
+            [
+                "1",
+                "b=\"u00e9\"]"
+            ]
+        ],
+        "shortcode_unautop": "[echo a=\"&#8220;q&#8221;\" b=\"\\u00e9\"]"
+    }
+]
