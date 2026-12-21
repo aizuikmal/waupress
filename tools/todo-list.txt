@@ -111,9 +111,9 @@ x | Pages            | /wp-admin/post.php?post=2&action=edit           | Edit Pa
 - | Plugins          | /wp-admin/plugin-editor.php                     | Plugin File Editor
 - | Plugins          | /wp-admin/update.php?action=upload-plugin       | install from zip, progress screen
 x | Users and profiles | /wp-admin/users.php                           | Users
-- | Users and profiles | /wp-admin/user-new.php                        | Add User
-- | Users and profiles | /wp-admin/profile.php                         | Profile
-- | Users and profiles | /wp-admin/user-edit.php?user_id=2             | Edit User
+x | Users and profiles | /wp-admin/user-new.php                        | Add User
+x | Users and profiles | /wp-admin/profile.php                         | Profile
+x | Users and profiles | /wp-admin/user-edit.php?user_id=2             | Edit User
 x | Users and profiles | /wp-admin/users.php?action=delete&user=2      | Delete Users (reassign content)
 - | Application passwords | /wp-admin/authorize-application.php        | Authorize Application
 - | Tools            | /wp-admin/tools.php                             | Tools
@@ -294,12 +294,12 @@ x | Users and profiles | users.php         | list: role views, search, sort, row
 x | Users and profiles | users.php         | change role, bulk change role
 x | Users and profiles | users.php         | delete user, attribute content to another user
 x | Users and profiles | users.php         | send password reset
-- | Users and profiles | user-new.php      | add user: username, email, role, generate password, send notification
-- | Users and profiles | profile.php       | personal options: editor, color scheme, shortcuts, admin bar, language
-- | Users and profiles | profile.php       | name, nickname, display name, contact, bio, avatar (Gravatar)
-- | Users and profiles | profile.php       | new password with strength meter
-- | Users and profiles | profile.php       | log out everywhere else (sessions)
-- | Users and profiles | profile.php       | email change confirmation email
+x | Users and profiles | user-new.php      | add user: username, email, role, generate password, send notification
+x | Users and profiles | profile.php       | personal options: editor, color scheme, shortcuts, admin bar, language
+x | Users and profiles | profile.php       | name, nickname, display name, contact, bio, avatar (Gravatar)
+~ | Users and profiles | profile.php       | new password with strength meter
+x | Users and profiles | profile.php       | log out everywhere else (sessions)
+x | Users and profiles | profile.php       | email change confirmation email
 - | Application passwords | profile.php    | create, list, revoke application passwords
 - | Application passwords | authorize-application.php | approve / reject an app's request
 - | Settings         | options-general.php | site title, tagline, URLs, admin email (confirmation), membership, role, language, timezone, date/time formats, week start

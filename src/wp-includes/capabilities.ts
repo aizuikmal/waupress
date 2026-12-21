@@ -16,6 +16,8 @@ async function capabilities(wp: WP, user: WP_User): Promise<Record<string, boole
 		const caps = { ...roles[await get_user_role(wp.db, user.ID)]?.capabilities };
 		// @ports wp-includes/capabilities.php wp_maybe_grant_site_health_caps 7.2
 		if (caps.install_plugins) caps.view_site_health_checks = true;
+		// @ports wp-includes/capabilities.php wp_maybe_grant_install_languages_cap 7.2
+		if (caps.update_core || caps.install_plugins || caps.update_plugins || caps.update_themes) caps.install_languages = true;
 		mine.set(user.ID, caps);
 	}
 	return mine.get(user.ID)!;

@@ -42,7 +42,7 @@ export type AdminPage = {
 	body_class?: string;      // the admin_body_class filter (printed first)
 	is_block_editor?: boolean; // the block editor: its body classes, and no emoji loader (it does not suit React)
 	editing?: PostRow;        // the post an editor screen edits (the toolbar's View link)
-	view_term?: [string, string]; // term.php: the toolbar's View Category link [title, href]
+	view_link?: [string, string]; // the toolbar's View link [title, href] (term.php, user-edit.php)
 };
 
 // @ports wp-includes/script-loader.php wp_enqueue_emoji_styles 7.2 (admin)
@@ -114,7 +114,7 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	body_class += ` wp-theme-${wp.options.get('template') ?? ''}`;
 
 	const menu = await adminmenu(wp, c, page.parent_file, page.hook_suffix, page.submenu_file, page.typenow);
-	const bar = await wp_admin_bar_render(wp, c.pending, page.editing, undefined, page.view_term);
+	const bar = await wp_admin_bar_render(wp, c.pending, page.editing, undefined, page.view_link);
 	// @ports wp-admin/includes/misc.php wp_admin_canonical_url 7.2
 	const canonical = remove_query_arg(wp_removable_query_args(), wp.url.href);
 	const head = `<!DOCTYPE html>

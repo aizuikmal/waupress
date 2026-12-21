@@ -320,3 +320,74 @@ export async function wp_delete_user(wp: WP, id: number, reassign = 0): Promise<
 // @ports wp-includes/link-template.php get_edit_user_link 7.2
 export const get_edit_user_link = (wp: WP, user_id: number) =>
 	wp.user?.ID === user_id ? `${wp.siteurl}/wp-admin/profile.php` : `${wp.siteurl}/wp-admin/user-edit.php?user_id=${user_id}`;
+
+// The fields and usermeta a user is made of (wp_insert_user's $userdata).
+export type UserData = {
+	ID?: number; user_login?: string; user_pass?: string; user_email?: string; user_url?: string; display_name?: string;
+	first_name?: string; last_name?: string; nickname?: string; description?: string; role?: string; locale?: string;
+	rich_editing?: string; syntax_highlighting?: string; infinite_scrolling?: string; comment_shortcuts?: string;
+	admin_color?: string; use_ssl?: number; show_admin_bar_front?: string;
+};
+const USER_META_KEYS = ['nickname', 'first_name', 'last_name', 'description', 'rich_editing', 'syntax_highlighting', 'infinite_scrolling', 'comment_shortcuts', 'admin_color', 'use_ssl', 'show_admin_bar_front', 'locale'] as const;
+
+// @ports wp-includes/user.php wp_insert_user 7.2 (a new user from the Add User form)
+export async function wp_insert_user(wp: WP, d: UserData): Promise<number> {
+	const login = d.user_login!;
+	let nicename = sanitize_title(login.slice(0, 50)), n = 2;
+	const base = nicename;
+	while (await wp.db.prepare('SELECT ID FROM wp_users WHERE user_nicename = ?').bind(nicename).first()) nicename = `${base}-${n++}`;
+	const display_name = d.display_name || (d.first_name && d.last_name ? `${d.first_name} ${d.last_name}` : d.first_name || d.last_name || login);
+	const registered = new Date().toISOString().slice(0, 19).replace('T', ' ');
+	const res = await wp.db.prepare('INSERT INTO wp_users (user_login, user_pass, user_nicename, user_email, user_url, user_registered, display_name) VALUES (?, ?, ?, ?, ?, ?, ?)')
+		.bind(login, await wp_hash_password(d.user_pass ?? wp_generate_password(24)), nicename, (d.user_email ?? '').trim(), d.user_url ?? '', registered, display_name).run();
+	const id = res.meta.last_row_id;
+	const role = d.role ?? String(await get_option(wp, 'default_role', 'subscriber'));
+	const meta: Record<string, string> = { ...new_user_meta(login, role), nickname: d.nickname || login, first_name: d.first_name ?? '', last_name: d.last_name ?? '', description: d.description ?? '', locale: d.locale ?? '' };
+	if (d.comment_shortcuts !== undefined) meta.comment_shortcuts = d.comment_shortcuts || 'false';
+	await wp.db.batch(Object.entries(meta).map(([k, v]) => wp.db.prepare('INSERT INTO wp_usermeta (user_id, meta_key, meta_value) VALUES (?, ?, ?)').bind(id, k, v)));
+	return id;
+}
+
+// @ports wp-includes/user.php wp_update_user 7.2 (and the notices it emails about a new password or email)
+export async function wp_update_user(wp: WP, d: UserData & { ID: number }): Promise<number | LoginError> {
+	const old = await get_user_by(wp.db, 'id', d.ID);
+	if (!old) return { code: 'invalid_user_id', message: 'Invalid user ID.' };
+	const pass_changed = !!d.user_pass && d.user_pass !== old.user_pass;
+	const email_changed = d.user_email !== undefined && d.user_email !== old.user_email;
+	const meta = async (k: string) => String(await get_user_meta(wp.db, d.ID, k) ?? '');
+	// wp_insert_user on update: an empty display name falls back to the login.
+	const display_name = d.display_name !== undefined ? d.display_name || old.user_login : old.display_name;
+	await wp.db.prepare('UPDATE wp_users SET user_email = ?, user_url = ?, display_name = ? WHERE ID = ?')
+		.bind(d.user_email ?? old.user_email, d.user_url ?? String((await wp.db.prepare('SELECT user_url FROM wp_users WHERE ID = ?').bind(d.ID).first<{ user_url: string }>())?.user_url ?? ''), display_name, d.ID).run();
+	if (pass_changed) await wp.db.prepare('UPDATE wp_users SET user_pass = ?, user_activation_key = \'\' WHERE ID = ?').bind(await wp_hash_password(d.user_pass!), d.ID).run();
+	for (const k of USER_META_KEYS) {
+		const v = d[k];
+		if (v === undefined) continue;
+		if (k === 'nickname' && !v) continue;
+		if (String(v) !== (await meta(k))) await update_user_meta(wp.db, d.ID, k, String(v));
+	}
+	if (d.role !== undefined) await set_role(wp, d.ID, d.role);
+	const blogname = String(await get_option(wp, 'blogname', ''));
+	const admin_email = String(await get_option(wp, 'admin_email', ''));
+	const fill = (t: string, extra: Record<string, string> = {}) => Object.entries({ USERNAME: old.user_login, ADMIN_EMAIL: admin_email, ...extra, EMAIL: old.user_email, SITENAME: blogname, SITEURL: wp.siteurl })
+		.reduce((s, [k, v]) => s.replaceAll(`###${k}###`, v), t);
+	if (pass_changed) {
+		await wp_mail(wp, old.user_email, `[${blogname}] Password Changed`, fill('Hi ###USERNAME###,\n\nThis notice confirms that your password was changed on ###SITENAME###.\n\nIf you did not change your password, please contact the Site Administrator at\n###ADMIN_EMAIL###\n\nThis email has been sent to ###EMAIL###\n\nRegards,\nAll at ###SITENAME###\n###SITEURL###'));
+	}
+	if (email_changed) {
+		await wp_mail(wp, old.user_email, `[${blogname}] Email Changed`, fill('Hi ###USERNAME###,\n\nThis notice confirms that your email address on ###SITENAME### was changed to ###NEW_EMAIL###.\n\nIf you did not change your email, please contact the Site Administrator at\n###ADMIN_EMAIL###\n\nThis email has been sent to ###EMAIL###\n\nRegards,\nAll at ###SITENAME###\n###SITEURL###', { NEW_EMAIL: d.user_email! }));
+	}
+	return d.ID;
+}
+
+// @ports wp-includes/user.php get_user_to_edit 7.2 (the user and the usermeta the profile shows)
+export async function get_user_to_edit(wp: WP, id: number) {
+	const user = await wp.db.prepare('SELECT ID, user_login, user_email, user_url, display_name, user_nicename FROM wp_users WHERE ID = ?').bind(id).first<{ ID: number; user_login: string; user_email: string; user_url: string; display_name: string; user_nicename: string }>();
+	if (!user) return null;
+	const { results } = await wp.db.prepare('SELECT meta_key k, meta_value v FROM wp_usermeta WHERE user_id = ?').bind(id).all<{ k: string; v: string }>();
+	const m = Object.fromEntries(results.map(r => [r.k, r.v]));
+	return { ...user, first_name: m.first_name ?? '', last_name: m.last_name ?? '', nickname: m.nickname ?? '', description: m.description ?? '',
+		rich_editing: m.rich_editing ?? 'true', syntax_highlighting: m.syntax_highlighting ?? 'true', infinite_scrolling: m.infinite_scrolling ?? 'true',
+		comment_shortcuts: m.comment_shortcuts ?? 'false', admin_color: m.admin_color || 'modern', show_admin_bar_front: m.show_admin_bar_front ?? 'true',
+		locale: m.locale ?? '', roles: roles_of(m.wp_capabilities ?? ''), new_email: maybe_unserialize(m._new_email ?? '') as { hash: string; newemail: string } | '' };
+}

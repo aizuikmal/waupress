@@ -197,7 +197,7 @@ export async function wp_mail(wp: WP, to: string, subject: string, message: stri
 	const host = new URL(home_url(wp)).hostname.replace(/^www\./, '');
 	const res = await fetch(`${wp.env.MAILPIT_URL}/api/v1/send`, {
 		method: 'POST', headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ From: { Email: `wordpress@${host}`, Name: brand.name }, To: [{ Email: to }], Subject: subject, Text: message }),
+		body: JSON.stringify({ From: { Email: `wordpress@${host}`, Name: brand.name }, To: [{ Email: to }], Subject: subject, Text: message.replace(/\r?\n/g, '\r\n') }), // PHPMailer sends CRLF line ends
 	}).catch(() => null);
 	return !!res?.ok;
 }
@@ -211,11 +211,12 @@ export async function wp_password_change_notification(wp: WP, user: WP_User) {
 	await wp_mail(wp, admin_email, `[${blogname(wp)}] Password Changed`, `Password changed for user: ${user.user_login}\r\n`);
 }
 
-// @ports wp-includes/pluggable.php wp_new_user_notification 7.2 (notify 'both')
-export async function wp_new_user_notification(wp: WP, user: WP_User) {
+// @ports wp-includes/pluggable.php wp_new_user_notification 7.2
+export async function wp_new_user_notification(wp: WP, user: WP_User, notify: 'both' | 'admin' | 'user' = 'both') {
 	const name = blogname(wp);
-	await wp_mail(wp, String(await get_option(wp, 'admin_email', '')), `[${name}] New User Registration`,
+	if (notify !== 'user') await wp_mail(wp, String(await get_option(wp, 'admin_email', '')), `[${name}] New User Registration`,
 		`New user registration on your site ${name}:\r\n\r\nUsername: ${user.user_login}\r\n\r\nEmail: ${user.user_email}\r\n`);
+	if (notify === 'admin') return;
 	const key = await get_password_reset_key(wp, user);
 	await wp_mail(wp, user.user_email, `[${name}] Login Details`,
 		`To set your password, visit the following address:\r\n\r\n${wp.siteurl}/wp-login.php?login=${encodeURIComponent(user.user_login)}&key=${key}&action=rp\r\n`);

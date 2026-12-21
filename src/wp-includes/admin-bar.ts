@@ -124,7 +124,7 @@ export async function get_avatar(wp: WP, email: string, size: number, extra_clas
 // `pending` = comments awaiting moderation.
 // `editing` = the post an editor screen shows (not a new one): the toolbar links to it.
 // `front` = the public site: its menus link to wp-admin, and Edit links follow the page shown.
-export async function wp_admin_bar_render(wp: WP, pending: number, editing?: PostRow, front?: { queried_object: unknown; template_id: string }, view_term?: [string, string]): Promise<string> {
+export async function wp_admin_bar_render(wp: WP, pending: number, editing?: PostRow, front?: { queried_object: unknown; template_id: string }, view_link?: [string, string]): Promise<string> {
 	const bar = new WP_Admin_Bar();
 	const user = wp.user!;
 	const blogname = wp.options.get('blogname') ?? '';
@@ -198,8 +198,8 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 		else if (editing.post_status === 'draft') bar.add_node({ id: 'preview', title, href: get_preview_post_link(wp, editing).replaceAll('&', '&#038;'), meta: { target: `wp-preview-${editing.ID}` } });
 		else bar.add_node({ id: 'view', title, href: get_permalink(wp, editing) });
 	}
-	// term.php: View Category / View Tag.
-	if (view_term) bar.add_node({ id: 'view', title: view_term[0], href: view_term[1] });
+	// term.php: View Category / View Tag; user-edit.php: View User.
+	if (view_link) bar.add_node({ id: 'view', title: view_link[0], href: view_link[1] });
 
 	// On the site: Edit Post, Edit Category… for the page shown.
 	const obj = front?.queried_object as { ID?: number; post_type?: string; term_id?: number; taxonomy?: string; user_login?: string } | null | undefined;

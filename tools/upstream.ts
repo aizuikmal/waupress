@@ -416,6 +416,24 @@ function media() {
 	console.log(`media.json: ${Object.keys(out.strings as object).length} strings, ${Object.keys(out.mime_types as object).length} mime types, max upload ${out.max_upload_size}`);
 }
 
+// What the Users and Settings screens list and WordPress gets from PHP or wordpress.org: the admin colour
+// schemes, the translations the language dropdowns offer (api.wordpress.org, cached by the reference), and
+// the timezone dropdown (PHP's zone list; no zone selected, the screen marks its own).
+const SETTINGS_PHP = `
+require_once ABSPATH . 'wp-admin/includes/translation-install.php';
+global $_wp_admin_css_colors;
+register_admin_color_schemes();
+$o = ['admin_colors' => [], 'translations' => array_values(array_map(fn($t) => ['language' => $t['language'], 'native_name' => $t['native_name'], 'iso' => array_values($t['iso'])], wp_get_available_translations()))];
+foreach ($_wp_admin_css_colors as $k => $c) $o['admin_colors'][$k] = ['name' => $c->name, 'url' => $c->url, 'colors' => $c->colors, 'icon_colors' => $c->icon_colors];
+$o['timezones'] = wp_timezone_choice('{{selected}}');
+echo wp_json_encode($o);`;
+function settings() {
+	const site = 'http://localhost:8081';
+	const out = JSON.parse(refPhp('admin', SETTINGS_PHP).replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown[]>;
+	writeFileSync(join(ROOT, 'src/wp-admin/settings.json'), JSON.stringify({ version: readLock().wordpress, ...out }, null, 1) + '\n');
+	console.log(`settings.json: ${Object.keys(out.admin_colors).length} colour schemes, ${out.translations.length} translations, ${(out.timezones as unknown as string).length} bytes of timezones`);
+}
+
 // A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
 // Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
 // random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
@@ -454,4 +472,5 @@ else if (cmd === 'defaults') defaults();
 else if (cmd === 'editor') editor();
 else if (cmd === 'frontend') frontend();
 else if (cmd === 'media') media();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media');
+else if (cmd === 'settings') settings();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings');

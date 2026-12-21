@@ -15,7 +15,9 @@ import { term_message } from './edit-tags';
 import { TAXONOMY_LABELS, current_user_can_term, get_term, wp_delete_term, wp_insert_term, wp_update_term } from '../wp-includes/taxonomy';
 import { get_transient, set_transient } from '../wp-includes/option';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
-import { get_user_by, get_user_meta, update_user_meta } from '../wp-includes/user';
+import { get_user_by, get_user_meta, retrieve_password, update_user_meta } from '../wp-includes/user';
+import { WP_Session_Tokens } from '../wp-includes/class-wp-session-tokens';
+import settings from './settings.json';
 import type { WP } from '../wp-settings';
 import { wp_query, type Post, type QueryVars } from '../wp-includes/class-wp-query';
 import { wp_prepare_attachment_for_js } from '../wp-includes/media';
@@ -470,6 +472,37 @@ const inline_save_tax: Handler = async (wp, r) => {
 	return text(await new WP_Terms_List_Table(wp, taxonomy).row(saved, level, ajax_referer(wp)));
 };
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_destroy_sessions 7.2
+const destroy_sessions: Handler = async (wp, r) => {
+	const user = await get_user_by(wp.db, 'id', Number(str(r.post.user_id)) || 0);
+	const allowed = !!user && (user.ID === wp.user!.ID || (await current_user_can(wp, 'edit_users'))) && !!wp_verify_nonce(wp, str(r.post.nonce), `update-user_${user.ID}`);
+	if (!user || !allowed) return json({ success: false, data: { message: 'Could not log out user sessions. Please try again.' } });
+	const sessions = new WP_Session_Tokens(wp.db, user.ID);
+	if (user.ID === wp.user!.ID) { await sessions.destroy_others(wp.token); return json({ success: true, data: { message: 'You are now logged out everywhere else.' } }); }
+	await sessions.destroy_all();
+	return json({ success: true, data: { message: `${user.display_name} has been logged out.` } });
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_send_password_reset 7.2
+const send_password_reset: Handler = async (wp, r) => {
+	const id = Number(str(r.post.user_id)) || 0;
+	if (!check_ajax_referer(wp, r, `reset-password-for-${id}`, 'nonce')) return text('-1', 403);
+	if (!(id === wp.user!.ID || (await current_user_can(wp, 'edit_users')))) return json({ success: false, data: 'Cannot send password reset, permission denied.' });
+	const user = await get_user_by(wp.db, 'id', id);
+	const errors = user ? await retrieve_password(wp, user.user_login) : [{ code: 'invalid', message: 'Invalid user ID.' }];
+	return errors.length ? json({ success: false, data: errors[0].message }) : json({ success: true, data: `A password reset link was emailed to ${user!.display_name}.` });
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_save_user_color_scheme 7.2
+const save_user_color_scheme: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'save-color-scheme', 'nonce')) return text('-1', 403);
+	const scheme = str(r.post.color_scheme).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+	if (!(scheme in settings.admin_colors)) return json({ success: false });
+	const previous = String(await get_user_meta(wp.db, wp.user!.ID, 'admin_color'));
+	await update_user_meta(wp.db, wp.user!.ID, 'admin_color', scheme);
+	return json({ success: true, data: { previousScheme: `admin-color-${previous}`, currentScheme: `admin-color-${scheme}` } });
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
@@ -479,6 +512,7 @@ const ACTIONS: Record<string, Handler> = {
 	'save-attachment': save_attachment, 'save-attachment-compat': save_attachment_compat, 'delete-post': delete_post, 'find_posts': find_posts,
 	'image-editor': image_editor, 'imgedit-preview': imgedit_preview,
 	'add-tag': add_tag, 'delete-tag': delete_tag, 'inline-save-tax': inline_save_tax,
+	'destroy-sessions': destroy_sessions, 'send-password-reset': send_password_reset, 'save-user-color-scheme': save_user_color_scheme,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

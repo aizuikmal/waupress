@@ -89,7 +89,7 @@ try{document.forms.edittag.name.focus();}catch(e){}
 	return admin_page(wp, {
 		title: labels.edit_item, hook_suffix: 'term.php', screen_id: `edit-${taxonomy}`, parent_file: 'edit.php', submenu_file: `edit-tags.php?taxonomy=${taxonomy}`, typenow: 'post', taxonomy,
 		scripts: ['admin-tags'], styles: [],
-		screen: { help_tabs: [], help_sidebar: '', nonce: '' }, view_term: [taxonomy === 'category' ? 'View Category' : 'View Tag', await get_term_link(wp, tag)],
+		screen: { help_tabs: [], help_sidebar: '', nonce: '' }, view_link: [taxonomy === 'category' ? 'View Category' : 'View Tag', await get_term_link(wp, tag)],
 		body,
 	});
 }

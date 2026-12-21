@@ -120,7 +120,7 @@ const DYNAMIC: Record<string, { data?: (wp: WP) => string; after?: (wp: WP) => s
 	'word-count': { data: () => `var wordCountL10n = ${JSON.stringify({ type: 'words', shortcodes: SHORTCODES })};` },
 	// @ports wp-includes/script-loader.php wp_default_scripts 7.2 (userSettings, userProfileL10n, persistence)
 	'utils': { data: wp => `var userSettings = ${JSON.stringify({ url: '/', uid: String(uid(wp)), time: String(Math.floor(Date.now() / 1000)), secure: '' })};` },
-	'user-profile': { data: wp => `var userProfileL10n = ${JSON.stringify({ user_id: String(uid(wp)), nonce: wp_create_nonce(wp, `reset_password_for_${uid(wp)}`) })};` },
+	'user-profile': { data: wp => { const id = parseInt(wp.url.searchParams.get('user_id') ?? '', 10) || 0; return `var userProfileL10n = ${JSON.stringify({ user_id: String(id), nonce: wp_create_nonce(wp, `reset-password-for-${id}`) })};`; } },
 	'wp-data': { after: wp => `( function() {\n\tvar userId = ${uid(wp)};\n\tvar storageKey = "WP_DATA_USER_" + userId;\n\twp.data\n\t\t.use( wp.data.plugins.persistence, { storageKey: storageKey } );\n} )();` },
 	'wp-preferences': { after: wp => `( function() {\n\t\t\t\tvar serverData = ${JSON.stringify(wp.persisted_preferences ?? '')};\n\t\t\t\tvar userId = "${uid(wp)}";\n\t\t\t\tvar persistenceLayer = wp.preferencesPersistence.__unstableCreatePersistenceLayer( serverData, userId );\n\t\t\t\tvar preferencesStore = wp.preferences.store;\n\t\t\t\twp.data.dispatch( preferencesStore ).setPersistenceLayer( persistenceLayer );\n\t\t\t} ) ();` },
 };

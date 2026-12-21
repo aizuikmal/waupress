@@ -48,4 +48,21 @@ export class WP_Session_Tokens {
 		delete sessions[this.hash(token)];
 		await this.save(sessions);
 	}
+
+	// @ports wp-includes/class-wp-session-tokens.php WP_Session_Tokens::get_all 7.2 (the sessions still valid)
+	async get_all(): Promise<Session[]> {
+		const now = Date.now() / 1000;
+		return Object.values(await this.all()).filter(s => s.expiration >= now);
+	}
+
+	// @ports wp-includes/class-wp-session-tokens.php WP_Session_Tokens::destroy_others 7.2
+	async destroy_others(token_to_keep: string) {
+		const keep = (await this.all())[this.hash(token_to_keep)];
+		await update_user_meta(this.db, this.user_id, 'session_tokens', (keep ? { [this.hash(token_to_keep)]: keep } : {}) as unknown as PhpValue);
+	}
+
+	// @ports wp-includes/class-wp-session-tokens.php WP_Session_Tokens::destroy_all 7.2
+	async destroy_all() {
+		await update_user_meta(this.db, this.user_id, 'session_tokens', {} as unknown as PhpValue);
+	}
 }

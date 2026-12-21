@@ -1,0 +1,1254 @@
+{
+ "version": "7.2",
+ "admin_colors": {
+  "modern": {
+   "name": "Default",
+   "url": "{{siteurl}}/wp-admin/css/colors/modern/colors.min.css",
+   "colors": [
+    "#1e1e1e",
+    "#3858e9",
+    "#7b90ff"
+   ],
+   "icon_colors": {
+    "base": "#f3f1f1",
+    "focus": "#fff",
+    "current": "#fff"
+   }
+  },
+  "fresh": {
+   "name": "Fresh",
+   "url": false,
+   "colors": [
+    "#1d2327",
+    "#2c3338",
+    "#2271b1",
+    "#72aee6"
+   ],
+   "icon_colors": {
+    "base": "#c3c4c7",
+    "focus": "#72aee6",
+    "current": "#fff"
+   }
+  },
+  "light": {
+   "name": "Light",
+   "url": "{{siteurl}}/wp-admin/css/colors/light/colors.min.css",
+   "colors": [
+    "#e5e5e5",
+    "#6a6a6a",
+    "#c64606",
+    "#007cba"
+   ],
+   "icon_colors": {
+    "base": "#999",
+    "focus": "#ccc",
+    "current": "#ccc"
+   }
+  },
+  "blue": {
+   "name": "Blue",
+   "url": "{{siteurl}}/wp-admin/css/colors/blue/colors.min.css",
+   "colors": [
+    "#183751",
+    "#245278",
+    "#437aa8",
+    "#e1a948"
+   ],
+   "icon_colors": {
+    "base": "#e5f8ff",
+    "focus": "#fff",
+    "current": "#fff"
+   }
+  },
+  "midnight": {
+   "name": "Midnight",
+   "url": "{{siteurl}}/wp-admin/css/colors/midnight/colors.min.css",
+   "colors": [
+    "#232a2e",
+    "#333c42",
+    "#69a8bb",
+    "#cf4339"
+   ],
+   "icon_colors": {
+    "base": "#f1f2f3",
+    "focus": "#fff",
+    "current": "#fff"
+   }
+  },
+  "sunrise": {
+   "name": "Sunrise",
+   "url": "{{siteurl}}/wp-admin/css/colors/sunrise/colors.min.css",
+   "colors": [
+    "#6f2724",
+    "#8a312d",
+    "#ad631e",
+    "#ccaf0b"
+   ],
+   "icon_colors": {
+    "base": "#f3f1f1",
+    "focus": "#fff",
+    "current": "#fff"
+   }
+  },
+  "ectoplasm": {
+   "name": "Ectoplasm",
+   "url": "{{siteurl}}/wp-admin/css/colors/ectoplasm/colors.min.css",
+   "colors": [
+    "#392751",
+    "#4a3369",
+    "#646c3e",
+    "#d46f15"
+   ],
+   "icon_colors": {
+    "base": "#ece6f6",
+    "focus": "#fff",
+    "current": "#fff"
+   }
+  },
+  "ocean": {
+   "name": "Ocean",
+   "url": "{{siteurl}}/wp-admin/css/colors/ocean/colors.min.css",
+   "colors": [
+    "#2b3f44",
+    "#39535a",
+    "#567958",
+    "#aa9d88"
+   ],
+   "icon_colors": {
+    "base": "#f2fcff",
+    "focus": "#fff",
+    "current": "#fff"
+   }
+  },
+  "coffee": {
+   "name": "Coffee",
+   "url": "{{siteurl}}/wp-admin/css/colors/coffee/colors.min.css",
+   "colors": [
+    "#382e27",
+    "#5c4c40",
+    "#916745",
+    "#9ea476"
+   ],
+   "icon_colors": {
+    "base": "#f3f2f1",
+    "focus": "#fff",
+    "current": "#fff"
+   }
+  }
+ },
+ "translations": [
+  {
+   "language": "af",
+   "native_name": "Afrikaans",
+   "iso": [
+    "af",
+    "afr"
+   ]
+  },
+  {
+   "language": "am",
+   "native_name": "አማርኛ",
+   "iso": [
+    "am",
+    "amh"
+   ]
+  },
+  {
+   "language": "arg",
+   "native_name": "Aragonés",
+   "iso": [
+    "an",
+    "arg",
+    "arg"
+   ]
+  },
+  {
+   "language": "ar",
+   "native_name": "العربية",
+   "iso": [
+    "ar",
+    "ara"
+   ]
+  },
+  {
+   "language": "ary",
+   "native_name": "العربية المغربية",
+   "iso": [
+    "ar",
+    "ary"
+   ]
+  },
+  {
+   "language": "as",
+   "native_name": "অসমীয়া",
+   "iso": [
+    "as",
+    "asm",
+    "asm"
+   ]
+  },
+  {
+   "language": "azb",
+   "native_name": "گؤنئی آذربایجان",
+   "iso": [
+    "az",
+    "azb"
+   ]
+  },
+  {
+   "language": "az",
+   "native_name": "Azərbaycan dili",
+   "iso": [
+    "az",
+    "aze"
+   ]
+  },
+  {
+   "language": "bcc",
+   "native_name": "بلوچی مکرانی",
+   "iso": [
+    "bcc"
+   ]
+  },
+  {
+   "language": "bel",
+   "native_name": "Беларуская мова",
+   "iso": [
+    "be",
+    "bel"
+   ]
+  },
+  {
+   "language": "bg_BG",
+   "native_name": "Български",
+   "iso": [
+    "bg",
+    "bul"
+   ]
+  },
+  {
+   "language": "bn_BD",
+   "native_name": "বাংলা",
+   "iso": [
+    "bn"
+   ]
+  },
+  {
+   "language": "bo",
+   "native_name": "བོད་ཡིག",
+   "iso": [
+    "bo",
+    "tib"
+   ]
+  },
+  {
+   "language": "bs_BA",
+   "native_name": "Bosanski",
+   "iso": [
+    "bs",
+    "bos"
+   ]
+  },
+  {
+   "language": "ca",
+   "native_name": "Català",
+   "iso": [
+    "ca",
+    "cat"
+   ]
+  },
+  {
+   "language": "ca_valencia",
+   "native_name": "Català (Valencià)",
+   "iso": [
+    "ca",
+    "cat"
+   ]
+  },
+  {
+   "language": "ceb",
+   "native_name": "Cebuano",
+   "iso": [
+    "ceb",
+    "ceb"
+   ]
+  },
+  {
+   "language": "cs_CZ",
+   "native_name": "Čeština",
+   "iso": [
+    "cs",
+    "ces"
+   ]
+  },
+  {
+   "language": "cy",
+   "native_name": "Cymraeg",
+   "iso": [
+    "cy",
+    "cym"
+   ]
+  },
+  {
+   "language": "da_DK",
+   "native_name": "Dansk",
+   "iso": [
+    "da",
+    "dan"
+   ]
+  },
+  {
+   "language": "de_CH",
+   "native_name": "Deutsch (Schweiz)",
+   "iso": [
+    "de"
+   ]
+  },
+  {
+   "language": "de_CH_informal",
+   "native_name": "Deutsch (Schweiz, Du)",
+   "iso": [
+    "de"
+   ]
+  },
+  {
+   "language": "de_DE_formal",
+   "native_name": "Deutsch (Sie)",
+   "iso": [
+    "de"
+   ]
+  },
+  {
+   "language": "de_DE",
+   "native_name": "Deutsch",
+   "iso": [
+    "de"
+   ]
+  },
+  {
+   "language": "de_AT",
+   "native_name": "Deutsch (Österreich)",
+   "iso": [
+    "de"
+   ]
+  },
+  {
+   "language": "dsb",
+   "native_name": "Dolnoserbšćina",
+   "iso": [
+    "dsb",
+    "dsb"
+   ]
+  },
+  {
+   "language": "dzo",
+   "native_name": "རྫོང་ཁ",
+   "iso": [
+    "dz",
+    "dzo"
+   ]
+  },
+  {
+   "language": "el",
+   "native_name": "Ελληνικά",
+   "iso": [
+    "el",
+    "ell"
+   ]
+  },
+  {
+   "language": "en_AU",
+   "native_name": "English (Australia)",
+   "iso": [
+    "en",
+    "eng",
+    "eng"
+   ]
+  },
+  {
+   "language": "en_NZ",
+   "native_name": "English (New Zealand)",
+   "iso": [
+    "en",
+    "eng",
+    "eng"
+   ]
+  },
+  {
+   "language": "en_ZA",
+   "native_name": "English (South Africa)",
+   "iso": [
+    "en",
+    "eng",
+    "eng"
+   ]
+  },
+  {
+   "language": "en_CA",
+   "native_name": "English (Canada)",
+   "iso": [
+    "en",
+    "eng",
+    "eng"
+   ]
+  },
+  {
+   "language": "en_GB",
+   "native_name": "English (UK)",
+   "iso": [
+    "en",
+    "eng",
+    "eng"
+   ]
+  },
+  {
+   "language": "eo",
+   "native_name": "Esperanto",
+   "iso": [
+    "eo",
+    "epo"
+   ]
+  },
+  {
+   "language": "es_ES",
+   "native_name": "Español",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_AR",
+   "native_name": "Español de Argentina",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_PE",
+   "native_name": "Español de Perú",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_VE",
+   "native_name": "Español de Venezuela",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_EC",
+   "native_name": "Español de Ecuador",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_DO",
+   "native_name": "Español de República Dominicana",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_UY",
+   "native_name": "Español de Uruguay",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_PR",
+   "native_name": "Español de Puerto Rico",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_GT",
+   "native_name": "Español de Guatemala",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_CL",
+   "native_name": "Español de Chile",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_CO",
+   "native_name": "Español de Colombia",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_CR",
+   "native_name": "Español de Costa Rica",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "es_MX",
+   "native_name": "Español de México",
+   "iso": [
+    "es",
+    "spa",
+    "spa"
+   ]
+  },
+  {
+   "language": "et",
+   "native_name": "Eesti",
+   "iso": [
+    "et",
+    "est"
+   ]
+  },
+  {
+   "language": "eu",
+   "native_name": "Euskara",
+   "iso": [
+    "eu",
+    "eus"
+   ]
+  },
+  {
+   "language": "fa_IR",
+   "native_name": "فارسی",
+   "iso": [
+    "fa",
+    "fas"
+   ]
+  },
+  {
+   "language": "fa_AF",
+   "native_name": "(فارسی (افغانستان",
+   "iso": [
+    "fa",
+    "fas"
+   ]
+  },
+  {
+   "language": "fi",
+   "native_name": "Suomi",
+   "iso": [
+    "fi",
+    "fin"
+   ]
+  },
+  {
+   "language": "fo",
+   "native_name": "Føroyskt",
+   "iso": [
+    "fo",
+    "fao"
+   ]
+  },
+  {
+   "language": "fr_FR",
+   "native_name": "Français",
+   "iso": [
+    "fr"
+   ]
+  },
+  {
+   "language": "fr_CA",
+   "native_name": "Français du Canada",
+   "iso": [
+    "fr",
+    "fra"
+   ]
+  },
+  {
+   "language": "fr_BE",
+   "native_name": "Français de Belgique",
+   "iso": [
+    "fr",
+    "fra"
+   ]
+  },
+  {
+   "language": "fur",
+   "native_name": "Friulian",
+   "iso": [
+    "fur",
+    "fur"
+   ]
+  },
+  {
+   "language": "fy",
+   "native_name": "Frysk",
+   "iso": [
+    "fy",
+    "fry"
+   ]
+  },
+  {
+   "language": "gd",
+   "native_name": "Gàidhlig",
+   "iso": [
+    "gd",
+    "gla",
+    "gla"
+   ]
+  },
+  {
+   "language": "gl_ES",
+   "native_name": "Galego",
+   "iso": [
+    "gl",
+    "glg"
+   ]
+  },
+  {
+   "language": "gu",
+   "native_name": "ગુજરાતી",
+   "iso": [
+    "gu",
+    "guj"
+   ]
+  },
+  {
+   "language": "haz",
+   "native_name": "هزاره گی",
+   "iso": [
+    "haz"
+   ]
+  },
+  {
+   "language": "he_IL",
+   "native_name": "עִבְרִית",
+   "iso": [
+    "he"
+   ]
+  },
+  {
+   "language": "hi_IN",
+   "native_name": "हिन्दी",
+   "iso": [
+    "hi",
+    "hin"
+   ]
+  },
+  {
+   "language": "hr",
+   "native_name": "Hrvatski",
+   "iso": [
+    "hr",
+    "hrv"
+   ]
+  },
+  {
+   "language": "hsb",
+   "native_name": "Hornjoserbšćina",
+   "iso": [
+    "hsb",
+    "hsb"
+   ]
+  },
+  {
+   "language": "hu_HU",
+   "native_name": "Magyar",
+   "iso": [
+    "hu",
+    "hun"
+   ]
+  },
+  {
+   "language": "hy",
+   "native_name": "Հայերեն",
+   "iso": [
+    "hy",
+    "hye"
+   ]
+  },
+  {
+   "language": "id_ID",
+   "native_name": "Bahasa Indonesia",
+   "iso": [
+    "id",
+    "ind"
+   ]
+  },
+  {
+   "language": "is_IS",
+   "native_name": "Íslenska",
+   "iso": [
+    "is",
+    "isl"
+   ]
+  },
+  {
+   "language": "it_IT",
+   "native_name": "Italiano",
+   "iso": [
+    "it",
+    "ita"
+   ]
+  },
+  {
+   "language": "ja",
+   "native_name": "日本語",
+   "iso": [
+    "ja"
+   ]
+  },
+  {
+   "language": "jv_ID",
+   "native_name": "Basa Jawa",
+   "iso": [
+    "jv",
+    "jav"
+   ]
+  },
+  {
+   "language": "ka_GE",
+   "native_name": "ქართული",
+   "iso": [
+    "ka",
+    "kat"
+   ]
+  },
+  {
+   "language": "kab",
+   "native_name": "Taqbaylit",
+   "iso": [
+    "kab",
+    "kab"
+   ]
+  },
+  {
+   "language": "kk",
+   "native_name": "Қазақ тілі",
+   "iso": [
+    "kk",
+    "kaz"
+   ]
+  },
+  {
+   "language": "km",
+   "native_name": "ភាសាខ្មែរ",
+   "iso": [
+    "km",
+    "khm"
+   ]
+  },
+  {
+   "language": "kn",
+   "native_name": "ಕನ್ನಡ",
+   "iso": [
+    "kn",
+    "kan"
+   ]
+  },
+  {
+   "language": "ko_KR",
+   "native_name": "한국어",
+   "iso": [
+    "ko",
+    "kor"
+   ]
+  },
+  {
+   "language": "kmr",
+   "native_name": "Kurdî",
+   "iso": [
+    "ku",
+    "kmr"
+   ]
+  },
+  {
+   "language": "ckb",
+   "native_name": "كوردی‎",
+   "iso": [
+    "ku",
+    "ckb"
+   ]
+  },
+  {
+   "language": "kir",
+   "native_name": "Кыргызча",
+   "iso": [
+    "ky",
+    "kir",
+    "kir"
+   ]
+  },
+  {
+   "language": "lug",
+   "native_name": "Oluganda",
+   "iso": [
+    "lg",
+    "lug",
+    "lug"
+   ]
+  },
+  {
+   "language": "lo",
+   "native_name": "ພາສາລາວ",
+   "iso": [
+    "lo",
+    "lao"
+   ]
+  },
+  {
+   "language": "lt_LT",
+   "native_name": "Lietuvių kalba",
+   "iso": [
+    "lt",
+    "lit"
+   ]
+  },
+  {
+   "language": "lv",
+   "native_name": "Latviešu valoda",
+   "iso": [
+    "lv",
+    "lav"
+   ]
+  },
+  {
+   "language": "mk_MK",
+   "native_name": "Македонски јазик",
+   "iso": [
+    "mk",
+    "mkd"
+   ]
+  },
+  {
+   "language": "ml_IN",
+   "native_name": "മലയാളം",
+   "iso": [
+    "ml",
+    "mal"
+   ]
+  },
+  {
+   "language": "mn",
+   "native_name": "Монгол",
+   "iso": [
+    "mn",
+    "mon"
+   ]
+  },
+  {
+   "language": "mr",
+   "native_name": "मराठी",
+   "iso": [
+    "mr",
+    "mar"
+   ]
+  },
+  {
+   "language": "ms_MY",
+   "native_name": "Bahasa Melayu",
+   "iso": [
+    "ms",
+    "msa"
+   ]
+  },
+  {
+   "language": "my_MM",
+   "native_name": "ဗမာစာ",
+   "iso": [
+    "my",
+    "mya"
+   ]
+  },
+  {
+   "language": "nb_NO",
+   "native_name": "Norsk bokmål",
+   "iso": [
+    "nb",
+    "nob"
+   ]
+  },
+  {
+   "language": "ne_NP",
+   "native_name": "नेपाली",
+   "iso": [
+    "ne",
+    "nep"
+   ]
+  },
+  {
+   "language": "nl_NL_formal",
+   "native_name": "Nederlands (Formeel)",
+   "iso": [
+    "nl",
+    "nld"
+   ]
+  },
+  {
+   "language": "nl_BE",
+   "native_name": "Nederlands (België)",
+   "iso": [
+    "nl",
+    "nld"
+   ]
+  },
+  {
+   "language": "nl_NL",
+   "native_name": "Nederlands",
+   "iso": [
+    "nl",
+    "nld"
+   ]
+  },
+  {
+   "language": "nn_NO",
+   "native_name": "Norsk nynorsk",
+   "iso": [
+    "nn",
+    "nno"
+   ]
+  },
+  {
+   "language": "oci",
+   "native_name": "Occitan",
+   "iso": [
+    "oc",
+    "oci"
+   ]
+  },
+  {
+   "language": "pa_IN",
+   "native_name": "ਪੰਜਾਬੀ",
+   "iso": [
+    "pa",
+    "pan"
+   ]
+  },
+  {
+   "language": "pcm",
+   "native_name": "Nigerian Pidgin",
+   "iso": [
+    "pcm"
+   ]
+  },
+  {
+   "language": "pl_PL",
+   "native_name": "Polski",
+   "iso": [
+    "pl",
+    "pol"
+   ]
+  },
+  {
+   "language": "ps",
+   "native_name": "پښتو",
+   "iso": [
+    "ps",
+    "pus"
+   ]
+  },
+  {
+   "language": "pt_PT",
+   "native_name": "Português",
+   "iso": [
+    "pt"
+   ]
+  },
+  {
+   "language": "pt_PT_ao90",
+   "native_name": "Português (AO90)",
+   "iso": [
+    "pt"
+   ]
+  },
+  {
+   "language": "pt_BR",
+   "native_name": "Português do Brasil",
+   "iso": [
+    "pt",
+    "por"
+   ]
+  },
+  {
+   "language": "pt_AO",
+   "native_name": "Português de Angola",
+   "iso": [
+    "pt"
+   ]
+  },
+  {
+   "language": "rhg",
+   "native_name": "Ruáinga",
+   "iso": [
+    "rhg"
+   ]
+  },
+  {
+   "language": "ro_RO",
+   "native_name": "Română",
+   "iso": [
+    "ro",
+    "ron"
+   ]
+  },
+  {
+   "language": "ru_RU",
+   "native_name": "Русский",
+   "iso": [
+    "ru",
+    "rus"
+   ]
+  },
+  {
+   "language": "sah",
+   "native_name": "Сахалыы",
+   "iso": [
+    "sah",
+    "sah"
+   ]
+  },
+  {
+   "language": "snd",
+   "native_name": "سنڌي",
+   "iso": [
+    "sd",
+    "snd",
+    "snd"
+   ]
+  },
+  {
+   "language": "si_LK",
+   "native_name": "සිංහල",
+   "iso": [
+    "si",
+    "sin"
+   ]
+  },
+  {
+   "language": "sk_SK",
+   "native_name": "Slovenčina",
+   "iso": [
+    "sk",
+    "slk"
+   ]
+  },
+  {
+   "language": "skr",
+   "native_name": "سرائیکی",
+   "iso": [
+    "skr"
+   ]
+  },
+  {
+   "language": "sl_SI",
+   "native_name": "Slovenščina",
+   "iso": [
+    "sl",
+    "slv"
+   ]
+  },
+  {
+   "language": "sq",
+   "native_name": "Shqip",
+   "iso": [
+    "sq",
+    "sqi"
+   ]
+  },
+  {
+   "language": "sr_RS",
+   "native_name": "Српски језик",
+   "iso": [
+    "sr",
+    "srp"
+   ]
+  },
+  {
+   "language": "sv_SE",
+   "native_name": "Svenska",
+   "iso": [
+    "sv",
+    "swe"
+   ]
+  },
+  {
+   "language": "sw",
+   "native_name": "Kiswahili",
+   "iso": [
+    "sw",
+    "swa"
+   ]
+  },
+  {
+   "language": "szl",
+   "native_name": "Ślōnskŏ gŏdka",
+   "iso": [
+    "szl"
+   ]
+  },
+  {
+   "language": "ta_IN",
+   "native_name": "தமிழ்",
+   "iso": [
+    "ta",
+    "tam"
+   ]
+  },
+  {
+   "language": "ta_LK",
+   "native_name": "தமிழ்",
+   "iso": [
+    "ta",
+    "tam"
+   ]
+  },
+  {
+   "language": "te",
+   "native_name": "తెలుగు",
+   "iso": [
+    "te",
+    "tel"
+   ]
+  },
+  {
+   "language": "th",
+   "native_name": "ไทย",
+   "iso": [
+    "th",
+    "tha"
+   ]
+  },
+  {
+   "language": "tl",
+   "native_name": "Tagalog",
+   "iso": [
+    "tl",
+    "tgl"
+   ]
+  },
+  {
+   "language": "tr_TR",
+   "native_name": "Türkçe",
+   "iso": [
+    "tr",
+    "tur"
+   ]
+  },
+  {
+   "language": "tt_RU",
+   "native_name": "Татар теле",
+   "iso": [
+    "tt",
+    "tat"
+   ]
+  },
+  {
+   "language": "tah",
+   "native_name": "Reo Tahiti",
+   "iso": [
+    "ty",
+    "tah",
+    "tah"
+   ]
+  },
+  {
+   "language": "ug_CN",
+   "native_name": "ئۇيغۇرچە",
+   "iso": [
+    "ug",
+    "uig"
+   ]
+  },
+  {
+   "language": "uk",
+   "native_name": "Українська",
+   "iso": [
+    "uk",
+    "ukr"
+   ]
+  },
+  {
+   "language": "ur",
+   "native_name": "اردو",
+   "iso": [
+    "ur",
+    "urd"
+   ]
+  },
+  {
+   "language": "uz_UZ",
+   "native_name": "O‘zbekcha",
+   "iso": [
+    "uz",
+    "uzb"
+   ]
+  },
+  {
+   "language": "vi",
+   "native_name": "Tiếng Việt",
+   "iso": [
+    "vi",
+    "vie"
+   ]
+  },
+  {
+   "language": "yor",
+   "native_name": "Yorùbá",
+   "iso": [
+    "yo",
+    "yor",
+    "yor"
+   ]
+  },
+  {
+   "language": "zh_CN",
+   "native_name": "简体中文",
+   "iso": [
+    "zh",
+    "zho"
+   ]
+  },
+  {
+   "language": "zh_TW",
+   "native_name": "繁體中文",
+   "iso": [
+    "zh",
+    "zho"
+   ]
+  },
+  {
+   "language": "zh_HK",
+   "native_name": "香港中文",
+   "iso": [
+    "zh",
+    "zho"
+   ]
+  }
+ ],
+ "timezones": "<optgroup label=\"Africa\" dir=\"auto\">\n<option value=\"Africa/Abidjan\" dir=\"auto\">Abidjan</option>\n<option value=\"Africa/Accra\" dir=\"auto\">Accra</option>\n<option value=\"Africa/Addis_Ababa\" dir=\"auto\">Addis Ababa</option>\n<option value=\"Africa/Algiers\" dir=\"auto\">Algiers</option>\n<option value=\"Africa/Asmara\" dir=\"auto\">Asmara</option>\n<option value=\"Africa/Bamako\" dir=\"auto\">Bamako</option>\n<option value=\"Africa/Bangui\" dir=\"auto\">Bangui</option>\n<option value=\"Africa/Banjul\" dir=\"auto\">Banjul</option>\n<option value=\"Africa/Bissau\" dir=\"auto\">Bissau</option>\n<option value=\"Africa/Blantyre\" dir=\"auto\">Blantyre</option>\n<option value=\"Africa/Brazzaville\" dir=\"auto\">Brazzaville</option>\n<option value=\"Africa/Bujumbura\" dir=\"auto\">Bujumbura</option>\n<option value=\"Africa/Cairo\" dir=\"auto\">Cairo</option>\n<option value=\"Africa/Casablanca\" dir=\"auto\">Casablanca</option>\n<option value=\"Africa/Ceuta\" dir=\"auto\">Ceuta</option>\n<option value=\"Africa/Conakry\" dir=\"auto\">Conakry</option>\n<option value=\"Africa/Dakar\" dir=\"auto\">Dakar</option>\n<option value=\"Africa/Dar_es_Salaam\" dir=\"auto\">Dar es Salaam</option>\n<option value=\"Africa/Djibouti\" dir=\"auto\">Djibouti</option>\n<option value=\"Africa/Douala\" dir=\"auto\">Douala</option>\n<option value=\"Africa/El_Aaiun\" dir=\"auto\">El Aaiun</option>\n<option value=\"Africa/Freetown\" dir=\"auto\">Freetown</option>\n<option value=\"Africa/Gaborone\" dir=\"auto\">Gaborone</option>\n<option value=\"Africa/Harare\" dir=\"auto\">Harare</option>\n<option value=\"Africa/Johannesburg\" dir=\"auto\">Johannesburg</option>\n<option value=\"Africa/Juba\" dir=\"auto\">Juba</option>\n<option value=\"Africa/Kampala\" dir=\"auto\">Kampala</option>\n<option value=\"Africa/Khartoum\" dir=\"auto\">Khartoum</option>\n<option value=\"Africa/Kigali\" dir=\"auto\">Kigali</option>\n<option value=\"Africa/Kinshasa\" dir=\"auto\">Kinshasa</option>\n<option value=\"Africa/Lagos\" dir=\"auto\">Lagos</option>\n<option value=\"Africa/Libreville\" dir=\"auto\">Libreville</option>\n<option value=\"Africa/Lome\" dir=\"auto\">Lome</option>\n<option value=\"Africa/Luanda\" dir=\"auto\">Luanda</option>\n<option value=\"Africa/Lubumbashi\" dir=\"auto\">Lubumbashi</option>\n<option value=\"Africa/Lusaka\" dir=\"auto\">Lusaka</option>\n<option value=\"Africa/Malabo\" dir=\"auto\">Malabo</option>\n<option value=\"Africa/Maputo\" dir=\"auto\">Maputo</option>\n<option value=\"Africa/Maseru\" dir=\"auto\">Maseru</option>\n<option value=\"Africa/Mbabane\" dir=\"auto\">Mbabane</option>\n<option value=\"Africa/Mogadishu\" dir=\"auto\">Mogadishu</option>\n<option value=\"Africa/Monrovia\" dir=\"auto\">Monrovia</option>\n<option value=\"Africa/Nairobi\" dir=\"auto\">Nairobi</option>\n<option value=\"Africa/Ndjamena\" dir=\"auto\">Ndjamena</option>\n<option value=\"Africa/Niamey\" dir=\"auto\">Niamey</option>\n<option value=\"Africa/Nouakchott\" dir=\"auto\">Nouakchott</option>\n<option value=\"Africa/Ouagadougou\" dir=\"auto\">Ouagadougou</option>\n<option value=\"Africa/Porto-Novo\" dir=\"auto\">Porto-Novo</option>\n<option value=\"Africa/Sao_Tome\" dir=\"auto\">Sao Tome</option>\n<option value=\"Africa/Tripoli\" dir=\"auto\">Tripoli</option>\n<option value=\"Africa/Tunis\" dir=\"auto\">Tunis</option>\n<option value=\"Africa/Windhoek\" dir=\"auto\">Windhoek</option>\n</optgroup>\n<optgroup label=\"America\" dir=\"auto\">\n<option value=\"America/Adak\" dir=\"auto\">Adak</option>\n<option value=\"America/Anchorage\" dir=\"auto\">Anchorage</option>\n<option value=\"America/Anguilla\" dir=\"auto\">Anguilla</option>\n<option value=\"America/Antigua\" dir=\"auto\">Antigua</option>\n<option value=\"America/Araguaina\" dir=\"auto\">Araguaina</option>\n<option value=\"America/Argentina/Buenos_Aires\" dir=\"auto\">Argentina - Buenos Aires</option>\n<option value=\"America/Argentina/Catamarca\" dir=\"auto\">Argentina - Catamarca</option>\n<option value=\"America/Argentina/Cordoba\" dir=\"auto\">Argentina - Cordoba</option>\n<option value=\"America/Argentina/Jujuy\" dir=\"auto\">Argentina - Jujuy</option>\n<option value=\"America/Argentina/La_Rioja\" dir=\"auto\">Argentina - La Rioja</option>\n<option value=\"America/Argentina/Mendoza\" dir=\"auto\">Argentina - Mendoza</option>\n<option value=\"America/Argentina/Rio_Gallegos\" dir=\"auto\">Argentina - Rio Gallegos</option>\n<option value=\"America/Argentina/Salta\" dir=\"auto\">Argentina - Salta</option>\n<option value=\"America/Argentina/San_Juan\" dir=\"auto\">Argentina - San Juan</option>\n<option value=\"America/Argentina/San_Luis\" dir=\"auto\">Argentina - San Luis</option>\n<option value=\"America/Argentina/Tucuman\" dir=\"auto\">Argentina - Tucuman</option>\n<option value=\"America/Argentina/Ushuaia\" dir=\"auto\">Argentina - Ushuaia</option>\n<option value=\"America/Aruba\" dir=\"auto\">Aruba</option>\n<option value=\"America/Asuncion\" dir=\"auto\">Asuncion</option>\n<option value=\"America/Atikokan\" dir=\"auto\">Atikokan</option>\n<option value=\"America/Bahia\" dir=\"auto\">Bahia</option>\n<option value=\"America/Bahia_Banderas\" dir=\"auto\">Bahia Banderas</option>\n<option value=\"America/Barbados\" dir=\"auto\">Barbados</option>\n<option value=\"America/Belem\" dir=\"auto\">Belem</option>\n<option value=\"America/Belize\" dir=\"auto\">Belize</option>\n<option value=\"America/Blanc-Sablon\" dir=\"auto\">Blanc-Sablon</option>\n<option value=\"America/Boa_Vista\" dir=\"auto\">Boa Vista</option>\n<option value=\"America/Bogota\" dir=\"auto\">Bogota</option>\n<option value=\"America/Boise\" dir=\"auto\">Boise</option>\n<option value=\"America/Cambridge_Bay\" dir=\"auto\">Cambridge Bay</option>\n<option value=\"America/Campo_Grande\" dir=\"auto\">Campo Grande</option>\n<option value=\"America/Cancun\" dir=\"auto\">Cancun</option>\n<option value=\"America/Caracas\" dir=\"auto\">Caracas</option>\n<option value=\"America/Cayenne\" dir=\"auto\">Cayenne</option>\n<option value=\"America/Cayman\" dir=\"auto\">Cayman</option>\n<option value=\"America/Chicago\" dir=\"auto\">Chicago</option>\n<option value=\"America/Chihuahua\" dir=\"auto\">Chihuahua</option>\n<option value=\"America/Ciudad_Juarez\" dir=\"auto\">Ciudad Juarez</option>\n<option value=\"America/Costa_Rica\" dir=\"auto\">Costa Rica</option>\n<option value=\"America/Coyhaique\" dir=\"auto\">Coyhaique</option>\n<option value=\"America/Creston\" dir=\"auto\">Creston</option>\n<option value=\"America/Cuiaba\" dir=\"auto\">Cuiaba</option>\n<option value=\"America/Curacao\" dir=\"auto\">Curacao</option>\n<option value=\"America/Danmarkshavn\" dir=\"auto\">Danmarkshavn</option>\n<option value=\"America/Dawson\" dir=\"auto\">Dawson</option>\n<option value=\"America/Dawson_Creek\" dir=\"auto\">Dawson Creek</option>\n<option value=\"America/Denver\" dir=\"auto\">Denver</option>\n<option value=\"America/Detroit\" dir=\"auto\">Detroit</option>\n<option value=\"America/Dominica\" dir=\"auto\">Dominica</option>\n<option value=\"America/Edmonton\" dir=\"auto\">Edmonton</option>\n<option value=\"America/Eirunepe\" dir=\"auto\">Eirunepe</option>\n<option value=\"America/El_Salvador\" dir=\"auto\">El Salvador</option>\n<option value=\"America/Fortaleza\" dir=\"auto\">Fortaleza</option>\n<option value=\"America/Fort_Nelson\" dir=\"auto\">Fort Nelson</option>\n<option value=\"America/Glace_Bay\" dir=\"auto\">Glace Bay</option>\n<option value=\"America/Goose_Bay\" dir=\"auto\">Goose Bay</option>\n<option value=\"America/Grand_Turk\" dir=\"auto\">Grand Turk</option>\n<option value=\"America/Grenada\" dir=\"auto\">Grenada</option>\n<option value=\"America/Guadeloupe\" dir=\"auto\">Guadeloupe</option>\n<option value=\"America/Guatemala\" dir=\"auto\">Guatemala</option>\n<option value=\"America/Guayaquil\" dir=\"auto\">Guayaquil</option>\n<option value=\"America/Guyana\" dir=\"auto\">Guyana</option>\n<option value=\"America/Halifax\" dir=\"auto\">Halifax</option>\n<option value=\"America/Havana\" dir=\"auto\">Havana</option>\n<option value=\"America/Hermosillo\" dir=\"auto\">Hermosillo</option>\n<option value=\"America/Indiana/Indianapolis\" dir=\"auto\">Indiana - Indianapolis</option>\n<option value=\"America/Indiana/Knox\" dir=\"auto\">Indiana - Knox</option>\n<option value=\"America/Indiana/Marengo\" dir=\"auto\">Indiana - Marengo</option>\n<option value=\"America/Indiana/Petersburg\" dir=\"auto\">Indiana - Petersburg</option>\n<option value=\"America/Indiana/Tell_City\" dir=\"auto\">Indiana - Tell City</option>\n<option value=\"America/Indiana/Vevay\" dir=\"auto\">Indiana - Vevay</option>\n<option value=\"America/Indiana/Vincennes\" dir=\"auto\">Indiana - Vincennes</option>\n<option value=\"America/Indiana/Winamac\" dir=\"auto\">Indiana - Winamac</option>\n<option value=\"America/Inuvik\" dir=\"auto\">Inuvik</option>\n<option value=\"America/Iqaluit\" dir=\"auto\">Iqaluit</option>\n<option value=\"America/Jamaica\" dir=\"auto\">Jamaica</option>\n<option value=\"America/Juneau\" dir=\"auto\">Juneau</option>\n<option value=\"America/Kentucky/Louisville\" dir=\"auto\">Kentucky - Louisville</option>\n<option value=\"America/Kentucky/Monticello\" dir=\"auto\">Kentucky - Monticello</option>\n<option value=\"America/Kralendijk\" dir=\"auto\">Kralendijk</option>\n<option value=\"America/La_Paz\" dir=\"auto\">La Paz</option>\n<option value=\"America/Lima\" dir=\"auto\">Lima</option>\n<option value=\"America/Los_Angeles\" dir=\"auto\">Los Angeles</option>\n<option value=\"America/Lower_Princes\" dir=\"auto\">Lower Princes</option>\n<option value=\"America/Maceio\" dir=\"auto\">Maceio</option>\n<option value=\"America/Managua\" dir=\"auto\">Managua</option>\n<option value=\"America/Manaus\" dir=\"auto\">Manaus</option>\n<option value=\"America/Marigot\" dir=\"auto\">Marigot</option>\n<option value=\"America/Martinique\" dir=\"auto\">Martinique</option>\n<option value=\"America/Matamoros\" dir=\"auto\">Matamoros</option>\n<option value=\"America/Mazatlan\" dir=\"auto\">Mazatlan</option>\n<option value=\"America/Menominee\" dir=\"auto\">Menominee</option>\n<option value=\"America/Merida\" dir=\"auto\">Merida</option>\n<option value=\"America/Metlakatla\" dir=\"auto\">Metlakatla</option>\n<option value=\"America/Mexico_City\" dir=\"auto\">Mexico City</option>\n<option value=\"America/Miquelon\" dir=\"auto\">Miquelon</option>\n<option value=\"America/Moncton\" dir=\"auto\">Moncton</option>\n<option value=\"America/Monterrey\" dir=\"auto\">Monterrey</option>\n<option value=\"America/Montevideo\" dir=\"auto\">Montevideo</option>\n<option value=\"America/Montserrat\" dir=\"auto\">Montserrat</option>\n<option value=\"America/Nassau\" dir=\"auto\">Nassau</option>\n<option value=\"America/New_York\" dir=\"auto\">New York</option>\n<option value=\"America/Nome\" dir=\"auto\">Nome</option>\n<option value=\"America/Noronha\" dir=\"auto\">Noronha</option>\n<option value=\"America/North_Dakota/Beulah\" dir=\"auto\">North Dakota - Beulah</option>\n<option value=\"America/North_Dakota/Center\" dir=\"auto\">North Dakota - Center</option>\n<option value=\"America/North_Dakota/New_Salem\" dir=\"auto\">North Dakota - New Salem</option>\n<option value=\"America/Nuuk\" dir=\"auto\">Nuuk</option>\n<option value=\"America/Ojinaga\" dir=\"auto\">Ojinaga</option>\n<option value=\"America/Panama\" dir=\"auto\">Panama</option>\n<option value=\"America/Paramaribo\" dir=\"auto\">Paramaribo</option>\n<option value=\"America/Phoenix\" dir=\"auto\">Phoenix</option>\n<option value=\"America/Port-au-Prince\" dir=\"auto\">Port-au-Prince</option>\n<option value=\"America/Port_of_Spain\" dir=\"auto\">Port of Spain</option>\n<option value=\"America/Porto_Velho\" dir=\"auto\">Porto Velho</option>\n<option value=\"America/Puerto_Rico\" dir=\"auto\">Puerto Rico</option>\n<option value=\"America/Punta_Arenas\" dir=\"auto\">Punta Arenas</option>\n<option value=\"America/Rankin_Inlet\" dir=\"auto\">Rankin Inlet</option>\n<option value=\"America/Recife\" dir=\"auto\">Recife</option>\n<option value=\"America/Regina\" dir=\"auto\">Regina</option>\n<option value=\"America/Resolute\" dir=\"auto\">Resolute</option>\n<option value=\"America/Rio_Branco\" dir=\"auto\">Rio Branco</option>\n<option value=\"America/Santarem\" dir=\"auto\">Santarem</option>\n<option value=\"America/Santiago\" dir=\"auto\">Santiago</option>\n<option value=\"America/Santo_Domingo\" dir=\"auto\">Santo Domingo</option>\n<option value=\"America/Sao_Paulo\" dir=\"auto\">Sao Paulo</option>\n<option value=\"America/Scoresbysund\" dir=\"auto\">Scoresbysund</option>\n<option value=\"America/Sitka\" dir=\"auto\">Sitka</option>\n<option value=\"America/St_Barthelemy\" dir=\"auto\">St Barthelemy</option>\n<option value=\"America/St_Johns\" dir=\"auto\">St Johns</option>\n<option value=\"America/St_Kitts\" dir=\"auto\">St Kitts</option>\n<option value=\"America/St_Lucia\" dir=\"auto\">St Lucia</option>\n<option value=\"America/St_Thomas\" dir=\"auto\">St Thomas</option>\n<option value=\"America/St_Vincent\" dir=\"auto\">St Vincent</option>\n<option value=\"America/Swift_Current\" dir=\"auto\">Swift Current</option>\n<option value=\"America/Tegucigalpa\" dir=\"auto\">Tegucigalpa</option>\n<option value=\"America/Thule\" dir=\"auto\">Thule</option>\n<option value=\"America/Tijuana\" dir=\"auto\">Tijuana</option>\n<option value=\"America/Toronto\" dir=\"auto\">Toronto</option>\n<option value=\"America/Tortola\" dir=\"auto\">Tortola</option>\n<option value=\"America/Vancouver\" dir=\"auto\">Vancouver</option>\n<option value=\"America/Whitehorse\" dir=\"auto\">Whitehorse</option>\n<option value=\"America/Winnipeg\" dir=\"auto\">Winnipeg</option>\n<option value=\"America/Yakutat\" dir=\"auto\">Yakutat</option>\n</optgroup>\n<optgroup label=\"Antarctica\" dir=\"auto\">\n<option value=\"Antarctica/Casey\" dir=\"auto\">Casey</option>\n<option value=\"Antarctica/Davis\" dir=\"auto\">Davis</option>\n<option value=\"Antarctica/DumontDUrville\" dir=\"auto\">DumontDUrville</option>\n<option value=\"Antarctica/Macquarie\" dir=\"auto\">Macquarie</option>\n<option value=\"Antarctica/Mawson\" dir=\"auto\">Mawson</option>\n<option value=\"Antarctica/McMurdo\" dir=\"auto\">McMurdo</option>\n<option value=\"Antarctica/Palmer\" dir=\"auto\">Palmer</option>\n<option value=\"Antarctica/Rothera\" dir=\"auto\">Rothera</option>\n<option value=\"Antarctica/Syowa\" dir=\"auto\">Syowa</option>\n<option value=\"Antarctica/Troll\" dir=\"auto\">Troll</option>\n<option value=\"Antarctica/Vostok\" dir=\"auto\">Vostok</option>\n</optgroup>\n<optgroup label=\"Arctic\" dir=\"auto\">\n<option value=\"Arctic/Longyearbyen\" dir=\"auto\">Longyearbyen</option>\n</optgroup>\n<optgroup label=\"Asia\" dir=\"auto\">\n<option value=\"Asia/Aden\" dir=\"auto\">Aden</option>\n<option value=\"Asia/Almaty\" dir=\"auto\">Almaty</option>\n<option value=\"Asia/Amman\" dir=\"auto\">Amman</option>\n<option value=\"Asia/Anadyr\" dir=\"auto\">Anadyr</option>\n<option value=\"Asia/Aqtau\" dir=\"auto\">Aqtau</option>\n<option value=\"Asia/Aqtobe\" dir=\"auto\">Aqtobe</option>\n<option value=\"Asia/Ashgabat\" dir=\"auto\">Ashgabat</option>\n<option value=\"Asia/Atyrau\" dir=\"auto\">Atyrau</option>\n<option value=\"Asia/Baghdad\" dir=\"auto\">Baghdad</option>\n<option value=\"Asia/Bahrain\" dir=\"auto\">Bahrain</option>\n<option value=\"Asia/Baku\" dir=\"auto\">Baku</option>\n<option value=\"Asia/Bangkok\" dir=\"auto\">Bangkok</option>\n<option value=\"Asia/Barnaul\" dir=\"auto\">Barnaul</option>\n<option value=\"Asia/Beirut\" dir=\"auto\">Beirut</option>\n<option value=\"Asia/Bishkek\" dir=\"auto\">Bishkek</option>\n<option value=\"Asia/Brunei\" dir=\"auto\">Brunei</option>\n<option value=\"Asia/Chita\" dir=\"auto\">Chita</option>\n<option value=\"Asia/Colombo\" dir=\"auto\">Colombo</option>\n<option value=\"Asia/Damascus\" dir=\"auto\">Damascus</option>\n<option value=\"Asia/Dhaka\" dir=\"auto\">Dhaka</option>\n<option value=\"Asia/Dili\" dir=\"auto\">Dili</option>\n<option value=\"Asia/Dubai\" dir=\"auto\">Dubai</option>\n<option value=\"Asia/Dushanbe\" dir=\"auto\">Dushanbe</option>\n<option value=\"Asia/Famagusta\" dir=\"auto\">Famagusta</option>\n<option value=\"Asia/Gaza\" dir=\"auto\">Gaza</option>\n<option value=\"Asia/Hebron\" dir=\"auto\">Hebron</option>\n<option value=\"Asia/Ho_Chi_Minh\" dir=\"auto\">Ho Chi Minh</option>\n<option value=\"Asia/Hong_Kong\" dir=\"auto\">Hong Kong</option>\n<option value=\"Asia/Hovd\" dir=\"auto\">Hovd</option>\n<option value=\"Asia/Irkutsk\" dir=\"auto\">Irkutsk</option>\n<option value=\"Asia/Jakarta\" dir=\"auto\">Jakarta</option>\n<option value=\"Asia/Jayapura\" dir=\"auto\">Jayapura</option>\n<option value=\"Asia/Jerusalem\" dir=\"auto\">Jerusalem</option>\n<option value=\"Asia/Kabul\" dir=\"auto\">Kabul</option>\n<option value=\"Asia/Kamchatka\" dir=\"auto\">Kamchatka</option>\n<option value=\"Asia/Karachi\" dir=\"auto\">Karachi</option>\n<option value=\"Asia/Kathmandu\" dir=\"auto\">Kathmandu</option>\n<option value=\"Asia/Khandyga\" dir=\"auto\">Khandyga</option>\n<option value=\"Asia/Kolkata\" dir=\"auto\">Kolkata</option>\n<option value=\"Asia/Krasnoyarsk\" dir=\"auto\">Krasnoyarsk</option>\n<option value=\"Asia/Kuala_Lumpur\" dir=\"auto\">Kuala Lumpur</option>\n<option value=\"Asia/Kuching\" dir=\"auto\">Kuching</option>\n<option value=\"Asia/Kuwait\" dir=\"auto\">Kuwait</option>\n<option value=\"Asia/Macau\" dir=\"auto\">Macau</option>\n<option value=\"Asia/Magadan\" dir=\"auto\">Magadan</option>\n<option value=\"Asia/Makassar\" dir=\"auto\">Makassar</option>\n<option value=\"Asia/Manila\" dir=\"auto\">Manila</option>\n<option value=\"Asia/Muscat\" dir=\"auto\">Muscat</option>\n<option value=\"Asia/Nicosia\" dir=\"auto\">Nicosia</option>\n<option value=\"Asia/Novokuznetsk\" dir=\"auto\">Novokuznetsk</option>\n<option value=\"Asia/Novosibirsk\" dir=\"auto\">Novosibirsk</option>\n<option value=\"Asia/Omsk\" dir=\"auto\">Omsk</option>\n<option value=\"Asia/Oral\" dir=\"auto\">Oral</option>\n<option value=\"Asia/Phnom_Penh\" dir=\"auto\">Phnom Penh</option>\n<option value=\"Asia/Pontianak\" dir=\"auto\">Pontianak</option>\n<option value=\"Asia/Pyongyang\" dir=\"auto\">Pyongyang</option>\n<option value=\"Asia/Qatar\" dir=\"auto\">Qatar</option>\n<option value=\"Asia/Qostanay\" dir=\"auto\">Qostanay</option>\n<option value=\"Asia/Qyzylorda\" dir=\"auto\">Qyzylorda</option>\n<option value=\"Asia/Riyadh\" dir=\"auto\">Riyadh</option>\n<option value=\"Asia/Sakhalin\" dir=\"auto\">Sakhalin</option>\n<option value=\"Asia/Samarkand\" dir=\"auto\">Samarkand</option>\n<option value=\"Asia/Seoul\" dir=\"auto\">Seoul</option>\n<option value=\"Asia/Shanghai\" dir=\"auto\">Shanghai</option>\n<option value=\"Asia/Singapore\" dir=\"auto\">Singapore</option>\n<option value=\"Asia/Srednekolymsk\" dir=\"auto\">Srednekolymsk</option>\n<option value=\"Asia/Taipei\" dir=\"auto\">Taipei</option>\n<option value=\"Asia/Tashkent\" dir=\"auto\">Tashkent</option>\n<option value=\"Asia/Tbilisi\" dir=\"auto\">Tbilisi</option>\n<option value=\"Asia/Tehran\" dir=\"auto\">Tehran</option>\n<option value=\"Asia/Thimphu\" dir=\"auto\">Thimphu</option>\n<option value=\"Asia/Tokyo\" dir=\"auto\">Tokyo</option>\n<option value=\"Asia/Tomsk\" dir=\"auto\">Tomsk</option>\n<option value=\"Asia/Ulaanbaatar\" dir=\"auto\">Ulaanbaatar</option>\n<option value=\"Asia/Urumqi\" dir=\"auto\">Urumqi</option>\n<option value=\"Asia/Ust-Nera\" dir=\"auto\">Ust-Nera</option>\n<option value=\"Asia/Vientiane\" dir=\"auto\">Vientiane</option>\n<option value=\"Asia/Vladivostok\" dir=\"auto\">Vladivostok</option>\n<option value=\"Asia/Yakutsk\" dir=\"auto\">Yakutsk</option>\n<option value=\"Asia/Yangon\" dir=\"auto\">Yangon</option>\n<option value=\"Asia/Yekaterinburg\" dir=\"auto\">Yekaterinburg</option>\n<option value=\"Asia/Yerevan\" dir=\"auto\">Yerevan</option>\n</optgroup>\n<optgroup label=\"Atlantic\" dir=\"auto\">\n<option value=\"Atlantic/Azores\" dir=\"auto\">Azores</option>\n<option value=\"Atlantic/Bermuda\" dir=\"auto\">Bermuda</option>\n<option value=\"Atlantic/Canary\" dir=\"auto\">Canary</option>\n<option value=\"Atlantic/Cape_Verde\" dir=\"auto\">Cape Verde</option>\n<option value=\"Atlantic/Faroe\" dir=\"auto\">Faroe</option>\n<option value=\"Atlantic/Madeira\" dir=\"auto\">Madeira</option>\n<option value=\"Atlantic/Reykjavik\" dir=\"auto\">Reykjavik</option>\n<option value=\"Atlantic/South_Georgia\" dir=\"auto\">South Georgia</option>\n<option value=\"Atlantic/Stanley\" dir=\"auto\">Stanley</option>\n<option value=\"Atlantic/St_Helena\" dir=\"auto\">St Helena</option>\n</optgroup>\n<optgroup label=\"Australia\" dir=\"auto\">\n<option value=\"Australia/Adelaide\" dir=\"auto\">Adelaide</option>\n<option value=\"Australia/Brisbane\" dir=\"auto\">Brisbane</option>\n<option value=\"Australia/Broken_Hill\" dir=\"auto\">Broken Hill</option>\n<option value=\"Australia/Darwin\" dir=\"auto\">Darwin</option>\n<option value=\"Australia/Eucla\" dir=\"auto\">Eucla</option>\n<option value=\"Australia/Hobart\" dir=\"auto\">Hobart</option>\n<option value=\"Australia/Lindeman\" dir=\"auto\">Lindeman</option>\n<option value=\"Australia/Lord_Howe\" dir=\"auto\">Lord Howe</option>\n<option value=\"Australia/Melbourne\" dir=\"auto\">Melbourne</option>\n<option value=\"Australia/Perth\" dir=\"auto\">Perth</option>\n<option value=\"Australia/Sydney\" dir=\"auto\">Sydney</option>\n</optgroup>\n<optgroup label=\"Europe\" dir=\"auto\">\n<option value=\"Europe/Amsterdam\" dir=\"auto\">Amsterdam</option>\n<option value=\"Europe/Andorra\" dir=\"auto\">Andorra</option>\n<option value=\"Europe/Astrakhan\" dir=\"auto\">Astrakhan</option>\n<option value=\"Europe/Athens\" dir=\"auto\">Athens</option>\n<option value=\"Europe/Belgrade\" dir=\"auto\">Belgrade</option>\n<option value=\"Europe/Berlin\" dir=\"auto\">Berlin</option>\n<option value=\"Europe/Bratislava\" dir=\"auto\">Bratislava</option>\n<option value=\"Europe/Brussels\" dir=\"auto\">Brussels</option>\n<option value=\"Europe/Bucharest\" dir=\"auto\">Bucharest</option>\n<option value=\"Europe/Budapest\" dir=\"auto\">Budapest</option>\n<option value=\"Europe/Busingen\" dir=\"auto\">Busingen</option>\n<option value=\"Europe/Chisinau\" dir=\"auto\">Chisinau</option>\n<option value=\"Europe/Copenhagen\" dir=\"auto\">Copenhagen</option>\n<option value=\"Europe/Dublin\" dir=\"auto\">Dublin</option>\n<option value=\"Europe/Gibraltar\" dir=\"auto\">Gibraltar</option>\n<option value=\"Europe/Guernsey\" dir=\"auto\">Guernsey</option>\n<option value=\"Europe/Helsinki\" dir=\"auto\">Helsinki</option>\n<option value=\"Europe/Isle_of_Man\" dir=\"auto\">Isle of Man</option>\n<option value=\"Europe/Istanbul\" dir=\"auto\">Istanbul</option>\n<option value=\"Europe/Jersey\" dir=\"auto\">Jersey</option>\n<option value=\"Europe/Kaliningrad\" dir=\"auto\">Kaliningrad</option>\n<option value=\"Europe/Kirov\" dir=\"auto\">Kirov</option>\n<option value=\"Europe/Kyiv\" dir=\"auto\">Kyiv</option>\n<option value=\"Europe/Lisbon\" dir=\"auto\">Lisbon</option>\n<option value=\"Europe/Ljubljana\" dir=\"auto\">Ljubljana</option>\n<option value=\"Europe/London\" dir=\"auto\">London</option>\n<option value=\"Europe/Luxembourg\" dir=\"auto\">Luxembourg</option>\n<option value=\"Europe/Madrid\" dir=\"auto\">Madrid</option>\n<option value=\"Europe/Malta\" dir=\"auto\">Malta</option>\n<option value=\"Europe/Mariehamn\" dir=\"auto\">Mariehamn</option>\n<option value=\"Europe/Minsk\" dir=\"auto\">Minsk</option>\n<option value=\"Europe/Monaco\" dir=\"auto\">Monaco</option>\n<option value=\"Europe/Moscow\" dir=\"auto\">Moscow</option>\n<option value=\"Europe/Oslo\" dir=\"auto\">Oslo</option>\n<option value=\"Europe/Paris\" dir=\"auto\">Paris</option>\n<option value=\"Europe/Podgorica\" dir=\"auto\">Podgorica</option>\n<option value=\"Europe/Prague\" dir=\"auto\">Prague</option>\n<option value=\"Europe/Riga\" dir=\"auto\">Riga</option>\n<option value=\"Europe/Rome\" dir=\"auto\">Rome</option>\n<option value=\"Europe/Samara\" dir=\"auto\">Samara</option>\n<option value=\"Europe/San_Marino\" dir=\"auto\">San Marino</option>\n<option value=\"Europe/Sarajevo\" dir=\"auto\">Sarajevo</option>\n<option value=\"Europe/Saratov\" dir=\"auto\">Saratov</option>\n<option value=\"Europe/Simferopol\" dir=\"auto\">Simferopol</option>\n<option value=\"Europe/Skopje\" dir=\"auto\">Skopje</option>\n<option value=\"Europe/Sofia\" dir=\"auto\">Sofia</option>\n<option value=\"Europe/Stockholm\" dir=\"auto\">Stockholm</option>\n<option value=\"Europe/Tallinn\" dir=\"auto\">Tallinn</option>\n<option value=\"Europe/Tirane\" dir=\"auto\">Tirane</option>\n<option value=\"Europe/Ulyanovsk\" dir=\"auto\">Ulyanovsk</option>\n<option value=\"Europe/Vaduz\" dir=\"auto\">Vaduz</option>\n<option value=\"Europe/Vatican\" dir=\"auto\">Vatican</option>\n<option value=\"Europe/Vienna\" dir=\"auto\">Vienna</option>\n<option value=\"Europe/Vilnius\" dir=\"auto\">Vilnius</option>\n<option value=\"Europe/Volgograd\" dir=\"auto\">Volgograd</option>\n<option value=\"Europe/Warsaw\" dir=\"auto\">Warsaw</option>\n<option value=\"Europe/Zagreb\" dir=\"auto\">Zagreb</option>\n<option value=\"Europe/Zurich\" dir=\"auto\">Zurich</option>\n</optgroup>\n<optgroup label=\"Indian\" dir=\"auto\">\n<option value=\"Indian/Antananarivo\" dir=\"auto\">Antananarivo</option>\n<option value=\"Indian/Chagos\" dir=\"auto\">Chagos</option>\n<option value=\"Indian/Christmas\" dir=\"auto\">Christmas</option>\n<option value=\"Indian/Cocos\" dir=\"auto\">Cocos</option>\n<option value=\"Indian/Comoro\" dir=\"auto\">Comoro</option>\n<option value=\"Indian/Kerguelen\" dir=\"auto\">Kerguelen</option>\n<option value=\"Indian/Mahe\" dir=\"auto\">Mahe</option>\n<option value=\"Indian/Maldives\" dir=\"auto\">Maldives</option>\n<option value=\"Indian/Mauritius\" dir=\"auto\">Mauritius</option>\n<option value=\"Indian/Mayotte\" dir=\"auto\">Mayotte</option>\n<option value=\"Indian/Reunion\" dir=\"auto\">Reunion</option>\n</optgroup>\n<optgroup label=\"Pacific\" dir=\"auto\">\n<option value=\"Pacific/Apia\" dir=\"auto\">Apia</option>\n<option value=\"Pacific/Auckland\" dir=\"auto\">Auckland</option>\n<option value=\"Pacific/Bougainville\" dir=\"auto\">Bougainville</option>\n<option value=\"Pacific/Chatham\" dir=\"auto\">Chatham</option>\n<option value=\"Pacific/Chuuk\" dir=\"auto\">Chuuk</option>\n<option value=\"Pacific/Easter\" dir=\"auto\">Easter</option>\n<option value=\"Pacific/Efate\" dir=\"auto\">Efate</option>\n<option value=\"Pacific/Fakaofo\" dir=\"auto\">Fakaofo</option>\n<option value=\"Pacific/Fiji\" dir=\"auto\">Fiji</option>\n<option value=\"Pacific/Funafuti\" dir=\"auto\">Funafuti</option>\n<option value=\"Pacific/Galapagos\" dir=\"auto\">Galapagos</option>\n<option value=\"Pacific/Gambier\" dir=\"auto\">Gambier</option>\n<option value=\"Pacific/Guadalcanal\" dir=\"auto\">Guadalcanal</option>\n<option value=\"Pacific/Guam\" dir=\"auto\">Guam</option>\n<option value=\"Pacific/Honolulu\" dir=\"auto\">Honolulu</option>\n<option value=\"Pacific/Kanton\" dir=\"auto\">Kanton</option>\n<option value=\"Pacific/Kiritimati\" dir=\"auto\">Kiritimati</option>\n<option value=\"Pacific/Kosrae\" dir=\"auto\">Kosrae</option>\n<option value=\"Pacific/Kwajalein\" dir=\"auto\">Kwajalein</option>\n<option value=\"Pacific/Majuro\" dir=\"auto\">Majuro</option>\n<option value=\"Pacific/Marquesas\" dir=\"auto\">Marquesas</option>\n<option value=\"Pacific/Midway\" dir=\"auto\">Midway</option>\n<option value=\"Pacific/Nauru\" dir=\"auto\">Nauru</option>\n<option value=\"Pacific/Niue\" dir=\"auto\">Niue</option>\n<option value=\"Pacific/Norfolk\" dir=\"auto\">Norfolk</option>\n<option value=\"Pacific/Noumea\" dir=\"auto\">Noumea</option>\n<option value=\"Pacific/Pago_Pago\" dir=\"auto\">Pago Pago</option>\n<option value=\"Pacific/Palau\" dir=\"auto\">Palau</option>\n<option value=\"Pacific/Pitcairn\" dir=\"auto\">Pitcairn</option>\n<option value=\"Pacific/Pohnpei\" dir=\"auto\">Pohnpei</option>\n<option value=\"Pacific/Port_Moresby\" dir=\"auto\">Port Moresby</option>\n<option value=\"Pacific/Rarotonga\" dir=\"auto\">Rarotonga</option>\n<option value=\"Pacific/Saipan\" dir=\"auto\">Saipan</option>\n<option value=\"Pacific/Tahiti\" dir=\"auto\">Tahiti</option>\n<option value=\"Pacific/Tarawa\" dir=\"auto\">Tarawa</option>\n<option value=\"Pacific/Tongatapu\" dir=\"auto\">Tongatapu</option>\n<option value=\"Pacific/Wake\" dir=\"auto\">Wake</option>\n<option value=\"Pacific/Wallis\" dir=\"auto\">Wallis</option>\n</optgroup>\n<optgroup label=\"UTC\" dir=\"auto\">\n<option value=\"UTC\" dir=\"auto\">UTC</option>\n</optgroup>\n<optgroup label=\"Manual Offsets\" dir=\"auto\">\n<option value=\"UTC-12\" dir=\"auto\">UTC-12</option>\n<option value=\"UTC-11.5\" dir=\"auto\">UTC-11:30</option>\n<option value=\"UTC-11\" dir=\"auto\">UTC-11</option>\n<option value=\"UTC-10.5\" dir=\"auto\">UTC-10:30</option>\n<option value=\"UTC-10\" dir=\"auto\">UTC-10</option>\n<option value=\"UTC-9.5\" dir=\"auto\">UTC-9:30</option>\n<option value=\"UTC-9\" dir=\"auto\">UTC-9</option>\n<option value=\"UTC-8.5\" dir=\"auto\">UTC-8:30</option>\n<option value=\"UTC-8\" dir=\"auto\">UTC-8</option>\n<option value=\"UTC-7.5\" dir=\"auto\">UTC-7:30</option>\n<option value=\"UTC-7\" dir=\"auto\">UTC-7</option>\n<option value=\"UTC-6.5\" dir=\"auto\">UTC-6:30</option>\n<option value=\"UTC-6\" dir=\"auto\">UTC-6</option>\n<option value=\"UTC-5.5\" dir=\"auto\">UTC-5:30</option>\n<option value=\"UTC-5\" dir=\"auto\">UTC-5</option>\n<option value=\"UTC-4.5\" dir=\"auto\">UTC-4:30</option>\n<option value=\"UTC-4\" dir=\"auto\">UTC-4</option>\n<option value=\"UTC-3.5\" dir=\"auto\">UTC-3:30</option>\n<option value=\"UTC-3\" dir=\"auto\">UTC-3</option>\n<option value=\"UTC-2.5\" dir=\"auto\">UTC-2:30</option>\n<option value=\"UTC-2\" dir=\"auto\">UTC-2</option>\n<option value=\"UTC-1.5\" dir=\"auto\">UTC-1:30</option>\n<option value=\"UTC-1\" dir=\"auto\">UTC-1</option>\n<option value=\"UTC-0.5\" dir=\"auto\">UTC-0:30</option>\n<option value=\"UTC+0\" dir=\"auto\">UTC+0</option>\n<option value=\"UTC+0.5\" dir=\"auto\">UTC+0:30</option>\n<option value=\"UTC+1\" dir=\"auto\">UTC+1</option>\n<option value=\"UTC+1.5\" dir=\"auto\">UTC+1:30</option>\n<option value=\"UTC+2\" dir=\"auto\">UTC+2</option>\n<option value=\"UTC+2.5\" dir=\"auto\">UTC+2:30</option>\n<option value=\"UTC+3\" dir=\"auto\">UTC+3</option>\n<option value=\"UTC+3.5\" dir=\"auto\">UTC+3:30</option>\n<option value=\"UTC+4\" dir=\"auto\">UTC+4</option>\n<option value=\"UTC+4.5\" dir=\"auto\">UTC+4:30</option>\n<option value=\"UTC+5\" dir=\"auto\">UTC+5</option>\n<option value=\"UTC+5.5\" dir=\"auto\">UTC+5:30</option>\n<option value=\"UTC+5.75\" dir=\"auto\">UTC+5:45</option>\n<option value=\"UTC+6\" dir=\"auto\">UTC+6</option>\n<option value=\"UTC+6.5\" dir=\"auto\">UTC+6:30</option>\n<option value=\"UTC+7\" dir=\"auto\">UTC+7</option>\n<option value=\"UTC+7.5\" dir=\"auto\">UTC+7:30</option>\n<option value=\"UTC+8\" dir=\"auto\">UTC+8</option>\n<option value=\"UTC+8.5\" dir=\"auto\">UTC+8:30</option>\n<option value=\"UTC+8.75\" dir=\"auto\">UTC+8:45</option>\n<option value=\"UTC+9\" dir=\"auto\">UTC+9</option>\n<option value=\"UTC+9.5\" dir=\"auto\">UTC+9:30</option>\n<option value=\"UTC+10\" dir=\"auto\">UTC+10</option>\n<option value=\"UTC+10.5\" dir=\"auto\">UTC+10:30</option>\n<option value=\"UTC+11\" dir=\"auto\">UTC+11</option>\n<option value=\"UTC+11.5\" dir=\"auto\">UTC+11:30</option>\n<option value=\"UTC+12\" dir=\"auto\">UTC+12</option>\n<option value=\"UTC+12.75\" dir=\"auto\">UTC+12:45</option>\n<option value=\"UTC+13\" dir=\"auto\">UTC+13</option>\n<option value=\"UTC+13.75\" dir=\"auto\">UTC+13:45</option>\n<option value=\"UTC+14\" dir=\"auto\">UTC+14</option>\n</optgroup>"
+}
