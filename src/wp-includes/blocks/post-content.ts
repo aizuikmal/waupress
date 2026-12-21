@@ -18,7 +18,7 @@ export async function render_block_core_post_content(wp: WP, attributes: BlockAt
 	ids.add(id);
 	const post = wp.globals.post?.ID === id ? wp.globals.post : await get_post(wp, id);
 	let content: string;
-	try { content = post ? await apply_the_content(wp, get_the_content(wp, post).replaceAll(']]>', ']]&gt;')) : ''; } finally { ids.delete(id); }
+	try { content = post ? await apply_the_content(wp, (await get_the_content(wp, post)).replaceAll(']]>', ']]&gt;')) : ''; } finally { ids.delete(id); }
 	if (!content) return '';
 	const allowed = ['div', 'main', 'section', 'article'];
 	const tag = typeof attributes.tagName === 'string' && allowed.includes(attributes.tagName.toLowerCase()) ? attributes.tagName.toLowerCase() : 'div';

@@ -61,12 +61,13 @@ export async function show_categories_menu(wp: WP, custom_class = 'nav clearfix'
 	const exclude = Array.isArray(menucats) ? menucats.map(Number) : menucats && typeof menucats === 'object' ? Object.values(menucats).map(Number) : menucats ? [Number(menucats)] : [];
 	const hide_empty = (await et_get_option(wp, 'divi_categories_empty')) === 'on';
 	const depth = (await et_get_option(wp, 'divi_enable_dropdowns_categories')) === 'on' ? Number(await et_get_option(wp, 'divi_tiers_shown_categories')) || 0 : 1;
-	const orderby = strval(await et_get_option(wp, 'divi_sort_cat')) as 'name';
-	const order = strval(await et_get_option(wp, 'divi_order_cat')).toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
-	// get_categories( "orderby=…&exclude=…&hide_empty=…" ): only when there are some does the list print.
-	const categories = await get_categories(wp, { orderby: orderby || 'name', order, exclude, hide_empty });
+	// "orderby=<option>&order=<option>": unset options pass empty values (term ids, newest first).
+	const orderby = strval(await et_get_option(wp, 'divi_sort_cat'));
+	const order = strval(await et_get_option(wp, 'divi_order_cat'));
+	// get_categories( … ): only when there are some does the list print.
+	const categories = await get_categories(wp, { orderby, order, exclude, hide_empty });
 	if (!categories.length) return '';
-	const list = await wp_list_categories(wp, { orderby: orderby || 'name', order, depth, exclude, hide_empty, title_li: '' });
+	const list = await wp_list_categories(wp, { orderby, order, depth, exclude, hide_empty, title_li: '' });
 	return (add_ul_container ? `<ul class="${esc_attr(custom_class)}">` : '') + (list || '') + (add_ul_container ? '</ul>' : '');
 }
 

@@ -36,6 +36,7 @@ export type Globals = {
 	site_icon: string;                                  // wp_site_icon(), worked out ahead for the login screens' head
 	classic_template: string;                           // a classic theme's template for this page (template_loader: 'page.php', …)
 	loop_index: number;                                 // the classic loop's position in the main query (the_post)
+	emoji_detection: boolean;                           // print_emoji_detection_script ran in wp_head: the loader prints in the footer
 };
 
 export type WP = {
@@ -71,7 +72,7 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 		globals: {
 			post: null, wp_query: null, id_counter: 0, prefixed_ids: new Map(), style_stores: new Map(), block_to_render: null,
 			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false, in_the_loop: false, media_count: 0,
-			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false, site_icon: '', classic_template: '', loop_index: -1,
+			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false, site_icon: '', classic_template: '', loop_index: -1, emoji_detection: false,
 		},
 	} as Omit<WP, 'theme_json'> as WP;
 	// check_theme_switched() on init: the request after a theme switch finishes it (after_switch_theme).

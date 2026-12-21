@@ -87,7 +87,10 @@ export async function get_body_class(wp: WP, q: WP_Query, admin_bar: boolean): P
 	}
 	if (wp.user) c.push('logged-in');
 	if (admin_bar) c.push('admin-bar', 'no-customize-support');
-	c.push('wp-embed-responsive');
+	// A block theme supports responsive embeds by default; a classic one when it says so.
+	const { wp_is_block_theme } = await import('../wp-content/themes');
+	const { current_theme_supports } = await import('./theme');
+	if (wp_is_block_theme(wp) || current_theme_supports(wp, 'responsive-embeds')) c.push('wp-embed-responsive');
 	let page = Number(q.query_vars.page ?? 0);
 	if (!page || page < 2) page = Number(q.query_vars.paged ?? 0);
 	if (page > 1 && !q.is_404) {

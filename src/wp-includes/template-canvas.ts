@@ -148,6 +148,8 @@ add_action('wp_head', 'wp_post_preview_js', wp => (query_of(wp).is_preview && wp
 add_action('wp_head', '_block_template_render_title_tag', async wp => (block(wp) ? `<title>${await wp_get_document_title(wp, query_of(wp))}</title>\n` : ''), 1);
 add_action('wp_head', 'wp_maybe_inline_styles', async wp => { await wp_maybe_inline_styles(wp); }, 1);
 add_action('wp_head', 'feed_links', wp => feed_links(wp), 2);
+// @ports wp-includes/formatting.php print_emoji_detection_script 7.2 (the loader prints in the footer; a theme can take it out)
+add_action('wp_head', 'print_emoji_detection_script', wp => { wp.globals.emoji_detection = true; }, 7);
 add_action('wp_head', 'feed_links_extra', wp => feed_links_extra(wp, query_of(wp)), 3);
 add_action('wp_head', 'wp_oembed_add_discovery_links', wp => wp_oembed_add_discovery_links(wp, query_of(wp)), 4);
 add_action('wp_head', 'wp_print_styles', wp => print_admin_styles(wp), 8);
@@ -172,7 +174,7 @@ add_action('wp_footer', 'wp_print_speculation_rules', wp => {
 	return `<script type="speculationrules">\n${rules.replace(/</g, '\\u003C').replace(/>/g, '\\u003E')}\n</script>\n`;
 }, 10);
 add_action('wp_footer', 'WP_Script_Modules::print_enqueued_script_modules', wp => (block(wp) ? print_enqueued_script_modules(wp, 'footer') : print_import_map(wp) + print_enqueued_script_modules(wp, 'all') + print_script_module_preloads(wp)), 10);
-add_action('wp_footer', 'wp_print_footer_scripts', async wp => print_footer_scripts(wp) + await print_emoji_detection_script(wp), 20);
+add_action('wp_footer', 'wp_print_footer_scripts', async wp => print_footer_scripts(wp) + (wp.globals.emoji_detection ? await print_emoji_detection_script(wp) : ''), 20);
 add_action('wp_footer', 'WP_Customize_Manager::customize_preview_settings', wp => (is_customize_preview(wp) ? customize_preview_footer_late(wp) : ''), 20);
 
 // @ports wp-includes/general-template.php wp_head 7.2
@@ -184,6 +186,7 @@ export const wp_footer = (wp: WP) => do_action(wp, 'wp_footer');
 export async function template_canvas(wp: WP): Promise<Response> {
 	const refused = await customize_preview_setup(wp);
 	if (refused) return refused;
+	await do_action(wp, 'init');
 	const { query, status } = await wp_main(wp);
 	// @ports wp-includes/template-loader.php template_redirect 7.2 (redirect_canonical)
 	const canonical = await redirect_canonical(wp, query, wp.url.href);

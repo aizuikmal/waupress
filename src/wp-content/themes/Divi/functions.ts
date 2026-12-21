@@ -3,7 +3,12 @@
 // is the port of its PHP.
 import { register_theme_templates } from '..';
 import type { WP } from '../../../wp-settings';
+import { esc_attr } from '../../../html';
+import { is_customize_preview } from '../../../wp-includes/customize-preview';
 import { register_nav_menus } from '../../../wp-includes/nav-menu';
+import { add_action, add_filter, remove_action } from '../../../wp-includes/plugin';
+import { esc_url } from '../../../wp-includes/formatting';
+import { get_post_meta } from '../../../wp-includes/post';
 import { wp_nav_menu } from '../../../wp-includes/nav-menu-template';
 import { post_password_required } from '../../../wp-includes/post-template';
 import { add_theme_support } from '../../../wp-includes/theme';
@@ -85,3 +90,135 @@ export async function et_divi_post_meta(wp: WP): Promise<string> {
 	if (!php_empty(postinfo)) throw new Error("Divi's post info line (et_pb_postinfo_meta) is not ported yet.");
 	return '';
 }
+
+// Divi's body classes (functions.php, and the builder's at priority 9 and 10), in the order WordPress runs them.
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_add_body_classes 4.27.6 (no Theme Builder templates yet)
+add_filter('body_class', 'et_theme_builder_frontend_add_body_classes', (_wp, c: string[]) => c, 9, THEME);
+// @ports wp-content/themes/Divi/functions.php et_customizer_color_scheme_class 4.27.6
+add_filter('body_class', 'et_customizer_color_scheme_class', async (wp, c: string[]) => {
+	const scheme = strval(await et_get_option(wp, 'color_schemes', 'none'));
+	return scheme !== 'none' ? [...c, `et_color_scheme_${scheme}`] : c;
+}, 10, THEME);
+// @ports wp-content/themes/Divi/functions.php et_customizer_button_class 4.27.6
+add_filter('body_class', 'et_customizer_button_class', async (wp, c: string[]) => {
+	if ((await et_get_option(wp, 'all_buttons_icon_placement', 'right')) === 'left') c.push('et_button_left');
+	if ((await et_get_option(wp, 'all_buttons_icon_hover', 'yes')) === 'no') c.push('et_button_icon_visible');
+	if ((await et_get_option(wp, 'all_buttons_icon', 'yes')) === 'no') c.push('et_button_no_icon');
+	if (strval(await et_get_option(wp, 'all_buttons_selected_icon', '5')) !== '5') c.push('et_button_custom_icon');
+	return [...c, 'et_pb_button_helper_class'];
+}, 10, THEME);
+add_filter('body_class', 'et_layout_body_class', (wp, c: string[]) => et_layout_body_class(wp, c), 10, THEME);
+add_filter('body_class', 'et_divi_sidebar_class', (wp, c: string[]) => et_divi_sidebar_class(wp, c), 10, THEME);
+// @ports wp-content/themes/Divi/functions.php et_divi_customize_preview_class 4.27.6
+add_filter('body_class', 'et_divi_customize_preview_class', async (wp, c: string[]) => {
+	if (!is_customize_preview(wp)) return c;
+	c.push('et_is_customize_preview');
+	if (php_empty(await et_get_option(wp, 'show_search_icon', true))) c.push('et_hide_search_icon');
+	return c;
+}, 10, THEME);
+// @ports wp-content/themes/Divi/functions.php et_divi_theme_body_class 4.27.6
+add_filter('body_class', 'et_divi_theme_body_class', (_wp, c: string[]) => [...c, 'et_divi_theme'], 10, THEME);
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_body_class 4.27.6
+add_filter('body_class', 'et_builder_add_body_class', (_wp, c: string[]) => [...c, 'et-db'], 10, THEME);
+
+const is_page_template_blank = (wp: WP) => wp.globals.classic_template === 'page-template-blank.php';
+
+// @ports wp-content/themes/Divi/functions.php et_layout_body_class 4.27.6 (no side nav, builder layouts or Theme Builder yet)
+async function et_layout_body_class(wp: WP, classes: string[]): Promise<string[]> {
+	const q = wp.globals.wp_query!;
+	const post_id = q.is_singular ? q.queried_object_id : 0;
+	const meta = async (key: string) => strval(post_id ? await get_post_meta(wp, post_id, key) : '');
+	const blank = is_page_template_blank(wp);
+	if (!classes.includes('et-tb-has-header') && !blank) {
+		const vertical_nav = await et_get_option(wp, 'vertical_nav', false);
+		if (strval(await et_get_option(wp, 'primary_nav_bg', '#ffffff')).slice(0, 4) === 'rgba' && php_empty(vertical_nav)) classes.push('et_transparent_nav');
+		if ((await et_get_option(wp, 'nav_fullwidth', false)) === true) classes.push(vertical_nav === true ? 'et_fullwidth_nav_temp' : 'et_fullwidth_nav');
+		if ((await et_get_option(wp, 'secondary_nav_fullwidth', false)) === true) classes.push('et_fullwidth_secondary_nav');
+		const fixed_nav = await et_get_option(wp, 'divi_fixed_nav', 'on');
+		if (vertical_nav === true) {
+			classes.push('et_vertical_nav');
+			if ((await et_get_option(wp, 'vertical_nav_orientation', 'left')) === 'right') classes.push('et_vertical_right');
+		} else classes.push(fixed_nav === 'on' ? 'et_fixed_nav' : 'et_non_fixed_nav');
+		if (vertical_nav === true && fixed_nav === 'on') classes.push('et_vertical_fixed');
+		if ((await et_get_option(wp, 'hide_nav', false)) === true && (!q.is_singular || (await meta('_et_pb_post_hide_nav')) !== 'no')) classes.push('et_hide_nav');
+		else classes.push('et_show_nav');
+		if (q.is_singular && (await meta('_et_pb_show_title')) === 'on') classes.push('et_pb_show_title');
+		for (const [option, cls] of [['hide_primary_logo', 'et_hide_primary_logo'], ['hide_fixed_logo', 'et_hide_fixed_logo'], ['hide_mobile_logo', 'et_hide_mobile_logo']]) {
+			if ((await et_get_option(wp, option, false)) === true) classes.push(cls);
+		}
+		const items = await et_divi_get_top_nav_items(wp);
+		const header_style = strval(await et_get_option(wp, 'header_style', 'left'));
+		const not_slide = header_style !== 'slide' && header_style !== 'fullscreen';
+		if (items.top_info_defined && not_slide) classes.push('et_secondary_nav_enabled');
+		if (items.two_info_panels && not_slide) classes.push('et_secondary_nav_two_panels');
+		if (items.secondary_nav && !(items.contact_info_defined || items.show_header_social_icons) && not_slide) classes.push('et_secondary_nav_only_menu');
+		classes.push(esc_attr(`et_primary_nav_dropdown_animation_${strval(await et_get_option(wp, 'primary_nav_dropdown_animation', 'fade'))}`));
+		classes.push(esc_attr(`et_secondary_nav_dropdown_animation_${strval(await et_get_option(wp, 'secondary_nav_dropdown_animation', 'fade'))}`));
+		classes.push(esc_attr(`et_header_style_${header_style}`));
+		if (!not_slide) {
+			classes.push('et_header_style_left');
+			if (header_style === 'fullscreen' && php_empty(await et_get_option(wp, 'slide_nav_show_top_bar', true))) classes.push('et_pb_no_top_bar_fullscreen');
+		}
+		if (strval(await et_get_option(wp, 'divi_logo', '')).slice(-4) === '.svg') classes.push('et_pb_svg_logo');
+	}
+	if (!classes.includes('et-tb-has-footer') && !blank) classes.push(esc_attr(`et_pb_footer_columns${strval(await et_get_option(wp, 'footer_columns', '4'))}`));
+	if (classes.includes('home') && !classes.includes('page')) classes.push('home-posts');
+	if ((await et_get_option(wp, 'boxed_layout', false)) === true) classes.push('et_boxed_layout');
+	if ((await et_get_option(wp, 'cover_background', true)) !== false) classes.push('et_cover_background');
+	if (php_empty(await et_get_option(wp, 'use_sidebar_width', false))) classes.push('et_pb_gutter');
+	// The visitor's system, from the browser's user agent.
+	const ua = (wp.req.headers.get('user-agent') ?? '').toLowerCase();
+	if (ua.includes('mac')) classes.push('osx');
+	else if (ua.includes('linux')) classes.push('linux');
+	else if (ua.includes('windows')) classes.push('windows');
+	const custom_gutter = await meta('_et_pb_gutter_width');
+	classes.push(esc_attr(`et_pb_gutters${custom_gutter && custom_gutter !== '0' && q.is_singular ? custom_gutter : strval(await et_get_option(wp, 'gutter_width', '3'))}`));
+	if ((await meta('_et_pb_use_builder')) === 'on') classes.push('et_pb_pagebuilder_layout');
+	if ((await et_get_option(wp, 'divi_smooth_scroll', false)) === 'on') classes.push('et_smooth_scroll');
+	return classes;
+}
+
+// @ports wp-content/themes/Divi/functions.php et_divi_sidebar_class 4.27.6 (no WooCommerce, no RTL)
+async function et_divi_sidebar_class(wp: WP, classes: string[]): Promise<string[]> {
+	if (classes.includes('et-tb-has-body')) return classes;
+	const q = wp.globals.wp_query!;
+	const post_id = q.queried_object_id;
+	let default_sidebar = strval(await et_get_option(wp, 'divi_sidebar'));
+	const builder_active = strval(await get_post_meta(wp, post_id, '_et_pb_use_builder')) === 'on';
+	if (!default_sidebar) default_sidebar = 'et_right_sidebar';
+	let page_layout = '';
+	if (!q.is_singular || (!(page_layout = strval(await get_post_meta(wp, post_id, '_et_pb_page_layout'))) && !builder_active)) page_layout = default_sidebar;
+	else if (builder_active && (is_page_template_blank(wp) || !page_layout || q.is_page)) page_layout = 'et_no_sidebar';
+	if (page_layout === 'et_no_sidebar' && q.is_singular) {
+		const post_type = (q.queried_object as { post_type?: string } | null)?.post_type ?? '';
+		classes.push(!['post', 'page', 'project', 'et_pb_layout'].includes(post_type) || builder_active ? 'et_no_sidebar' : 'et_full_width_page');
+	} else classes.push(page_layout);
+	if (q.is_singular && (q.queried_object as { post_type?: string } | null)?.post_type === 'project' && ['et_full_width_page', 'et_no_sidebar'].includes(page_layout)) classes.push('et_full_width_portfolio_page');
+	return classes;
+}
+
+// @ports wp-content/themes/Divi/functions.php et_password_form 4.27.6 (a random id, as rand() gives)
+add_filter('the_password_form', 'et_password_form', (wp: WP) => {
+	const id = esc_attr(`pwbox-${Math.floor(Math.random() * 2147483647)}`);
+	const form = `<div class="et_password_protected_form">\n\t\t\t<h1>Password Protected</h1>\n\t\t\t<p>To view this protected post, enter the password below:</p>\n\t\t\t<form action="${esc_url(`${wp.siteurl}/wp-login.php?action=postpass`)}" method="post">\n\t\t\t\t<p><label for="${id}">Password: </label><input name="post_password" id="${id}" type="password" size="20" maxlength="20" /></p>\n\t\t\t\t<p><button type="submit" name="et_divi_submit_button" class="et_submit_button et_pb_button">Submit</button></p>\n\t\t\t</form>\n\t\t</div>`;
+	const output = `<div class="et_pb_section et_section_regular">\n\t\t\t<div class="et_pb_row">\n\t\t\t\t<div class="et_pb_column et_pb_column_4_4">\n\t\t\t\t\t${form}\n\t\t\t\t</div>\n\t\t\t</div>\n\t\t</div>`;
+	return output.replace(/\t+/g, '');
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_add_mobile_navigation 4.27.6
+add_action('et_header_top', 'et_add_mobile_navigation', async (wp: WP) => {
+	const style = strval(await et_get_option(wp, 'header_style', 'left'));
+	if (!is_customize_preview(wp) && (style === 'slide' || style === 'fullscreen')) return '';
+	return `<div id="et_mobile_nav_menu">\n\t\t\t\t<div class="mobile_nav closed">\n\t\t\t\t\t<span class="select_page">Select Page</span>\n\t\t\t\t\t<span class="mobile_menu_bar mobile_menu_bar_toggle"></span>\n\t\t\t\t</div>\n\t\t\t</div>`;
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_add_viewport_meta 4.27.6
+add_action('wp_head', 'et_add_viewport_meta', () => '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" />', 10, THEME);
+
+// @ports wp-content/themes/Divi/core/functions.php et_force_edge_compatibility_mode 4.27.6
+add_action('et_head_meta', 'et_force_edge_compatibility_mode', () => '<meta http-equiv="X-UA-Compatible" content="IE=edge">', 10, THEME);
+
+// @ports wp-content/themes/Divi/core/functions.php et_disable_emojis 4.27.6 (on init; on by default: WordPress's emoji script goes)
+add_action('init', 'et_disable_emojis', async (wp: WP) => {
+	if ((await et_get_option(wp, 'divi_disable_emojis', 'on')) === 'on') remove_action(wp, 'wp_head', 'print_emoji_detection_script', 7);
+}, 10, THEME);

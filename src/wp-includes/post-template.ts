@@ -4,6 +4,7 @@ import type { Post } from './class-wp-query';
 import type { Term } from './taxonomy';
 import { wpautop, wptexturize } from './formatting';
 import { do_shortcode, shortcode_unautop } from './shortcodes';
+import { apply_filters } from './plugin';
 import type { WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { do_blocks, render_block } from './blocks';
@@ -72,17 +73,19 @@ export function post_password_required(wp: WP, post: Post): boolean {
 }
 
 // @ports wp-includes/post-template.php get_the_password_form 7.2 (block theme, no invalid-password notice yet)
-export function get_the_password_form(wp: WP, post: Post): string {
+export async function get_the_password_form(wp: WP, post: Post): Promise<string> {
 	const id = `pwbox-${post.ID}`;
 	wp_enqueue_style(wp, 'wp-block-button');
-	return `<form action="${wp.siteurl}/wp-login.php?action=postpass" class="post-password-form" method="post"><input type="hidden" name="redirect_to" value="${esc_attr(get_permalink(wp, post))}" />
+	const output = `<form action="${wp.siteurl}/wp-login.php?action=postpass" class="post-password-form" method="post"><input type="hidden" name="redirect_to" value="${esc_attr(get_permalink(wp, post))}" />
 	<p>This content is password-protected. To view it, please enter the password below.</p>
 	<p><label for="${id}">Password: <input name="post_password" id="${id}" type="password" spellcheck="false" required size="20" /></label> <span class="wp-block-button"><input type="submit" name="Submit" class="wp-block-button__link wp-element-button" value="Enter" /></span></p></form>
 	`;
+
+	return apply_filters(wp, 'the_password_form', output, post);
 }
 
 // @ports wp-includes/post-template.php get_the_content 7.2 (password form; the <!--more--> teaser comes later)
-export const get_the_content = (wp: WP, post: Post) => (post_password_required(wp, post) ? get_the_password_form(wp, post) : post.post_content);
+export const get_the_content = async (wp: WP, post: Post) => (post_password_required(wp, post) ? await get_the_password_form(wp, post) : post.post_content);
 
 // @ports wp-includes/formatting.php capital_P_dangit 7.2
 const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220;'"])Wordpress\b|\bWordpress(?=[\s.,:;!?)<'"])/g, 'WordPress');
@@ -146,7 +149,7 @@ async function excerpt_remove_blocks(wp: WP, content: string): Promise<string> {
 export async function get_the_excerpt(wp: WP, post: Post, excerpt_length = 55, excerpt_more = ' [&hellip;]'): Promise<string> {
 	if (post_password_required(wp, post)) return 'There is no excerpt because this is a protected post.';
 	if (post.post_excerpt.trim() !== '') return post.post_excerpt;
-	let text = await excerpt_remove_blocks(wp, get_the_content(wp, post));
+	let text = await excerpt_remove_blocks(wp, await get_the_content(wp, post));
 	text = capital_P_dangit(wpautop(wptexturize(text)));
 	return wp_trim_words(text.replaceAll(']]>', ']]&gt;'), excerpt_length, excerpt_more);
 }

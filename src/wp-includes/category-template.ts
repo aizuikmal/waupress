@@ -11,7 +11,7 @@ import { get_term_link, type FullTerm } from './taxonomy';
 
 export type ListCategoriesArgs = {
 	child_of: number; current_category: number; depth: number; exclude: number[]; exclude_tree: number[]; hide_empty: boolean;
-	hide_title_if_empty: boolean; hierarchical: boolean; order: 'ASC' | 'DESC'; orderby: 'name' | 'id' | 'slug' | 'count' | 'term_group';
+	hide_title_if_empty: boolean; hierarchical: boolean; order: string; orderby: string;
 	separator: string; show_count: boolean; show_option_all: string; show_option_none: string; style: 'list' | 'none'; taxonomy: string;
 	title_li: string; use_desc_for_title: boolean; pad_counts?: boolean; parent?: number; class?: string; number?: number; include?: number[];
 };
@@ -29,9 +29,14 @@ const HIERARCHICAL = new Set(['category']);
 // a parent or a subtree, exclusions, padded counts)
 export async function get_categories(wp: WP, a: Partial<ListCategoriesArgs>): Promise<FullTerm[]> {
 	const taxonomy = a.taxonomy ?? 'category';
-	const col = { name: 't.name', id: 't.term_id', slug: 't.slug', count: 'tt.count', term_group: 't.term_group' }[a.orderby ?? 'name'] ?? 't.name';
+	// WP_Term_Query::parse_orderby / parse_order: an empty orderby is the term id; an empty order is DESC.
+	const orderby = a.orderby ?? 'name';
+	const col = orderby === '' || orderby === 'id' || orderby === 'term_id' ? 't.term_id'
+		: ({ name: 't.name', slug: 't.slug', count: 'tt.count', term_group: 't.term_group', description: 'tt.description', parent: 'tt.parent' } as Record<string, string>)[orderby] ?? 't.name';
+	const order = (a.order ?? 'ASC').toUpperCase();
+	const dir = order === '' || !['ASC', 'DESC'].includes(order) ? (order === '' ? 'DESC' : 'ASC') : order;
 	const all = (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count, tt.description, t.term_group
-		FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = ? ORDER BY ${col} ${a.order === 'DESC' ? 'DESC' : 'ASC'}`).bind(taxonomy).all<FullTerm>()).results;
+		FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = ? ORDER BY ${col} ${dir}`).bind(taxonomy).all<FullTerm>()).results;
 	const children = new Map<number, number[]>();
 	for (const t of all) { if (!children.has(t.parent)) children.set(t.parent, []); children.get(t.parent)!.push(t.term_id); }
 	const descendants = (id: number): number[] => (children.get(id) ?? []).flatMap(c => [c, ...descendants(c)]);
