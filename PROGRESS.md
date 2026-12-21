@@ -12,12 +12,12 @@ WAUPRESS - PROGRESS                                     updated 2026-12-21
  6    Media                            [x]     [x]     [x]     31 screens 0.00-0.31%, uploads, image editor
  7    Pages, categories, tags          [x]     [x]     [x]     42 screens 0.00-0.10%, HTML identical
  8    Users, Settings                  [x]     [x]     [x]     54 screens 0.00-0.19%, HTML identical
- 9    Site Editor, Themes, Customizer  [~]     [~]     [~]     9a Themes 0.01% | 9b theme.json byte-identical, TT5 site 0.00% | 9c Site Editor identical | 9d/e edits 0.00-0.05% | 9f Customizer 0.00%
+ 9    Site Editor, Themes, Customizer  [x]     [x]     [x]     32 screens 0.00-0.05%, theme.json engine byte-identical, HTML identical
  10   Divi (BINA)                      [ ]     [ ]     [ ]     user's own Divi.zip
 
- NOW   Feature 9g: full suite and records (9f done: customize.php identical; preview identical; publish 0.00%)
- NEXT  9g full suite, then Feature 9 done
- LATER Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
+ NOW   Feature 9 done: full suite 144 passed (264 screens, all <= 0.31%)
+ NEXT  Feature 10: Divi (BINA), with the user's Divi.zip; classic menus, widgets, full Customizer
+ LATER Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)
  RUN   ours http://localhost:8084 (npm run dev) | ref http://localhost:8081 (npm run ref:up)
