@@ -12,10 +12,11 @@ WAUPRESS - PROGRESS                                     updated 2026-12-21
  6    Media                            [x]     [x]     [x]     31 screens 0.00-0.31%, uploads, image editor
  7    Pages, categories, tags          [x]     [x]     [x]     42 screens 0.00-0.10%, HTML identical
  8    Users, Settings                  [x]     [x]     [x]     54 screens 0.00-0.19%, HTML identical
- 9    Menus, Customizer                [ ]     [ ]     [ ]
+ 9    Site Editor, Themes, Customizer  [~]     [~]     [~]     9a Themes: 5 screens 0.01%, HTML identical
  10   Divi (BINA)                      [ ]     [ ]     [ ]     user's own Divi.zip
 
- NOW   Feature 8 done; next is Feature 9 (Menus, Customizer)
+ NOW   Feature 9b: theme.json engine (WP_Theme_JSON port), then Twenty Twenty-Five on the front end
+ NEXT  9c Site Editor shell | 9d its mechanisms | 9e front end follows | 9f Customizer | 9g checks
  LATER Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)

@@ -436,6 +436,26 @@ function settings() {
 	console.log(`settings.json: ${Object.keys(out.admin_colors).length} colour schemes, ${out.translations.length} translations, ${(out.timezones as unknown as string).length} bytes of timezones`);
 }
 
+// The installed themes (Workers cannot list asset folders): style.css headers, screenshot, block theme or not;
+// and WordPress's names for the theme feature tags (get_theme_feature_list).
+const THEME_HEADERS: Record<string, string> = { Name: 'Theme Name', ThemeURI: 'Theme URI', Description: 'Description', Author: 'Author', AuthorURI: 'Author URI',
+	Version: 'Version', Template: 'Template', Status: 'Status', Tags: 'Tags', TextDomain: 'Text Domain', DomainPath: 'Domain Path', RequiresWP: 'Requires at least', RequiresPHP: 'Requires PHP', UpdateURI: 'Update URI' };
+function themes() {
+	const dir = join(ROOT, 'public/wp-content/themes');
+	const out: Record<string, unknown> = {};
+	for (const slug of readdirSync(dir).sort()) {
+		const style = join(dir, slug, 'style.css');
+		if (!existsSync(style)) continue;
+		const head = readFileSync(style, 'utf8').slice(0, 8192);
+		const headers = Object.fromEntries(Object.entries(THEME_HEADERS).map(([k, label]) => [k, (head.match(new RegExp(`^[ \\t/*#@]*${label}:(.*)$`, 'mi'))?.[1] ?? '').replace(/\s*(?:\*\/|\?>).*/, '').trim()]));
+		const screenshot = ['png', 'gif', 'jpg', 'jpeg', 'webp', 'avif'].map(e => `screenshot.${e}`).find(f => existsSync(join(dir, slug, f))) ?? '';
+		out[slug] = { headers, screenshot, block_theme: existsSync(join(dir, slug, 'templates/index.html')) || existsSync(join(dir, slug, 'block-templates/index.html')) };
+	}
+	const features = JSON.parse(refPhp('admin', `require_once ABSPATH . 'wp-admin/includes/theme.php'; $f = []; foreach (get_theme_feature_list(false) as $group) foreach ($group as $k => $v) $f[$k] = $v; echo wp_json_encode($f);`));
+	writeFileSync(join(ROOT, 'src/wp-includes/themes.json'), JSON.stringify({ version: readLock().wordpress, themes: out, features }, null, 1) + '\n');
+	console.log(`themes.json: ${Object.keys(out).join(', ')}; ${Object.keys(features).length} feature names`);
+}
+
 // A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
 // Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
 // random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
@@ -475,4 +495,5 @@ else if (cmd === 'editor') editor();
 else if (cmd === 'frontend') frontend();
 else if (cmd === 'media') media();
 else if (cmd === 'settings') settings();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings');
+else if (cmd === 'themes') themes();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes');

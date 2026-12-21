@@ -17,12 +17,12 @@ x | 7   | Pages                       | pages list, page editor, hierarchy, temp
 x | 7   | Categories and tags         | taxonomy screens, term edit, assign to posts
 ~ | 8   | Users and profiles          | users list, add/edit user, roles, profile, application passwords
 x | 8   | Settings                    | general, writing, reading, discussion, media, permalinks, privacy
-- | 9   | Menus                       | classic nav menus, locations
-- | 9   | Customizer                  | customize.php, live preview, site identity
+- | 10  | Menus                       | classic nav menus, locations (with Divi, a classic theme)
+~ | 9   | Customizer                  | customize.php, live preview, site identity (block theme: reduced; full with Divi)
 - | 10  | Divi (BINA)                 | run the Divi theme and builder
 - | -   | Comments                    | moderation, edit, reply, front-end comment form
-- | -   | Themes                      | browse, activate, install, theme details
-- | -   | Site editor                 | block themes: templates, parts, patterns, styles, navigation
+~ | 9   | Themes                      | browse, activate, theme details (done); install, delete later
+~ | 9   | Site editor                 | block themes: templates, parts, patterns, styles, navigation
 - | -   | Widgets                     | block widgets screen, legacy widgets
 - | -   | Plugins                     | list, activate/deactivate, install, upload, auto-updates
 - | -   | Tools                       | import, export, site health, personal data export/erase
@@ -87,8 +87,8 @@ x | Pages            | /wp-admin/post.php?post=2&action=edit           | Edit Pa
 - | Comments         | /wp-admin/edit-comments.php?comment_status=moderated | views: All, Mine, Pending, Approved, Spam, Trash
 - | Comments         | /wp-admin/comment.php?action=editcomment&c=1    | Edit Comment
 - | Comments         | /wp-admin/comment.php?action=approve&c=1        | moderate from email link (confirm screen)
-- | Themes           | /wp-admin/themes.php                            | Themes
-- | Themes           | /wp-admin/themes.php?theme=twentytwentyfive     | Theme details overlay
+x | Themes           | /wp-admin/themes.php                            | Themes
+x | Themes           | /wp-admin/themes.php?theme=twentytwentyfive     | Theme details overlay
 - | Themes           | /wp-admin/theme-install.php                     | Add Themes
 - | Themes           | /wp-admin/theme-editor.php                      | Theme File Editor
 - | Themes           | /wp-admin/custom-header.php                     | Custom Header (classic themes)

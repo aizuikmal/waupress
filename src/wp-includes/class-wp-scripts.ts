@@ -131,7 +131,8 @@ function script_tag(wp: WP, h: string): string {
 	const [src, , ver] = reg(wp, 'scripts', h)!;
 	const extra = extra_of(wp, 'scripts', h);
 	const dyn = DYNAMIC[h];
-	const data = wp.assets.data.get(h) ?? (extra.data ? fill(wp, extra.data) : dyn?.data?.(wp) ?? '');
+	// WP_Scripts::localize appends to the data the script was registered with.
+	const data = [extra.data ? fill(wp, extra.data) : dyn?.data?.(wp) ?? '', wp.assets.data.get(h) ?? ''].filter(Boolean).join('\n');
 	const before = [...(extra.before ?? []).filter(Boolean) as string[], ...(wp.assets.before.get(h) ?? [])];
 	const after = [...(extra.after ?? []).filter(Boolean) as string[], ...(dyn?.after ? [dyn.after(wp)] : []), ...(wp.assets.after.get(h) ?? [])];
 	let out = '';

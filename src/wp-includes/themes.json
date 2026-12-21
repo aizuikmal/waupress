@@ -1,0 +1,122 @@
+{
+ "version": "7.2",
+ "themes": {
+  "ipsum": {
+   "headers": {
+    "Name": "Ipsum",
+    "ThemeURI": "https://wordpress.org/themes/ipsum/",
+    "Description": "Ipsum is a blank canvas built around the blogging experience, our proposal for what a default theme should be. Named after lorem ipsum, the placeholder that fills a page until real content arrives, it is composed enough to stand on its own and to be transformed the moment people start writing.",
+    "Author": "the WordPress team",
+    "AuthorURI": "https://wordpress.org",
+    "Version": "1.0",
+    "Template": "",
+    "Status": "",
+    "Tags": "one-column, featured-images, full-site-editing, block-patterns, rtl-language-support, sticky-post, threaded-comments, translation-ready, wide-blocks, block-styles, style-variations, blog",
+    "TextDomain": "ipsum",
+    "DomainPath": "",
+    "RequiresWP": "7.2",
+    "RequiresPHP": "7.4",
+    "UpdateURI": ""
+   },
+   "screenshot": "screenshot.jpg",
+   "block_theme": true
+  },
+  "twentytwentyfive": {
+   "headers": {
+    "Name": "Twenty Twenty-Five",
+    "ThemeURI": "https://wordpress.org/themes/twentytwentyfive/",
+    "Description": "Twenty Twenty-Five emphasizes simplicity and adaptability. It offers flexible design options, supported by a variety of patterns for different page types, such as services and landing pages, making it ideal for building personal blogs, professional portfolios, online magazines, or business websites. Its templates cater to various blog styles, from text-focused to image-heavy layouts. Additionally, it supports international typography and diverse color palettes, ensuring accessibility and customization for users worldwide.",
+    "Author": "the WordPress team",
+    "AuthorURI": "https://wordpress.org",
+    "Version": "1.6",
+    "Template": "",
+    "Status": "",
+    "Tags": "one-column, custom-colors, custom-menu, custom-logo, editor-style, featured-images, full-site-editing, block-patterns, rtl-language-support, sticky-post, threaded-comments, translation-ready, wide-blocks, block-styles, style-variations, accessibility-ready, blog, portfolio, news",
+    "TextDomain": "twentytwentyfive",
+    "DomainPath": "",
+    "RequiresWP": "6.7",
+    "RequiresPHP": "7.2",
+    "UpdateURI": ""
+   },
+   "screenshot": "screenshot.png",
+   "block_theme": true
+  },
+  "twentytwentyfour": {
+   "headers": {
+    "Name": "Twenty Twenty-Four",
+    "ThemeURI": "https://wordpress.org/themes/twentytwentyfour/",
+    "Description": "Twenty Twenty-Four is designed to be flexible, versatile and applicable to any website. Its collection of templates and patterns tailor to different needs, such as presenting a business, blogging and writing or showcasing work. A multitude of possibilities open up with just a few adjustments to color and typography. Twenty Twenty-Four comes with style variations and full page designs to help speed up the site building process, is fully compatible with the site editor, and takes advantage of new design tools introduced in WordPress 6.4.",
+    "Author": "the WordPress team",
+    "AuthorURI": "https://wordpress.org",
+    "Version": "1.7",
+    "Template": "",
+    "Status": "",
+    "Tags": "one-column, custom-colors, custom-menu, custom-logo, editor-style, featured-images, full-site-editing, block-patterns, rtl-language-support, sticky-post, threaded-comments, translation-ready, wide-blocks, block-styles, style-variations, accessibility-ready, blog, portfolio, news",
+    "TextDomain": "twentytwentyfour",
+    "DomainPath": "",
+    "RequiresWP": "6.4",
+    "RequiresPHP": "7.0",
+    "UpdateURI": ""
+   },
+   "screenshot": "screenshot.png",
+   "block_theme": true
+  },
+  "twentytwentythree": {
+   "headers": {
+    "Name": "Twenty Twenty-Three",
+    "ThemeURI": "https://wordpress.org/themes/twentytwentythree",
+    "Description": "Twenty Twenty-Three is designed to take advantage of the new design tools introduced in WordPress 6.1. With a clean, blank base as a starting point, this default theme includes ten diverse style variations created by members of the WordPress community. Whether you want to build a complex or incredibly simple website, you can do it quickly and intuitively through the bundled styles or dive into creation and full customization yourself.",
+    "Author": "the WordPress team",
+    "AuthorURI": "https://wordpress.org",
+    "Version": "1.8",
+    "Template": "",
+    "Status": "",
+    "Tags": "one-column, custom-colors, custom-menu, custom-logo, editor-style, featured-images, full-site-editing, block-patterns, rtl-language-support, sticky-post, threaded-comments, translation-ready, wide-blocks, block-styles, style-variations, accessibility-ready, blog, portfolio, news",
+    "TextDomain": "twentytwentythree",
+    "DomainPath": "",
+    "RequiresWP": "6.1",
+    "RequiresPHP": "5.6",
+    "UpdateURI": ""
+   },
+   "screenshot": "screenshot.png",
+   "block_theme": true
+  }
+ },
+ "features": {
+  "blog": "Blog",
+  "e-commerce": "E-Commerce",
+  "education": "Education",
+  "entertainment": "Entertainment",
+  "food-and-drink": "Food & Drink",
+  "holiday": "Holiday",
+  "news": "News",
+  "photography": "Photography",
+  "portfolio": "Portfolio",
+  "accessibility-ready": "Accessibility Ready",
+  "block-patterns": "Block Editor Patterns",
+  "block-styles": "Block Editor Styles",
+  "custom-background": "Custom Background",
+  "custom-colors": "Custom Colors",
+  "custom-header": "Custom Header",
+  "custom-logo": "Custom Logo",
+  "editor-style": "Editor Style",
+  "featured-image-header": "Featured Image Header",
+  "featured-images": "Featured Images",
+  "footer-widgets": "Footer Widgets",
+  "full-site-editing": "Site Editor",
+  "full-width-template": "Full Width Template",
+  "post-formats": "Post Formats",
+  "sticky-post": "Sticky Post",
+  "style-variations": "Style Variations",
+  "template-editing": "Template Editing",
+  "theme-options": "Theme Options",
+  "grid-layout": "Grid Layout",
+  "one-column": "One Column",
+  "two-columns": "Two Columns",
+  "three-columns": "Three Columns",
+  "four-columns": "Four Columns",
+  "left-sidebar": "Left Sidebar",
+  "right-sidebar": "Right Sidebar",
+  "wide-blocks": "Wide Blocks"
+ }
+}
