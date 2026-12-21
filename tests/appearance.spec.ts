@@ -78,3 +78,106 @@ test('Twenty Twenty-Five on the public site, then back to Ipsum', async ({ brows
 		await activate(browser, 'ipsum');
 	}
 });
+
+// The Site Editor at one of its screens (p=…), once its React app and the canvas have loaded.
+async function site_editor(page: Page, base: string, p: string) {
+	await login(page, base);
+	await page.goto(`${base}/wp-admin/site-editor.php?p=${encodeURIComponent(p)}`);
+	await page.locator('.edit-site-layout').waitFor({ timeout: 60_000 });
+	await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {}); // the editor keeps polling: as quiet as it gets
+	// The canvas renders in an iframe: wait for its blocks too.
+	const canvas = page.frameLocator('iframe[name="editor-canvas"]');
+	if (await page.locator('iframe[name="editor-canvas"]').count()) await canvas.locator('.is-root-container').first().waitFor({ timeout: 30_000 }).catch(() => {});
+	await page.waitForTimeout(1500);
+}
+
+test('Site Editor: its screens', async ({ browser }) => {
+	for (const [name, p] of [['site-editor-home', '/'], ['site-editor-styles', '/styles'], ['site-editor-navigation', '/navigation'], ['site-editor-templates', '/template'], ['site-editor-patterns', '/pattern'], ['site-editor-pages', '/page']]) {
+		await compare(browser, name, (page, base) => site_editor(page, base, p), { mask });
+	}
+});
+
+// An edit made the way the Site Editor makes it: its data store edits the record and saves it (its REST calls).
+async function save_in_editor(page: Page, script: string) {
+	await page.evaluate(`(async () => { const { dispatch, select, resolveSelect } = wp.data; ${script} })()`);
+	await page.waitForTimeout(800);
+}
+async function front(page: Page, base: string, path = '/') {
+	await page.goto(base + path);
+	await page.waitForLoadState('load');
+	await page.waitForTimeout(500);
+}
+
+test('Site Editor: edit the footer, then reset it', async ({ browser }) => {
+	const footer = '<!-- wp:group {"layout":{"type":"constrained"}} -->\n<div class="wp-block-group"><!-- wp:paragraph {"align":"center"} -->\n<p class="has-text-align-center">Made by the harbour.</p>\n<!-- /wp:paragraph --></div>\n<!-- /wp:group -->';
+	const edit = `const id = 'ipsum//footer'; await resolveSelect('core').getEntityRecord('postType', 'wp_template_part', id);
+		dispatch('core').editEntityRecord('postType', 'wp_template_part', id, { content: ${JSON.stringify(footer)} });
+		await dispatch('core').saveEditedEntityRecord('postType', 'wp_template_part', id);`;
+	try {
+		await compare(browser, 'site-editor-footer-saved', async (page, base) => {
+			await site_editor(page, base, '/wp_template_part/ipsum//footer');
+			await save_in_editor(page, edit);
+			await site_editor(page, base, '/pattern');
+		}, { mask });
+		await compare(browser, 'site-editor-footer-front', (page, base) => front(page, base), { mask });
+	} finally {
+		// Reset: back to the theme's file (the template's "Reset" action).
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await site_editor(page, base, '/pattern');
+			await save_in_editor(page, `await wp.apiFetch({ path: '/wp/v2/template-parts/ipsum//footer?source=theme', method: 'POST', data: {} });`);
+			await context.close();
+		}
+	}
+	await compare(browser, 'site-editor-footer-reset', (page, base) => front(page, base), { mask });
+});
+
+test('Site Editor: change the styles, then put them back', async ({ browser }) => {
+	const styles = { color: { background: '#f3ede2', text: '#1d3b53' }, elements: { link: { color: { text: '#b04a2f' } } }, typography: { lineHeight: '1.8' } };
+	const set = (value: unknown) => `const id = select('core').__experimentalGetCurrentGlobalStylesId() || await resolveSelect('core').__experimentalGetCurrentGlobalStylesId();
+		await resolveSelect('core').getEntityRecord('root', 'globalStyles', id);
+		dispatch('core').editEntityRecord('root', 'globalStyles', id, { styles: ${JSON.stringify(value)}, settings: {} });
+		await dispatch('core').saveEditedEntityRecord('root', 'globalStyles', id);`;
+	try {
+		await compare(browser, 'site-editor-styles-saved', async (page, base) => {
+			await site_editor(page, base, '/styles');
+			await save_in_editor(page, set(styles));
+			await site_editor(page, base, '/styles');
+		}, { mask });
+		await compare(browser, 'site-editor-styles-front', (page, base) => front(page, base, '/2026/10/04/a-walk-in-the-park/'), { mask });
+	} finally {
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await site_editor(page, base, '/styles');
+			await save_in_editor(page, set({}));
+			await context.close();
+		}
+	}
+});
+
+test('Site Editor: a menu with a new link and name, then as before', async ({ browser }) => {
+	// The site's menu (the newest wp_navigation post: the Navigation block's fallback).
+	const menu = `const [nav] = await resolveSelect('core').getEntityRecords('postType', 'wp_navigation', { per_page: 1, status: 'publish', orderby: 'date', order: 'desc' });`;
+	const edit = (title: string, content: string) => `${menu}
+		dispatch('core').editEntityRecord('postType', 'wp_navigation', nav.id, { title: ${JSON.stringify(title)}, content: ${JSON.stringify(content)} });
+		await dispatch('core').saveEditedEntityRecord('postType', 'wp_navigation', nav.id);`;
+	const content = '<!-- wp:page-list /-->\n\n<!-- wp:navigation-link {"label":"Harbour tours","url":"https://example.com/tours","kind":"custom"} /-->';
+	try {
+		await compare(browser, 'site-editor-menu-saved', async (page, base) => {
+			await site_editor(page, base, '/navigation');
+			await save_in_editor(page, edit('Main menu', content));
+			await site_editor(page, base, '/navigation');
+		}, { mask });
+		await compare(browser, 'site-editor-menu-front', (page, base) => front(page, base), { mask });
+	} finally {
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await site_editor(page, base, '/navigation');
+			await save_in_editor(page, edit('Main', '<!-- wp:page-list /-->'));
+			await context.close();
+		}
+	}
+});

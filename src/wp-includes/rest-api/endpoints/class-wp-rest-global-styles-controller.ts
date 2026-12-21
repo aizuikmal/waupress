@@ -147,7 +147,54 @@ const theme_permission = async (wp: WP) =>
 	(await current_user_can(wp, 'edit_posts')) || (await current_user_can(wp, 'edit_pages')) || (await current_user_can(wp, 'edit_theme_options'))
 		? true as const : rest_error('rest_cannot_read_global_styles', 'Sorry, you are not allowed to access the global styles on this site.', rest_authorization_required_code(wp));
 
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-global-styles-revisions-controller.php WP_REST_Global_Styles_Revisions_Controller::prepare_item_for_response 7.2
+async function prepare_revision(wp: WP, rev: { ID: number; post_content: string; post_author: number; post_date: string; post_date_gmt: string; post_modified: string; post_modified_gmt: string }, parent: number): Promise<WP_REST_Response | null> {
+	let config: any = null;
+	try { config = JSON.parse(rev.post_content); } catch { /* not JSON */ }
+	if (!config?.isGlobalStylesUserThemeJSON) return null;
+	const data: Record<string, unknown> = {};
+	let theme_json: WP_Theme_JSON | null = null;
+	if (Object.keys(config.styles ?? {}).length || Object.keys(config.settings ?? {}).length) {
+		theme_json = new WP_Theme_JSON(config, 'custom', wp.theme_json.env);
+		const raw = theme_json.get_raw_data();
+		data.settings = obj(raw.settings);
+		data.styles = obj(raw.styles);
+	}
+	const date = (gmt: string, local?: string) => (gmt === '0000-00-00 00:00:00' ? null : (local ?? gmt).replace(' ', 'T'));
+	Object.assign(data, { author: Number(rev.post_author), date: date(rev.post_date_gmt, rev.post_date), date_gmt: date(rev.post_date_gmt), id: rev.ID,
+		modified: date(rev.post_modified_gmt, rev.post_modified), modified_gmt: date(rev.post_modified_gmt), parent });
+	const res = rest_ensure_response(data);
+	if (theme_json) {
+		const uris = get_resolved_theme_uris(theme_json, wp.theme_json.src);
+		if (uris.length) res.links = { 'https://api.w.org/theme-file': uris };
+	}
+	return res;
+}
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-global-styles-revisions-controller.php WP_REST_Global_Styles_Revisions_Controller::get_items 7.2
+async function get_revisions(wp: WP, req: WP_REST_Request) {
+	const parent = await get_global_styles_post(wp, req.params.parent);
+	if (!parent) return rest_error('rest_post_invalid_parent', 'Invalid post parent ID.', 404);
+	try { if (!JSON.parse(parent.post_content)?.isGlobalStylesUserThemeJSON) throw 0; } catch { return not_found(); }
+	const per_page = req.params.per_page !== undefined ? Math.max(1, Number(req.params.per_page)) : -1;
+	const page = Number(req.params.page) || 1, offset = Number(req.params.offset) || 0;
+	const rows = (await wp.db.prepare("SELECT * FROM wp_posts WHERE post_parent = ? AND post_type = 'revision' AND post_status = 'inherit' ORDER BY post_date DESC, ID DESC").bind(parent.ID).all<any>()).results;
+	const total = rows.length;
+	const max_pages = per_page > 0 ? Math.ceil(total / per_page) : (total > 0 ? 1 : 0);
+	if (total > 0 && offset >= total && offset) return rest_error('rest_revision_invalid_offset_number', 'The offset number requested is larger than or equal to the number of available revisions.', 400);
+	if (total > 0 && !offset && page > max_pages) return rest_error('rest_revision_invalid_page_number', 'The page number requested is larger than the number of pages available.', 400);
+	const slice = per_page > 0 ? rows.slice(offset || (page - 1) * per_page, (offset || (page - 1) * per_page) + per_page) : rows;
+	const out: WP_REST_Response[] = [];
+	for (const r of slice) { const item = await prepare_revision(wp, r, parent.ID); if (item) out.push(item); }
+	return rest_ensure_response(out, { 'X-WP-Total': total, 'X-WP-TotalPages': max_pages });
+}
+const revisions_permission = async (wp: WP, req: WP_REST_Request) => {
+	const parent = await get_global_styles_post(wp, req.params.parent);
+	if (!parent) return rest_error('rest_post_invalid_parent', 'Invalid post parent ID.', 404);
+	return (await current_user_can(wp, 'edit_theme_options')) ? true as const : rest_error('rest_cannot_read', 'Sorry, you are not allowed to view revisions for this global style.', rest_authorization_required_code(wp));
+};
+
 export const routes = [
+	route('/wp/v2/global-styles/(?P<parent>[\\d]+)/revisions', { methods: READABLE, callback: get_revisions, permission: revisions_permission }),
 	route('/wp/v2/global-styles/themes/(?P<stylesheet>[\\/\\s%\\w\\.\\(\\)\\[\\]\\@_\\-]+)/variations', { methods: READABLE, callback: get_theme_items, permission: theme_permission }),
 	route('/wp/v2/global-styles/themes/(?P<stylesheet>[^\\/:<>\\*\\?"\\|]+(?:\\/[^\\/:<>\\*\\?"\\|]+)?)', { methods: READABLE, callback: get_theme_item, permission: theme_permission }),
 	route('/wp/v2/global-styles/(?P<id>[\\/\\d+]+)', { methods: READABLE, callback: get_item, permission }, { methods: EDITABLE, callback: update_item, permission: edit_permission }),

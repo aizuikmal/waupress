@@ -93,12 +93,12 @@ x | Themes           | /wp-admin/themes.php?theme=twentytwentyfive     | Theme d
 - | Themes           | /wp-admin/theme-editor.php                      | Theme File Editor
 - | Themes           | /wp-admin/custom-header.php                     | Custom Header (classic themes)
 - | Themes           | /wp-admin/custom-background.php                 | Custom Background (classic themes)
-- | Site editor      | /wp-admin/site-editor.php                       | Site Editor home
-- | Site editor      | /wp-admin/site-editor.php?p=/navigation         | Navigation
-- | Site editor      | /wp-admin/site-editor.php?p=/styles             | Styles
-- | Site editor      | /wp-admin/site-editor.php?p=/page               | Pages
-- | Site editor      | /wp-admin/site-editor.php?p=/template           | Templates
-- | Site editor      | /wp-admin/site-editor.php?p=/pattern            | Patterns
+x | Site editor      | /wp-admin/site-editor.php                       | Site Editor home
+x | Site editor      | /wp-admin/site-editor.php?p=/navigation         | Navigation
+x | Site editor      | /wp-admin/site-editor.php?p=/styles             | Styles
+x | Site editor      | /wp-admin/site-editor.php?p=/page               | Pages
+x | Site editor      | /wp-admin/site-editor.php?p=/template           | Templates
+x | Site editor      | /wp-admin/site-editor.php?p=/pattern            | Patterns
 - | Font library     | /wp-admin/font-library.php                      | Fonts
 - | Customizer       | /wp-admin/customize.php                         | Customizer
 - | Widgets          | /wp-admin/widgets.php                           | Widgets (block widgets editor)
@@ -321,10 +321,10 @@ x | Settings         | all                 | "Settings saved." notice, field val
 - | Themes           | themes.php          | activate, live preview, theme details, delete
 - | Themes           | theme-install.php   | search and install from the directory, upload zip
 - | Themes           | themes.php          | auto-updates toggle
-- | Site editor      | site-editor.php     | edit templates and template parts, reset to theme default
-- | Site editor      | site-editor.php     | global styles: colors, typography, layout, revisions
+x | Site editor      | site-editor.php     | edit templates and template parts, reset to theme default
+~ | Site editor      | site-editor.php     | global styles: colors, typography, layout, revisions (saved and shown; revisions listed)
 - | Site editor      | site-editor.php     | patterns: create, sync, categories
-- | Site editor      | site-editor.php     | navigation menus (wp_navigation posts)
+x | Site editor      | site-editor.php     | navigation menus (wp_navigation posts)
 - | Widgets          | widgets.php         | block widgets editor: add, move, save per area
 - | Plugins          | plugins.php         | activate, deactivate, delete, bulk actions
 - | Plugins          | plugins.php         | filter views, search installed plugins

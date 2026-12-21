@@ -144,7 +144,11 @@ export async function site_editor_php(wp: WP): Promise<Response> {
 			if (post.post_type === 'page') preload_paths.push(`/wp/v2/templates/lookup?slug=${post.post_name ? `page-${post.post_name}` : 'page'}`);
 		}
 	} else preload_paths.push('/wp/v2/templates/lookup?slug=front-page', '/wp/v2/templates/lookup?slug=home');
-	// Added by the block_editor_rest_api_preload_paths filter (entity-actions.php, entity-fields.php).
+	// @ports wp-includes/entity-utils.php _wp_add_entity_preload_paths 7.2 (the block_editor_rest_api_preload_paths filters of
+	// entity-actions.php and entity-fields.php: the post types the screen lists or edits)
+	const SCREEN_TYPES: Record<string, string[]> = { page: ['page'], template: ['wp_template'], wp_template: ['wp_template'], pattern: ['wp_block', 'wp_template_part'], wp_block: ['wp_block'], wp_template_part: ['wp_template_part'] };
+	const types = [...new Set([...(post ? [post.post_type] : []), ...(SCREEN_TYPES[(q.get('p') ?? '').replace(/^\/+|\/+$/g, '').split('/')[0]] ?? [])])];
+	for (const route of ['/wp/v2/entity-actions', '/wp/v2/entity-fields']) for (const type of types) preload_paths.push(`${route}?kind=postType&name=${type}`);
 	// @ports wp-includes/block-editor.php block_editor_rest_api_preload 7.2
 	let preload: Record<string, unknown> = {};
 	for (const path of preload_paths) preload = await rest_preload_api_request(wp, preload, path);

@@ -30,7 +30,7 @@ Early, and built one feature at a time. Tracking WordPress **7.2**.
 | ✅ | Media: Library grid and list, uploads (in-browser resizing and server-side through Cloudflare Images), attachment details, Edit Media, the image editor, the editor's media modal and featured image, images on the public site | 31 screens at 0.00–0.31% |
 | ✅ | Pages (the page tree, Quick and Bulk Edit of parent, order and template, the editor's parent), Categories and Tags (add without reload, Quick Edit, Edit Category/Tag, delete, bulk delete) | 42 screens at 0.00–0.10% |
 | ✅ | Users (list, roles, delete with reassign, Add User, Profile, Edit User, email change confirmation) and Settings (General, Writing, Reading, Discussion, Media, Permalinks, Privacy, All Settings, Site Icon), with their effects on the site | 54 screens at 0.00–0.19% |
-| 🔄 | Site Editor, Themes, Customizer | Themes screen; theme.json engine (all 4 themes byte-identical to WordPress); Site Editor next |
+| 🔄 | Site Editor, Themes, Customizer | Themes, theme.json engine, Site Editor (screens and edits) done; Customizer next |
 
 The full checklist (every WordPress page, interaction and function, ticked as they land):
 **https://886f39xfhu.publish.my**. Live notes: [PROGRESS.md](PROGRESS.md).

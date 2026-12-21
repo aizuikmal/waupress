@@ -174,7 +174,10 @@ export function registered_response(wp: WP, method: string, route: string, query
 	const k = method === 'OPTIONS' ? `OPTIONS ${route.replace(/\/$/, '').replace(/\/\d+(?=\/|$)/g, '/{id}')}` : key(route, query);
 	const theme = BY_THEME.get(wp.theme_json.src.slug);
 	const lookup = (key_: string) => theme?.get(key_) ?? BY_KEY.get(key_);
-	const hit = lookup(k) ?? (method === 'GET' && !query.has('context') ? lookup(key(route, new URLSearchParams([...query, ['context', 'view']]))) : undefined);
+	// _fields is applied to the response afterwards: the dump has the whole response.
+	const q2 = new URLSearchParams([...query].filter(([name]) => name !== '_fields'));
+	const k2 = method === 'OPTIONS' ? k : key(route, q2);
+	const hit = lookup(k) ?? lookup(k2) ?? (method === 'GET' && !q2.has('context') ? lookup(key(route, new URLSearchParams([...q2, ['context', 'view']]))) : undefined);
 	return hit ? { status: 200, data: fill(wp, hit.body), headers: { ...hit.headers } } : null;
 }
 export const ACTIVE_THEME = (registered as { theme: string }).theme;

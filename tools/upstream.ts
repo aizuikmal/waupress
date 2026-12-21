@@ -276,7 +276,13 @@ $paths = [
 	['/wp/v2/navigation', 'OPTIONS'], ['/wp/v2/template-parts', 'OPTIONS'], ['/wp/v2/menus', 'OPTIONS'], ['/wp/v2/menu-items', 'OPTIONS'], ['/wp/v2/menu-locations', 'OPTIONS'],
 	'/wp/v2/types/wp_template?context=edit', '/wp/v2/types/wp_template_part?context=edit', '/wp/v2/types/wp_navigation?context=edit', '/wp/v2/types/wp_block?context=edit',
 	'/wp/v2/types/attachment?context=edit', '/wp/v2/types/wp_global_styles?context=edit', '/wp/v2/types/post?context=view', '/wp/v2/types/page?context=view',
+	'/wp/v2/icons', '/wp/v2/taxonomies?context=edit&per_page=100',
 ];
+foreach (['post', 'page', 'wp_template', 'wp_template_part', 'wp_block', 'wp_navigation', 'attachment'] as $type) {
+	$paths[] = "/wp/v2/view-config?kind=postType&name=$type";
+	$paths[] = "/wp/v2/entity-actions?kind=postType&name=$type";
+	$paths[] = "/wp/v2/entity-fields?kind=postType&name=$type";
+}
 $rest = array_reduce($paths, 'rest_preload_api_request', []);
 foreach ($rest['OPTIONS'] as $p => $r) $rest['OPTIONS ' . preg_replace('#/\\\\d+(?=/|$)#', '/{id}', $p)] = $r;
 unset($rest['OPTIONS']);
