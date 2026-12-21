@@ -103,8 +103,9 @@ export class WP_Image_Editor {
 	}
 
 	// @ports wp-includes/class-wp-image-editor-imagick.php WP_Image_Editor_Imagick::flip 7.2
+	// WordPress's $horz flips across the horizontal axis (top to bottom, Imagick's flipImage), $vert across the vertical one.
 	flip(horz: boolean, vert: boolean): boolean {
-		if (horz || vert) this.ops.push({ flip: horz && vert ? 'hv' : horz ? 'h' : 'v' });
+		if (horz || vert) this.ops.push({ flip: horz && vert ? 'hv' : horz ? 'v' : 'h' });
 		return true;
 	}
 
@@ -123,29 +124,58 @@ export class WP_Image_Editor {
 
 	// The image as it stands, encoded.
 	async stream_bytes(mime = this.mime_type): Promise<Uint8Array> {
-		let t = this.wp.env.IMAGES.input(new Blob([this.bytes]).stream());
-		for (const op of this.ops) t = t.transform(op as ImageTransform);
 		const format = (['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'].includes(mime) ? mime : 'image/jpeg') as ImageOutputOptions['format'];
-		const out = await t.output({ format, quality: this.quality });
-		return new Uint8Array(await out.response().arrayBuffer());
+		const images = this.wp.env.IMAGES;
+		const run = async (bytes: Uint8Array, ops: Op[], out: ImageOutputOptions) => {
+			let t = images.input(new Blob([bytes]).stream());
+			for (const op of ops) t = t.transform(op as ImageTransform);
+			return new Uint8Array(await (await t.output(out)).response().arrayBuffer());
+		};
+		// wrangler's local Images emulator cannot trim or flip: in local dev (LOCAL_IMAGE_OPS) those steps run here,
+		// on lossless PNG in between, and the service does the rest.
+		if (this.wp.env.LOCAL_IMAGE_OPS && this.ops.some(op => op.trim || op.flip)) {
+			const { decode, encode } = await import('fast-png');
+			let png = await run(this.bytes, [], { format: 'image/png' });
+			for (const op of this.ops) {
+				if (op.trim || op.flip) {
+					const img = decode(png);
+					const ch = img.channels, src = img.data as Uint8Array;
+					const { left = 0, top = 0, width = img.width, height = img.height } = op.trim ?? {};
+					const out = new Uint8Array(width * height * ch);
+					for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+						const sx = left + (op.flip?.includes('h') ? width - 1 - x : x), sy = top + (op.flip?.includes('v') ? height - 1 - y : y);
+						out.set(src.subarray((sy * img.width + sx) * ch, (sy * img.width + sx) * ch + ch), (y * width + x) * ch);
+					}
+					png = new Uint8Array(encode({ width, height, data: out, channels: ch, depth: 8 }));
+				} else png = await run(png, [op], { format: 'image/png' });
+			}
+			return run(png, [], { format, quality: this.quality });
+		}
+		return run(this.bytes, this.ops, { format, quality: this.quality });
 	}
 
-	// @ports wp-includes/class-wp-image-editor-imagick.php WP_Image_Editor_Imagick::save 7.2 (into R2)
-	async save(destfilename: string | null = null, mime = this.mime_type): Promise<SavedImage> {
-		const path = destfilename ?? this.generate_filename();
+	private async _save(path: string, mime: string): Promise<SavedImage> {
 		const bytes = await this.stream_bytes(mime);
 		await this.wp.env.UPLOADS.put(path, bytes, { httpMetadata: { contentType: mime } });
 		return { path, file: path.slice(path.lastIndexOf('/') + 1), width: this.size.width, height: this.size.height, 'mime-type': mime, filesize: bytes.length };
 	}
 
+	// @ports wp-includes/class-wp-image-editor-imagick.php WP_Image_Editor_Imagick::save 7.2 (into R2; later sizes are named after it)
+	async save(destfilename: string | null = null, mime = this.mime_type): Promise<SavedImage> {
+		const saved = await this._save(destfilename ?? this.generate_filename(), mime);
+		this.file = saved.path;
+		this.mime_type = mime;
+		return saved;
+	}
+
 	// @ports wp-includes/class-wp-image-editor-imagick.php WP_Image_Editor_Imagick::make_subsize 7.2
-	// From the loaded image (not the edits so far), like WordPress's editor which reloads between sizes.
+	// The image as it stands (with any edits), resized; then back to how it was.
 	async make_subsize(size: SizeData): Promise<Omit<SavedImage, 'path'> | null> {
-		const saved = { ops: this.ops, size: this.size };
-		this.ops = [];
+		const saved = { ops: [...this.ops], size: this.size };
 		try {
+			if (this.size.width === size.width && this.size.height === size.height) return null;
 			if (!this.resize(size.width, size.height, size.crop)) return null;
-			const { path: _path, ...meta } = await this.save();
+			const { path: _path, ...meta } = await this._save(this.generate_filename(), this.mime_type);
 			return meta;
 		} catch {
 			return null; // the service cannot write this format (GIF in local dev): no such size, as a failed resize in WordPress

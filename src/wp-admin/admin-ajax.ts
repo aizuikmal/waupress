@@ -16,6 +16,7 @@ import { get_user_by, get_user_meta, update_user_meta } from '../wp-includes/use
 import type { WP } from '../wp-settings';
 import { wp_query, type Post, type QueryVars } from '../wp-includes/class-wp-query';
 import { wp_prepare_attachment_for_js } from '../wp-includes/media';
+import { stream_preview_image, wp_image_editor, wp_restore_image, wp_save_image, type EditMessage } from './includes/image-edit';
 import { client_ip, nocache_headers, home_url } from '../wp-settings';
 
 type Req = { post: Record<string, PhpValue>; get: URLSearchParams };
@@ -367,6 +368,31 @@ const find_posts: Handler = async (wp, r) => {
 	return json({ success: true, data: `${html}</tbody></table>` });
 };
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_image_editor 7.2
+const image_editor: Handler = async (wp, r) => {
+	const id = parseInt(str(r.post.postid), 10) || 0;
+	const post = id ? await get_post(wp, id) : null;
+	if (!post || !(await can_post(wp, post, 'edit'))) return text('-1');
+	if (!check_ajax_referer(wp, r, `image_editor-${id}`)) return text('-1', 403);
+	let message: EditMessage | false = false;
+	switch (str(r.post.do)) {
+		case 'save': message = await wp_save_image(wp, post, r.post); return json({ success: !message.error, data: message });
+		case 'scale': message = await wp_save_image(wp, post, r.post); break;
+		case 'restore': message = await wp_restore_image(wp, post); break;
+	}
+	const html = await wp_image_editor(wp, (await get_post(wp, id))!, message);
+	return json({ success: !(message && message.error), data: { message, html } });
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_imgedit_preview 7.2
+const imgedit_preview: Handler = async (wp, r) => {
+	const id = parseInt(r.get.get('postid') ?? '', 10) || 0;
+	const post = id ? await get_post(wp, id) : null;
+	if (!post || !(await can_post(wp, post, 'edit'))) return text('-1');
+	if (!check_ajax_referer(wp, r, `image_editor-${id}`)) return text('-1', 403);
+	return (await stream_preview_image(wp, post, r.get.get('history'))) || text('-1');
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
@@ -374,6 +400,7 @@ const ACTIONS: Record<string, Handler> = {
 	'dashboard-widgets': dashboard_widgets, 'get-community-events': get_community_events, 'inline-save': inline_save,
 	'wp-remove-post-lock': remove_post_lock, 'query-attachments': query_attachments, 'get-attachment': get_attachment,
 	'save-attachment': save_attachment, 'save-attachment-compat': save_attachment_compat, 'delete-post': delete_post, 'find_posts': find_posts,
+	'image-editor': image_editor, 'imgedit-preview': imgedit_preview,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

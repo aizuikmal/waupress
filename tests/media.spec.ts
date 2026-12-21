@@ -211,3 +211,84 @@ test('bulk select and delete in the grid; delete a row in the list', async ({ br
 		await settle(page);
 	}, { mask });
 });
+
+// The Edit Image tool on Edit Media: open, then edits saved. The pixels come from Imagick on the reference and
+// Cloudflare Images on ours (in local dev, crop and flip from LOCAL_IMAGE_OPS), so the images may differ a little.
+async function open_editor(page: Page, base: string, id: number) {
+	await login(page, base);
+	await page.goto(`${base}/wp-admin/post.php?post=${id}&action=edit`);
+	await page.click(`#imgedit-open-btn-${id}`);
+	await page.locator(`#image-preview-${id}`).waitFor();
+	await imagesLoaded(page, `#image-preview-${id}`);
+	await page.waitForFunction(`!document.querySelector('#imgedit-wait-${id}')?.checkVisibility()`);
+}
+// The Image Rotation menu (rotate and flip), once the editor has settled.
+async function rotation_menu(page: Page, id: number, button: string) {
+	await page.waitForTimeout(1000); // image-edit.js wires the menu once the preview has loaded
+	await page.click(`#image-editor-${id} .imgedit-rotate`);
+	const preview = page.waitForResponse(r => r.url().includes('imgedit-preview'));
+	await page.click(`#image-editor-${id} ${button}`);
+	await preview;
+	await imagesLoaded(page, `#image-preview-${id}`);
+}
+async function save_edits(page: Page, id: number) {
+	const saved = page.waitForResponse(r => r.url().includes('admin-ajax.php') && (r.request().postData() ?? '').includes('do=save'));
+	await page.click(`#image-editor-${id} .imgedit-submit-btn`);
+	await saved;
+	await page.locator(`#media-head-${id}`).waitFor();
+	await imagesLoaded(page, `#thumbnail-head-${id} img`);
+	await settle(page);
+}
+
+test('image editor: open, rotate and save', async ({ browser }) => {
+	await compare(browser, 'media-editor-open', async (page, base) => { await open_editor(page, base, 34); await settle(page); }, { mask });
+	await compare(browser, 'media-editor-rotated', async (page, base) => {
+		await open_editor(page, base, 34);
+		await rotation_menu(page, 34, '.imgedit-rleft');
+		await save_edits(page, 34);
+	}, { mask, maxRatio: 0.02 });
+});
+
+test('image editor: flip, crop, save, then restore', async ({ browser }) => {
+	test.setTimeout(240_000);
+	await compare(browser, 'media-editor-cropped', async (page, base) => {
+		await open_editor(page, base, 32);
+		await rotation_menu(page, 32, '.imgedit-fliph');
+		// Drag a selection on the preview, then Apply Crop.
+		await page.waitForTimeout(1000);
+		const box = (await page.locator('#image-preview-32').boundingBox())!;
+		await page.mouse.move(box.x + 60, box.y + 40);
+		await page.mouse.down();
+		await page.mouse.move(box.x + 300, box.y + 220, { steps: 8 });
+		await page.mouse.up();
+		const preview = page.waitForResponse(r => r.url().includes('imgedit-preview'));
+		await page.locator('#image-editor-32').getByRole('button', { name: 'Apply Crop' }).click();
+		await preview;
+		await imagesLoaded(page, '#image-preview-32');
+		await save_edits(page, 32);
+	}, { mask, maxRatio: 0.02 });
+	await compare(browser, 'media-editor-restored', async (page, base) => {
+		await open_editor(page, base, 32);
+		await page.locator('#image-editor-32 .imgedit-group-top h2 button', { hasText: 'Restore original image' }).click();
+		const done = page.waitForResponse(r => r.url().includes('admin-ajax.php') && (r.request().postData() ?? '').includes('do=restore'));
+		await page.locator('#image-editor-32 input[value="Restore image"]').click();
+		await done;
+		await imagesLoaded(page, '#image-preview-32');
+		await settle(page);
+	}, { mask, maxRatio: 0.02 });
+});
+
+test('image editor: scale', async ({ browser }) => {
+	await compare(browser, 'media-editor-scaled', async (page, base) => {
+		await open_editor(page, base, 36);
+		await page.waitForTimeout(1000);
+		await page.click('#image-editor-36 .imgedit-scale');
+		await page.fill('#imgedit-scale-width-36', '256');
+		await page.locator('#imgedit-scale-width-36').blur();
+		const done = page.waitForResponse(r => r.url().includes('admin-ajax.php') && (r.request().postData() ?? '').includes('do=scale'));
+		await page.click('#imgedit-scale-button');
+		await done;
+		await imagesLoaded(page, '#image-preview-36');
+		await settle(page);
+	}, { mask, maxRatio: 0.02 });
+});

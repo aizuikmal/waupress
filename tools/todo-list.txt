@@ -270,7 +270,7 @@ x | Media            | upload.php          | upload by drag and drop / file pick
 x | Media            | upload.php          | attachment details: title, alt, caption, description, copy URL
 x | Media            | upload.php          | bulk select and delete
 x | Media            | upload.php          | list view: row actions, attach / detach
-- | Media            | post.php            | image editor: crop, rotate, flip, scale, restore original
+x | Media            | post.php            | image editor: crop, rotate, flip, scale, restore original
 ~ | Media            | upload              | generate image sizes (thumbnail, medium, large), srcset
 x | Media            | upload              | file type and size limits, error messages
 - | Media            | editor              | media modal: insert, gallery, featured image
