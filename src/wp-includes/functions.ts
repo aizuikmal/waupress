@@ -340,3 +340,77 @@ export function wp_upload_dir(wp: WP, time: string | null = null): UploadDir {
 	}
 	return { path: basedir + subdir, url: baseurl + subdir, subdir, basedir, baseurl, error: false };
 }
+
+// The file names in an uploads folder (one level, as scandir() lists it).
+async function list_folder(wp: WP, dir: string): Promise<string[]> {
+	const names: string[] = [];
+	for (let cursor: string | undefined, more = true; more;) {
+		const page = await wp.env.UPLOADS.list({ prefix: `${dir}/`, delimiter: '/', cursor });
+		for (const o of page.objects) names.push(o.key.slice(dir.length + 1));
+		more = page.truncated; cursor = page.truncated ? page.cursor : undefined;
+	}
+	return names;
+}
+
+// @ports wp-includes/functions.php wp_unique_filename 7.2 (R2 folder; no alternate output formats)
+// @ports wp-includes/functions.php _wp_check_existing_file_names 7.2
+// `attachment_filename`: a sub-size sideloaded for this original keeps its plain name when it can
+// (WP_REST_Attachments_Controller::filter_wp_unique_filename).
+export async function wp_unique_filename(wp: WP, dir: string, filename: string, attachment_filename = ''): Promise<string> {
+	const { sanitize_file_name } = await import('./formatting');
+	filename = sanitize_file_name(filename);
+	const dot = filename.lastIndexOf('.');
+	const ext = dot > 0 ? filename.slice(dot) : '';
+	const fname = dot > 0 ? filename.slice(0, dot) : filename;
+	let number: number | '' = '';
+	if (fname && /-(?:\d+x\d+|scaled|rotated)$/.test(fname)) { number = 1; filename = `${fname}-1${ext}`; }
+	const files = await list_folder(wp, dir);
+	const exists = new Set(files);
+	const lc_ext = ext.toLowerCase();
+	let lc_filename = ext && lc_ext !== ext ? filename.replace(new RegExp(`${ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), lc_ext) : null;
+	const bump = (name: string, e: string) => { const next = Number(number) + 1; const out = name.split(`-${number}${e}`).join(`-${next}${e}`); return out === name ? name.split(`${number}${e}`).join(`-${next}${e}`) : out; };
+	while (exists.has(filename) || (lc_filename && exists.has(lc_filename))) {
+		if (lc_filename) lc_filename = bump(lc_filename, lc_ext);
+		filename = `${number}${ext}` === '' ? `${filename}-${Number(number) + 1}` : bump(filename, ext);
+		number = Number(number) + 1;
+	}
+	if (lc_filename) filename = lc_filename;
+	const taken_by_size = (name: string) => {
+		const d = name.lastIndexOf('.');
+		const f = d > 0 ? name.slice(0, d) : name, e = d > 0 ? name.slice(d) : '';
+		if (!f) return false;
+		const re = new RegExp(`^${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-(?:\\d+x\\d+|scaled|rotated)${e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+		return files.some(x => re.test(x));
+	};
+	for (let i = 0; fname && ext && i <= files.length && taken_by_size(filename); i++) { filename = bump(filename, lc_ext); number = Number(number) + 1; }
+	if (attachment_filename && typeof number === 'number') {
+		const d = filename.lastIndexOf('.');
+		const m = new RegExp(`(.*)-(\\d+x\\d+|scaled)-${number}$`).exec(filename.slice(0, d));
+		const orig = attachment_filename.slice(0, attachment_filename.lastIndexOf('.'));
+		if (m && m[1] === orig && !exists.has(`${m[1]}-${m[2]}${filename.slice(d)}`)) return `${m[1]}-${m[2]}${filename.slice(d)}`;
+	}
+	return filename;
+}
+
+// @ports wp-includes/functions.php wp_check_filetype_and_ext 7.2 (images by their bytes; a PDF must look like one)
+export async function wp_check_filetype_and_ext(bytes: Uint8Array, filename: string): Promise<{ ext: string | false; type: string | false; proper_filename: string | false }> {
+	const { wp_get_image_mime } = await import('./class-wp-image-editor');
+	let { ext, type } = wp_check_filetype(filename);
+	let proper_filename: string | false = false;
+	let real_mime: string | false = false;
+	if (type && type.startsWith('image/')) {
+		real_mime = wp_get_image_mime(bytes);
+		if (real_mime && (real_mime !== type || ['heif', 'heics', 'heifs'].includes(String(ext)))) {
+			const mime_to_ext: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/tiff': 'tif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif', 'image/x-icon': 'ico' };
+			if (mime_to_ext[real_mime]) {
+				const parts = filename.split('.'); parts.pop(); parts.push(mime_to_ext[real_mime]);
+				const renamed = parts.join('.');
+				if (renamed !== filename) proper_filename = renamed;
+				({ ext, type } = wp_check_filetype(renamed));
+			} else { ext = false; type = false; }
+		}
+	}
+	if (type === 'application/pdf' && String.fromCharCode(...bytes.slice(0, 5)) !== '%PDF-') { ext = false; type = false; }
+	if (type && !Object.values(get_allowed_mime_types()).includes(type)) { ext = false; type = false; }
+	return { ext, type, proper_filename };
+}

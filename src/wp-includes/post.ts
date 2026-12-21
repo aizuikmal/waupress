@@ -124,7 +124,10 @@ export async function stick_post(wp: WP, id: number) {
 // @ports wp-includes/post.php wp_unique_post_slug 7.2 (drafts keep their slug; others get -2, -3 …)
 export async function wp_unique_post_slug(wp: WP, slug: string, id: number, status: string, type: string): Promise<string> {
 	if (['draft', 'pending', 'auto-draft'].includes(status) || !slug) return slug;
-	const taken = async (s: string) => !!(await wp.db.prepare("SELECT ID FROM wp_posts WHERE post_name = ? AND post_type IN (?, 'attachment') AND ID != ?").bind(s, type, id).first());
+	// An attachment's slug is unique among every post type; others among their own type and attachments.
+	const taken = async (s: string) => !!(await (type === 'attachment'
+		? wp.db.prepare('SELECT ID FROM wp_posts WHERE post_name = ? AND ID != ?').bind(s, id)
+		: wp.db.prepare("SELECT ID FROM wp_posts WHERE post_name = ? AND post_type IN (?, 'attachment') AND ID != ?").bind(s, type, id)).first());
 	if (!(await taken(slug))) return slug;
 	let n = 2;
 	while (await taken(`${slug.slice(0, 200 - String(n).length - 1)}-${n}`)) n++;
@@ -280,8 +283,14 @@ export type AttachmentMetadata = {
 };
 
 // @ports wp-includes/post.php wp_get_attachment_metadata 7.2
-export const wp_get_attachment_metadata = async (wp: WP, id: number) =>
-	((await get_post_meta(wp, id, '_wp_attachment_metadata')) || false) as AttachmentMetadata | false;
+// An empty PHP array comes back as a list: "sizes" is a map, so it becomes {}.
+export async function wp_get_attachment_metadata(wp: WP, id: number): Promise<AttachmentMetadata | false> {
+	const meta = (await get_post_meta(wp, id, '_wp_attachment_metadata')) || false;
+	if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return Array.isArray(meta) ? {} : false;
+	const m = meta as AttachmentMetadata;
+	if (Array.isArray(m.sizes)) m.sizes = {};
+	return m;
+}
 
 // @ports wp-includes/post.php get_attached_file 7.2 (the R2 key, wp-content/uploads/<_wp_attached_file>)
 export async function get_attached_file(wp: WP, id: number): Promise<string | false> {
@@ -348,4 +357,30 @@ export async function wp_delete_attachment(wp: WP, id: number): Promise<Post | f
 		await wp.env.UPLOADS.delete([...keys]);
 	}
 	return post;
+}
+
+// @ports wp-includes/post.php update_attached_file 7.2 (the R2 key -> _wp_attached_file, relative to the uploads)
+export const update_attached_file = (wp: WP, id: number, key: string) =>
+	update_post_meta(wp, id, '_wp_attached_file', key.replace(/^wp-content\/uploads\//, ''));
+
+// @ports wp-includes/post.php wp_update_attachment_metadata 7.2
+export const wp_update_attachment_metadata = (wp: WP, id: number, data: AttachmentMetadata) =>
+	update_post_meta(wp, id, '_wp_attachment_metadata', data as PhpValue);
+
+export type AttachmentInsert = { post_title: string; post_content?: string; post_excerpt?: string; post_parent?: number; post_mime_type: string; guid: string; post_author?: number; post_date?: string };
+// @ports wp-includes/post.php wp_insert_attachment 7.2
+// @ports wp-includes/post.php wp_insert_post 7.2 (a new attachment: slug, dates, comment and ping status)
+export async function wp_insert_attachment(wp: WP, a: AttachmentInsert, file: string): Promise<number> {
+	const gmt_offset = Number(wp.options.get('gmt_offset') ?? 0);
+	const date = a.post_date ?? current_time_mysql(gmt_offset);
+	const date_gmt = new Date(Date.parse(date.replace(' ', 'T') + 'Z') - gmt_offset * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+	const name = await wp_unique_post_slug(wp, sanitize_title(a.post_title) || 'image', 0, 'inherit', 'attachment');
+	// get_default_comment_status( 'attachment' ): the site's comment setting; pings only for posts.
+	const res = await wp.db.prepare(`INSERT INTO wp_posts (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status,
+		post_name, post_modified, post_modified_gmt, post_parent, guid, menu_order, post_type, post_mime_type) VALUES (?, ?, ?, ?, ?, ?, 'inherit', ?, 'closed', ?, ?, ?, ?, ?, 0, 'attachment', ?)`)
+		.bind(a.post_author ?? wp.user?.ID ?? 0, date, date_gmt, a.post_content ?? '', a.post_title, a.post_excerpt ?? '', wp.options.get('default_comment_status') ?? 'open',
+			name, date, date_gmt, a.post_parent ?? 0, a.guid, a.post_mime_type).run();
+	const id = res.meta.last_row_id;
+	if (file) await update_attached_file(wp, id, file);
+	return id;
 }

@@ -4,7 +4,7 @@ import { html as h } from '../html';
 import { can_post, current_user_can } from '../wp-includes/capabilities';
 import { current_time_mysql, wp_die, wp_get_referer, wp_nonce_ays } from '../wp-includes/functions';
 import { wp_verify_nonce } from '../wp-includes/pluggable';
-import { get_post, wp_delete_post, wp_trash_post, wp_untrash_post } from '../wp-includes/post';
+import { get_post, get_post_meta, update_post_meta, wp_delete_attachment, wp_delete_post, wp_trash_post, wp_untrash_post, wp_update_post, type PostUpdate } from '../wp-includes/post';
 import { admin_url, nocache_headers, type WP } from '../wp-settings';
 import { add_query_arg, remove_query_arg } from '../wp-includes/functions';
 import { wp_dashboard_quick_press } from './includes/dashboard';
@@ -39,8 +39,8 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 	// Where to go back to: the list the user came from (never post.php itself).
 	let sendback = wp_get_referer(wp);
 	if (!sendback || sendback.includes('post.php') || sendback.includes('post-new.php')) {
-		sendback = admin_url(wp, 'edit.php');
-		if (post && post.post_type !== 'post') sendback = add_query_arg({ post_type: post.post_type }, sendback);
+		sendback = admin_url(wp, post?.post_type === 'attachment' ? 'upload.php' : 'edit.php');
+		if (post && !['post', 'attachment'].includes(post.post_type)) sendback = add_query_arg({ post_type: post.post_type }, sendback);
 	} else {
 		sendback = remove_query_arg(['trashed', 'untrashed', 'deleted', 'ids'], sendback);
 	}
@@ -72,12 +72,34 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 			if (!(await wp_untrash_post(wp, post_id))) return wp_die(h`Error in restoring the item from Trash.`, '', 500);
 			return wp_redirect(wp, add_query_arg({ untrashed: 1, ids: post_id }, sendback));
 		}
+		// @ports wp-admin/post.php editpost 7.2 (attachments: the Edit Media form; posts save through REST)
+		// @ports wp-admin/includes/post.php edit_post 7.2 (attachments)
+		// @ports wp-admin/post.php redirect_post 7.2
+		case 'editpost': {
+			if (!wp_verify_nonce(wp, req('_wpnonce'), `update-post_${post_id}`)) return wp_nonce_ays(wp, '');
+			if (!post || post.post_type !== 'attachment') return wp_die(h`Invalid post type.`, '', 400);
+			if (!(await can_post(wp, post, 'edit'))) return wp_die(h`Sorry, you are not allowed to edit this post.`, '', 403);
+			const update: PostUpdate = { post_title: req('post_title'), post_excerpt: req('excerpt'), post_content: req('content') };
+			if (typeof form.post_name === 'string') update.post_name = form.post_name;
+			// The Discussion box's checkboxes only count when the box was on the page (advanced_view).
+			if (typeof form.advanced_view === 'string') { update.comment_status = req('comment_status') === 'open' ? 'open' : 'closed'; update.ping_status = req('ping_status') === 'open' ? 'open' : 'closed'; }
+			const author = Number(req('post_author_override'));
+			if (author && author !== post.post_author && (await current_user_can(wp, 'edit_others_posts'))) update.post_author = author;
+			await wp_update_post(wp, post_id, update);
+			if (typeof form._wp_attachment_image_alt === 'string') {
+				const alt = form._wp_attachment_image_alt;
+				if (String(await get_post_meta(wp, post_id, '_wp_attachment_image_alt')) !== alt) await update_post_meta(wp, post_id, '_wp_attachment_image_alt', alt.replace(/<[^>]*>/g, '').replace(/[\r\n\t ]+/g, ' ').trim());
+			}
+			await update_post_meta(wp, post_id, '_edit_last', wp.user!.ID);
+			return wp_redirect(wp, `${admin_url(wp, `post.php?post=${post_id}&action=edit`)}&message=${typeof form.save === 'string' || typeof form.publish === 'string' ? 1 : 4}`);
+		}
 		// @ports wp-admin/post.php delete 7.2
 		case 'delete': {
 			if (!wp_verify_nonce(wp, req('_wpnonce'), `delete-post_${post_id}`)) return wp_nonce_ays(wp, '');
 			if (!post) return wp_die(h`This item has already been deleted.`, '', 410);
 			if (!(await can_post(wp, post, 'delete'))) return wp_die(h`Sorry, you are not allowed to delete this item.`, '', 403);
-			if (!(await wp_delete_post(wp, post_id))) return wp_die(h`Error in deleting the item.`, '', 500);
+			if (post.post_type === 'attachment') { if (!(await wp_delete_attachment(wp, post_id))) return wp_die(h`Error in deleting the attachment.`, '', 500); }
+			else if (!(await wp_delete_post(wp, post_id))) return wp_die(h`Error in deleting the item.`, '', 500);
 			return wp_redirect(wp, add_query_arg({ deleted: 1 }, sendback));
 		}
 		// @ports wp-admin/post.php post-quickdraft-save 7.2

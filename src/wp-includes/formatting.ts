@@ -1,4 +1,5 @@
 // ← wp-includes/formatting.php (esc_html / esc_attr live in src/html.ts)
+import { get_allowed_mime_types, wp_check_filetype, wp_get_mime_types } from './functions';
 
 // @ports wp-includes/formatting.php wp_strip_all_tags 7.2
 export const wp_strip_all_tags = (s: string) =>
@@ -225,4 +226,27 @@ function wp_replace_in_html_tags(haystack: string, needle: string, replace: stri
 		at = end;
 	}
 	return out;
+}
+
+// @ports wp-includes/formatting.php sanitize_file_name 7.2
+export function sanitize_file_name(filename: string): string {
+	const special = ['?', '[', ']', '/', '\\', '=', '<', '>', ':', ';', ',', "'", '"', '&', '$', '#', '*', '(', ')', '|', '~', '`', '!', '{', '}', '%', '+', '’', '«', '»', '”', '“', '\0'];
+	filename = remove_accents(filename).replace(/\p{Zs}/gu, ' ');
+	for (const c of special) filename = filename.split(c).join('');
+	filename = filename.replaceAll('%20', '-').replaceAll('+', '-').replace(/\.{2,}/g, '.').replace(/[\r\n\t -]+/g, '-').replace(/^[.\-_]+|[.\-_]+$/g, '');
+	if (!filename.includes('.')) {
+		const type = wp_check_filetype(`test.${filename}`, wp_get_mime_types());
+		if (type.ext === filename) filename = `unnamed-file.${type.ext}`;
+	}
+	const parts = filename.split('.');
+	if (parts.length <= 2) return filename;
+	// More than one extension: an inner part that looks like an extension WordPress does not allow gets a "_".
+	let out = parts.shift()!;
+	const extension = parts.pop()!;
+	const allowed = Object.keys(get_allowed_mime_types());
+	for (const part of parts) {
+		out += `.${part}`;
+		if (/^[a-zA-Z]{2,5}\d?$/.test(part) && !allowed.some(p => new RegExp(`^(${p})$`, 'i').test(part))) out += '_';
+	}
+	return `${out}.${extension}`;
 }

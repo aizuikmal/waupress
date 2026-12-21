@@ -29,7 +29,7 @@ function message(wp: WP): string {
 	const messages: Record<string, string> = { 1: 'Media file updated.', 2: 'Media file permanently deleted.', 3: 'Error saving media file.', 5: 'Media file restored from the Trash.' };
 	if (q.get('message') && messages[q.get('message')!]) m = messages[q.get('message')!];
 	// @ports wp-admin/includes/misc.php wp_admin_notice 7.2 (id "message", updated, dismissible)
-	return m ? `<div id="message" class="notice updated is-dismissible"><p>${m}</p></div>` : '';
+	return m ? `<div class="notice is-dismissible updated" id="message"><p>${m}</p></div>` : '';
 }
 
 // @ports wp-admin/upload.php 7.2 (grid mode; list mode is upload_list in class-wp-media-list-table.ts)

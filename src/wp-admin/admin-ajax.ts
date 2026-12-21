@@ -1,10 +1,12 @@
 // ← wp-admin/admin-ajax.php and wp-admin/includes/ajax-actions.php: the ajax calls of the admin screens.
 // Add an action by writing its handler below and listing it in ACTIONS.
 import type { Context } from 'hono';
+import { mysql2date } from '../wp-includes/functions';
+import { esc_html } from '../html';
 import { createHash } from 'node:crypto';
 import { parse_request, type PhpValue } from '../php';
 import { can_post, current_user_can } from '../wp-includes/capabilities';
-import { get_post, update_post_meta, wp_check_post_lock, wp_set_post_lock } from '../wp-includes/post';
+import { get_post, get_post_meta, update_post_meta, wp_check_post_lock, wp_delete_attachment, wp_delete_post, wp_set_post_lock, wp_update_post, type PostUpdate } from '../wp-includes/post';
 import { get_avatar_url } from '../wp-includes/link-template';
 import { edit_post } from './includes/post';
 import { WP_Posts_List_Table } from './includes/class-wp-posts-list-table';
@@ -12,7 +14,7 @@ import { get_transient, set_transient } from '../wp-includes/option';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { get_user_by, get_user_meta, update_user_meta } from '../wp-includes/user';
 import type { WP } from '../wp-settings';
-import { wp_query, type QueryVars } from '../wp-includes/class-wp-query';
+import { wp_query, type Post, type QueryVars } from '../wp-includes/class-wp-query';
 import { wp_prepare_attachment_for_js } from '../wp-includes/media';
 import { client_ip, nocache_headers, home_url } from '../wp-settings';
 
@@ -290,12 +292,88 @@ const query_attachments: Handler = async (wp, r) => {
 	return res;
 };
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_get_attachment 7.2
+const get_attachment: Handler = async (wp, r) => {
+	const id = Math.abs(parseInt(str(r.post.id) || r.get.get('id') || '', 10) || 0);
+	const post = id ? await get_post(wp, id) : null;
+	if (!post || post.post_type !== 'attachment' || !(await current_user_can(wp, 'upload_files'))) return json({ success: false });
+	const data = await wp_prepare_attachment_for_js(wp, post);
+	return json(data ? { success: true, data } : { success: false });
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_save_attachment 7.2 (MEDIA_TRASH off; no audio id3 fields)
+const save_attachment: Handler = async (wp, r) => {
+	const id = Math.abs(parseInt(str(r.post.id), 10) || 0);
+	if (!id || r.post.changes === undefined) return json({ success: false });
+	if (!check_ajax_referer(wp, r, `update-post_${id}`, 'nonce')) return text('-1', 403);
+	const post = await get_post(wp, id);
+	if (!post || !(await can_post(wp, post, 'edit')) || post.post_type !== 'attachment') return json({ success: false });
+	const changes = (r.post.changes ?? {}) as Data;
+	const update: PostUpdate = {};
+	if (changes.parent !== undefined) update.post_parent = Number(changes.parent) || 0;
+	if (changes.title !== undefined) update.post_title = str(changes.title);
+	if (changes.caption !== undefined) update.post_excerpt = str(changes.caption);
+	if (changes.description !== undefined) update.post_content = str(changes.description);
+	if (changes.alt !== undefined) {
+		const alt = str(changes.alt);
+		if (String(await get_post_meta(wp, id, '_wp_attachment_image_alt')) !== alt) await update_post_meta(wp, id, '_wp_attachment_image_alt', alt.replace(/<[^>]*>/g, '').replace(/[\r\n\t ]+/g, ' ').trim());
+	}
+	await wp_update_post(wp, id, update);
+	return json({ success: true });
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_save_attachment_compat 7.2 (no attachment fields or taxonomies to save)
+const save_attachment_compat: Handler = async (wp, r) => {
+	const id = Math.abs(parseInt(str(r.post.id), 10) || 0);
+	const attachments = r.post.attachments as Data | undefined;
+	if (!id || !attachments || !attachments[id]) return json({ success: false });
+	if (!check_ajax_referer(wp, r, `update-post_${id}`, 'nonce')) return text('-1', 403);
+	const post = await get_post(wp, id);
+	if (!post || !(await can_post(wp, post, 'edit')) || post.post_type !== 'attachment') return json({ success: false });
+	const data = await wp_prepare_attachment_for_js(wp, post);
+	return json(data ? { success: true, data } : { success: false });
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_delete_post 7.2
+// @ports wp-includes/post.php wp_delete_post 7.2 (an attachment goes through wp_delete_attachment)
+const delete_post: Handler = async (wp, r) => {
+	const id = parseInt(str(r.post.id), 10) || 0;
+	if (!check_ajax_referer(wp, r, `delete-post_${id}`)) return text('-1', 403);
+	const post = await get_post(wp, id);
+	if (!post) return text('1');
+	if (!(await can_post(wp, post, 'delete'))) return text('-1');
+	const ok = post.post_type === 'attachment' ? await wp_delete_attachment(wp, id) : await wp_delete_post(wp, id);
+	return text(ok ? '1' : '0');
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_find_posts 7.2 (posts and pages, 50 newest, by title search)
+const find_posts: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'find-posts')) return text('-1', 403);
+	const search = str(r.post.ps);
+	const where = ["post_type IN ('post', 'page')", "post_status IN ('publish', 'future', 'draft', 'pending', 'private')"], args: string[] = [];
+	if (search) for (const term of search.split(/\s+/).filter(Boolean)) { where.push('(post_title LIKE ? OR post_excerpt LIKE ? OR post_content LIKE ?)'); args.push(`%${term}%`, `%${term}%`, `%${term}%`); }
+	const posts = (await wp.db.prepare(`SELECT * FROM wp_posts WHERE ${where.join(' AND ')} ORDER BY post_date DESC, ID DESC LIMIT 50`).bind(...args).all<Post>()).results;
+	if (!posts.length) return json({ success: false, data: 'No items found.' });
+	let html = '<table class="widefat"><thead><tr><th class="found-radio"><br /></th><th>Title</th><th class="no-break">Type</th><th class="no-break">Date</th><th class="no-break">Status</th></tr></thead><tbody>';
+	let alternate = '', stat = '';
+	for (const post of posts) {
+		const title = post.post_title.trim() ? post.post_title : '(no title)';
+		alternate = alternate === 'alternate' ? '' : 'alternate';
+		stat = { publish: 'Published', private: 'Published', future: 'Scheduled', pending: 'Pending Review', draft: 'Draft' }[post.post_status] ?? stat;
+		const time = post.post_date === '0000-00-00 00:00:00' ? '' : mysql2date('Y/m/d', post.post_date);
+		html += `<tr class="${`found-posts ${alternate}`.trim()}"><td class="found-radio"><input type="radio" id="found-${post.ID}" name="found_post_id" value="${post.ID}"></td>`;
+		html += `<td><label for="found-${post.ID}">${esc_html(title)}</label></td><td class="no-break">${post.post_type === 'page' ? 'Page' : 'Post'}</td><td class="no-break">${esc_html(time)}</td><td class="no-break">${esc_html(stat)} </td></tr>\n\n`;
+	}
+	return json({ success: true, data: `${html}</tbody></table>` });
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
 	'hidden-columns': hidden_columns, 'update-welcome-panel': update_welcome_panel, 'logged-in': logged_in,
 	'dashboard-widgets': dashboard_widgets, 'get-community-events': get_community_events, 'inline-save': inline_save,
-	'wp-remove-post-lock': remove_post_lock, 'query-attachments': query_attachments,
+	'wp-remove-post-lock': remove_post_lock, 'query-attachments': query_attachments, 'get-attachment': get_attachment,
+	'save-attachment': save_attachment, 'save-attachment-compat': save_attachment_compat, 'delete-post': delete_post, 'find_posts': find_posts,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

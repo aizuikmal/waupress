@@ -7,6 +7,7 @@ import { nocache_headers, type WP } from '../../wp-settings';
 import { current_user_can } from '../capabilities';
 import { wp_create_nonce, wp_verify_nonce } from '../pluggable';
 import { READABLE, registered_response, rest_ensure_response, rest_error, route, rest_filter_response_fields, rest_url, wp_parse_list, type Link, type Route, type WP_REST_Request, type WP_REST_Response } from '../rest-api';
+import { routes as attachments } from './endpoints/class-wp-rest-attachments-controller';
 import { routes as autosaves } from './endpoints/class-wp-rest-autosaves-controller';
 import { routes as comments } from './endpoints/class-wp-rest-comments-controller';
 import { routes as global_styles } from './endpoints/class-wp-rest-global-styles-controller';
@@ -45,7 +46,7 @@ function wp_get_registered_image_subsizes(wp: WP) {
 }
 
 // Most specific first: the first route whose pattern matches answers.
-const ROUTES: Route[] = [route('/', { methods: READABLE, callback: get_index }), ...autosaves, ...revisions, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates];
+const ROUTES: Route[] = [route('/', { methods: READABLE, callback: get_index }), ...autosaves, ...revisions, ...attachments, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates];
 
 // @ports wp-includes/rest-api/class-wp-rest-request.php WP_REST_Request::from_url 7.2
 function request(method: string, path: string, body: Record<string, PhpValue> = {}): WP_REST_Request {
@@ -135,8 +136,8 @@ export async function response_to_data(wp: WP, res: WP_REST_Response): Promise<u
 }
 
 // @ports wp-includes/rest-api.php rest_do_request 7.2
-export async function rest_do_request(wp: WP, method: string, path: string, body: Record<string, PhpValue> = {}) {
-	const req = request(method, path, body);
+export async function rest_do_request(wp: WP, method: string, path: string, body: Record<string, PhpValue> = {}, extra: Pick<WP_REST_Request, 'files' | 'body' | 'headers'> = {}) {
+	const req = { ...request(method, path, body), ...extra };
 	const res = await dispatch(wp, req);
 	let data = await response_to_data(wp, res);
 	// @ports wp-includes/rest-api.php rest_filter_response_fields 7.2 (_fields; links only if asked for)
@@ -171,6 +172,7 @@ export async function serve_request(wp: WP, route: string): Promise<Response> {
 	const override = u.searchParams.get('_method') ?? wp.req.headers.get('X-HTTP-Method-Override');
 	if (override) method = override.toUpperCase();
 	let body: Record<string, PhpValue> = {};
+	let files: Record<string, File> | undefined, raw: ArrayBuffer | undefined;
 	const type = wp.req.headers.get('Content-Type') ?? '';
 	if (wp.req.method !== 'GET' && wp.req.method !== 'HEAD') {
 		if (type.includes('application/json')) {
@@ -178,8 +180,9 @@ export async function serve_request(wp: WP, route: string): Promise<Response> {
 			try { body = text ? JSON.parse(text) : {}; } catch { return send(rest_error('rest_invalid_json', 'Invalid JSON body passed.', 400), headers); }
 		} else if (type.includes('form')) {
 			const form = await wp.req.formData();
-			body = parse_str([...form].map(([k, v]) => [k, typeof v === 'string' ? v : '']));
-		}
+			body = parse_str([...form].filter(([, v]) => typeof v === 'string') as [string, string][]);
+			for (const [k, v] of form) if (typeof v !== 'string') (files ??= {})[k] = v as File;
+		} else raw = await wp.req.arrayBuffer();
 	}
 	const query = new URLSearchParams(u.search);
 	query.delete('rest_route');
@@ -192,7 +195,7 @@ export async function serve_request(wp: WP, route: string): Promise<Response> {
 		else if (!wp_verify_nonce(wp, nonce, 'wp_rest')) return send(rest_error('rest_cookie_invalid_nonce', 'Cookie check failed', 403), headers, true);
 		else headers.set('X-WP-Nonce', wp_create_nonce(wp, 'wp_rest'));
 	}
-	const { res, data } = await rest_do_request(wp, method, path, body);
+	const { res, data } = await rest_do_request(wp, method, path, body, { files, body: raw, headers: wp.req.headers });
 	for (const [k, v] of Object.entries(res.headers)) headers.set(k, String(v));
 	return send({ ...res, data }, headers, !!wp.user);
 }

@@ -277,7 +277,10 @@ var list_args = {"class":"WP_Post_Comments_List_Table","screen":{"id":"attachmen
 
 // @ports wp-admin/edit-form-advanced.php 7.2 (attachments)
 // @ports wp-admin/includes/post.php get_sample_permalink_html 7.2 (attachments)
-export async function edit_form_advanced(wp: WP, post: Post, message = ''): Promise<Response> {
+export async function edit_form_advanced(wp: WP, post: Post): Promise<Response> {
+	// $messages['attachment']: "Media file updated." for every message number.
+	const n = Number(wp.url.searchParams.get('message'));
+	const message = n >= 1 && n <= 10 ? '<div class="notice notice-success is-dismissible updated" id="message"><p>Media file updated.</p></div>' : '';
 	const id = post.ID;
 	const uid = wp.user!.ID;
 	const lock = await wp_set_post_lock(wp, id);

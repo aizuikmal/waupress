@@ -7,7 +7,7 @@ import { get_sample_permalink } from '../../../wp-admin/includes/post';
 import { can_post, current_user_can } from '../../capabilities';
 import type { Post } from '../../class-wp-query';
 import { current_time_mysql } from '../../functions';
-import { get_permalink } from '../../link-template';
+import { get_attachment_link, get_permalink } from '../../link-template';
 import {
 	get_page_template_slug, get_post, get_post_meta, is_sticky, stick_post, unstick_post, update_post_meta,
 	wp_delete_post, wp_get_latest_revision_id_and_total_count, wp_set_post_terms, wp_trash_post, wp_update_post, type PostUpdate,
@@ -26,6 +26,7 @@ const TYPES: Record<string, { type: string; taxonomies: Record<string, string> }
 	posts: { type: 'post', taxonomies: { categories: 'category', tags: 'post_tag' } },
 	pages: { type: 'page', taxonomies: {} },
 	blocks: { type: 'wp_block', taxonomies: { wp_pattern_category: 'wp_pattern_category' } },
+	media: { type: 'attachment', taxonomies: {} }, // its own routes: class-wp-rest-attachments-controller.ts
 };
 const base_of = (type: string) => Object.keys(TYPES).find(b => TYPES[b].type === type) ?? 'posts';
 const ZERO = '0000-00-00 00:00:00';
@@ -103,7 +104,7 @@ export async function prepare_item_for_response(wp: WP, post: Post, ctx: string,
 	if (want('slug')) d.slug = post.post_name;
 	if (want('status')) d.status = post.post_status;
 	if (want('type')) d.type = post.post_type;
-	if (want('link')) d.link = get_permalink(wp, post);
+	if (want('link')) d.link = post.post_type === 'attachment' ? await get_attachment_link(wp, post) : get_permalink(wp, post);
 	if (want('title')) d.title = { raw: post.post_title, rendered: post.post_title };
 	if (want('content')) d.content = { raw: post.post_content, rendered: protected_ok ? the_content(post.post_content) : '', protected: !!post.post_password, block_version: block_version(post.post_content) };
 	if (want('excerpt')) d.excerpt = { raw: post.post_excerpt, rendered: protected_ok ? get_the_excerpt_rendered(post) : '', protected: !!post.post_password };
@@ -122,13 +123,13 @@ export async function prepare_item_for_response(wp: WP, post: Post, ctx: string,
 			const v = await get_post_meta(wp, post.ID, key);
 			meta[key] = v === '' ? def.default ?? '' : v;
 		}
-		d.meta = meta;
+		d.meta = Object.keys(meta).length ? meta : []; // an empty PHP array
 	}
 	for (const [rest_base, tax] of Object.entries(TYPES[base].taxonomies)) {
 		if (want(rest_base)) d[rest_base] = terms.filter(t => t.taxonomy === tax).sort((a, b) => a.term_taxonomy_id - b.term_taxonomy_id).map(t => t.term_id);
 	}
 	if (want('permalink_template') || want('generated_slug')) {
-		const [template, slug] = await get_sample_permalink(wp, post);
+		const [template, slug] = post.post_type === 'attachment' ? [await get_attachment_link(wp, post, true), post.post_name] : await get_sample_permalink(wp, post);
 		if (want('permalink_template')) d.permalink_template = template;
 		if (want('generated_slug')) d.generated_slug = slug;
 	}
@@ -143,16 +144,16 @@ export async function prepare_item_for_response(wp: WP, post: Post, ctx: string,
 		collection: [{ href: rest_url(wp, `wp/v2/${base}`) }],
 		about: [{ href: rest_url(wp, `wp/v2/types/${post.post_type}`) }],
 	};
-	const content_type = post.post_type === 'post' || post.post_type === 'page';
+	const content_type = post.post_type === 'post' || post.post_type === 'page' || post.post_type === 'attachment';
 	if ((content_type || post.post_type === 'wp_block') && post.post_author) links.author = [{ embeddable: true, href: rest_url(wp, `wp/v2/users/${post.post_author}`) }];
 	if (content_type) links.replies = [{ embeddable: true, href: rest_url(wp, `wp/v2/comments?post=${post.ID}`) }];
-	if (content_type || post.post_type === 'wp_block') {
+	if ((content_type && post.post_type !== 'attachment') || post.post_type === 'wp_block') {
 		const rev = await wp_get_latest_revision_id_and_total_count(wp, post.ID);
 		links['version-history'] = [{ count: rev.count, href: rest_url(wp, `wp/v2/${base}/${post.ID}/revisions`) }];
 		if (rev.count) links['predecessor-version'] = [{ id: rev.latest_id, href: rest_url(wp, `wp/v2/${base}/${post.ID}/revisions/${rev.latest_id}`) }];
 	}
 	if (post.post_type === 'page' && post.post_parent) links.up = [{ embeddable: true, href: rest_url(wp, `wp/v2/pages/${post.post_parent}`) }];
-	links['https://api.w.org/attachment'] = [{ href: rest_url(wp, `wp/v2/media?parent=${post.ID}`) }];
+	if (post.post_type !== 'attachment') links['https://api.w.org/attachment'] = [{ href: rest_url(wp, `wp/v2/media?parent=${post.ID}`) }];
 	const taxes = { post: ['category', 'post_tag'], page: [], wp_block: ['wp_pattern_category'] }[post.post_type] ?? [];
 	if (taxes.length) {
 		links['https://api.w.org/term'] = taxes.map(tax => ({ taxonomy: tax, embeddable: true, href: rest_url(wp, `wp/v2/${{ category: 'categories', post_tag: 'tags' }[tax] ?? tax}?post=${post.ID}`) }));
@@ -161,11 +162,11 @@ export async function prepare_item_for_response(wp: WP, post: Post, ctx: string,
 		const rels: string[] = [];
 		const can = (cap: string) => current_user_can(wp, cap);
 		const plural = post.post_type === 'page' ? 'pages' : 'posts';
-		if (await can(`publish_${plural}`)) rels.push('publish');
+		if (post.post_type !== 'attachment' && (await can(`publish_${plural}`))) rels.push('publish');
 		if (await can('unfiltered_html')) rels.push('unfiltered-html');
 		if (post.post_type === 'post' && (await can('edit_others_posts')) && (await can('publish_posts'))) rels.push('sticky');
 		if (await can(`edit_others_${plural}`)) rels.push('assign-author');
-		if (post.post_status !== 'trash' && (await can_post(wp, post, 'delete'))) rels.push('trash');
+		if (post.post_type !== 'attachment' && post.post_status !== 'trash' && (await can_post(wp, post, 'delete'))) rels.push('trash');
 		if (post.post_type === 'page' && post.post_status === 'publish' && (await can('manage_options'))
 			&& Number(wp.options.get('page_on_front')) !== post.ID && Number(wp.options.get('page_for_posts')) !== post.ID) rels.push('set-homepage', 'set-posts-page');
 		for (const tax of taxes) {

@@ -83,7 +83,7 @@ export function get_previous_posts_link(wp: WP, label: string, attr = ''): strin
 
 // @ports wp-includes/link-template.php get_attachment_link 7.2
 // @ports wp-includes/link-template.php wp_force_plain_post_permalink 7.2 (viewable statuses)
-export async function get_attachment_link(wp: WP, post: PostRow): Promise<string> {
+export async function get_attachment_link(wp: WP, post: PostRow, leavename = false): Promise<string> {
 	const { get_post, get_post_status } = await import('./post');
 	let link = '';
 	const status = await get_post_status(wp, post as Parameters<typeof get_post_status>[1]);
@@ -95,7 +95,7 @@ export async function get_attachment_link(wp: WP, post: PostRow): Promise<string
 	else if (permalinks && parent) {
 		const parentlink = get_permalink(wp, parent);
 		const name = /^\d+$/.test(post.post_name) || (wp.options.get('permalink_structure') ?? '').includes('%category%') ? `attachment/${post.post_name}` : post.post_name;
-		if (!parentlink.includes('?')) link = `${parentlink.replace(/\/+$/, '')}/${name}/`;
-	} else if (permalinks) link = home_url(wp, `${post.post_name}/`);
+		if (!parentlink.includes('?')) link = `${parentlink.replace(/\/+$/, '')}/${leavename ? '%postname%' : name}/`;
+	} else if (permalinks && !leavename) link = home_url(wp, `${post.post_name}/`);
 	return link || home_url(wp, `?attachment_id=${post.ID}`);
 }

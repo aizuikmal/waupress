@@ -1,6 +1,6 @@
 // Feature 6: Media. Both sites hold the same uploads (tests/global-setup.ts imports tests/fixtures into the
 // reference; tools/clone-ref.ts copies its files into our R2), so screenshots compare without masking data.
-import { test, type Page } from '@playwright/test';
+import { firefox, test, type Page } from '@playwright/test';
 import { compare } from './compare';
 
 test.setTimeout(120_000);
@@ -69,3 +69,145 @@ for (const [name, id] of [['media-edit-image', 32], ['media-edit-pdf', 35]] as c
 		}, { mask });
 	});
 }
+
+// An upload, then the grid with the new file first. Chromium resizes in the browser (WordPress 7.2's
+// client-side media processing: REST create, sideload, finalize); Firefox sends the file to
+// async-upload.php and the server makes the sizes (Imagick on the reference, Cloudflare Images on ours).
+async function upload_in_grid(page: Page, base: string, file: string) {
+	await grid(page, base);
+	await page.click('.page-title-action');
+	await page.setInputFiles('.uploader-inline input[type=file], .moxie-shim input[type=file]', `tests/fixtures/${file}`);
+	await page.locator('.attachments-browser .attachment.save-ready').first().waitFor({ timeout: 60_000 });
+	await page.waitForFunction('!document.querySelector(".attachments-browser .attachment.uploading")');
+	await imagesLoaded(page, '.attachment img');
+	await page.click('.uploader-inline .close');
+	await settle(page);
+}
+
+test('upload in the grid (browser makes the sizes)', async ({ browser }) => {
+	await compare(browser, 'media-upload-grid', (page, base) => upload_in_grid(page, base, 'sunset.jpg'), { mask });
+});
+
+test('upload in the grid (server makes the sizes)', async () => {
+	const browser = await firefox.launch();
+	await compare(browser, 'media-upload-grid-server', (page, base) => upload_in_grid(page, base, 'harbour.jpg'), { mask, maxRatio: 0.01 });
+	await browser.close();
+});
+
+test('edit details in the modal, then reopen', async ({ browser }) => {
+	await compare(browser, 'media-details-saved', async (page, base) => {
+		await grid(page, base);
+		await page.locator('.attachment[aria-label="Site logo"] .thumbnail').click();
+		const saved = () => page.waitForResponse(r => r.url().includes('admin-ajax.php') && (r.request().postData() ?? '').includes('action=save-attachment'));
+		for (const [field, value] of [['#attachment-details-two-column-alt-text', 'A blue ring'], ['#attachment-details-two-column-title', 'Logo, blue'], ['#attachment-details-two-column-caption', 'Our mark']]) {
+			const done = saved();
+			await page.fill(field, value);
+			await page.locator(field).blur();
+			await done;
+		}
+		// upload.php?item=N opens the details of one file (the URL the modal sets).
+		await page.goto(`${base}/wp-admin/upload.php?item=36`);
+		await page.locator('.attachment-details .thumbnail img').waitFor();
+		await imagesLoaded(page, '.attachment-details .thumbnail img');
+		await settle(page);
+	}, { mask });
+});
+
+test('filter the grid by type and date, then search', async ({ browser }) => {
+	await compare(browser, 'media-grid-images-november', async (page, base) => {
+		await grid(page, base);
+		await page.selectOption('#media-attachment-filters', 'image');
+		await page.selectOption('#media-attachment-date-filters', { label: 'November 2026' });
+		await page.waitForFunction('document.querySelectorAll(".attachments-browser .attachment").length === 2');
+		await imagesLoaded(page, '.attachment img');
+		await settle(page);
+	}, { mask });
+	await compare(browser, 'media-grid-search', async (page, base) => {
+		await grid(page, base);
+		await page.fill('#media-search-input', 'harbour');
+		await page.waitForFunction('document.querySelectorAll(".attachments-browser .attachment").length === 2');
+		await imagesLoaded(page, '.attachment img');
+		await settle(page);
+	}, { mask });
+});
+
+test('edit media: update', async ({ browser }) => {
+	await compare(browser, 'media-edit-updated', async (page, base) => {
+		await login(page, base);
+		await page.goto(`${base}/wp-admin/post.php?post=32&action=edit`);
+		await page.fill('#title', 'Harbour at night');
+		await page.fill('#attachment_caption', 'Lights on.');
+		await page.click('#publish');
+		await page.waitForURL(/message=1/);
+		await imagesLoaded(page, '.wp_attachment_image img');
+		await settle(page);
+	}, { mask });
+});
+
+test('list: detach, then attach with the find-posts dialog', async ({ browser }) => {
+	await compare(browser, 'media-list-detached', async (page, base) => {
+		await login(page, base);
+		await page.goto(`${base}/wp-admin/upload.php?mode=list`);
+		await page.locator('#post-35 .detach-from-parent').click();
+		await page.waitForURL(/detach=1/);
+		await imagesLoaded(page, '.media-icon img');
+		await settle(page);
+	}, { mask });
+	await compare(browser, 'media-list-attach-dialog', async (page, base) => {
+		await login(page, base);
+		await page.goto(`${base}/wp-admin/upload.php?mode=list`);
+		await page.locator('#post-35 .column-parent a', { hasText: 'Attach' }).click();
+		await page.fill('#find-posts-input', 'market');
+		await page.click('#find-posts-search');
+		await page.locator('#find-posts-response input[type=radio]').first().waitFor();
+		await settle(page);
+	}, { mask });
+	await compare(browser, 'media-list-attached', async (page, base) => {
+		await login(page, base);
+		await page.goto(`${base}/wp-admin/upload.php?mode=list`);
+		await page.locator('#post-35 .column-parent a', { hasText: 'Attach' }).click();
+		await page.fill('#find-posts-input', 'market');
+		await page.click('#find-posts-search');
+		await page.locator('#find-posts-response input[type=radio]').first().check();
+		await page.click('#find-posts-submit');
+		await page.waitForURL(/attached=1/);
+		await imagesLoaded(page, '.media-icon img');
+		await settle(page);
+	}, { mask });
+});
+
+test('upload errors: too big, then a type that is not allowed', async ({ browser }) => {
+	await compare(browser, 'media-upload-errors', async (page, base) => {
+		await grid(page, base);
+		await page.click('.page-title-action');
+		const input = page.locator('.uploader-inline input[type=file], .moxie-shim input[type=file]');
+		await input.setInputFiles({ name: 'huge.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(3 * 1024 * 1024, 1) });
+		await input.setInputFiles({ name: 'tool.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ not allowed') });
+		await page.locator('.upload-errors .upload-error').nth(1).waitFor();
+		await settle(page);
+	}, { mask });
+});
+
+test('bulk select and delete in the grid; delete a row in the list', async ({ browser }) => {
+	await compare(browser, 'media-grid-bulk-deleted', async (page, base) => {
+		page.on('dialog', d => d.accept());
+		await grid(page, base);
+		await page.click('.select-mode-toggle-button');
+		await page.locator('.attachment[aria-label="sunset"]').click();
+		await page.click('.delete-selected-button');
+		await page.waitForFunction('!document.querySelector(\'.attachment[aria-label="sunset"]\')');
+		await page.click('.select-mode-toggle-button');
+		await imagesLoaded(page, '.attachment img');
+		await settle(page);
+	}, { mask });
+	await compare(browser, 'media-list-deleted', async (page, base) => {
+		page.on('dialog', d => d.accept());
+		await login(page, base);
+		await page.goto(`${base}/wp-admin/upload.php?mode=list`);
+		await page.locator('#post-36').hover();
+		await page.locator('#post-36 .row-actions .delete a').click();
+		await page.waitForURL(/deleted=1/);
+		await imagesLoaded(page, '.media-icon img');
+		await settle(page);
+	}, { mask });
+});

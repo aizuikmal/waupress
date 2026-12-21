@@ -74,10 +74,10 @@ x | Block editor     | /wp-admin/post.php?post=1&action=edit           | Edit Po
 - | Categories and tags | /wp-admin/term.php?taxonomy=category&tag_ID=1 | Edit Category
 - | Categories and tags | /wp-admin/edit-tags.php?taxonomy=post_tag    | Tags
 - | Categories and tags | /wp-admin/term.php?taxonomy=post_tag&tag_ID=2 | Edit Tag
-~ | Media            | /wp-admin/upload.php                            | Media Library (grid)
-~ | Media            | /wp-admin/upload.php?mode=list                  | Media Library (list)
-~ | Media            | /wp-admin/upload.php?item=5                     | Attachment details modal
-~ | Media            | /wp-admin/media-new.php                         | Upload New Media
+x | Media            | /wp-admin/upload.php                            | Media Library (grid)
+x | Media            | /wp-admin/upload.php?mode=list                  | Media Library (list)
+x | Media            | /wp-admin/upload.php?item=5                     | Attachment details modal
+x | Media            | /wp-admin/media-new.php                         | Upload New Media
 ~ | Media            | /wp-admin/post.php?post=5&action=edit           | Edit Media
 - | Media            | /wp-admin/media-upload.php                      | legacy media popup
 - | Pages            | /wp-admin/edit.php?post_type=page               | All Pages
@@ -265,14 +265,14 @@ x | Front end        | theme               | password-protected post: enter pass
 ~ | Front end        | theme               | threaded replies (comment-reply.js): markup and script match, not yet in a test
 x | Front end        | theme               | sticky posts first on home
 - | Front end        | theme               | canonical redirects (old slugs, trailing slash, ?p=1 to pretty)
-- | Media            | upload.php          | grid: infinite scroll, filter by type and date, search
-- | Media            | upload.php          | upload by drag and drop / file picker, progress bars
-- | Media            | upload.php          | attachment details: title, alt, caption, description, copy URL
-- | Media            | upload.php          | bulk select and delete
-- | Media            | upload.php          | list view: row actions, attach / detach
+x | Media            | upload.php          | grid: infinite scroll, filter by type and date, search
+x | Media            | upload.php          | upload by drag and drop / file picker, progress bars
+x | Media            | upload.php          | attachment details: title, alt, caption, description, copy URL
+x | Media            | upload.php          | bulk select and delete
+x | Media            | upload.php          | list view: row actions, attach / detach
 - | Media            | post.php            | image editor: crop, rotate, flip, scale, restore original
-- | Media            | upload              | generate image sizes (thumbnail, medium, large), srcset
-- | Media            | upload              | file type and size limits, error messages
+~ | Media            | upload              | generate image sizes (thumbnail, medium, large), srcset
+x | Media            | upload              | file type and size limits, error messages
 - | Media            | editor              | media modal: insert, gallery, featured image
 - | Pages            | edit.php            | hierarchical list (child pages indented)
 - | Pages            | post.php            | parent page, order, page template

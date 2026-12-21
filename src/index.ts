@@ -8,6 +8,7 @@ import { post_new_php, post_php } from './wp-admin/post';
 import { edit_php } from './wp-admin/edit';
 import { upload_php } from './wp-admin/upload';
 import { media_new_php } from './wp-admin/media-new';
+import { async_upload_php } from './wp-admin/async-upload';
 import { auth_redirect } from './wp-includes/pluggable';
 import { bootstrap, type WP } from './wp-settings';
 import { wp_user_settings } from './wp-includes/option';
@@ -40,6 +41,7 @@ app.get('/wp-admin/post-new.php', admin((_c, wp) => post_new_php(wp)));
 
 app.all('/wp-admin/edit.php', admin((_c, wp) => edit_php(wp)));
 app.all('/wp-admin/upload.php', admin((_c, wp) => upload_php(wp)));
+app.post('/wp-admin/async-upload.php', admin(async (c, wp) => async_upload_php(wp, await c.req.formData())));
 app.all('/wp-admin/media-new.php', admin(async (c, wp) => media_new_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 
 // The REST API: /wp-json/<route>, or ?rest_route=<route> on any URL (plain permalinks).

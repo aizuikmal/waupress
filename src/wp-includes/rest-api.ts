@@ -13,6 +13,9 @@ export type WP_REST_Request = {
 	params: Record<string, PhpValue>;
 	query: string;                      // the URL query as sent (for collection links)
 	has: (name: string) => boolean;     // WP_REST_Request::has_param (a JSON null counts)
+	files?: Record<string, File>;       // get_file_params(): multipart files
+	body?: ArrayBuffer;                 // get_body(): a raw upload (not JSON or a form)
+	headers?: Headers;                  // get_headers()
 };
 
 export type Link = { href: string; [attr: string]: unknown };

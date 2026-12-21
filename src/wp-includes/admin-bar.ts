@@ -243,7 +243,7 @@ const COMMAND_PALETTE_SCRIPT = `<script>
 
 // @ports wp-includes/media.php wp_get_loading_optimization_attributes 7.2 (the first 3 images in the main loop load eagerly)
 export function wp_get_loading_optimization_attributes(wp: WP, _tag: 'img' | 'iframe', attr: { width: number; height: number }, context: string): { loading?: string; decoding?: string } {
-	if (context === 'template') return {};
+	if (context === 'template' || context === 'the_content_prepend') return {}; // inside the_content: its filter adds them
 	const g = wp.globals;
 	let in_viewport: boolean | null = null, increase = false;
 	if (context === 'template_part_header') in_viewport = true;

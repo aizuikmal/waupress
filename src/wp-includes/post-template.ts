@@ -4,7 +4,7 @@ import type { Post } from './class-wp-query';
 import type { Term } from './taxonomy';
 import { wpautop, wptexturize } from './formatting';
 import type { WP } from '../wp-settings';
-import { esc_attr } from '../html';
+import { esc_attr, esc_html } from '../html';
 import { do_blocks, render_block } from './blocks';
 import { has_blocks, parse_blocks, type ParsedBlock } from './class-wp-block-parser';
 import { wp_enqueue_style } from './class-wp-scripts';
@@ -133,4 +133,17 @@ export async function get_the_excerpt(wp: WP, post: Post, excerpt_length = 55, e
 	let text = await excerpt_remove_blocks(wp, get_the_content(wp, post));
 	text = capital_P_dangit(wpautop(wptexturize(text)));
 	return wp_trim_words(text.replaceAll(']]>', ']]&gt;'), excerpt_length, excerpt_more);
+}
+
+// @ports wp-includes/post-template.php prepend_attachment 7.2 (with what the_content's wp_filter_content_tags adds to its image)
+// @ports wp-includes/post-template.php wp_get_attachment_link 7.2 ('medium', linked to the file)
+export async function prepend_attachment(wp: WP, post: Post, content: string): Promise<string> {
+	const { wp_get_attachment_image } = await import('./media');
+	const { wp_get_attachment_url } = await import('./post');
+	const url = await wp_get_attachment_url(wp, post) || '';
+	let text = await wp_get_attachment_image(wp, post, 'medium', false, {}, 'the_content_prepend');
+	// wp_img_tag_add_loading_optimization_attrs and wp_img_tag_add_auto_sizes, as the_content runs them.
+	if (text) text = ('<img loading="lazy" decoding="async"' + text.slice(4)).replace(' sizes="', ' sizes="auto, ');
+	else text = esc_html(post.post_title) || '(no title)';
+	return `<p class="attachment"><a href='${url}'>${text}</a></p>\n${content}`;
 }
