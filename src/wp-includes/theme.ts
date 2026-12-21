@@ -7,11 +7,11 @@ import { get_option, update_option } from './option';
 import manifest from './themes.json' with { type: 'json' };
 
 type Headers = Record<string, string>;
-type Installed = { headers: Headers; screenshot: string; block_theme: boolean };
+type Installed = { headers: Headers; screenshot: string; block_theme: boolean; wporg: boolean };
 const THEMES = manifest.themes as Record<string, Installed>;
 const FEATURES = manifest.features as Record<string, string>;
 
-export type WP_Theme = { stylesheet: string; template: string; headers: Headers; screenshot: string; block_theme: boolean };
+export type WP_Theme = { stylesheet: string; template: string; headers: Headers; screenshot: string; block_theme: boolean; wporg: boolean };
 
 // @ports wp-includes/theme.php wp_get_themes 7.2 (sorted by name, like the Themes screen)
 export const wp_get_themes = (): WP_Theme[] => Object.entries(THEMES)

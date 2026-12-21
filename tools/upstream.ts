@@ -66,6 +66,30 @@ function assets() {
 		}
 	}
 	console.log(`public/: ${n} files from WordPress ${wordpress}`);
+	for (const slug of existsSync(VENDOR_THEMES) ? readdirSync(VENDOR_THEMES) : []) theme_assets(slug);
+}
+
+// Commercial themes (Divi) come from the user's own zip, never from the repo (AGENTS.md rule 7):
+//   npm run upstream theme vendor/Divi.zip
+// unpacks the whole theme into vendor/themes/<Name>/ (gitignored; the reference mounts it, see reference/compose.yml)
+// and copies its non-PHP files into public/wp-content/themes/<Name>/, as `assets` does for WordPress's.
+const VENDOR_THEMES = join(ROOT, 'vendor/themes');
+function theme(zip: string) {
+	mkdirSync(VENDOR_THEMES, { recursive: true });
+	const top = execFileSync('unzip', ['-Z1', zip], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')[0].split('/')[0];
+	execFileSync('unzip', ['-q', '-o', zip, '-d', VENDOR_THEMES]);
+	console.log(`vendor/themes/${top}: unpacked from ${zip}`);
+	theme_assets(top);
+}
+function theme_assets(slug: string) {
+	const src = join(VENDOR_THEMES, slug), dest = join(ROOT, 'public/wp-content/themes', slug);
+	let n = 0;
+	for (const f of walk(src)) {
+		if (f.endsWith('.php')) continue;
+		cpSync(join(src, f), join(dest, f));
+		n++;
+	}
+	console.log(`public/wp-content/themes/${slug}: ${n} files`);
 }
 
 // PHP functions and methods in one file: name -> source text (from its line to the next one).
@@ -452,6 +476,9 @@ const THEME_HEADERS: Record<string, string> = { Name: 'Theme Name', ThemeURI: 'T
 	Version: 'Version', Template: 'Template', Status: 'Status', Tags: 'Tags', TextDomain: 'Text Domain', DomainPath: 'Domain Path', RequiresWP: 'Requires at least', RequiresPHP: 'Requires PHP', UpdateURI: 'Update URI' };
 function themes() {
 	const dir = join(ROOT, 'public/wp-content/themes');
+	const file = join(ROOT, 'src/wp-includes/themes.json');
+	// What theme-json and theme-rest add to each theme is kept: this command only redoes headers and the installed list.
+	const before = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')).themes as Record<string, Record<string, unknown>>) : {};
 	const out: Record<string, unknown> = {};
 	for (const slug of readdirSync(dir).sort()) {
 		const style = join(dir, slug, 'style.css');
@@ -459,10 +486,13 @@ function themes() {
 		const head = readFileSync(style, 'utf8').slice(0, 8192);
 		const headers = Object.fromEntries(Object.entries(THEME_HEADERS).map(([k, label]) => [k, (head.match(new RegExp(`^[ \\t/*#@]*${label}:(.*)$`, 'mi'))?.[1] ?? '').replace(/\s*(?:\*\/|\?>).*/, '').trim()]));
 		const screenshot = ['png', 'gif', 'jpg', 'jpeg', 'webp', 'avif'].map(e => `screenshot.${e}`).find(f => existsSync(join(dir, slug, f))) ?? '';
-		out[slug] = { headers, screenshot, block_theme: existsSync(join(dir, slug, 'templates/index.html')) || existsSync(join(dir, slug, 'block-templates/index.html')) };
+		// wporg: a theme of the WordPress release, which api.wordpress.org knows (the update_themes transient lists it,
+		// so its auto-updates are supported); not a vendor zip's.
+		out[slug] = { ...before[slug], headers, screenshot, block_theme: existsSync(join(dir, slug, 'templates/index.html')) || existsSync(join(dir, slug, 'block-templates/index.html')),
+			wporg: !existsSync(join(VENDOR_THEMES, slug)) };
 	}
 	const features = JSON.parse(refPhp('admin', `require_once ABSPATH . 'wp-admin/includes/theme.php'; $f = []; foreach (get_theme_feature_list(false) as $group) foreach ($group as $k => $v) $f[$k] = $v; echo wp_json_encode($f);`));
-	writeFileSync(join(ROOT, 'src/wp-includes/themes.json'), JSON.stringify({ version: readLock().wordpress, themes: out, features }, null, 1) + '\n');
+	writeFileSync(file, JSON.stringify({ version: readLock().wordpress, themes: out, features }, null, 1) + '\n');
 	console.log(`themes.json: ${Object.keys(out).join(', ')}; ${Object.keys(features).length} feature names`);
 }
 
@@ -828,4 +858,5 @@ else if (cmd === 'theme-json') theme_json();
 else if (cmd === 'theme-rest') theme_rest();
 else if (cmd === 'site-editor') site_editor();
 else if (cmd === 'customize') customize();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize');
+else if (cmd === 'theme' && x) theme(x);
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | theme <zip>');

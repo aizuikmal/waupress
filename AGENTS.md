@@ -41,6 +41,7 @@ functions tick themselves from the `@ports` tags.
 ```sh
 npm install
 npm run upstream fetch 7.2 && npm run upstream assets   # WordPress's static files -> public/
+npm run upstream theme vendor/Divi.zip                  # your own Divi zip -> vendor/themes/Divi (reference) + public/ (never committed)
 npm run install-site                                    # local D1: tables, options, admin/admin
 npm run dev                                             # ours:      http://localhost:8084
 # Email from both sites lands in Mailpit (http://localhost:8025, started by ref:up; ours via MAILPIT_URL in .dev.vars)

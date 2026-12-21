@@ -1,4 +1,5 @@
 // ← wp-admin/themes.php: the installed themes, Theme Details, Activate.
+import { remove_query_arg, wp_removable_query_args } from '../wp-includes/functions';
 import { esc_attr, html as h } from '../html';
 import { current_user_can } from '../wp-includes/capabilities';
 import { wp_localize_script } from '../wp-includes/class-wp-scripts';
@@ -24,11 +25,15 @@ export async function wp_prepare_themes_for_js(wp: WP): Promise<PreparedTheme[]>
 	const active = wp.options.get('stylesheet') ?? '';
 	const auto_updates = Object.values((await get_option(wp, 'auto_update_themes', [])) || {}) as string[];
 	const can_customize = await current_user_can(wp, 'edit_theme_options') && await current_user_can(wp, 'customize');
+	// The page to come back to: this request, less the one-off notice arguments (urlencode()d, as add_query_arg gets it).
+	const back = encodeURIComponent(remove_query_arg(wp_removable_query_args(), wp.url.pathname + wp.url.search))
+		.replace(/[!'()*~]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/g, '+');
 	const out = wp_get_themes().map(theme => {
 		const slug = theme.stylesheet;
-		const customize = theme.block_theme
-			? admin_url(wp, `site-editor.php${slug === active ? '' : `?wp_theme_preview=${slug}`}`) + `${slug === active ? '?' : '&#038;'}return=%2Fwp-admin%2Fthemes.php`
-			: admin_url(wp, `customize.php?theme=${slug}`);
+		// A block theme opens the Site Editor (a preview of it when not active); a classic one the Customizer (wp_customize_url).
+		const customize = (theme.block_theme
+			? admin_url(wp, `site-editor.php${slug === active ? '' : `?wp_theme_preview=${slug}`}`)
+			: admin_url(wp, `customize.php${slug === active ? '' : `?theme=${slug}`}`)) + `${slug === active ? '?' : '&#038;'}return=${back}`;
 		return {
 			id: slug, name: theme.headers.Name,
 			screenshot: theme.screenshot ? [`${wp.siteurl}/wp-content/themes/${slug}/${theme.screenshot}`] : [],
@@ -36,7 +41,8 @@ export async function wp_prepare_themes_for_js(wp: WP): Promise<PreparedTheme[]>
 			version: theme.headers.Version, compatibleWP: true, compatiblePHP: true, updateResponse: { compatibleWP: true, compatiblePHP: true },
 			parent: theme.template !== slug ? (wp_get_theme(wp, theme.template)?.headers.Name ?? theme.template) as string : false as const,
 			active: slug === active, hasUpdate: false, hasPackage: false, update: '',
-			autoupdate: { enabled: auto_updates.includes(slug), supported: true, forced: null },
+			// Supported for the themes api.wordpress.org knows: those in the update_themes transient WordPress fills from it.
+			autoupdate: { enabled: auto_updates.includes(slug), supported: theme.wporg, forced: null },
 			actions: {
 				activate: `${admin_url(wp, `themes.php?action=activate&amp;stylesheet=${slug}`)}&amp;_wpnonce=${wp_create_nonce(wp, `switch-theme_${slug}`)}`,
 				customize: can_customize ? customize : '',

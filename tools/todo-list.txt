@@ -19,7 +19,7 @@ x | 7   | Categories and tags         | taxonomy screens, term edit, assign to p
 x | 8   | Settings                    | general, writing, reading, discussion, media, permalinks, privacy
 - | 10  | Menus                       | classic nav menus, locations (with Divi, a classic theme)
 x | 9   | Customizer                  | customize.php, live preview, site identity (block theme: reduced; full with Divi)
-- | 10  | Divi (BINA)                 | run the Divi theme and builder
+~ | 10  | Divi (BINA)                 | run the Divi theme and builder (10a: Divi installed from the user's zip on both sites)
 - | -   | Comments                    | moderation, edit, reply, front-end comment form
 ~ | 9   | Themes                      | browse, activate, theme details (done); install, delete later
 x | 9   | Site editor                 | block themes: templates, parts, patterns, styles, navigation

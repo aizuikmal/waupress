@@ -51,6 +51,7 @@ The full checklist (every WordPress page, interaction and function, ticked as th
 ```sh
 npm install
 npm run upstream fetch 7.2 && npm run upstream assets   # WordPress's static files -> public/
+npm run upstream theme vendor/Divi.zip                  # your own Divi zip -> vendor/themes/Divi (reference) + public/ (never committed)
 npm run install-site                                    # local D1 with a fresh install, admin / admin
 npm run dev                                             # http://localhost:8084
 npm run ref:up                                          # optional: PHP WordPress 7.2 on :8081 for the tests

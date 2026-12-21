@@ -51,6 +51,12 @@ test('Themes: the grid, Theme Details, help', async ({ browser }) => {
 		await page.waitForSelector('.theme-overlay .theme-wrap');
 		await settle(page);
 	}, { mask });
+	// A classic theme from a vendor zip (Divi): Live Preview opens the Customizer; no auto-updates.
+	await compare(browser, 'themes-details-classic', async (page, base) => {
+		await open(page, base, 'themes.php?theme=Divi');
+		await page.waitForSelector('.theme-overlay .theme-wrap');
+		await settle(page);
+	}, { mask });
 	await compare(browser, 'themes-help', async (page, base) => { await open(page, base, 'themes.php'); await page.click('#contextual-help-link'); await page.waitForTimeout(600); }, { mask });
 });
 
