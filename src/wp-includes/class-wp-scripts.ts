@@ -228,17 +228,27 @@ export const print_late_styles = (wp: WP) => do_items(wp, 'styles', 0);
 
 // @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::print_import_map 7.2
 // The script modules that the page's classic scripts import (module_dependencies), printed before them.
+// @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::get_import_map 7.2
+// The modules classic scripts depend on (the queue and the scripts printed so far, walked as a stack, as
+// WordPress does), then what all of those and the enqueued modules import.
 export function print_import_map(wp: WP): string {
+	const handles = [...wp.assets.scripts.queue, ...wp.assets.scripts.done];
+	const processed = new Set<string>();
+	const script_module_dependencies: string[] = [];
+	while (handles.length) {
+		const h = handles.pop()!;
+		const r = reg(wp, 'scripts', h);
+		if (processed.has(h) || !r) continue;
+		processed.add(h);
+		for (const d of extra_of(wp, 'scripts', h).module_dependencies ?? []) {
+			const id = typeof d === 'string' ? d : (d as { id?: string }).id;
+			if (typeof id === 'string' && REG.modules[id]) script_module_dependencies.push(id);
+		}
+		for (const dep of r[1]) if (!processed.has(dep)) handles.push(dep);
+	}
+	const ids = [...new Set([...script_module_dependencies, ...module_dependencies([...wp.assets.modules, ...script_module_dependencies])])];
 	const imports: Record<string, string> = {};
-	const add = (id: string) => {
-		const m = REG.modules[id];
-		if (!m || imports[id]) return;
-		imports[id] = url(wp, m.src, m.version);
-		for (const d of m.dependencies) add(d.id);
-	};
-	for (const h of all_deps(wp, 'scripts', wp.assets.scripts.queue).order) for (const d of extra_of(wp, 'scripts', h).module_dependencies ?? []) add(d.id);
-	// Then what the enqueued modules import (they load by their own tag, not through the map).
-	for (const id of wp.assets.modules) for (const d of REG.modules[id]?.dependencies ?? []) add(d.id);
+	for (const id of ids) { const m = REG.modules[id]; if (m?.src) imports[id] = url(wp, m.src, m.version); }
 	if (!Object.keys(imports).length) return '';
 	return `<script id="wp-importmap" type="importmap">\n${JSON.stringify({ imports })}\n</script>\n`;
 }
@@ -247,13 +257,24 @@ export function print_import_map(wp: WP): string {
 export const wp_enqueue_script_module = (wp: WP, id: string) => { if (!wp.assets.modules.includes(id)) wp.assets.modules.push(id); };
 
 // @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::get_dependencies 7.2
+// Each module's direct imports, then theirs (array_reduce over the ids; a module listed once, where it first appears).
 function module_dependencies(ids: string[], types = ['static', 'dynamic']): string[] {
-	const all: string[] = [], queue = [...ids];
-	while (queue.length) {
-		const m = REG.modules[queue.shift()!];
-		for (const d of m?.dependencies ?? []) if (!all.includes(d.id) && types.includes(d.import ?? 'static') && REG.modules[d.id]) { all.push(d.id); queue.push(d.id); }
-	}
-	return all;
+	const out = new Map<string, true>();
+	const walk = (list: string[], seen: Map<string, true>): Map<string, true> => {
+		let acc = seen;
+		for (const id of list) {
+			const direct: string[] = [];
+			for (const d of REG.modules[id]?.dependencies ?? []) {
+				if (types.includes(d.import ?? 'static') && REG.modules[d.id] && !acc.has(d.id) && !direct.includes(d.id)) direct.push(d.id);
+			}
+			const merged = new Map(acc);
+			for (const d of direct) merged.set(d, true);
+			for (const d of walk(direct, new Map()).keys()) merged.set(d, true);
+			acc = merged;
+		}
+		return acc;
+	};
+	return [...walk(ids, out).keys()];
 }
 // @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::get_sorted_dependencies 7.2
 function sorted_modules(ids: string[], types = ['static', 'dynamic']): string[] {

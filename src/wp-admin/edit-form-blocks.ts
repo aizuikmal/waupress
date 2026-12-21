@@ -3,6 +3,7 @@
 // responses it would ask for first (preloaded). What WordPress builds from its registries and the
 // theme comes from block-editor.json (npm run upstream editor).
 import { esc_attr, esc_html } from '../html';
+import { esc_url } from '../wp-includes/formatting';
 import { current_user_can } from '../wp-includes/capabilities';
 import { wp_add_inline_script, wp_dequeue, wp_enqueue_script, wp_enqueue_script_module, wp_override_extra, wp_register, type Entry } from '../wp-includes/class-wp-scripts';
 import { wp_enqueue_media, wp_set_up_cross_origin_isolation } from '../wp-includes/media';
@@ -118,7 +119,7 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 	wp_add_inline_script(wp, 'heartbeat', REFRESH_METABOX_NONCES);
 
 	const referer = wp_get_referer(wp);
-	const http_referer = esc_attr(wp.url.pathname + wp.url.search);
+	const http_referer = esc_url(wp.url.pathname + wp.url.search); // wp_referer_field()
 	const sortables = (location: string) => `		<form class="metabox-location-${location}" onsubmit="return false;">
 			<div id="poststuff" class="sidebar-open">
 				<div id="postbox-container-2" class="postbox-container">
@@ -161,6 +162,8 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 		admin_footer: editor.media_templates.replaceAll('{{siteurl}}', wp.siteurl),
 		after_scripts: A11Y_MODULE_HTML + print_default_editor_scripts() + '				' + wp_link_dialog(wp),
 		body_class: 'is-fullscreen-mode',
+		// @ports wp-admin/includes/misc.php wp_page_reload_on_back_button_js 7.2 (admin_print_scripts-post.php, -post-new.php)
+		head: "\t<script>\n\t\tif ( typeof performance !== 'undefined' && performance.navigation && performance.navigation.type === 2 ) {\n\t\t\tdocument.location.reload( true );\n\t\t}\n\t</script>\n\t",
 		editing: page.hook_suffix === 'post.php' ? post : undefined,
 		is_block_editor: true,
 	});
@@ -206,4 +209,4 @@ const REFRESH_METABOX_NONCES = `( function( $ ) {
 	} )( jQuery );`;
 
 // @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::print_a11y_script_module_html 7.2
-const A11Y_MODULE_HTML = `<div style="position:absolute;margin:-1px;padding:0;height:1px;width:1px;overflow:hidden;clip-path:inset(50%);border:0;word-wrap:normal !important;"><p id="a11y-speak-intro-text" class="a11y-speak-intro-text" hidden>Notifications</p><div id="a11y-speak-assertive" class="a11y-speak-region" aria-live="assertive" aria-relevant="additions text" aria-atomic="true"></div><div id="a11y-speak-polite" class="a11y-speak-region" aria-live="polite" aria-relevant="additions text" aria-atomic="true"></div></div>`;
+export const A11Y_MODULE_HTML = `<div style="position:absolute;margin:-1px;padding:0;height:1px;width:1px;overflow:hidden;clip-path:inset(50%);border:0;word-wrap:normal !important;"><p id="a11y-speak-intro-text" class="a11y-speak-intro-text" hidden>Notifications</p><div id="a11y-speak-assertive" class="a11y-speak-region" aria-live="assertive" aria-relevant="additions text" aria-atomic="true"></div><div id="a11y-speak-polite" class="a11y-speak-region" aria-live="polite" aria-relevant="additions text" aria-atomic="true"></div></div>`;

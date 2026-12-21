@@ -180,9 +180,12 @@ export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing
 		await wp_set_post_terms(wp, id, 'category', []);
 	}
 	if ((post.post_status === 'publish') !== (next.post_status === 'publish')) await update_post_term_count(wp, await post_tt_ids(wp, id));
-	if (!doing_autosave && (post.post_type === 'post' || post.post_type === 'page')) await wp_save_post_revision(wp, id);
+	if (!doing_autosave && post_type_supports_revisions(post.post_type)) await wp_save_post_revision(wp, id);
 	return true;
 }
+
+// The post types registered with 'revisions' support (create_initial_post_types).
+export const post_type_supports_revisions = (type: string) => ['post', 'page', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation'].includes(type);
 
 // @ports wp-includes/revision.php wp_save_post_revision 7.2 (on post_updated: a copy when title, content or excerpt changed)
 // @ports wp-includes/revision.php _wp_put_post_revision 7.2
@@ -388,5 +391,44 @@ export async function wp_insert_attachment(wp: WP, a: AttachmentInsert, file: st
 	// 'context' becomes _wp_attachment_context; meta_input the alt text.
 	if (a.context) await update_post_meta(wp, id, '_wp_attachment_context', a.context);
 	if (a.alt) await update_post_meta(wp, id, '_wp_attachment_image_alt', a.alt);
+	return id;
+}
+
+export type PostInsert = {
+	post_type: string; post_title?: string; post_content?: string; post_excerpt?: string; post_name?: string; post_status?: string;
+	post_author?: number; post_parent?: number; menu_order?: number; comment_status?: string; ping_status?: string;
+	tax_input?: Record<string, string | string[]>;  // taxonomy -> term names (created when new)
+	meta_input?: Record<string, PhpValue>;
+};
+// @ports wp-includes/post.php wp_insert_post 7.2 (a new post of any type: dates, slug, guid, terms by name, meta)
+export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
+	const status = p.post_status ?? 'draft';
+	const now = current_time_mysql();
+	const date_gmt = FLOATING.includes(status) ? ZERO_DATE : now;
+	// get_default_comment_status(): only posts take the site's settings; other types start closed.
+	const comment = p.comment_status ?? (p.post_type === 'post' ? wp.options.get('default_comment_status') ?? 'open' : 'closed');
+	const ping = p.ping_status ?? (p.post_type === 'post' ? wp.options.get('default_ping_status') ?? 'open' : 'closed');
+	let name = p.post_name ? sanitize_title(p.post_name) : FLOATING.includes(status) ? '' : sanitize_title(p.post_title ?? '');
+	const theme = p.tax_input?.wp_theme;
+	if (name && theme && (p.post_type === 'wp_template' || p.post_type === 'wp_template_part')) {
+		// @ports wp-includes/theme-templates.php wp_filter_wp_template_unique_post_slug 7.2 (unique within the theme)
+		const taken = async (s: string) => !!(await wp.db.prepare(`SELECT p.ID FROM wp_posts p JOIN wp_term_relationships r ON r.object_id = p.ID JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id
+			JOIN wp_terms t ON t.term_id = tt.term_id WHERE p.post_name = ? AND p.post_type = ? AND tt.taxonomy = 'wp_theme' AND t.name = ? LIMIT 1`).bind(s, p.post_type, String(theme)).first());
+		if (await taken(name)) { let n = 2; while (await taken(`${name}-${n}`)) n++; name = `${name}-${n}`; }
+	} else if (name) name = await wp_unique_post_slug(wp, name, 0, status, p.post_type);
+	const res = await wp.db.prepare(`INSERT INTO wp_posts (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status,
+		post_name, post_modified, post_modified_gmt, post_parent, menu_order, post_type, to_ping, pinged, post_content_filtered, guid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '')`)
+		.bind(p.post_author ?? wp.user?.ID ?? 0, now, date_gmt, p.post_content ?? '', p.post_title ?? '', p.post_excerpt ?? '', status, comment, ping,
+			name, now, now, p.post_parent ?? 0, p.menu_order ?? 0, p.post_type).run();
+	const id = res.meta.last_row_id;
+	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(`${wp.siteurl}/?p=${id}`, id).run();
+	for (const [taxonomy, terms] of Object.entries(p.tax_input ?? {})) {
+		const tts: number[] = [];
+		for (const term of (Array.isArray(terms) ? terms : [terms]).filter(Boolean)) tts.push(await term_by_name(wp, term, taxonomy));
+		for (const tt of tts) await wp.db.prepare('INSERT INTO wp_term_relationships (object_id, term_taxonomy_id, term_order) VALUES (?, ?, 0)').bind(id, tt).run();
+		await update_post_term_count(wp, tts);
+	}
+	for (const [key, value] of Object.entries(p.meta_input ?? {})) await update_post_meta(wp, id, key, value);
+	if (p.post_type === 'page') wp.pages.set(id, { name, parent: p.post_parent ?? 0 });
 	return id;
 }

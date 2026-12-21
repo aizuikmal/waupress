@@ -6,6 +6,7 @@ import { WP_Block, type BlockContext } from './class-wp-block';
 import { get_registered } from './class-wp-block-type-registry';
 import { WP_HTML_Tag_Processor } from './html-api/class-wp-html-tag-processor';
 import { maybe_unserialize } from '../php';
+import { wp_json_encode } from './functions';
 import { get_comments, type CommentQuery } from './comment';
 import { wp_get_unapproved_comment_author_email } from './comment-template';
 import { wp_render_background_support } from './block-supports/background';
@@ -164,4 +165,76 @@ export async function build_comment_query_vars_from_block(wp: WP, block: WP_Bloc
 		}
 	}
 	return args;
+}
+
+// @ports wp-includes/blocks.php serialize_block_attributes 7.2
+export const serialize_block_attributes = (attrs: unknown) =>
+	wp_json_encode(attrs, { unescaped_slashes: true, unescaped_unicode: true })
+		.replaceAll('\\\\', '\\u005c').replaceAll('--', '\\u002d\\u002d').replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026').replaceAll('\\"', '\\u0022');
+
+// @ports wp-includes/blocks.php strip_core_block_namespace 7.2
+export const strip_core_block_namespace = (name: string | null) => (typeof name === 'string' && name.startsWith('core/') ? name.slice(5) : name);
+
+// @ports wp-includes/blocks.php get_comment_delimited_block_content 7.2
+export function get_comment_delimited_block_content(name: string | null, attrs: unknown, content: string): string {
+	if (name === null) return content;
+	const serialized_name = strip_core_block_namespace(name);
+	const serialized_attrs = !attrs || (typeof attrs === 'object' && !Object.keys(attrs).length) ? '' : `${serialize_block_attributes(attrs)} `;
+	if (!content) return `<!-- wp:${serialized_name} ${serialized_attrs}/-->`;
+	return `<!-- wp:${serialized_name} ${serialized_attrs}-->${content}<!-- /wp:${serialized_name} -->`;
+}
+
+// @ports wp-includes/blocks.php serialize_block 7.2
+export function serialize_block(block: ParsedBlock): string {
+	let content = '', i = 0;
+	for (const chunk of block.innerContent) content += typeof chunk === 'string' ? chunk : serialize_block(block.innerBlocks[i++]);
+	return get_comment_delimited_block_content(block.blockName, block.attrs ?? {}, content);
+}
+// @ports wp-includes/blocks.php serialize_blocks 7.2
+export const serialize_blocks = (blocks: ParsedBlock[]) => blocks.map(serialize_block).join('');
+
+type Visitor = (block: ParsedBlock, parent: ParsedBlock | null, sibling: ParsedBlock | null) => string;
+// @ports wp-includes/blocks.php traverse_and_serialize_block 7.2 (the visitors change the block they are given, as PHP's references)
+export function traverse_and_serialize_block(block: ParsedBlock, pre: Visitor | null = null, post: Visitor | null = null): string {
+	let content = '', i = 0;
+	for (const chunk of block.innerContent) {
+		if (typeof chunk === 'string') { content += chunk; continue; }
+		const inner = block.innerBlocks[i];
+		if (pre) content += pre(inner, block, i === 0 ? null : block.innerBlocks[i - 1]);
+		const post_markup = post ? post(inner, block, i === block.innerBlocks.length - 1 ? null : block.innerBlocks[i + 1]) : '';
+		content += traverse_and_serialize_block(inner, pre, post) + post_markup;
+		i++;
+	}
+	return get_comment_delimited_block_content(block.blockName, block.attrs ?? {}, content);
+}
+// @ports wp-includes/blocks.php traverse_and_serialize_blocks 7.2
+export function traverse_and_serialize_blocks(blocks: ParsedBlock[], pre: Visitor | null = null, post: Visitor | null = null): string {
+	let out = '';
+	blocks.forEach((block, i) => {
+		if (pre) out += pre(block, null, i === 0 ? null : blocks[i - 1]);
+		const post_markup = post ? post(block, null, i === blocks.length - 1 ? null : blocks[i + 1]) : '';
+		out += traverse_and_serialize_block(block, pre, post) + post_markup;
+	});
+	return out;
+}
+
+// @ports wp-includes/blocks.php remove_serialized_parent_block 7.2
+export function remove_serialized_parent_block(serialized: string): string {
+	const start = serialized.indexOf('-->') + 3;
+	return serialized.slice(start, serialized.lastIndexOf('<!--'));
+}
+// @ports wp-includes/blocks.php extract_serialized_parent_block 7.2
+export function extract_serialized_parent_block(serialized: string): string {
+	const start = serialized.indexOf('-->') + 3;
+	return serialized.slice(0, start) + serialized.slice(serialized.lastIndexOf('<!--'));
+}
+
+// @ports wp-includes/blocks.php apply_block_hooks_to_content 7.2 (no block registers hooks: the template parts get their theme)
+export function apply_block_hooks_to_content(wp: WP, content: string): string {
+	const theme = wp.options.get('stylesheet') ?? '';
+	return traverse_and_serialize_blocks(parse_blocks(content), block => {
+		// _inject_theme_attribute_in_template_part_block
+		if (block.blockName === 'core/template-part' && (block.attrs?.theme === undefined || block.attrs?.theme === null)) block.attrs = { ...block.attrs, theme };
+		return '';
+	});
 }

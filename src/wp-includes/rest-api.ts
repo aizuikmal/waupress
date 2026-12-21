@@ -4,6 +4,7 @@
 import type { PhpValue } from '../php';
 import { home_url, type WP } from '../wp-settings';
 import registered from './rest-api/registered.json' with { type: 'json' };
+import themes from './themes.json' with { type: 'json' };
 
 // A request as the endpoints see it: params = URL query, then the JSON or form body, then the route's
 // named groups (WP_REST_Request::get_params order: URL, body, defaults; route params win).
@@ -166,9 +167,14 @@ for (const [k, v] of Object.entries(REGISTERED)) {
 	BY_KEY.set(key(u.pathname, u.searchParams), v);
 }
 const fill = (wp: WP, v: unknown) => JSON.parse(JSON.stringify(v).replaceAll('{{siteurl}}', wp.siteurl));
+// The responses that follow the active theme (its supports, template types, patterns): themes.json, per theme.
+const BY_THEME = new Map(Object.entries((themes as unknown as { themes: Record<string, { rest?: Record<string, { body: unknown; headers: Record<string, string | number> }> }> }).themes)
+	.map(([slug, t]) => [slug, new Map(Object.entries(t.rest ?? {}).map(([k, v]) => { const u = new URL(k, 'http://x'); return [key(u.pathname, u.searchParams), v]; }))]));
 export function registered_response(wp: WP, method: string, route: string, query: URLSearchParams): WP_REST_Response | null {
 	const k = method === 'OPTIONS' ? `OPTIONS ${route.replace(/\/$/, '').replace(/\/\d+(?=\/|$)/g, '/{id}')}` : key(route, query);
-	const hit = BY_KEY.get(k) ?? (method === 'GET' && !query.has('context') ? BY_KEY.get(key(route, new URLSearchParams([...query, ['context', 'view']]))) : undefined);
+	const theme = BY_THEME.get(wp.theme_json.src.slug);
+	const lookup = (key_: string) => theme?.get(key_) ?? BY_KEY.get(key_);
+	const hit = lookup(k) ?? (method === 'GET' && !query.has('context') ? lookup(key(route, new URLSearchParams([...query, ['context', 'view']]))) : undefined);
 	return hit ? { status: 200, data: fill(wp, hit.body), headers: { ...hit.headers } } : null;
 }
 export const ACTIVE_THEME = (registered as { theme: string }).theme;

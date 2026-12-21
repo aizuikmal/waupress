@@ -272,6 +272,10 @@ $paths = [
 	'/wp/v2/entity-actions?kind=postType&name=page', '/wp/v2/entity-fields?kind=postType&name=page',
 	['/wp/v2/users', 'OPTIONS'], ['/wp/v2/categories', 'OPTIONS'], ['/wp/v2/tags', 'OPTIONS'], ['/wp/v2/comments', 'OPTIONS'],
 	['/wp/v2/wp_pattern_category', 'OPTIONS'], ['/wp/v2/search', 'OPTIONS'], ['/wp/v2/posts/1/autosaves', 'OPTIONS'], ['/wp/v2/posts/1/revisions', 'OPTIONS'],
+	// The Site Editor's (site-editor.php): its post types and the schemas of what it edits.
+	['/wp/v2/navigation', 'OPTIONS'], ['/wp/v2/template-parts', 'OPTIONS'], ['/wp/v2/menus', 'OPTIONS'], ['/wp/v2/menu-items', 'OPTIONS'], ['/wp/v2/menu-locations', 'OPTIONS'],
+	'/wp/v2/types/wp_template?context=edit', '/wp/v2/types/wp_template_part?context=edit', '/wp/v2/types/wp_navigation?context=edit', '/wp/v2/types/wp_block?context=edit',
+	'/wp/v2/types/attachment?context=edit', '/wp/v2/types/wp_global_styles?context=edit', '/wp/v2/types/post?context=view', '/wp/v2/types/page?context=view',
 ];
 $rest = array_reduce($paths, 'rest_preload_api_request', []);
 foreach ($rest['OPTIONS'] as $p => $r) $rest['OPTIONS ' . preg_replace('#/\\\\d+(?=/|$)#', '/{id}', $p)] = $r;
@@ -458,8 +462,8 @@ function themes() {
 
 // PHP run on the reference with another theme in place of the active one, for that run only (no option is written):
 // wp-cli's --exec runs before WordPress loads, so the filters go in as pre-initialized hooks.
-const refPhpTheme = (slug: string, php: string) => execFileSync('docker',
-	['compose', '-f', join(ROOT, 'reference/compose.yml'), 'run', '--rm', '-T', 'cli', 'wp', '--context=admin', '--user=admin',
+const refPhpTheme = (slug: string, php: string, context = 'admin', user = 'admin') => execFileSync('docker',
+	['compose', '-f', join(ROOT, 'reference/compose.yml'), 'run', '--rm', '-T', 'cli', 'wp', `--context=${context}`, `--user=${user}`,
 		`--exec=foreach (['stylesheet', 'template'] as $o) $GLOBALS['wp_filter']["pre_option_$o"][10][] = ['function' => fn() => '${slug}', 'accepted_args' => 1];`, 'eval', php],
 	{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 });
 
@@ -517,6 +521,122 @@ function theme_json() {
 	writeFileSync(join(ROOT, 'src/wp-includes/themes.json'), JSON.stringify(manifest, null, 1).replaceAll('/var/www/html/', '/').replaceAll('http://localhost:8081', '{{siteurl}}') + '\n');
 }
 
+// The REST responses that change with the active theme (its supports, template types, patterns), per theme, as a
+// REST request makes them (no admin includes loaded) -> themes.json (rest). The user's global styles id is a placeholder.
+const THEME_REST_PATHS = ['/wp/v2/themes?context=edit&status=active', '/wp/v2/themes?status=active', '/wp/v2/block-patterns/patterns', '/wp/v2/block-patterns/categories'];
+function theme_rest() {
+	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
+	for (const slug of Object.keys(manifest.themes)) {
+		let text = refPhpTheme(slug, `$gs = WP_Theme_JSON_Resolver::get_user_global_styles_post_id();
+			$dir = get_stylesheet_directory(); $folders = get_block_theme_folders();
+			$files = []; foreach ($folders as $type => $folder) $files[$type] = array_map(fn($p) => substr($p, strlen("$dir/$folder/"), -5), _get_block_templates_paths("$dir/$folder"));
+			echo wp_json_encode(['gs' => $gs, 'files' => $files, 'rest' => array_reduce(${JSON.stringify(THEME_REST_PATHS).replaceAll('"', "'")}, 'rest_preload_api_request', [])]);`, 'cli');
+		const gs = /"gs":(\d+)/.exec(text)![1];
+		text = text.replaceAll(`global-styles\\/${gs}"`, 'global-styles\\/{{global_styles_id}}"').replaceAll('http:\\/\\/localhost:8081', '{{siteurl}}').replaceAll('http://localhost:8081', '{{siteurl}}');
+		const { rest, files } = JSON.parse(text);
+		// The theme's templates and parts, in the order WordPress finds them on disk (the REST lists follow it).
+		manifest.themes[slug].block_template_files = files;
+		// wp-cli loads get_theme_feature_list(), which translates the tags; a REST request has them as written.
+		const tags = String(manifest.themes[slug].headers.Tags).split(',').map((t: string) => t.trim()).filter(Boolean);
+		for (const [path, r] of Object.entries(rest) as [string, { body: { tags?: Record<string, unknown> }[] }][]) {
+			if (!path.startsWith('/wp/v2/themes')) continue;
+			for (const item of r.body) {
+				if (item.tags && 'raw' in item.tags) item.tags.raw = tags;
+				if (item.tags && 'rendered' in item.tags) item.tags.rendered = tags.join(', ');
+			}
+		}
+		manifest.themes[slug].rest = rest;
+		console.log(`${slug}: ${Object.keys(manifest.themes[slug].rest).length} REST responses`);
+	}
+	writeFileSync(join(ROOT, 'src/wp-includes/themes.json'), JSON.stringify(manifest, null, 1) + '\n');
+}
+
+// site-editor.php for each theme: the editor settings (get_block_editor_settings in the core/edit-site context), what
+// the page changes in the registered scripts and styles, and the block definitions where they differ from the post
+// editor's (block-editor.json). Run as two users: anything per-user left in it stops the dump.
+const SITE_EDITOR_PHP = `
+if (!empty($V['other'])) {
+	add_filter('nonce_life', fn() => 3 * DAY_IN_SECONDS);
+	$caps = get_role('administrator')->capabilities;
+	add_filter('user_has_cap', fn($c) => array_merge($c, $caps));
+}
+global $hook_suffix, $pagenow, $editor_styles;
+$hook_suffix = $pagenow = 'site-editor.php';
+set_current_screen('site-editor');
+get_current_screen()->is_block_editor(true);
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = $r->extra;
+	return $o;
+};
+$before = $snap();
+$indexed_template_types = [];
+foreach (get_default_block_template_types() as $slug => $template_type) { $template_type['slug'] = (string) $slug; $indexed_template_types[] = $template_type; }
+$ctx = new WP_Block_Editor_Context(['name' => 'core/edit-site']);
+$custom = [
+	'siteUrl' => site_url(), 'postsPerPage' => get_option('posts_per_page'), 'styles' => get_block_editor_theme_styles(),
+	'defaultTemplateTypes' => $indexed_template_types, 'defaultTemplatePartAreas' => get_allowed_block_template_part_areas(),
+	'supportsLayout' => wp_theme_has_theme_json(), 'supportsTemplatePartsMode' => !wp_is_block_theme() && current_theme_supports('block-template-parts'),
+	'__experimentalAdditionalBlockPatterns' => WP_Block_Patterns_Registry::get_instance()->get_all_registered(true),
+	'__experimentalAdditionalBlockPatternCategories' => WP_Block_Pattern_Categories_Registry::get_instance()->get_all_registered(true),
+];
+$out = ['theme' => get_stylesheet(), 'theme_styles' => get_block_editor_theme_styles()];
+$out['settings'] = get_block_editor_settings($custom, $ctx);
+$out['blocks'] = get_block_editor_server_block_settings();
+$out['bindings'] = array_values(array_map(fn($s) => ['name' => $s->name, 'label' => $s->label, 'usesContext' => $s->uses_context], get_all_registered_block_bindings_sources()));
+wp_enqueue_script('wp-edit-site'); wp_enqueue_script('wp-format-library');
+wp_enqueue_style('wp-edit-site'); wp_enqueue_style('wp-format-library');
+wp_enqueue_media();
+if (current_theme_supports('wp-block-styles') && (!is_array($editor_styles) || count($editor_styles) === 0)) wp_enqueue_style('wp-block-library-theme');
+do_action('enqueue_block_editor_assets');
+do_action('admin_enqueue_scripts', 'site-editor.php');
+_wp_add_entity_action_modules_to_editor_script(); _wp_add_entity_field_modules_to_editor_script(); // admin_footer
+$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+foreach ($snap() as $k => $hs) foreach ($hs as $h => $e) {
+	if (!isset($before[$k][$h])) {
+		$r = ($k === 'scripts' ? wp_scripts() : wp_styles())->registered[$h];
+		$registered[$k]->$h = [$r->src, $r->deps, $r->ver, $r->args, (object) []];
+	}
+	foreach ($e as $f => $v) if (($before[$k][$h][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+}
+$out['registered'] = $registered;
+unset($extra['scripts']['wp-core-commands'], $extra['styles']['admin-bar'], $extra['styles']['wp-emoji-styles']); // every admin page adds these
+$out['extra'] = $extra;
+$out['queue'] = ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+ob_start(); wp_print_font_faces(); wp_print_font_faces_from_style_variations(); $out['fonts'] = ob_get_clean();
+$out['nonces'] = ['media-form' => wp_create_nonce('media-form'), 'media-send-to-editor' => wp_create_nonce('media-send-to-editor'),
+	'set-attachment-thumbnail' => wp_create_nonce('set-attachment-thumbnail')];
+echo wp_json_encode($out);`;
+function site_editor() {
+	const site = 'http://localhost:8081';
+	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
+	const post_blocks = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/block-editor.json'), 'utf8')).blocks as Record<string, unknown>;
+	const out: Record<string, unknown> = {};
+	for (const slug of Object.keys(manifest.themes)) {
+		const [a, b] = [['admin', '[]'], ['resetme', "['other' => true]"]].map(([user, v]) => {
+			let text = refPhpTheme(slug, `$V = ${v};` + SITE_EDITOR_PHP, 'admin', user);
+			const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
+			for (const [action, nonce] of Object.entries(nonces)) text = text.replaceAll(nonce, `{{nonce:${action}}}`);
+			const o = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+			delete o.nonces;
+			return o;
+		});
+		const diffs: string[] = [];
+		const walk = (x: unknown, y: unknown, p: string) => {
+			if (x && y && typeof x === 'object' && typeof y === 'object') { for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], `${p}/${k}`); }
+			else if (JSON.stringify(x) !== JSON.stringify(y)) diffs.push(p);
+		};
+		walk(a, b, '');
+		if (diffs.length) throw new Error(`${slug}: per-user values in the site editor dump: ${diffs.join(', ')}`);
+		// The block definitions: only where they differ from the post editor's.
+		const blocks = a.blocks as Record<string, unknown>;
+		a.blocks = Object.fromEntries(Object.entries(blocks).filter(([name, def]) => JSON.stringify(def) !== JSON.stringify(post_blocks[name])));
+		out[slug] = a;
+		console.log(`${slug}: settings ${JSON.stringify(a.settings).length} bytes, ${Object.keys(a.blocks as object).length} block definitions of its own`);
+	}
+	writeFileSync(join(ROOT, 'src/wp-admin/site-editor.json'), JSON.stringify({ version: readLock().wordpress, themes: out }) + '\n');
+}
+
 // A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
 // Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
 // random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
@@ -558,4 +678,6 @@ else if (cmd === 'media') media();
 else if (cmd === 'settings') settings();
 else if (cmd === 'themes') themes();
 else if (cmd === 'theme-json') theme_json();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json');
+else if (cmd === 'theme-rest') theme_rest();
+else if (cmd === 'site-editor') site_editor();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor');

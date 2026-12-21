@@ -1,0 +1,17 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch();
+const base = process.argv[2] ?? 'http://localhost:8081';
+const p = await (await b.newContext({ viewport: { width: 1280, height: 833 } })).newPage();
+await p.goto(`${base}/wp-login.php`);
+await p.fill('#user_login', 'admin'); await p.fill('#user_pass', 'admin');
+await Promise.all([p.waitForURL(/wp-admin/, { waitUntil: 'commit', timeout: 120000 }), p.click('#wp-submit')]);
+const reqs = [];
+p.on('request', r => { const u = r.url(); if (u.includes('/wp-json/') || u.includes('rest_route')) reqs.push(`${r.method()} ${decodeURIComponent(u.replace(base, ''))}`); });
+const errors = [];
+p.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 200)); });
+await p.goto(`${base}/wp-admin/site-editor.php?p=%2F`);
+await p.waitForTimeout(8000);
+console.log(reqs.join('\n'));
+console.log('errors:', errors.slice(0, 10).join('\n'));
+await p.screenshot({ path: process.argv[3] ?? '/tmp/se.png' });
+await b.close();

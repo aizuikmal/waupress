@@ -44,7 +44,8 @@ export type AdminPage = {
 	footer_script?: string;   // admin_print_footer_scripts hooks (before the emoji loader)
 	after_scripts?: string;   // printed after the footer scripts (editor init, dialogs)
 	body_class?: string;      // the admin_body_class filter (printed first)
-	is_block_editor?: boolean; // the block editor: its body classes, and no emoji loader (it does not suit React)
+	is_block_editor?: boolean; // the block editor: its body classes, and no emoji loader (edit-form-blocks.php removes it)
+	emoji?: boolean;          // the emoji loader on a block editor page all the same (site-editor.php keeps it)
 	editing?: PostRow;        // the post an editor screen edits (the toolbar's View link)
 	view_link?: [string, string]; // the toolbar's View link [title, href] (term.php, user-edit.php)
 };
@@ -186,7 +187,7 @@ ${page.admin_footer ?? ''}${page.late ? await page.late() : ''}${wp_auth_check_h
 	// Footer scripts last, so everything the page enqueued above is in.
 	wp_enqueue_script(wp, ...(page.late_scripts ?? []));
 	emojiLoader ||= await (await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-includes/js/wp-emoji-loader.min.js`))).text();
-	const emoji = page.is_block_editor ? '' : `<script id="wp-emoji-settings" type="application/json">
+	const emoji = page.is_block_editor && !page.emoji ? '' : `<script id="wp-emoji-settings" type="application/json">
 ${JSON.stringify({ baseUrl: 'https://s.w.org/images/core/emoji/17.0.2/72x72/', ext: '.png', svgUrl: 'https://s.w.org/images/core/emoji/17.0.2/svg/', svgExt: '.svg', source: { concatemoji: site_url(wp, 'wp-includes/js/wp-emoji-release.min.js?ver=7.2') } })}
 </script>
 <script type="module">

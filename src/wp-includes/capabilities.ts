@@ -30,6 +30,7 @@ async function map_meta_cap(wp: WP, capability: string): Promise<string[]> {
 		case 'customize': return ['edit_theme_options'];
 		case 'export_others_personal_data': case 'erase_others_personal_data': case 'manage_privacy_options': return ['manage_options'];
 		case 'create_posts': return ['edit_posts'];
+		case 'edit_css': case 'unfiltered_html': return ['unfiltered_html']; // single site
 	}
 	return [capability];
 }

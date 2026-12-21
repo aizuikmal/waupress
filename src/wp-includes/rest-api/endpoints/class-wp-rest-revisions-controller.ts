@@ -5,7 +5,8 @@ import { can_post } from '../../capabilities';
 import type { Post } from '../../class-wp-query';
 import { get_preview_post_link } from '../../link-template';
 import { get_post } from '../../post';
-import { the_content, wpautop } from '../../post-template';
+import { wpautop } from '../../post-template';
+import { rendered_content } from './class-wp-rest-posts-controller';
 import {
 	READABLE, filter_response_by_context, get_item_schema, mysql_to_rfc3339, rest_authorization_required_code, rest_ensure_response,
 	rest_error, rest_url, route, type WP_REST_Request, type WP_REST_Response,
@@ -22,7 +23,7 @@ export async function prepare_revision_for_response(wp: WP, rev: Post, parent: P
 		id: rev.ID, modified: mysql_to_rfc3339(rev.post_modified), modified_gmt: mysql_to_rfc3339(rev.post_modified_gmt),
 		parent: Number(rev.post_parent), slug: rev.post_name, guid: { rendered: rev.guid, raw: rev.guid },
 		title: { raw: rev.post_title, rendered: rev.post_title },
-		content: { raw: rev.post_content, rendered: the_content(rev.post_content) },
+		content: { raw: rev.post_content, rendered: await rendered_content(wp, rev) },
 		excerpt: { raw: rev.post_excerpt, rendered: wpautop(rev.post_excerpt) },
 		meta: { footnotes: '' },
 	};

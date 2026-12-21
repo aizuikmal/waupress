@@ -546,6 +546,9 @@ const crop_image: Handler = async (wp, r) => {
 	return json({ success: true, data: await wp_prepare_attachment_for_js(wp, (await get_post(wp, attachment_id))!, size_names) });
 };
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_rest_nonce 7.2
+const rest_nonce: Handler = async wp => text(wp_create_nonce(wp, 'wp_rest'));
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
@@ -557,6 +560,7 @@ const ACTIONS: Record<string, Handler> = {
 	'add-tag': add_tag, 'delete-tag': delete_tag, 'inline-save-tax': inline_save_tax,
 	'crop-image': crop_image, 'date_format': format_preview, 'time_format': format_preview,
 	'destroy-sessions': destroy_sessions, 'send-password-reset': send_password_reset, 'save-user-color-scheme': save_user_color_scheme,
+	'rest-nonce': rest_nonce,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

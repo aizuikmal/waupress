@@ -138,7 +138,7 @@ const filter_out_empty_blocks = (blocks: ParsedBlock[]) => blocks.filter(b => b.
 
 // @ports wp-includes/class-wp-navigation-fallback.php WP_Navigation_Fallback::get_fallback 7.2 (no classic menus yet)
 // The newest published wp_navigation post; with none, one is created holding a Page List.
-async function get_fallback(wp: WP): Promise<Post | null> {
+export async function get_fallback(wp: WP): Promise<Post | null> {
 	const newest = () => wp.db.prepare("SELECT * FROM wp_posts WHERE post_type = 'wp_navigation' AND post_status = 'publish' ORDER BY post_date DESC, ID DESC LIMIT 1").first<Post>();
 	const found = await newest();
 	if (found) return found;

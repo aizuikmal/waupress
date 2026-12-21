@@ -3,6 +3,7 @@
 // browser, then sideloads each size and finalizes), and the attachment fields of a media item.
 import type { PhpValue } from '../../../php';
 import type { WP } from '../../../wp-settings';
+import { get_attachment_link } from '../../link-template';
 import { _wp_handle_upload } from '../../../wp-admin/includes/file';
 import { wp_generate_attachment_metadata, wp_get_missing_image_subsizes } from '../../../wp-admin/includes/image';
 import { wp_getimagesize } from '../../class-wp-image-editor';
@@ -49,7 +50,7 @@ export async function prepare_item_for_response(wp: WP, post: Post, ctx: string,
 		try { d.description = { raw: post.post_content, rendered: await wp_filter_content_tags(wp, await prepend_attachment(wp, post, wpautop(post.post_content))) }; }
 		finally { wp.globals.doing_the_content = was; }
 	}
-	if (want('caption')) d.caption = { raw: post.post_excerpt, rendered: post.post_excerpt ? wpautop(post.post_excerpt) + '\n' : '' };
+	if (want('caption')) d.caption = { raw: post.post_excerpt, rendered: post.post_excerpt ? wpautop(post.post_excerpt) : '' };
 	if (want('alt_text')) d.alt_text = String(await get_post_meta(wp, post.ID, '_wp_attachment_image_alt'));
 	if (want('media_type')) d.media_type = is_image ? 'image' : 'file';
 	if (want('mime_type')) d.mime_type = post.post_mime_type;
@@ -94,7 +95,10 @@ async function get_item(wp: WP, req: WP_REST_Request) {
 	const post = await get_attachment(wp, req);
 	if ('status' in post) return post;
 	if (context(req) === 'edit' && !(await can_post(wp, post, 'edit'))) return rest_error('rest_forbidden_context', 'Sorry, you are not allowed to edit this post.', rest_authorization_required_code(wp));
-	return prepare_item_for_response(wp, post, context(req), wp_parse_list(req.params._fields));
+	const res = await prepare_item_for_response(wp, post, context(req), wp_parse_list(req.params._fields));
+	// WP_REST_Posts_Controller::get_item: the item's page, for a viewable type.
+	res.headers.Link = `<${await get_attachment_link(wp, post)}>; rel="alternate"; type=text/html`;
+	return res;
 }
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-attachments-controller.php WP_REST_Attachments_Controller::prepare_items_query 7.2 (media_type, mime_type, parent, search, include)

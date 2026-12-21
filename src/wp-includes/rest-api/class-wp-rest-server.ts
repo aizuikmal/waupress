@@ -12,6 +12,8 @@ import { routes as attachments } from './endpoints/class-wp-rest-attachments-con
 import { routes as autosaves } from './endpoints/class-wp-rest-autosaves-controller';
 import { routes as comments } from './endpoints/class-wp-rest-comments-controller';
 import { routes as global_styles } from './endpoints/class-wp-rest-global-styles-controller';
+import { routes as menus } from './endpoints/class-wp-rest-menus-controller';
+import { routes as navigation_fallback } from './endpoints/class-wp-rest-navigation-fallback-controller';
 import { routes as posts } from './endpoints/class-wp-rest-posts-controller';
 import { routes as revisions } from './endpoints/class-wp-rest-revisions-controller';
 import { routes as search } from './endpoints/class-wp-rest-search-controller';
@@ -47,7 +49,7 @@ function wp_get_registered_image_subsizes(wp: WP) {
 }
 
 // Most specific first: the first route whose pattern matches answers.
-const ROUTES: Route[] = [route('/', { methods: READABLE, callback: get_index }), ...autosaves, ...revisions, ...attachments, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates];
+const ROUTES: Route[] = [route('/', { methods: READABLE, callback: get_index }), ...autosaves, ...revisions, ...attachments, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates, ...menus, ...navigation_fallback];
 
 // @ports wp-includes/rest-api/class-wp-rest-request.php WP_REST_Request::from_url 7.2
 function request(method: string, path: string, body: Record<string, PhpValue> = {}): WP_REST_Request {
@@ -87,9 +89,10 @@ export async function dispatch(wp: WP, req: WP_REST_Request): Promise<WP_REST_Re
 		const e = found.r.endpoints.find(x => x.methods.includes(req.method === 'HEAD' ? 'GET' : req.method));
 		if (!e) return rest_error('rest_no_route', 'No route was found matching the URL and request method.', 404);
 		const permission = e.permission ? await e.permission(wp, req) : true;
-		if (permission !== true) return permission;
-		const res = await e.callback(wp, req);
-		if (res.status < 400) res.headers.Allow ??= await allow_header(wp, found.r, req);
+		const res = permission !== true ? permission : await e.callback(wp, req);
+		// rest_send_allow_header: every response of a matched route, when some method is allowed.
+		const allow = await allow_header(wp, found.r, req);
+		if (allow) res.headers.Allow ??= allow;
 		return res;
 	}
 	const res = registered_response(wp, req.method, req.route, new URL(`http://x${req.route}?${new URLSearchParams(Object.entries(req.params).filter(([, v]) => typeof v === 'string') as [string, string][])}`).searchParams);
@@ -120,7 +123,9 @@ async function compact_links(wp: WP, links: Record<string, Link[]>): Promise<Rec
 		const name = rel.startsWith('https://api.w.org/') ? (curie = true, 'wp:' + rel.slice(18)) : rel;
 		out[name] = [];
 		for (const l of list) {
-			const link: Link = { ...l };
+			// WP_REST_Server::get_response_links: the attributes, then the href (then the self link's targetHints).
+			const { href, ...attributes } = l;
+			const link: Link = { ...attributes, href };
 			if (rel === 'self') { const h = await target_hints(wp, l.href); if (h) link.targetHints = h; }
 			out[name].push(link);
 		}
@@ -145,10 +150,48 @@ export async function rest_do_request(wp: WP, method: string, path: string, body
 	const req = { ...request(method, path, body), ...extra };
 	const res = await dispatch(wp, req);
 	let data = await response_to_data(wp, res);
+	if (req.params._embed !== undefined) {
+		// @ports wp-includes/rest-api.php rest_parse_embed_param 7.2
+		const e = req.params._embed;
+		const embed = e === '' || e === 'true' || e === '1' || e === true ? true : wp_parse_list(e);
+		const cache = new Map<string, unknown>();
+		data = Array.isArray(data) ? await Promise.all(data.map(item => embed_links(wp, item, embed, cache))) : await embed_links(wp, data, embed, cache);
+	}
 	// @ports wp-includes/rest-api.php rest_filter_response_fields 7.2 (_fields; links only if asked for)
 	const fields = wp_parse_list(req.params._fields);
 	if (fields.length) data = rest_filter_response_fields(data, fields);
 	return { res, data };
+}
+
+// @ports wp-includes/rest-api/class-wp-rest-server.php WP_REST_Server::embed_links 7.2
+// Each embeddable link fetched (context=embed unless the link says otherwise) and put under _embedded.
+async function embed_links(wp: WP, data: unknown, embed: true | string[], cache: Map<string, unknown>): Promise<unknown> {
+	const d = data as Record<string, unknown> & { _links?: Record<string, Link[]> };
+	if (!d || typeof d !== 'object' || !d._links) return data;
+	const embedded: Record<string, unknown[]> = {};
+	for (const [rel, links] of Object.entries(d._links)) {
+		if (Array.isArray(embed) && !embed.includes(rel)) continue;
+		const embeds: unknown[] = [];
+		for (const item of links) {
+			if (!item.embeddable) { embeds.push([]); continue; }
+			if (!cache.has(item.href)) {
+				const prefix = rest_url(wp);
+				if (!item.href.startsWith(prefix)) { embeds.push([]); continue; }
+				const u = new URL(item.href);
+				const route = u.pathname.slice(new URL(prefix).pathname.length - 1).replace(/^\/+/, '/');
+				const query = new URLSearchParams(u.search);
+				if (!query.get('context')) query.set('context', 'embed');
+				// A collection gets its largest page (the per_page maximum of its arguments).
+				const found = match(route);
+				if (!query.get('per_page') && found && !found.r.pattern.source.includes('(?<id>')) query.set('per_page', '100');
+				const req = request('GET', `${route}?${query}`, {});
+				cache.set(item.href, await response_to_data(wp, await dispatch(wp, req)));
+			}
+			embeds.push(cache.get(item.href));
+		}
+		if (embeds.some(e => !(Array.isArray(e) && !e.length))) embedded[rel] = embeds;
+	}
+	return Object.keys(embedded).length ? { ...d, _embedded: embedded } : data;
 }
 
 // @ports wp-includes/rest-api.php rest_preload_api_request 7.2

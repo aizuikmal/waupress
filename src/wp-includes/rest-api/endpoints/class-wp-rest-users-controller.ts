@@ -57,9 +57,16 @@ async function get_item(wp: WP, req: WP_REST_Request) {
 
 async function update_item_permissions_check(wp: WP, req: WP_REST_Request) {
 	const id = resolve_id(wp, req);
-	if (!id) return rest_error('rest_user_invalid_id', 'Invalid user ID.', 404);
+	if (!id || !(await get_user_by(wp.db, 'id', id))) return rest_error('rest_user_invalid_id', 'Invalid user ID.', 404);
 	if (id !== wp.user?.ID && !(await current_user_can(wp, 'edit_users'))) return rest_error('rest_cannot_edit', 'Sorry, you are not allowed to edit this user.', rest_authorization_required_code(wp));
 	return true as const;
+}
+
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-users-controller.php WP_REST_Users_Controller::delete_item_permissions_check 7.2
+async function delete_item_permissions_check(wp: WP, req: WP_REST_Request) {
+	const id = resolve_id(wp, req);
+	if (!id || !(await get_user_by(wp.db, 'id', id))) return rest_error('rest_user_invalid_id', 'Invalid user ID.', 404);
+	return (await current_user_can(wp, 'delete_users')) || rest_error('rest_user_cannot_delete', 'Sorry, you are not allowed to delete this user.', rest_authorization_required_code(wp));
 }
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-users-controller.php WP_REST_Users_Controller::update_item 7.2 (meta: persisted_preferences)
@@ -106,5 +113,5 @@ export const routes = [
 	route('/wp/v2/users/(?P<id>[\\d]+|me)',
 		{ methods: READABLE, callback: get_item, permission: get_item_permissions_check },
 		{ methods: EDITABLE, callback: update_item, permission: update_item_permissions_check },
-		{ methods: ['DELETE'], callback: not_yet, permission: async wp => (await current_user_can(wp, 'delete_users')) || rest_error('rest_user_cannot_delete', 'Sorry, you are not allowed to delete this user.', rest_authorization_required_code(wp)) }),
+		{ methods: ['DELETE'], callback: not_yet, permission: delete_item_permissions_check }),
 ];

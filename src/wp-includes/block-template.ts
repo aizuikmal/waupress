@@ -15,7 +15,7 @@ const _strip_template_file_suffix = (f: string) => f.replace(/\.(php|html)$/, ''
 export async function resolve_block_template(wp: WP, type: string, hierarchy: string[]): Promise<WP_Block_Template | null> {
 	if (!type) return null;
 	const slugs = (hierarchy.length ? hierarchy : [type]).map(_strip_template_file_suffix);
-	const templates = await get_block_templates(wp, slugs);
+	const templates = await get_block_templates(wp, { slug__in: slugs });
 	templates.sort((a, b) => slugs.indexOf(a.slug) - slugs.indexOf(b.slug));
 	return templates[0] ?? null;
 }

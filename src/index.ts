@@ -10,6 +10,7 @@ import { edit_tags_php } from './wp-admin/edit-tags';
 import { term_php } from './wp-admin/term';
 import { users_php } from './wp-admin/users';
 import { themes_php } from './wp-admin/themes';
+import { site_editor_php } from './wp-admin/site-editor';
 import { options_php } from './wp-admin/options';
 import { options_general_php } from './wp-admin/options-general';
 import { options_writing_php } from './wp-admin/options-writing';
@@ -69,6 +70,7 @@ app.get('/wp-admin/options-media.php', admin((_c, wp) => options_media_php(wp)))
 app.all('/wp-admin/options-permalink.php', admin(async (c, wp) => options_permalink_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 app.all('/wp-admin/options-privacy.php', admin(async (c, wp) => options_privacy_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 app.get('/wp-admin/themes.php', admin((_c, wp) => themes_php(wp)));
+app.get('/wp-admin/site-editor.php', admin((_c, wp) => site_editor_php(wp)));
 app.all('/wp-admin/users.php', admin(async (c, wp) => users_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 app.post('/wp-admin/async-upload.php', admin(async (c, wp) => async_upload_php(wp, await c.req.formData())));
 app.all('/wp-admin/media-new.php', admin(async (c, wp) => media_new_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));

@@ -9,26 +9,22 @@ import {
 	CREATABLE, EDITABLE, READABLE, collection_links, filter_response_by_context, get_item_schema, rest_authorization_required_code, rest_ensure_response,
 	not_yet, rest_error, rest_url, route, wp_parse_id_list, type WP_REST_Request, type WP_REST_Response,
 } from '../../rest-api';
-import type { Term } from '../../taxonomy';
+import { get_term_link, type Term } from '../../taxonomy';
 
 type TermRow = Term & { description: string };
-const TAXONOMIES: Record<string, { taxonomy: string; hierarchical: boolean; link: string }> = {
-	categories: { taxonomy: 'category', hierarchical: true, link: 'category' },
-	tags: { taxonomy: 'post_tag', hierarchical: false, link: 'tag' },
-	wp_pattern_category: { taxonomy: 'wp_pattern_category', hierarchical: false, link: 'wp_pattern_category' },
+const TAXONOMIES: Record<string, { taxonomy: string; hierarchical: boolean }> = {
+	categories: { taxonomy: 'category', hierarchical: true },
+	tags: { taxonomy: 'post_tag', hierarchical: false },
+	wp_pattern_category: { taxonomy: 'wp_pattern_category', hierarchical: false },
 };
 const str = (v: PhpValue | undefined) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 const SELECT = 'SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count, tt.description FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id';
 
-// @ports wp-includes/taxonomy.php get_term_link 7.2 (pretty permalinks)
-const get_term_link = (wp: WP, base: string, term: TermRow) =>
-	wp.options.get('permalink_structure') ? home_url(wp, `${TAXONOMIES[base].link}/${term.slug}/`) : home_url(wp, `?${term.taxonomy === 'post_tag' ? 'tag' : term.taxonomy === 'category' ? 'cat' : term.taxonomy}=${term.taxonomy === 'category' ? term.term_id : term.slug}`);
-
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-terms-controller.php WP_REST_Terms_Controller::prepare_item_for_response 7.2
-function prepare_item_for_response(wp: WP, base: string, term: TermRow, ctx: string): WP_REST_Response {
+async function prepare_item_for_response(wp: WP, base: string, term: TermRow, ctx: string): Promise<WP_REST_Response> {
 	const { hierarchical, taxonomy } = TAXONOMIES[base];
 	const d: Record<string, unknown> = {
-		id: term.term_id, count: term.count, description: term.description, link: get_term_link(wp, base, term),
+		id: term.term_id, count: term.count, description: term.description, link: await get_term_link(wp, term as never),
 		name: term.name, slug: term.slug, taxonomy,
 	};
 	if (hierarchical) d.parent = term.parent;
@@ -75,7 +71,7 @@ async function get_items(wp: WP, req: WP_REST_Request) {
 	const headers: Record<string, string | number> = { 'X-WP-Total': total, 'X-WP-TotalPages': pages };
 	const link = collection_links(wp, `wp/v2/${base}`, req.query, page, pages);
 	if (link) headers.Link = link;
-	return rest_ensure_response(rows.map(t => prepare_item_for_response(wp, base, t, ctx(req))), headers);
+	return rest_ensure_response(await Promise.all(rows.map(t => prepare_item_for_response(wp, base, t, ctx(req)))), headers);
 }
 
 async function get_term(wp: WP, req: WP_REST_Request): Promise<TermRow | WP_REST_Response> {
@@ -85,7 +81,7 @@ async function get_term(wp: WP, req: WP_REST_Request): Promise<TermRow | WP_REST
 
 async function get_item(wp: WP, req: WP_REST_Request) {
 	const term = await get_term(wp, req);
-	return 'status' in term ? term : prepare_item_for_response(wp, str(req.params.base), term, ctx(req));
+	return 'status' in term ? term : await prepare_item_for_response(wp, str(req.params.base), term, ctx(req));
 }
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-terms-controller.php WP_REST_Terms_Controller::create_item 7.2
