@@ -26,6 +26,7 @@ import { wp_copy_parent_attachment_properties, wp_crop_image, wp_generate_attach
 import { WP_Site_Icon } from './includes/class-wp-site-icon';
 import { stream_preview_image, wp_image_editor, wp_restore_image, wp_save_image, type EditMessage } from './includes/image-edit';
 import { client_ip, nocache_headers, home_url } from '../wp-settings';
+import { customize_dismiss_autosave_or_lock, customize_save } from '../wp-includes/class-wp-customize-manager';
 
 type Req = { post: Record<string, PhpValue>; get: URLSearchParams };
 type Handler = (wp: WP, r: Req) => Promise<Response>;
@@ -549,6 +550,18 @@ const crop_image: Handler = async (wp, r) => {
 // @ports wp-admin/includes/ajax-actions.php wp_ajax_rest_nonce 7.2
 const rest_nonce: Handler = async wp => text(wp_create_nonce(wp, 'wp_rest'));
 
+// @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::save 7.2 (the Customizer's Publish)
+const customize_save_action: Handler = async (wp, r) => {
+	const res = await customize_save(wp, r.post);
+	return json({ success: res.success, data: res.data }, res.status ?? 200);
+};
+
+// @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::handle_dismiss_autosave_or_lock_request 7.2
+const customize_dismiss_action: Handler = async (wp, r) => {
+	const res = await customize_dismiss_autosave_or_lock(wp, r.post);
+	return json({ success: res.success, data: res.data }, res.status ?? 200);
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
@@ -560,7 +573,7 @@ const ACTIONS: Record<string, Handler> = {
 	'add-tag': add_tag, 'delete-tag': delete_tag, 'inline-save-tax': inline_save_tax,
 	'crop-image': crop_image, 'date_format': format_preview, 'time_format': format_preview,
 	'destroy-sessions': destroy_sessions, 'send-password-reset': send_password_reset, 'save-user-color-scheme': save_user_color_scheme,
-	'rest-nonce': rest_nonce,
+	'rest-nonce': rest_nonce, 'customize_save': customize_save_action, 'customize_dismiss_autosave_or_lock': customize_dismiss_action,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

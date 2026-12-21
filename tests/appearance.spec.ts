@@ -181,3 +181,71 @@ test('Site Editor: a menu with a new link and name, then as before', async ({ br
 		}
 	}
 });
+
+// The Customizer, once its controls and the preview frame have loaded.
+async function customizer(page: Page, base: string, query = '') {
+	await login(page, base);
+	await page.goto(`${base}/wp-admin/customize.php${query}`);
+	await page.locator('#accordion-section-title_tagline').waitFor({ timeout: 60_000 });
+	const frame = page.frameLocator('#customize-preview iframe');
+	await frame.locator('body').waitFor({ timeout: 60_000 });
+	await page.waitForFunction("wp.customize.previewer.preview && wp.customize.previewer.preview.deferred.active.state() === 'resolved'", null, { timeout: 60_000 }).catch(() => {});
+	await page.waitForTimeout(1500);
+}
+async function open_section(page: Page, id: string) {
+	await page.click(`#accordion-section-${id} > .accordion-section-title`);
+	await page.waitForTimeout(800);
+}
+// The preview frame has refreshed with the settings being edited.
+async function preview_settled(page: Page) {
+	await page.waitForTimeout(800);
+	await page.waitForFunction("document.querySelectorAll('#customize-preview iframe').length === 1 && !document.body.classList.contains('saving')", null, { timeout: 30_000 }).catch(() => {});
+	await page.frameLocator('#customize-preview iframe').locator('body:not(.wp-customizer-unloading)').waitFor({ timeout: 30_000 });
+	await page.waitForTimeout(1500);
+}
+async function publish(page: Page) {
+	if (await page.locator('#save').isDisabled()) return; // nothing changed: "Published"
+	await Promise.all([page.waitForResponse(r => r.url().includes('admin-ajax.php') && (r.request().postData() ?? '').includes('action=customize_save')), page.click('#save')]);
+	await page.waitForTimeout(1000);
+}
+
+test('Customizer: its sections', async ({ browser }) => {
+	await compare(browser, 'customize', (page, base) => customizer(page, base), { mask });
+	for (const section of ['title_tagline', 'static_front_page', 'custom_css']) {
+		await compare(browser, `customize-${section}`, async (page, base) => { await customizer(page, base); await open_section(page, section); }, { mask });
+	}
+});
+
+test('Customizer: a tagline, Additional CSS and a static homepage, published, then as before', async ({ browser }) => {
+	const css = 'body { outline: 6px solid #b04a2f; outline-offset: -6px; }';
+	try {
+		await compare(browser, 'customize-edited-preview', async (page, base) => {
+			await customizer(page, base);
+			await open_section(page, 'title_tagline');
+			await page.fill('#_customize-input-blogdescription', 'Notes from the harbour');
+			await preview_settled(page);
+			await page.click('#sub-accordion-section-title_tagline .customize-section-back');
+			await open_section(page, 'custom_css');
+			await page.evaluate(`wp.customize('custom_css[ipsum]').set(${JSON.stringify(css)})`);
+			await page.waitForTimeout(1500);
+			await page.click('#sub-accordion-section-custom_css .customize-section-back');
+			await open_section(page, 'static_front_page');
+			await page.check('#_customize-input-show_on_front-radio-page');
+			await page.selectOption('#_customize-input-page_on_front', { label: 'Sample Page' });
+			await preview_settled(page);
+			await publish(page);
+		}, { mask });
+		await compare(browser, 'customize-edited-front', async (page, base) => { await page.goto(base + '/'); await page.waitForTimeout(500); }, { mask });
+	} finally {
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await customizer(page, base);
+			await page.evaluate("const api = wp.customize; api('blogdescription').set(''); api('custom_css[ipsum]').set(''); api('show_on_front').set('posts'); api('page_on_front').set('0');");
+			await page.waitForTimeout(1000);
+			await publish(page);
+			await context.close();
+		}
+	}
+	await compare(browser, 'customize-restored-front', async (page, base) => { await page.goto(base + '/'); await page.waitForTimeout(500); }, { mask });
+});

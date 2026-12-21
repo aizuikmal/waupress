@@ -1,4 +1,5 @@
 // ← wp-settings.php: per-request bootstrap. Every handler gets one `wp` object.
+import type { Customizer } from './wp-includes/class-wp-customize-manager';
 import { wp_timezone_override_offset } from './wp-includes/functions';
 import { wp_theme_json, type ResolvedThemeJson } from './wp-includes/class-wp-theme-json-resolver';
 import type { Env } from './env';
@@ -51,6 +52,7 @@ export type WP = {
 	user_settings?: string;          // admin UI settings after wp_user_settings() ran ("mfold=f&posts_list_mode=list")
 	pages: Map<number, { name: string; parent: number }>; // every page's slug and parent, for get_page_uri
 	theme_json: ResolvedThemeJson;  // the active theme's theme.json with the user's styles (WP_Theme_JSON_Resolver)
+	customize?: Customizer & { channel: string }; // the Customizer's preview of the site (is_customize_preview())
 	globals: Globals;
 };
 

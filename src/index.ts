@@ -11,6 +11,7 @@ import { term_php } from './wp-admin/term';
 import { users_php } from './wp-admin/users';
 import { themes_php } from './wp-admin/themes';
 import { site_editor_php } from './wp-admin/site-editor';
+import { customize_php } from './wp-admin/customize';
 import { options_php } from './wp-admin/options';
 import { options_general_php } from './wp-admin/options-general';
 import { options_writing_php } from './wp-admin/options-writing';
@@ -71,6 +72,7 @@ app.all('/wp-admin/options-permalink.php', admin(async (c, wp) => options_permal
 app.all('/wp-admin/options-privacy.php', admin(async (c, wp) => options_privacy_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 app.get('/wp-admin/themes.php', admin((_c, wp) => themes_php(wp)));
 app.get('/wp-admin/site-editor.php', admin((_c, wp) => site_editor_php(wp)));
+app.get('/wp-admin/customize.php', admin((_c, wp) => customize_php(wp)));
 app.all('/wp-admin/users.php', admin(async (c, wp) => users_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 app.post('/wp-admin/async-upload.php', admin(async (c, wp) => async_upload_php(wp, await c.req.formData())));
 app.all('/wp-admin/media-new.php', admin(async (c, wp) => media_new_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
@@ -103,6 +105,8 @@ app.get('/', async c => {
 
 // Everything else is the public site (wp-blog-header.php): WP::main, then the template.
 app.get('*', async c => template_canvas(await bootstrap(c.env, c.req.raw)));
+// A POST to a page shows the page, as WordPress does (the Customizer's preview frame POSTs the settings being edited).
+app.post('*', async c => template_canvas(await bootstrap(c.env, c.req.raw)));
 
 app.notFound(c => c.text('Not Found', 404));
 

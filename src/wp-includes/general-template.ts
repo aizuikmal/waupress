@@ -106,11 +106,13 @@ export const sanitize_html_class = (s: string) => s.replace(/%[a-fA-F0-9][a-fA-F
 // @ports wp-includes/robots-template.php wp_robots_noindex_search 7.2
 // @ports wp-includes/robots-template.php wp_robots_no_robots 7.2
 // @ports wp-includes/robots-template.php wp_robots_max_image_preview_large 7.2
-export function wp_robots(wp: WP, q: WP_Query): string {
+export function wp_robots(wp: WP, q: WP_Query, customize_preview = false): string {
 	const pub = wp.options.get('blog_public') !== '0';
 	const robots: string[] = [];
 	if (!pub || q.is_search) robots.push('noindex', pub ? 'follow' : 'nofollow');
 	if (pub) robots.push('max-image-preview:large');
+	// The Customizer's preview: wp_robots_no_robots, added by customize_preview_init.
+	if (customize_preview && !robots.includes('noindex')) robots.push('noindex', pub ? 'follow' : 'nofollow');
 	// @ports wp-includes/default-filters.php wp_robots_no_robots 7.2 (reply links and the unapproved comment preview)
 	const s = wp.url.searchParams;
 	if ((s.has('replytocom') || (s.has('unapproved') && s.has('moderation-hash'))) && !robots.includes('noindex')) robots.push('noindex', pub ? 'follow' : 'nofollow');
@@ -216,10 +218,11 @@ export async function get_site_icon_url(wp: WP, size = 512, url = ''): Promise<s
 export const has_site_icon = async (wp: WP) => !!(await get_site_icon_url(wp));
 
 // @ports wp-includes/general-template.php wp_site_icon 7.2 (the favicon and app icons in wp_head, admin_head, login_head)
-export async function wp_site_icon(wp: WP): Promise<string> {
-	if (!(await has_site_icon(wp))) return '';
+export async function wp_site_icon(wp: WP, customize_preview = false): Promise<string> {
+	if (!(await has_site_icon(wp)) && !customize_preview) return '';
 	const tags: string[] = [];
-	const icon_32 = await get_site_icon_url(wp, 32), icon_192 = await get_site_icon_url(wp, 192), icon_180 = await get_site_icon_url(wp, 180), icon_270 = await get_site_icon_url(wp, 270);
+	// The default favicon in the Customizer, so the preview has an element to update.
+	const icon_32 = (await get_site_icon_url(wp, 32)) || (customize_preview ? '/favicon.ico' : ''), icon_192 = await get_site_icon_url(wp, 192), icon_180 = await get_site_icon_url(wp, 180), icon_270 = await get_site_icon_url(wp, 270);
 	if (icon_32) tags.push(`<link rel="icon" href="${esc_url(icon_32)}" sizes="32x32" />`);
 	if (icon_192) tags.push(`<link rel="icon" href="${esc_url(icon_192)}" sizes="192x192" />`);
 	if (icon_180) tags.push(`<link rel="apple-touch-icon" href="${esc_url(icon_180)}" />`);

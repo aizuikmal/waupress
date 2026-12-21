@@ -15,6 +15,7 @@ import './query-pagination';
 import './query-pagination-next';
 import './query-pagination-numbers';
 import './query-pagination-previous';
+import './site-logo';
 import './site-tagline';
 import './site-title';
 import './template-part';

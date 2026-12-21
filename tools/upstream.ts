@@ -643,6 +643,147 @@ function site_editor() {
 	writeFileSync(join(ROOT, 'src/wp-admin/site-editor.json'), JSON.stringify({ version: readLock().wordpress, themes: out }) + '\n');
 }
 
+// customize.php for each theme: what WP_Customize_Manager registers (panels, sections, controls, settings), the
+// page's head and footer hooks with the script printing marked out, what it changes in the registered scripts, and
+// customize_pane_settings itself (tests/fixtures/customize/<theme>.html) for the port to be checked against.
+const CUSTOMIZE_PHP = `
+if (!empty($V['other'])) {
+	add_filter('nonce_life', fn() => 3 * DAY_IN_SECONDS);
+	$caps = get_role('administrator')->capabilities;
+	add_filter('user_has_cap', fn($c) => array_merge($c, $caps));
+}
+global $pagenow, $hook_suffix, $wp_customize, $wp_scripts;
+$pagenow = $hook_suffix = 'customize.php';
+set_current_screen('customize');
+require_once ABSPATH . WPINC . '/class-wp-customize-manager.php';
+$wp_customize = new WP_Customize_Manager(['branching' => false]); // as _wp_customize_include() makes it
+$wp_customize->wp_loaded();
+// admin-filters.php hooks the themes templates after the manager's own (it loads later on a real request).
+remove_action('customize_controls_print_footer_scripts', 'customize_themes_print_templates');
+add_action('customize_controls_print_footer_scripts', 'customize_themes_print_templates');
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = $r->extra;
+	return $o;
+};
+$before = $snap();
+$registered = $wp_scripts->registered; $wp_scripts = new WP_Scripts(); $wp_scripts->registered = $registered;
+add_action('customize_controls_print_scripts', fn() => print('<!--WAU:HEAD_SCRIPTS-->'), 20);
+add_action('customize_controls_print_footer_scripts', fn() => print('<!--WAU:FOOTER_SCRIPTS-->'));
+add_action('customize_controls_print_styles', fn() => print('<!--WAU:STYLES-->'), 20);
+do_action('customize_controls_init');
+wp_enqueue_script('heartbeat'); wp_enqueue_script('customize-controls'); wp_enqueue_style('customize-controls');
+do_action('customize_controls_enqueue_scripts');
+remove_action('customize_controls_print_footer_scripts', 'wp_print_media_templates');
+add_action('customize_controls_print_footer_scripts', fn() => print('<!--WAU:MEDIA_TEMPLATES-->'));
+remove_action('customize_controls_print_footer_scripts', [$wp_customize, 'customize_pane_settings'], 1000);
+remove_action('customize_controls_print_styles', 'wp_site_icon', 99);
+add_action('customize_controls_print_styles', fn() => print('<!--WAU:SITE_ICON-->'), 99);
+$out = ['theme' => get_stylesheet(), 'uuid' => $wp_customize->changeset_uuid()];
+ob_start(); do_action('customize_controls_print_styles'); do_action('customize_controls_print_scripts'); do_action('customize_controls_head'); $out['head'] = ob_get_clean();
+ob_start(); do_action('customize_controls_print_footer_scripts'); $out['footer'] = ob_get_clean();
+$extra = []; $new = ['scripts' => (object) [], 'styles' => (object) []];
+foreach ($snap() as $k => $hs) foreach ($hs as $h => $e) {
+	if (!isset($before[$k][$h])) { $r = ($k === 'scripts' ? wp_scripts() : wp_styles())->registered[$h]; $new[$k]->$h = [$r->src, $r->deps, $r->ver, $r->args, (object) []]; }
+	foreach ($e as $f => $v) if (($before[$k][$h][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+}
+$out['registered'] = $new; $out['extra'] = $extra;
+$out['queue'] = ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+$sections = []; $panels = [];
+foreach ($wp_customize->sections() as $id => $s) if ($s->check_capabilities()) $sections[$id] = $s->json();
+foreach ($wp_customize->panels() as $pid => $p) if ($p->check_capabilities()) { $panels[$pid] = $p->json(); foreach ($p->sections as $sid => $s) if ($s->check_capabilities()) $sections[$sid] = $s->json(); }
+$out['panels'] = (object) $panels; $out['sections'] = (object) $sections;
+$out['settings'] = []; foreach ($wp_customize->settings() as $s) if ($s->check_capabilities()) $out['settings'][] = [$s->id, $s->json(), get_class($s)];
+$out['controls'] = []; foreach ($wp_customize->controls() as $c) if ($c->check_capabilities()) $out['controls'][] = [$c->id, $c->json()];
+ob_start(); $wp_customize->customize_pane_settings(); $out['pane'] = ob_get_clean();
+$out['nonces'] = ['save-customize_' . get_stylesheet() => wp_create_nonce('save-customize_' . get_stylesheet()), 'preview-customize_' . get_stylesheet() => wp_create_nonce('preview-customize_' . get_stylesheet()),
+	'switch_themes' => wp_create_nonce('switch_themes'), 'customize_dismiss_autosave_or_lock' => wp_create_nonce('customize_dismiss_autosave_or_lock'),
+	'customize_override_changeset_lock' => wp_create_nonce('customize_override_changeset_lock'), 'trash_customize_changeset' => wp_create_nonce('trash_customize_changeset'),
+	'customize-menus' => wp_create_nonce('customize-menus'), 'heartbeat-nonce' => wp_create_nonce('heartbeat-nonce'), 'wp_rest' => wp_create_nonce('wp_rest'), 'updates' => wp_create_nonce('updates'),
+	'media-form' => wp_create_nonce('media-form'), 'screen-options-nonce' => wp_create_nonce('screen-options-nonce'), 'media-send-to-editor' => wp_create_nonce('media-send-to-editor'), 'set-attachment-thumbnail' => wp_create_nonce('set-attachment-thumbnail'), 'install-themes' => wp_create_nonce('install-themes')];
+echo wp_json_encode($out);`;
+// The front end as the Customizer previews it (customize_preview_init, on a page in the preview iframe): what it adds
+// to the queue and the registered scripts, and the wp_head / wp_footer callbacks it adds, each with what it prints.
+const CUSTOMIZE_PREVIEW_PHP = `
+global $wp_customize, $wp_filter;
+require_once ABSPATH . WPINC . '/class-wp-customize-manager.php';
+$keys = fn($h) => array_merge([], ...array_map(fn($p) => array_map(fn($k) => "$p|$k", array_keys($wp_filter[$h]->callbacks[$p])), array_keys($wp_filter[$h]->callbacks ?? [])));
+$before = ['wp_head' => $keys('wp_head'), 'wp_footer' => $keys('wp_footer')];
+$queued = function () { ob_start(); do_action('wp_enqueue_scripts'); ob_end_clean(); return ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue]; };
+$wp_customize = new WP_Customize_Manager(['changeset_uuid' => '11111111-2222-4333-8444-555555555555', 'messenger_channel' => 'preview-0', 'branching' => false]);
+$wp_customize->start_previewing_theme();
+show_admin_bar(false);
+// Widgets hook their preview scripts at widgets_init when previewing (the _register_one of the media and text widgets):
+// here widgets_init ran before the preview started. They come before what customize_preview_init hooks (at wp_loaded).
+foreach ($GLOBALS['wp_widget_factory']->widgets as $w) if (method_exists($w, 'enqueue_preview_scripts')) add_action('wp_enqueue_scripts', [$w, 'enqueue_preview_scripts']);
+$wp_customize->wp_loaded();
+$out = ['queue' => $queued()];
+foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $out[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, (object) $r->extra];
+foreach (['wp_head', 'wp_footer'] as $h) {
+	$out[$h] = [];
+	foreach ($wp_filter[$h]->callbacks as $p => $cbs) foreach ($cbs as $k => $cb) {
+		if (in_array("$p|$k", $before[$h], true)) continue;
+		$name = is_array($cb['function']) ? (is_object($cb['function'][0]) ? get_class($cb['function'][0]) : $cb['function'][0]) . '::' . $cb['function'][1] : (is_string($cb['function']) ? $cb['function'] : 'closure');
+		ob_start(); call_user_func($cb['function']); $out[$h][] = [$p, $name, ob_get_clean()];
+	}
+}
+echo wp_json_encode($out);`;
+function customize() {
+	const site = 'http://localhost:8081';
+	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
+	const out: Record<string, unknown> = {};
+	mkdirSync(join(ROOT, 'tests/fixtures/customize'), { recursive: true });
+	for (const slug of Object.keys(manifest.themes)) {
+		const [a, b] = [['admin', '[]'], ['resetme', "['other' => true]"]].map(([user, v]) => {
+			let text = refPhpTheme(slug, `$V = ${v};` + CUSTOMIZE_PHP, 'admin', user);
+			const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
+			for (const [action, nonce] of Object.entries(nonces)) text = text.replaceAll(nonce, `{{nonce:${action}}}`);
+			// updates.js is localized when the scripts are registered: before the nonce_life filter above, for the other user.
+			text = text.replace(/(_wpUpdatesSettings = \{\\"ajax_nonce\\":\\")[0-9a-f]{10}/, '$1{{nonce:updates}}');
+			const o = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+			delete o.nonces;
+			// What changes with every run: the time, and the settings' values (made from the site's options).
+			o.pane = String(o.pane).replaceAll(String(o.uuid), '{{uuid}}').replace(/"(initialServerDate|publishDate)":"[^"]+"/g, '"$1":"{{now}}"').replace(/"initialServerTimestamp":\d+/, '"initialServerTimestamp":{{timestamp}}');
+			return o;
+		});
+		const diffs: string[] = [];
+		const walk = (x: unknown, y: unknown, p: string) => {
+			if (x && y && typeof x === 'object' && typeof y === 'object') { for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], `${p}/${k}`); }
+			else if (JSON.stringify(x) !== JSON.stringify(y)) diffs.push(p);
+		};
+		walk({ ...a, pane: 0, uuid: 0, settings: 0, controls: 0 }, { ...b, pane: 0, uuid: 0, settings: 0, controls: 0 }, '');
+		if (diffs.length) {
+			const show = (o: Record<string, any>, p: string) => p.split('/').slice(1).reduce((v, k) => v?.[k], o);
+			const pd = (x: unknown, y: unknown) => { const [s1, s2] = [String(typeof x === 'string' ? x : JSON.stringify(x)), String(typeof y === 'string' ? y : JSON.stringify(y))]; let i = 0; while (s1[i] === s2[i]) i++; return `${s1.slice(Math.max(0, i - 120), i + 80)}\n   vs ${s2.slice(Math.max(0, i - 120), i + 80)}`; };
+			for (const d of diffs) console.log(d, '\n  ', pd(show(a, d), show(b, d)));
+			throw new Error(`${slug}: per-user values in the customize dump: ${diffs.join(', ')}`);
+		}
+		writeFileSync(join(ROOT, `tests/fixtures/customize/${slug}.html`), String(a.pane));
+		// The preview: the registry as the difference from script-loader.json, like the front end's.
+		const pv = JSON.parse(refPhpTheme(slug, CUSTOMIZE_PREVIEW_PHP, 'cli', 'admin').replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, any>;
+		const loader = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/script-loader.json'), 'utf8')) as Record<'scripts' | 'styles', Record<string, unknown>>;
+		const front = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/front-end.json'), 'utf8')) as Record<string, any>;
+		for (const k of ['scripts', 'styles'] as const) {
+			const known = { ...loader[k], ...(front.registered?.[k] ?? {}) };
+			const changed = Object.entries(pv[k] as Record<string, unknown>).filter(([h, r]) => !(h in known) || JSON.stringify(r) !== JSON.stringify(known[h]));
+			pv[k] = Object.fromEntries(changed.filter(([h]) => !(h in known) && !h.endsWith('-editor')));
+		}
+		a.preview = pv;
+		delete a.pane; delete a.uuid;
+		// The controls' markup with holes where the setting's value goes (customize.ts fills them): a text input's value,
+		// a radio's checked choice, the pages dropdown.
+		for (const [, c] of a.controls as [string, Record<string, any>][]) {
+			if (c.type === 'text') c.content = String(c.content).replace(/(\n\t+value=")[^"]*(")/, '$1{{value}}$2');
+			if (c.type === 'radio') c.content = String(c.content).replace(/value="([^"]*)"([\s\S]*?)(\t{7})(?: checked='checked')?(\t{7}\/>)/g, 'value="$1"$2$3{{checked:$1}}$4');
+			if (c.type === 'dropdown-pages') c.content = String(c.content).replace(/<select[\s\S]*?<\/select>\n/, '{{dropdown}}');
+		}
+		for (const s of a.settings as [string, Record<string, unknown>, string][]) if (s[2] !== 'WP_Customize_Filter_Setting') delete s[1].value;
+		out[slug] = a;
+		console.log(`${slug}: ${Object.keys(a.panels as object).length} panels, ${Object.keys(a.sections as object).length} sections, ${(a.controls as unknown[]).length} controls, ${(a.settings as unknown[]).length} settings`);
+	}
+	writeFileSync(join(ROOT, 'src/wp-admin/customize.json'), JSON.stringify({ version: readLock().wordpress, themes: out }) + '\n');
+}
+
 // A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
 // Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
 // random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
@@ -686,4 +827,5 @@ else if (cmd === 'themes') themes();
 else if (cmd === 'theme-json') theme_json();
 else if (cmd === 'theme-rest') theme_rest();
 else if (cmd === 'site-editor') site_editor();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor');
+else if (cmd === 'customize') customize();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize');

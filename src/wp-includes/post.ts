@@ -185,7 +185,7 @@ export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing
 }
 
 // The post types registered with 'revisions' support (create_initial_post_types).
-export const post_type_supports_revisions = (type: string) => ['post', 'page', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation'].includes(type);
+export const post_type_supports_revisions = (type: string) => ['post', 'page', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'custom_css'].includes(type);
 
 // @ports wp-includes/revision.php wp_save_post_revision 7.2 (on post_updated: a copy when title, content or excerpt changed)
 // @ports wp-includes/revision.php _wp_put_post_revision 7.2
