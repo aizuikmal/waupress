@@ -13,8 +13,8 @@ x | M0  | Skeleton                    | Worker + D1 + WP assets, reference site,
 ~ | 4   | Block editor                | edit, autosave, revisions, publish, schedule, preview, post settings
 ~ | 5   | Front end                   | theme rendering, template hierarchy, single post, archives, admin bar; later: feeds, attachment pages, classic themes
 x | 6   | Media                       | library grid/list, upload, attachment details, image editing
-- | 7   | Pages                       | pages list, page editor, hierarchy, templates
-- | 7   | Categories and tags         | taxonomy screens, term edit, assign to posts
+x | 7   | Pages                       | pages list, page editor, hierarchy, templates
+x | 7   | Categories and tags         | taxonomy screens, term edit, assign to posts
 - | 8   | Users and profiles          | users list, add/edit user, roles, profile, application passwords
 - | 8   | Settings                    | general, writing, reading, discussion, media, permalinks, privacy
 - | 9   | Menus                       | classic nav menus, locations
@@ -70,19 +70,19 @@ x | Block editor     | /wp-admin/post-new.php                          | Add New
 x | Block editor     | /wp-admin/post.php?post=1&action=edit           | Edit Post
 - | Block editor     | /wp-admin/revision.php?revision=2               | Compare Revisions
 - | Block editor     | /wp-admin/post.php?post=1&action=edit&classic   | classic editor (edit-form-advanced, when blocks are off)
-- | Categories and tags | /wp-admin/edit-tags.php?taxonomy=category    | Categories
-- | Categories and tags | /wp-admin/term.php?taxonomy=category&tag_ID=1 | Edit Category
-- | Categories and tags | /wp-admin/edit-tags.php?taxonomy=post_tag    | Tags
-- | Categories and tags | /wp-admin/term.php?taxonomy=post_tag&tag_ID=2 | Edit Tag
+x | Categories and tags | /wp-admin/edit-tags.php?taxonomy=category    | Categories
+x | Categories and tags | /wp-admin/term.php?taxonomy=category&tag_ID=1 | Edit Category
+x | Categories and tags | /wp-admin/edit-tags.php?taxonomy=post_tag    | Tags
+x | Categories and tags | /wp-admin/term.php?taxonomy=post_tag&tag_ID=2 | Edit Tag
 x | Media            | /wp-admin/upload.php                            | Media Library (grid)
 x | Media            | /wp-admin/upload.php?mode=list                  | Media Library (list)
 x | Media            | /wp-admin/upload.php?item=5                     | Attachment details modal
 x | Media            | /wp-admin/media-new.php                         | Upload New Media
 x | Media            | /wp-admin/post.php?post=5&action=edit           | Edit Media
 - | Media            | /wp-admin/media-upload.php                      | legacy media popup
-- | Pages            | /wp-admin/edit.php?post_type=page               | All Pages
-- | Pages            | /wp-admin/post-new.php?post_type=page           | Add New Page
-- | Pages            | /wp-admin/post.php?post=2&action=edit           | Edit Page
+x | Pages            | /wp-admin/edit.php?post_type=page               | All Pages
+x | Pages            | /wp-admin/post-new.php?post_type=page           | Add New Page
+x | Pages            | /wp-admin/post.php?post=2&action=edit           | Edit Page
 - | Comments         | /wp-admin/edit-comments.php                     | Comments
 - | Comments         | /wp-admin/edit-comments.php?comment_status=moderated | views: All, Mine, Pending, Approved, Spam, Trash
 - | Comments         | /wp-admin/comment.php?action=editcomment&c=1    | Edit Comment
@@ -274,15 +274,15 @@ x | Media            | post.php            | image editor: crop, rotate, flip, s
 x | Media            | upload              | generate image sizes (thumbnail, medium, large), srcset
 x | Media            | upload              | file type and size limits, error messages
 ~ | Media            | editor              | media modal: insert, gallery, featured image
-- | Pages            | edit.php            | hierarchical list (child pages indented)
-- | Pages            | post.php            | parent page, order, page template
-- | Pages            | edit.php            | Quick Edit: parent, order, template
+x | Pages            | edit.php            | hierarchical list (child pages indented)
+x | Pages            | post.php            | parent page, order, page template
+x | Pages            | edit.php            | Quick Edit: parent, order, template
 - | Pages            | settings            | front page / posts page labels ("Front Page")
-- | Categories and tags | edit-tags.php    | add term form (name, slug, parent, description) via ajax
-- | Categories and tags | edit-tags.php    | list: search, sort, counts link to posts
-- | Categories and tags | edit-tags.php    | Quick Edit name and slug
-- | Categories and tags | edit-tags.php    | delete, bulk delete (default category protected)
-- | Categories and tags | term.php         | edit term, update, delete
+x | Categories and tags | edit-tags.php    | add term form (name, slug, parent, description) via ajax
+x | Categories and tags | edit-tags.php    | list: search, sort, counts link to posts
+x | Categories and tags | edit-tags.php    | Quick Edit name and slug
+x | Categories and tags | edit-tags.php    | delete, bulk delete (default category protected)
+x | Categories and tags | term.php         | edit term, update, delete
 - | Categories and tags | edit-tags.php    | tag cloud "Most Used"
 - | Comments         | edit-comments.php   | approve, unapprove, spam, trash, restore, delete
 - | Comments         | edit-comments.php   | reply inline, quick edit inline

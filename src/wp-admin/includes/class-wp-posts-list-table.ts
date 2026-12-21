@@ -1,5 +1,5 @@
-// ← wp-admin/includes/class-wp-posts-list-table.php: the Posts list (and later Pages).
-import { get_the_excerpt } from '../../wp-includes/post-template';
+// ← wp-admin/includes/class-wp-posts-list-table.php: the Posts and Pages lists.
+import { get_the_excerpt, wp_dropdown_pages } from '../../wp-includes/post-template';
 import { esc_attr, esc_html } from '../../html';
 import type { WP } from '../../wp-settings';
 import { admin_url } from '../../wp-settings';
@@ -46,6 +46,10 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	private rights = new Map<number, { edit: boolean; delete: boolean }>();
 	private can = { edit_posts: false, edit_others_posts: false, delete_posts: false, publish_posts: false };
 	private filters = '';
+	private hierarchical_display = false;
+	private current_level = 0;
+	private to_display: [number, number][] = []; // hierarchical display: [post ID, level] on this page
+	private ancestors = new Map<number, Post>(); // the parents of the rows, for levels and "Child of …"
 
 	constructor(wp: WP, private post_type = 'post') {
 		super(wp, { plural: 'posts', screen: `edit-${post_type}` });
@@ -92,11 +96,22 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			this.sticky_posts_count = (await wp.db.prepare(`SELECT COUNT(*) n FROM wp_posts WHERE post_type = ? AND post_status NOT IN ('trash', 'auto-draft') AND ID IN (${this.sticky_posts.map(() => '?').join(',')})`)
 				.bind(this.post_type, ...this.sticky_posts).first<{ n: number }>())?.n ?? 0;
 		}
+		// A hierarchical type with no other order: all of them, in menu order then title (wp_edit_posts_query).
+		if (this.post_type === 'page' && !this.q.orderby) Object.assign(this.q, { orderby: 'menu_order title', order: 'asc', posts_per_page: -1, paged: 1 });
+		this.hierarchical_display = this.post_type === 'page' && this.q.orderby === 'menu_order title';
 		this.counts = await wp_count_posts(wp, this.post_type);
 		const { posts, found_posts } = await wp_query(wp, this.q);
-		this.items = posts;
-		this.set_pagination_args(found_posts, per_page);
-		await this.load(posts);
+		if (this.hierarchical_display) {
+			this.to_display = this._display_rows_hierarchical(posts, Math.max(1, Number(get('paged')) || 1), per_page);
+			const by_id = new Map(posts.map(p => [p.ID, p]));
+			this.items = this.to_display.map(([id]) => by_id.get(id)!);
+			this.set_pagination_args(posts.length, per_page);
+			for (const p of posts) this.ancestors.set(p.ID, p);
+		} else {
+			this.items = posts;
+			this.set_pagination_args(found_posts, per_page);
+		}
+		await this.load(this.items);
 		this.filters = await this.build_filters();
 	}
 
@@ -120,18 +135,86 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			for (const r of thumbs.results) this.thumbnails.add(r.id);
 		}
 		for (const p of posts) this.rights.set(p.ID, { edit: await can_post(wp, p, 'edit'), delete: await can_post(wp, p, 'delete') });
+		// Parents of every row, whatever their status (the level-N class, "Child of …").
+		for (const p of posts) {
+			for (let parent = p.post_parent, n = 0; parent && n < 100; n++) {
+				if (!this.ancestors.has(parent)) {
+					const row = await wp.db.prepare('SELECT * FROM wp_posts WHERE ID = ?').bind(parent).first<Post>();
+					if (!row) break;
+					this.ancestors.set(parent, row);
+				}
+				parent = this.ancestors.get(parent)!.post_parent;
+			}
+		}
 		if (this.mode === 'excerpt') for (const p of posts) this.excerpts.set(p.ID, p.post_password ? 'There is no excerpt because this is a protected post.' : await get_the_excerpt(wp, p));
 	}
 
 	// One row, as the Quick Edit ajax response prints it (display_rows for a single post).
-	async row(post: Post, mode: string): Promise<string> {
+	async row(post: Post, mode: string, level = 0): Promise<string> {
 		await this.setup();
 		this.mode = mode === 'excerpt' ? 'excerpt' : 'list';
 		await this.load([post]);
-		return this.single_row(post);
+		return this.single_row(post, level);
 	}
 
-	protected no_items() { return this.is_trash ? 'No posts found in Trash.' : 'No posts found.'; }
+	// @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table::_display_rows_hierarchical 7.2
+	// Which pages this page of the table shows, and at what level: each parent followed by its children; when a
+	// page starts inside a subtree, its parents first; orphans (parent not listed) last, at level 0.
+	private _display_rows_hierarchical(pages: Post[], pagenum: number, per_page: number): [number, number][] {
+		const start = (pagenum - 1) * per_page, end = start + per_page;
+		const to_display = new Map<number, number>();
+		let count = 0;
+		let top = pages;
+		const children = new Map<number, Post[]>();
+		const searching = !!this.wp.url.searchParams.get('s');
+		if (!searching) {
+			top = [];
+			for (const page of pages) {
+				if (page.post_parent > 0 && page.post_parent !== page.ID) children.set(page.post_parent, [...(children.get(page.post_parent) ?? []), page]);
+				else top.push(page);
+			}
+		}
+		const by_id = new Map(pages.map(p => [p.ID, p]));
+		// @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table::_page_rows 7.2
+		const page_rows = (parent: number, level: number) => {
+			const kids = children.get(parent);
+			if (!kids) return;
+			for (const page of kids) {
+				if (count >= end) break;
+				if (count === start && page.post_parent > 0) {
+					const mine: Post[] = [];
+					for (let p = page.post_parent; p;) {
+						const parent_post = by_id.get(p) ?? this.ancestors.get(p);
+						if (!parent_post) break;
+						mine.push(parent_post);
+						p = parent_post.post_parent;
+					}
+					let num = mine.length;
+					for (let my = mine.pop(); my; my = mine.pop()) to_display.set(my.ID, level - num--);
+				}
+				if (count >= start) to_display.set(page.ID, level);
+				count++;
+				page_rows(page.ID, level + 1);
+			}
+			children.delete(parent); // what is left are orphans
+		};
+		for (const page of top) {
+			if (count >= end) break;
+			if (count >= start) to_display.set(page.ID, 0);
+			count++;
+			if (!searching) page_rows(page.ID, 1);
+		}
+		if (!searching && count < end) {
+			for (const orphans of children.values()) for (const op of orphans) {
+				if (count >= end) break;
+				if (count >= start) to_display.set(op.ID, 0);
+				count++;
+			}
+		}
+		return [...to_display];
+	}
+
+	protected no_items() { return this.post_type === 'page' ? (this.is_trash ? 'No pages found in Trash.' : 'No pages found.') : this.is_trash ? 'No posts found in Trash.' : 'No posts found.'; }
 	protected get_hidden_columns() { return this.hidden; }
 	protected get_default_primary_column_name() { return 'title'; }
 	protected get_table_classes() { return ['widefat', 'fixed', 'striped', `table-view-${this.mode}`, this.post_type === 'page' ? 'pages' : 'posts']; }
@@ -139,7 +222,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	// @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table::get_columns 7.2
 	get_columns() {
 		const status = this.wp.url.searchParams.get('post_status') || 'all';
-		const columns: Record<string, string> = { cb: '<input type="checkbox" />', title: 'Title', author: 'Author', categories: 'Categories', tags: 'Tags' };
+		const columns: Record<string, string> = { cb: '<input type="checkbox" />', title: 'Title', author: 'Author', ...(this.post_type === 'post' ? { categories: 'Categories', tags: 'Tags' } : {}) };
 		if (!['pending', 'draft', 'future'].includes(status)) columns.comments = '<span class="vers comment-grey-bubble" title="Comments" aria-hidden="true"></span><span class="screen-reader-text">Comments</span>';
 		columns.date = 'Date';
 		return columns;
@@ -147,6 +230,12 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 
 	// @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table::get_sortable_columns 7.2
 	protected get_sortable_columns(): Record<string, Sortable> {
+		if (this.post_type === 'page') return {
+			title: ['title', false, 'Title', this.wp.url.searchParams.has('orderby') ? 'Table ordered by Title.' : 'Table ordered by Hierarchical Menu Order and Title.', 'asc'],
+			parent: ['parent', false],
+			comments: ['comment_count', false, 'Comments', 'Table ordered by Comments.'],
+			date: ['date', true, 'Date', 'Table ordered by Date.'],
+		};
 		return {
 			title: ['title', false, 'Title', 'Table ordered by Title.'],
 			parent: ['parent', false],
@@ -197,7 +286,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	// The month and category filters (extra_tablenav 'top'), loaded in prepare_items.
 	private async build_filters(): Promise<string> {
 		const months = await this.months_dropdown(this.post_type);
-		const cats = `<label class="screen-reader-text" for="cat">Filter by category</label>${await wp_dropdown_categories(this.wp, Number(this.wp.url.searchParams.get('cat')) || 0, 'All Categories')}`;
+		const cats = this.post_type !== 'post' ? '' : `<label class="screen-reader-text" for="cat">Filter by category</label>${await wp_dropdown_categories(this.wp, Number(this.wp.url.searchParams.get('cat')) || 0, 'All Categories')}`;
 		return `${months}${cats}<input type="submit" name="filter_action" id="post-query-submit" class="button button-compact" value="Filter"  />`;
 	}
 
@@ -208,6 +297,11 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 		return `		<div class="alignleft actions">
 				${which === 'top' ? this.filters : ''}${empty_trash}		</div>
 `;
+	}
+
+	protected display_rows(): string {
+		if (!this.hierarchical_display) return this.items.map(p => this.single_row(p)).join('');
+		return this.to_display.map(([id, level]) => '\t' + this.single_row(this.items.find(p => p.ID === id)!, level)).join('');
 	}
 
 	private can_edit(post: Post) { return this.rights.get(post.ID)?.edit ?? false; }
@@ -246,17 +340,41 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	<div class="hh">${d('H')}</div>
 	<div class="mn">${d('i')}</div>
 	<div class="ss">${d('s')}</div>
-	<div class="post_password">${esc_html(post.post_password)}</div><div class="page_template">${esc_html(this.templates.get(post.ID) || 'default')}</div><div class="post_category" id="category_${post.ID}">${cats}</div><div class="tags_input" id="post_tag_${post.ID}">${esc_html(tags)}</div><div class="sticky">${this.sticky_posts.includes(post.ID) ? 'sticky' : ''}</div><div class="post_format"></div></div>`;
+	<div class="post_password">${esc_html(post.post_password)}</div>${this.post_type === 'page'
+		? `<div class="post_parent">${post.post_parent}</div><div class="page_template">${esc_html(this.templates.get(post.ID) || 'default')}</div><div class="menu_order">${post.menu_order}</div></div>`
+		: `<div class="page_template">${esc_html(this.templates.get(post.ID) || 'default')}</div><div class="post_category" id="category_${post.ID}">${cats}</div><div class="tags_input" id="post_tag_${post.ID}">${esc_html(tags)}</div><div class="sticky">${this.sticky_posts.includes(post.ID) ? 'sticky' : ''}</div><div class="post_format"></div></div>`}`;
 	}
 
 	// @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table::column_title 7.2
 	private column_title(post: Post, can_edit: boolean): string {
+		let parent_name: string | undefined;
+		// Sent level 0 though it has a parent (a search, an orphan): find its real level and the top parent's name.
+		if (this.hierarchical_display && this.current_level === 0 && post.post_parent > 0) {
+			for (let find = post.post_parent; find > 0;) {
+				const parent = this.ancestors.get(find);
+				if (!parent) break;
+				this.current_level++;
+				find = parent.post_parent;
+				parent_name ??= parent.post_title;
+			}
+		}
 		const title = draft_or_post_title(post);
 		let out = can_edit && post.post_status !== 'trash' ? '<div class="locked-info"><span class="locked-avatar"></span> <span class="locked-text"></span></div>\n' : '';
+		const pad = '<span aria-hidden="true">&#8212;</span> '.repeat(this.current_level);
+		let described_by = '', linked = '', nolink = '';
+		const parent = post.post_parent ? this.ancestors.get(post.post_parent) : undefined;
+		if (parent) {
+			const child_of = esc_html(`Child of ${parent.post_title.replace(/<[^>]*>/g, '')}`);
+			described_by = ` aria-describedby="post-hierarchy-${post.ID}"`;
+			linked = `<span id="post-hierarchy-${post.ID}" class="hidden">${child_of}</span>`;
+			nolink = `<span id="post-hierarchy-${post.ID}" class="screen-reader-text"> (${child_of})</span>`;
+		}
 		out += '<strong>';
-		out += can_edit && post.post_status !== 'trash' ? `<a class="row-title" href="${get_edit_post_link(this.wp, post.ID)}">${title}</a>` : `<span>${title}</span>`;
-		out += this.post_states(post) + '</strong>\n';
-		if (this.mode === 'excerpt') {
+		out += can_edit && post.post_status !== 'trash' ? `${pad}<a class="row-title" href="${get_edit_post_link(this.wp, post.ID)}"${described_by}>${title}</a>${linked}` : `${pad}<span>${title}${nolink}</span>`;
+		out += this.post_states(post);
+		if (parent_name !== undefined) out += ` | Parent Page: ${esc_html(parent_name)}`;
+		out += '</strong>\n';
+		if (this.mode === 'excerpt' && this.post_type !== 'page') {
 			const excerpt = esc_html(this.excerpts.get(post.ID) ?? '').replace(/&amp;hellip;/g, '&hellip;');
 			out += post.post_password ? `<span class="protected-post-excerpt">${excerpt}</span>` : excerpt;
 		}
@@ -282,7 +400,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			}
 		}
 		if (['pending', 'draft', 'future'].includes(post.post_status)) {
-			if (can_edit) actions.view = `<a href="${esc_url(`${this.wp.siteurl}/?p=${post.ID}&preview=true`)}" rel="bookmark" aria-label="Preview &#8220;${title}&#8221;">Preview</a>`;
+			if (can_edit) actions.view = `<a href="${esc_url(`${this.wp.siteurl}/?${post.post_type === 'page' ? 'page_id' : 'p'}=${post.ID}&preview=true`)}" rel="bookmark" aria-label="Preview &#8220;${title}&#8221;">Preview</a>`;
 		} else if (post.post_status !== 'trash') {
 			actions.view = `<a href="${get_permalink(this.wp, post)}" rel="bookmark" aria-label="View &#8220;${title}&#8221;">View</a>`;
 		}
@@ -291,7 +409,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 
 	// @ports wp-includes/post-template.php get_post_class 7.2 (admin)
 	private post_class(post: Post): string {
-		const classes = [`post-${post.ID}`, `type-${post.post_type}`, `status-${post.post_status}`, 'format-standard'];
+		const classes = [`post-${post.ID}`, `type-${post.post_type}`, `status-${post.post_status}`, ...(post.post_type === 'post' ? ['format-standard'] : [])];
 		if (post.post_password) classes.push('post-password-required');
 		else if (this.thumbnails.has(post.ID)) classes.push('has-post-thumbnail');
 		classes.push('hentry');
@@ -301,7 +419,8 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	}
 
 	// @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table::single_row 7.2
-	protected single_row(post: Post): string {
+	protected single_row(post: Post, level = 0): string {
+		this.current_level = level;
 		const [columns, hidden, , primary] = this.get_column_info();
 		const can_edit = this.can_edit(post);
 		const title = draft_or_post_title(post);
@@ -344,7 +463,9 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			return `<td class='${classes}' ${data}></td>`;
 		}).join('');
 		const author = post.post_author === this.wp.user!.ID ? 'self' : 'other';
-		return `<tr id="post-${post.ID}" class="iedit author-${author} level-0 ${this.post_class(post)}">
+		let depth = 0;
+		for (let p = post.post_parent; p && depth < 100; depth++) p = this.ancestors.get(p)?.post_parent ?? 0;
+		return `<tr id="post-${post.ID}" class="iedit author-${author} level-${depth} ${this.post_class(post)}">
 			${cells}		</tr>
 		`;
 	}
@@ -378,6 +499,16 @@ ${templates.map(([slug, title]) => `\t<option value='${slug}' >${title}</option>
 					</label>
 
 				` : '';
+		if (this.post_type === 'page') {
+			const options = templates.map(([slug, title]) => `\n\t<option value='${slug}' >${title}</option>`).join('');
+			return INLINE_EDIT_PAGE({
+				colspan, month_options, jj: d('d'), aa: d('Y'), hh: d('H'), mn: d('i'), ss: d('s'),
+				authors: authors(false), bulk_authors: authors(true), template_options: options,
+				parent: (await wp_dropdown_pages(wp, { name: 'post_parent', show_option_none: 'Main Page (no parent)', option_none_value: 0 })).trimEnd(),
+				bulk_parent: (await wp_dropdown_pages(wp, { name: 'post_parent', id: 'bulk_edit_post_parent', show_option_none: 'Main Page (no parent)', option_none_value: 0, show_option_no_change: '&mdash; No Change &mdash;' })).trimEnd(),
+				status: statusOptions(false), bulk_status: statusOptions(true), nonce: wp_create_nonce(wp, 'inlineeditnonce'), mode: this.mode, screen: this.args.screen,
+			});
+		}
 		return INLINE_EDIT({
 			colspan, month_options, jj: d('d'), aa: d('Y'), hh: d('H'), mn: d('i'), ss: d('s'), checklist,
 			authors: authors(false), bulk_authors: authors(true), template: template_select(false), bulk_template: template_select(true),
@@ -667,3 +798,238 @@ ${p.month_options}</select></label> <label><span class="screen-reader-text">Day<
 		</form>
 		`;
 
+type InlineEditPageParts = {
+	colspan: number; month_options: string; jj: string; aa: string; hh: string; mn: string; ss: string; authors: string; bulk_authors: string;
+	parent: string; bulk_parent: string; template_options: string; status: string; bulk_status: string; nonce: string; mode: string; screen: string;
+};
+
+// The Pages version: parent, order and template instead of categories, tags and sticky.
+const INLINE_EDIT_PAGE = (p: InlineEditPageParts) => `
+		<form method="get">
+		<table style="display: none"><tbody id="inlineedit">
+					<tr id="inline-edit" class="inline-edit-row inline-edit-row-page quick-edit-row quick-edit-row-page inline-edit-page" style="display: none">
+			<td colspan="${p.colspan}" class="colspanchange">
+			<div class="inline-edit-wrapper" role="region" aria-labelledby="quick-edit-legend">
+			<fieldset class="inline-edit-col-left">
+				<legend class="inline-edit-legend" id="quick-edit-legend">Quick Edit</legend>
+				<div class="inline-edit-col">
+
+				
+					
+						<label>
+							<span class="title">Title</span>
+							<span class="input-text-wrap"><input type="text" name="post_title" class="ptitle" value="" /></span>
+						</label>
+
+						
+							<label>
+								<span class="title">Slug</span>
+								<span class="input-text-wrap"><input type="text" name="post_name" value="" autocomplete="off" spellcheck="false" /></span>
+							</label>
+
+						
+					
+				
+									<fieldset class="inline-edit-date">
+						<legend><span class="title">Date</span></legend>
+						<div class="timestamp-wrap"><label><span class="screen-reader-text">Month</span><select class="form-required" name="mm">
+${p.month_options}</select></label> <label><span class="screen-reader-text">Day</span><input type="text" name="jj" value="${p.jj}" size="2" maxlength="2" autocomplete="off" class="form-required" inputmode="numeric" /></label>, <label><span class="screen-reader-text">Year</span><input type="text" name="aa" value="${p.aa}" size="4" maxlength="4" autocomplete="off" class="form-required" inputmode="numeric" /></label> at <label><span class="screen-reader-text">Hour</span><input type="text" name="hh" value="${p.hh}" size="2" maxlength="2" autocomplete="off" class="form-required" inputmode="numeric" /></label>:<label><span class="screen-reader-text">Minute</span><input type="text" name="mn" value="${p.mn}" size="2" maxlength="2" autocomplete="off" class="form-required" inputmode="numeric" /></label></div><input type="hidden" id="ss" name="ss" value="${p.ss}" />					</fieldset>
+					<br class="clear" />
+				
+				<label class="inline-edit-author"><span class="title">Author</span>${p.authors}</label>
+				
+					<div class="inline-edit-group wp-clearfix">
+						<label class="alignleft">
+							<span class="title">Password</span>
+							<span class="input-text-wrap"><input type="text" name="post_password" class="inline-edit-password-input ltr" value="" /></span>
+						</label>
+
+						<span class="alignleft inline-edit-or">
+							&ndash;OR&ndash;						</span>
+						<label class="alignleft inline-edit-private">
+							<input type="checkbox" name="keep_private" value="private" />
+							<span class="checkbox-title">Private</span>
+						</label>
+					</div>
+
+				
+				</div>
+			</fieldset>
+
+			
+			<fieldset class="inline-edit-col-right">
+				<div class="inline-edit-col">
+
+				
+				
+					
+						<label>
+							<span class="title">Parent</span>
+							${p.parent}
+						</label>
+
+					
+					
+						<label>
+							<span class="title">Order</span>
+							<span class="input-text-wrap"><input type="text" name="menu_order" class="inline-edit-menu-order-input" value="0" /></span>
+						</label>
+
+					
+				
+				
+					<label>
+						<span class="title">Template</span>
+						<select name="page_template">
+																					<option value="default">Default template</option>
+							${p.template_options}						</select>
+					</label>
+
+				
+				
+				
+					
+						<div class="inline-edit-group wp-clearfix">
+
+						
+							<label class="alignleft">
+								<input type="checkbox" name="comment_status" value="open" />
+								<span class="checkbox-title">Allow Comments</span>
+							</label>
+
+						
+						
+						</div>
+
+					
+				
+					<div class="inline-edit-group wp-clearfix">
+
+						<label class="inline-edit-status alignleft">
+							<span class="title">Status</span>
+							<select name="_status">
+								${p.status}</select>
+						</label>
+
+						
+					</div>
+
+				
+				</div>
+			</fieldset>
+
+			
+			<div class="submit inline-edit-save">
+									<input type="hidden" id="_inline_edit" name="_inline_edit" value="${p.nonce}" />					<button type="button" class="button button-primary save">Update</button>
+				
+				<button type="button" class="button cancel">Cancel</button>
+
+									<span class="spinner"></span>
+				
+				<input type="hidden" name="post_view" value="${p.mode}" />
+				<input type="hidden" name="screen" value="${p.screen}" />
+				
+				<div class="notice notice-error notice-alt inline hidden"><p class="error"></p></div>			</div>
+		</div> <!-- end of .inline-edit-wrapper -->
+
+			</td></tr>
+
+						<tr id="bulk-edit" class="inline-edit-row inline-edit-row-page bulk-edit-row bulk-edit-row-page bulk-edit-page" style="display: none">
+			<td colspan="${p.colspan}" class="colspanchange">
+			<div class="inline-edit-wrapper" role="region" aria-labelledby="bulk-edit-legend">
+			<fieldset class="inline-edit-col-left">
+				<legend class="inline-edit-legend" id="bulk-edit-legend">Bulk Edit</legend>
+				<div class="inline-edit-col">
+
+				
+					
+						<div id="bulk-title-div">
+							<div id="bulk-titles"></div>
+						</div>
+
+					
+				
+				
+				
+				
+				</div>
+			</fieldset>
+
+			
+			<fieldset class="inline-edit-col-right">
+				<div class="inline-edit-col">
+
+				<label class="inline-edit-author"><span class="title">Author</span>${p.bulk_authors}</label>
+				
+					
+						<label>
+							<span class="title">Parent</span>
+							${p.bulk_parent}
+						</label>
+
+					
+					
+				
+				
+					<label>
+						<span class="title">Template</span>
+						<select name="page_template">
+														<option value="-1">&mdash; No Change &mdash;</option>
+																					<option value="default">Default template</option>
+							${p.template_options}						</select>
+					</label>
+
+				
+				
+				
+					
+						<div class="inline-edit-group wp-clearfix">
+
+						
+							<label class="alignleft">
+								<span class="title">Comments</span>
+								<select name="comment_status">
+									<option value="">&mdash; No Change &mdash;</option>
+									<option value="open">Allow</option>
+									<option value="closed">Do not allow</option>
+								</select>
+							</label>
+
+						
+						
+						</div>
+
+					
+				
+					<div class="inline-edit-group wp-clearfix">
+
+						<label class="inline-edit-status alignleft">
+							<span class="title">Status</span>
+							<select name="_status">
+								${p.bulk_status}</select>
+						</label>
+
+						
+					</div>
+
+				
+				</div>
+			</fieldset>
+
+			
+			<div class="submit inline-edit-save">
+									<input type="submit" name="bulk_edit" id="bulk_edit" class="button button-primary" value="Update"  />				
+				<button type="button" class="button cancel">Cancel</button>
+
+				
+				<input type="hidden" name="post_view" value="${p.mode}" />
+				<input type="hidden" name="screen" value="${p.screen}" />
+				
+				<div class="notice notice-error notice-alt inline hidden"><p class="error"></p></div>			</div>
+		</div> <!-- end of .inline-edit-wrapper -->
+
+			</td></tr>
+
+					</tbody></table>
+		</form>
+		`;

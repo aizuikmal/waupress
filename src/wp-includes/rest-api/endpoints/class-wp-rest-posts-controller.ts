@@ -1,6 +1,7 @@
 // ← wp-includes/rest-api/endpoints/class-wp-rest-posts-controller.php
 // /wp/v2/posts, /wp/v2/pages and /wp/v2/blocks (user patterns). The fields a type has, and which
 // context shows each, come from the schema WordPress publishes (OPTIONS, see registered.json).
+import { maybe_unserialize } from '../../../php';
 import type { PhpValue } from '../../../php';
 import type { WP } from '../../../wp-settings';
 import { get_sample_permalink } from '../../../wp-admin/includes/post';
@@ -218,6 +219,25 @@ async function get_items(wp: WP, req: WP_REST_Request): Promise<WP_REST_Response
 	const order = str(p.order).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 	const total = (await wp.db.prepare(`SELECT COUNT(*) n FROM wp_posts WHERE ${where.join(' AND ')}`).bind(...args).first<{ n: number }>())!.n;
 	const rows = (await wp.db.prepare(`SELECT * FROM wp_posts WHERE ${where.join(' AND ')} ORDER BY ${orderby} ${order}, ID ${order} LIMIT ? OFFSET ?`).bind(...args, per_page, (page - 1) * per_page).all<Post>()).results;
+	// ignore_sticky=false (the Query Loop's "include sticky posts"): on the first page of a plain query, sticky
+	// posts come first, fetched when they are not among the results (WP_Query::get_posts on is_home).
+	const terms_filtered = Object.keys(taxonomies).some(b => wp_parse_id_list(p[b]).length);
+	if (type === 'post' && p.ignore_sticky !== undefined && ['false', '0', ''].includes(String(p.ignore_sticky)) && page <= 1 && !include.length && !author.length
+		&& !str(p.search) && p.slug === undefined && p.sticky === undefined && !terms_filtered) {
+		let stickies = (Object.values((maybe_unserialize(wp.options.get('sticky_posts') ?? 'a:0:{}') as Record<string, number>) ?? {})).map(Number);
+		let offset = 0;
+		for (let i = 0; i < rows.length; i++) {
+			if (!stickies.includes(rows[i].ID)) continue;
+			const [sp] = rows.splice(i, 1);
+			rows.splice(offset++, 0, sp);
+			stickies = stickies.filter(id => id !== sp.ID);
+		}
+		stickies = stickies.filter(id => !exclude.includes(id));
+		if (stickies.length) {
+			const { results } = await wp.db.prepare(`SELECT * FROM wp_posts WHERE ID IN (${stickies.join(',')}) AND post_type = 'post' AND post_status = 'publish' ORDER BY post_date DESC`).all<Post>();
+			for (const sp of results) rows.splice(offset++, 0, sp);
+		}
+	}
 	const items: WP_REST_Response[] = [];
 	for (const post of rows) if (await check_read_permission(wp, post)) items.push(await prepare_item_for_response(wp, post, context(req), wp_parse_list(p._fields)));
 	const pages = Math.ceil(total / per_page);

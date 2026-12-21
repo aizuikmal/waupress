@@ -1,4 +1,4 @@
-// ← wp-admin/edit.php: the Posts list.
+// ← wp-admin/edit.php: the Posts and Pages lists.
 import { esc_html } from '../html';
 import { current_user_can } from '../wp-includes/capabilities';
 import { wp_get_referer, wp_nonce_ays, wp_die } from '../wp-includes/functions';
@@ -22,20 +22,25 @@ const HELP_TABS = [
 	{ id: 'bulk-actions', title: 'Bulk actions', content: '<p>You can also edit or move multiple posts to the Trash at once. Select the posts you want to act on using the checkboxes, then select the action you want to take from the Bulk actions menu and click Apply.</p><p>When using Bulk Edit, you can change the metadata (categories, author, etc.) for all selected posts at once. To remove a post from the grouping, just click the <span class="dashicons dashicons-dismiss" aria-hidden="true" style="font-size: 16px; width: 16px; vertical-align: middle;"></span><span class="screen-reader-text">remove</span> button next to its name in the Bulk Edit area that appears.</p>' },
 ];
 const HELP_SIDEBAR = '<p><strong>For more information:</strong></p><p><a href="https://wordpress.org/documentation/article/posts-screen/">Documentation on Managing Posts</a></p><p><a href="https://wordpress.org/support/forums/">Support forums</a></p>';
+const PAGE_HELP_TABS = [
+	{ id: 'overview', title: 'Overview', content: '<p>Pages are similar to posts in that they have a title, body text, and associated metadata, but they are different in that they are not part of the chronological blog stream, kind of like permanent posts. Pages are not categorized or tagged, but can have a hierarchy. You can nest pages under other pages by making one the &#8220;Parent&#8221; of the other, creating a group of pages.</p>' },
+	{ id: 'managing-pages', title: 'Managing Pages', content: '<p>Managing pages is very similar to managing posts, and the screens can be customized in the same way.</p><p>You can also perform the same types of actions, including narrowing the list by using the filters, acting on a page using the action links that appear when you hover over a row, or using the Bulk actions menu to edit the metadata for multiple pages at once.</p>' },
+];
+const PAGE_HELP_SIDEBAR = '<p><strong>For more information:</strong></p><p><a href="https://wordpress.org/documentation/article/pages-screen/">Documentation on Managing Pages</a></p><p><a href="https://wordpress.org/support/forums/">Support forums</a></p>';
 
 // @ports wp-admin/includes/class-wp-screen.php WP_Screen::render_screen_options 7.2 (list screens: columns, per page, view mode)
-function screen_options(table: WP_Posts_List_Table, hidden: string[], per_page: number): string {
+function screen_options(table: WP_Posts_List_Table, hidden: string[], per_page: number, post_type: string): string {
 	const columns = Object.entries(table.get_columns()).filter(([k]) => !['cb', 'title'].includes(k));
 	return `		<fieldset class="metabox-prefs">
 		<legend>Columns</legend>
 		${columns.map(([k, label]) => `<label><input class="hide-column-tog" name="${k}-hide" type="checkbox" id="${k}-hide" value="${k}"${hidden.includes(k) ? '' : " checked='checked'"} />${label.replace(/<span class="vers[^>]*><\/span><span class="screen-reader-text">([^<]*)<\/span>/, '$1')}</label>\n`).join('')}		</fieldset>
 				<fieldset class="screen-options">
 		<legend>Pagination</legend>
-							<label for="edit_post_per_page">Number of items per page:</label>
+							<label for="edit_${post_type}_per_page">Number of items per page:</label>
 				<input type="number" step="1" min="1" max="999" class="screen-per-page small-text" name="wp_screen_options[value]"
-					id="edit_post_per_page"
+					id="edit_${post_type}_per_page"
 					value="${per_page}" />
-							<input type="hidden" name="wp_screen_options[option]" value="edit_post_per_page" />
+							<input type="hidden" name="wp_screen_options[option]" value="edit_${post_type}_per_page" />
 		</fieldset>
 				<fieldset class="metabox-prefs view-mode">
 			<legend>View mode</legend>
@@ -51,31 +56,31 @@ function screen_options(table: WP_Posts_List_Table, hidden: string[], per_page: 
 }
 
 // The notice after a row or bulk action (?trashed=1&ids=… etc.).
-function bulk_notice(wp: WP): string {
+function bulk_notice(wp: WP, post_type: string): string {
 	const q = wp.url.searchParams;
 	const n = (k: string) => Number(q.get(k)) || 0;
-	const plural = (count: number, one: string, many: string) => (count === 1 ? one : many).replace('%s', String(count));
+	const plural = (count: number, one: string, many: string) => (count === 1 ? one : many).replace('%s', String(count)).replace(/\bpost(s?)\b/g, post_type === 'page' ? 'page$1' : 'post$1');
 	const messages: string[] = [];
 	if (n('updated')) messages.push(plural(n('updated'), '%s post updated.', '%s posts updated.'));
-	if (n('locked')) messages.push(n('locked') === 1 ? '1 post not updated, somebody is editing it.' : `${n('locked')} posts not updated, somebody is editing them.`);
+	if (n('locked')) messages.push(n('locked') === 1 ? `1 ${post_type} not updated, somebody is editing it.` : `${n('locked')} ${post_type}s not updated, somebody is editing them.`);
 	if (n('deleted')) messages.push(plural(n('deleted'), '%s post permanently deleted.', '%s posts permanently deleted.'));
 	if (n('trashed')) {
 		messages.push(plural(n('trashed'), '%s post moved to the Trash.', '%s posts moved to the Trash.'));
 		if (q.get('ids')) {
 			const ids = q.get('ids')!.replace(/[^0-9,]/g, '');
-			messages.push(`<a href="${esc_url(`edit.php?post_type=post&doaction=undo&action=untrash&ids=${ids}&_wpnonce=${wp_create_nonce(wp, 'bulk-posts')}`)}">Undo</a>`);
+			messages.push(`<a href="${esc_url(`edit.php?post_type=${post_type}&doaction=undo&action=untrash&ids=${ids}&_wpnonce=${wp_create_nonce(wp, 'bulk-posts')}`)}">Undo</a>`);
 		}
 	}
 	if (n('untrashed')) {
 		messages.push(plural(n('untrashed'), '%s post restored from the Trash.', '%s posts restored from the Trash.'));
 		const ids = (q.get('ids') ?? '').split(',').filter(Boolean);
-		if (ids.length === 1) messages.push(`<a href="${admin_url(wp, `post.php?post=${ids[0]}&amp;action=edit`)}">Edit Post</a>`);
+		if (ids.length === 1) messages.push(`<a href="${admin_url(wp, `post.php?post=${ids[0]}&amp;action=edit`)}">${post_type === 'page' ? 'Edit Page' : 'Edit Post'}</a>`);
 	}
 	return messages.length ? `<div id="message" class="updated notice is-dismissible"><p>${messages.join(' ')}</p></div>` : '';
 }
 
 // @ports wp-admin/edit.php 7.2 (the bulk actions: trash, untrash incl. Undo, delete, Empty Trash)
-async function bulk_action(wp: WP): Promise<Response | null> {
+async function bulk_action(wp: WP, post_type: string): Promise<Response | null> {
 	const q = wp.url.searchParams;
 	const pick = (k: string) => (q.get(k) && q.get(k) !== '-1' ? q.get(k)! : '');
 	let doaction = q.has('delete_all') || q.has('delete_all2') ? 'delete_all' : pick('action') || pick('action2');
@@ -90,7 +95,7 @@ async function bulk_action(wp: WP): Promise<Response | null> {
 	let ids: number[] = [];
 	if (doaction === 'delete_all') {
 		const status = (q.get('post_status') ?? '').replace(/[^a-z0-9_-]+/gi, '');
-		ids = (await wp.db.prepare("SELECT ID FROM wp_posts WHERE post_type = 'post' AND post_status = ?").bind(status).all<{ ID: number }>()).results.map(r => r.ID);
+		ids = (await wp.db.prepare('SELECT ID FROM wp_posts WHERE post_type = ? AND post_status = ?').bind(post_type, status).all<{ ID: number }>()).results.map(r => r.ID);
 		doaction = 'delete';
 	} else if (q.get('ids')) ids = q.get('ids')!.split(',').map(Number).filter(Boolean);
 	else ids = q.getAll('post[]').map(Number).filter(Boolean);
@@ -141,31 +146,34 @@ async function bulk_action(wp: WP): Promise<Response | null> {
 }
 
 export async function edit_php(wp: WP): Promise<Response> {
-	const done = await bulk_action(wp);
+	const post_type = wp.url.searchParams.get('post_type') || 'post';
+	if (!['post', 'page'].includes(post_type)) return wp_die(h`Invalid post type.`);
+	const page = post_type === 'page';
+	const done = await bulk_action(wp, post_type);
 	if (done) return done;
-	const table = new WP_Posts_List_Table(wp, 'post');
+	const table = new WP_Posts_List_Table(wp, post_type);
 	await table.prepare_items();
 	const s = wp.url.searchParams.get('s') ?? '';
 	const status = wp.url.searchParams.get('post_status');
-	const hidden = Object.values((await get_user_meta(wp.db, wp.user!.ID, 'manageedit-postcolumnshidden')) || {}) as string[];
-	const per_page = Number(await get_user_meta(wp.db, wp.user!.ID, 'edit_post_per_page')) || 20;
+	const hidden = Object.values((await get_user_meta(wp.db, wp.user!.ID, `manageedit-${post_type}columnshidden`)) || {}) as string[];
+	const per_page = Number(await get_user_meta(wp.db, wp.user!.ID, `edit_${post_type}_per_page`)) || 20;
 	const author = wp.url.searchParams.get('author');
 	const body = `<div class="wrap">
 <h1 class="wp-heading-inline">
-Posts</h1>
+${page ? 'Pages' : 'Posts'}</h1>
 
-${(await current_user_can(wp, 'edit_posts')) ? ` <a href="${admin_url(wp, 'post-new.php')}" class="page-title-action">Add Post</a>` : ''}${s ? `<span class="subtitle">Search results for: <strong>${esc_html(s)}</strong></span>` : ''}
+${(await current_user_can(wp, page ? 'edit_pages' : 'edit_posts')) ? ` <a href="${admin_url(wp, page ? 'post-new.php?post_type=page' : 'post-new.php')}" class="page-title-action">${page ? 'Add Page' : 'Add Post'}</a>` : ''}${s ? `<span class="subtitle">Search results for: <strong>${esc_html(s)}</strong></span>` : ''}
 <hr class="wp-header-end">
 
-${bulk_notice(wp)}
-${table.views(table.get_views(), 'Filter posts list')}
+${bulk_notice(wp, post_type)}
+${table.views(table.get_views(), page ? 'Filter pages list' : 'Filter posts list')}
 <form id="posts-filter" method="get">
-${table.search_box('Search Posts', 'post')}
+${table.search_box(page ? 'Search Pages' : 'Search Posts', 'post')}
 <input type="hidden" name="post_status" class="post_status_page" value="${esc_html(status || 'all')}" />
-<input type="hidden" name="post_type" class="post_type_page" value="post" />
+<input type="hidden" name="post_type" class="post_type_page" value="${post_type}" />
 ${author ? `<input type="hidden" name="author" value="${esc_html(author)}" />\n` : ''}${wp.url.searchParams.get('show_sticky') ? '<input type="hidden" name="show_sticky" value="1" />\n' : ''}
 
-${table.display(wp_create_nonce(wp, 'bulk-posts'), 'Posts list')}
+${table.display(wp_create_nonce(wp, 'bulk-posts'), page ? 'Pages list' : 'Posts list')}
 </form>
 
 ${table.has_items() ? await table.inline_edit() : ''}
@@ -174,9 +182,9 @@ ${table.has_items() ? await table.inline_edit() : ''}
 </div>
 `;
 	return admin_page(wp, {
-		title: 'Posts', hook_suffix: 'edit.php', screen_id: 'edit-post', parent_file: 'edit.php', submenu_file: 'edit.php', typenow: 'post',
+		title: page ? 'Pages' : 'Posts', hook_suffix: 'edit.php', screen_id: `edit-${post_type}`, parent_file: page ? 'edit.php?post_type=page' : 'edit.php', submenu_file: page ? 'edit.php?post_type=page' : 'edit.php', typenow: post_type,
 		scripts: ['inline-edit-post', 'heartbeat'], styles: [],
-		screen: { help_tabs: HELP_TABS, help_sidebar: HELP_SIDEBAR, options: screen_options(table, hidden, per_page), nonce: wp_create_nonce(wp, 'screen-options-nonce') },
+		screen: { help_tabs: page ? PAGE_HELP_TABS : HELP_TABS, help_sidebar: page ? PAGE_HELP_SIDEBAR : HELP_SIDEBAR, options: screen_options(table, hidden, per_page, post_type), nonce: wp_create_nonce(wp, 'screen-options-nonce') },
 		body,
 	});
 }

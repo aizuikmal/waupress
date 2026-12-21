@@ -10,6 +10,9 @@ import { get_post, get_post_meta, update_post_meta, wp_check_post_lock, wp_delet
 import { get_avatar_url } from '../wp-includes/link-template';
 import { edit_post } from './includes/post';
 import { WP_Posts_List_Table } from './includes/class-wp-posts-list-table';
+import { WP_Terms_List_Table } from './includes/class-wp-terms-list-table';
+import { term_message } from './edit-tags';
+import { TAXONOMY_LABELS, current_user_can_term, get_term, wp_delete_term, wp_insert_term, wp_update_term } from '../wp-includes/taxonomy';
 import { get_transient, set_transient } from '../wp-includes/option';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { get_user_by, get_user_meta, update_user_meta } from '../wp-includes/user';
@@ -252,7 +255,10 @@ const inline_save: Handler = async (wp, r) => {
 	const error = await edit_post(wp, post, { ...r.post });
 	if (error) return text(error);
 	const table = new WP_Posts_List_Table(wp, post.post_type);
-	return text(await table.row((await get_post(wp, id))!, str(r.post.post_view)));
+	const saved = (await get_post(wp, id))!;
+	let level = 0;
+	if (saved.post_type === 'page') for (let parent = saved.post_parent; parent > 0 && level < 100; level++) parent = (await get_post(wp, parent))?.post_parent ?? 0;
+	return text(await table.row(saved, str(r.post.post_view), level));
 };
 
 // @ports wp-admin/includes/ajax-actions.php wp_ajax_wp_remove_post_lock 7.2 (leaving the editor frees the post)
@@ -393,6 +399,77 @@ const imgedit_preview: Handler = async (wp, r) => {
 	return (await stream_preview_image(wp, post, r.get.get('history'))) || text('-1');
 };
 
+// @ports wp-includes/class-wp-ajax-response.php WP_Ajax_Response 7.2
+type AjaxResponse = { what: string; id?: number | string; position?: number | string; data?: string | { code: string; message: string }; supplemental?: Record<string, string | number> };
+function ajax_xml(action: string, responses: AjaxResponse[]): Response {
+	const body = responses.map(r => {
+		const id = r.id ?? '0';
+		const data = typeof r.data === 'object' ? `<wp_error code='${r.data.code}'><![CDATA[${r.data.message}]]></wp_error>` : `<response_data><![CDATA[${r.data ?? ''}]]></response_data>`;
+		const supplemental = r.supplemental ? `<supplemental>${Object.entries(r.supplemental).map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`).join('')}</supplemental>` : '<supplemental></supplemental>';
+		return `<response action='${action}_${id}'><${r.what} id='${id}' position='${String(r.position ?? 1).replace(/[^a-z0-9:_-]/gi, '')}'>${data}${supplemental}</${r.what}></response>`;
+	}).join('');
+	return new Response(`<?xml version='1.0' encoding='UTF-8' standalone='yes'?><wp_ajax>${body}</wp_ajax>`, { headers: { ...nocache_headers, 'Content-Type': 'text/xml; charset=UTF-8', 'X-Robots-Tag': 'noindex' } });
+}
+
+// The edit-tags page a row's links return to (wp_get_referer in an ajax call).
+const ajax_referer = (wp: WP) => {
+	try { const u = new URL(wp.req.headers.get('referer') ?? ''); return u.pathname + u.search; } catch { return ''; }
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_add_tag 7.2
+const add_tag: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'add-tag', '_wpnonce_add-tag')) return text('-1', 403);
+	const taxonomy = str(r.post.taxonomy) || 'post_tag';
+	if (!TAXONOMY_LABELS[taxonomy] || !(await current_user_can(wp, 'manage_categories'))) return text('-1');
+	const ret = await wp_insert_term(wp, str(r.post['tag-name']), taxonomy, { slug: str(r.post.slug), parent: Number(str(r.post.parent)) || 0, description: str(r.post.description) });
+	const tag = 'error' in ret ? null : await get_term(wp, ret.term_id, taxonomy);
+	if (!tag) {
+		const error = 'error' in ret ? { code: ret.error, message: ret.message } : { code: 'error', message: 'An error has occurred. Please reload the page and try again.' };
+		return ajax_xml('add-tag', [{ what: 'taxonomy', data: error }]);
+	}
+	const table = new WP_Terms_List_Table(wp, taxonomy);
+	let level = 0;
+	for (let p = tag.parent; p && level < 100; level++) p = (await get_term(wp, p, taxonomy))?.parent ?? 0;
+	const uri = ajax_referer(wp);
+	const no_parents = taxonomy === 'category' ? await table.row(tag, level, uri) : '';
+	const parents = await table.row(tag, 0, uri);
+	const message = term_message(taxonomy, 1);
+	const { term_id, name, slug, term_group, term_taxonomy_id, description, parent, count } = tag;
+	return ajax_xml('add-tag', [
+		{ what: 'taxonomy', data: message, supplemental: { parents, noparents: no_parents, notice: message } },
+		{ what: 'term', position: level, supplemental: { term_id, name, slug, term_group, term_taxonomy_id, taxonomy, description, parent, count, filter: 'raw' } },
+	]);
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_delete_tag 7.2
+const delete_tag: Handler = async (wp, r) => {
+	const id = Number(str(r.post.tag_ID)) || 0;
+	if (!check_ajax_referer(wp, r, `delete-tag_${id}`)) return text('-1', 403);
+	const taxonomy = str(r.post.taxonomy) || 'post_tag';
+	const tag = await get_term(wp, id, taxonomy);
+	if (!tag) return text('1');
+	if (!(await current_user_can_term(wp, 'delete_term', tag))) return text('-1');
+	return text((await wp_delete_term(wp, id, taxonomy)) ? '1' : '0');
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_inline_save_tax 7.2
+const inline_save_tax: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'taxinlineeditnonce', '_inline_edit')) return text('-1', 403);
+	const taxonomy = str(r.post.taxonomy).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+	if (!TAXONOMY_LABELS[taxonomy]) return text('0');
+	const id = Number(str(r.post.tax_ID)) || 0;
+	if (!id) return text('-1');
+	const tag = await get_term(wp, id, taxonomy);
+	if (!tag || !(await current_user_can_term(wp, 'edit_term', tag))) return text('-1');
+	const updated = await wp_update_term(wp, id, taxonomy, { name: str(r.post.name), slug: str(r.post.slug), parent: r.post.parent !== undefined ? Number(str(r.post.parent)) : undefined, description: tag.description });
+	if ('error' in updated) return text(updated.message || 'Item not updated.');
+	const saved = await get_term(wp, id, taxonomy);
+	if (!saved) return text('Item not updated.');
+	let level = 0;
+	for (let p = saved.parent; p > 0 && level < 100; level++) p = (await get_term(wp, p, taxonomy))?.parent ?? 0;
+	return text(await new WP_Terms_List_Table(wp, taxonomy).row(saved, level, ajax_referer(wp)));
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
@@ -401,6 +478,7 @@ const ACTIONS: Record<string, Handler> = {
 	'wp-remove-post-lock': remove_post_lock, 'query-attachments': query_attachments, 'get-attachment': get_attachment,
 	'save-attachment': save_attachment, 'save-attachment-compat': save_attachment_compat, 'delete-post': delete_post, 'find_posts': find_posts,
 	'image-editor': image_editor, 'imgedit-preview': imgedit_preview,
+	'add-tag': add_tag, 'delete-tag': delete_tag, 'inline-save-tax': inline_save_tax,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

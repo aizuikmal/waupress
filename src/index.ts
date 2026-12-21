@@ -6,6 +6,8 @@ import { dashboard } from './wp-admin';
 import { admin_ajax } from './wp-admin/admin-ajax';
 import { post_new_php, post_php } from './wp-admin/post';
 import { edit_php } from './wp-admin/edit';
+import { edit_tags_php } from './wp-admin/edit-tags';
+import { term_php } from './wp-admin/term';
 import { upload_php } from './wp-admin/upload';
 import { media_new_php } from './wp-admin/media-new';
 import { async_upload_php } from './wp-admin/async-upload';
@@ -41,6 +43,8 @@ app.get('/wp-admin/post-new.php', admin((_c, wp) => post_new_php(wp)));
 
 app.all('/wp-admin/edit.php', admin((_c, wp) => edit_php(wp)));
 app.all('/wp-admin/upload.php', admin((_c, wp) => upload_php(wp)));
+app.all('/wp-admin/edit-tags.php', admin(async (c, wp) => edit_tags_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
+app.get('/wp-admin/term.php', admin((_c, wp) => term_php(wp)));
 app.post('/wp-admin/async-upload.php', admin(async (c, wp) => async_upload_php(wp, await c.req.formData())));
 app.all('/wp-admin/media-new.php', admin(async (c, wp) => media_new_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 

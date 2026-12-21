@@ -157,3 +157,25 @@ export async function prepend_attachment(wp: WP, post: Post, content: string): P
 	if (!text) text = esc_html(post.post_title) || '(no title)';
 	return `<p class="attachment"><a href='${url}'>${text}</a></p>\n${content}`;
 }
+
+// @ports wp-includes/post-template.php wp_dropdown_pages 7.2 (published pages, menu_order then title, hierarchical)
+// @ports wp-includes/post-template.php walk_page_dropdown_tree 7.2
+export async function wp_dropdown_pages(wp: WP, a: { name: string; id?: string; selected?: number; show_option_none?: string; option_none_value?: string | number; show_option_no_change?: string; exclude_tree?: number }): Promise<string> {
+	const { results } = await wp.db.prepare("SELECT ID, post_title, post_parent FROM wp_posts WHERE post_type = 'page' AND post_status = 'publish' ORDER BY menu_order ASC, post_title COLLATE NOCASE ASC")
+		.all<{ ID: number; post_title: string; post_parent: number }>();
+	let pages = results;
+	if (a.exclude_tree) {
+		const drop = new Set([a.exclude_tree]);
+		for (let grew = true; grew;) { grew = false; for (const p of pages) if (drop.has(p.post_parent) && !drop.has(p.ID)) { drop.add(p.ID); grew = true; } }
+		pages = pages.filter(p => !drop.has(p.ID));
+	}
+	if (!pages.length) return '';
+	const ids = new Set(pages.map(p => p.ID));
+	// Walker::walk: top level first; pages whose parent isn't in the list count as top level.
+	const walk = (parent: number, depth: number): string => pages.filter(p => (depth === 0 ? !ids.has(p.post_parent) || p.post_parent === 0 : p.post_parent === parent))
+		.map(p => `\t<option class="level-${depth}" value="${p.ID}"${p.ID === a.selected ? ' selected="selected"' : ''}>${'&nbsp;'.repeat(depth * 3)}${esc_html(p.post_title)}</option>\n${walk(p.ID, depth + 1)}`).join('');
+	let out = `<select name='${esc_attr(a.name)}' id='${esc_attr(a.id ?? a.name)}'>\n`;
+	if (a.show_option_no_change) out += `\t<option value="-1">${a.show_option_no_change}</option>\n`;
+	if (a.show_option_none) out += `\t<option value="${esc_attr(String(a.option_none_value ?? ''))}">${a.show_option_none}</option>\n`;
+	return `${out}${walk(0, 0)}</select>\n`;
+}

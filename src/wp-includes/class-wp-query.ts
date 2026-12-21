@@ -136,7 +136,9 @@ export async function wp_query(wp: WP, q: QueryVars): Promise<{ posts: Post[]; f
 
 	const column: Record<string, string> = { date: 'p.post_date', title: 'p.post_title', comment_count: 'p.comment_count', modified: 'p.post_modified', ID: 'p.ID', author: 'p.post_author', name: 'p.post_name', parent: 'p.post_parent', menu_order: 'p.menu_order', menuOrder: 'p.menu_order' };
 	const order = (q.order ?? '').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
-	let orderBy = q.orderby && column[q.orderby] ? `${column[q.orderby]} ${order}` : `p.post_date ${order}`;
+	// Several columns ("menu_order title") share the order; titles compare without case, as MySQL's collation does.
+	const by = (q.orderby ?? '').split(/[\s,]+/).filter(k => column[k]).map(k => `${column[k]}${k === 'title' ? ' COLLATE NOCASE' : ''} ${order}`);
+	let orderBy = by.length ? by.join(', ') : `p.post_date ${order}`;
 	// Equal dates come back in ID order, as MySQL reads them from the type_status_date index.
 	if (orderBy.startsWith('p.post_date')) orderBy += `, p.ID ${order}`;
 	if (q.orderby === 'post__in' && q.post__in) orderBy = `CASE p.ID ${q.post__in.map((id, i) => `WHEN ${Number(id)} THEN ${i}`).join(' ')} END`;

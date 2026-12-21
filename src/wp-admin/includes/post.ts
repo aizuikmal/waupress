@@ -36,6 +36,8 @@ async function translate_postdata(wp: WP, post: Post, d: Fields): Promise<PostUp
 	if (d.post_name !== undefined) update.post_name = str(d.post_name);
 	if (d.post_password !== undefined && (await can('publish_posts'))) update.post_password = str(d.post_password);
 	if (d.page_template !== undefined) update.page_template = str(d.page_template);
+	if (d.post_parent !== undefined) update.post_parent = await wp_check_post_hierarchy_for_loops(wp, Math.max(0, Number(d.post_parent) || 0), post.ID);
+	if (d.menu_order !== undefined) update.menu_order = Number(d.menu_order) || 0;
 	if (d.edit_date) {
 		const n = (k: string) => Number(d[k]) || 0;
 		const date = `${String(n('aa') || new Date().getUTCFullYear()).padStart(4, '0')}-${String(n('mm')).padStart(2, '0')}-${String(Math.min(31, n('jj'))).padStart(2, '0')} ${String(n('hh') % 24).padStart(2, '0')}:${String(n('mn') % 60).padStart(2, '0')}:${String(n('ss') % 60).padStart(2, '0')}`;
@@ -44,6 +46,15 @@ async function translate_postdata(wp: WP, post: Post, d: Fields): Promise<PostUp
 		if (date !== post.post_date) { update.post_date = date; update.post_date_gmt = date; }
 	}
 	return update;
+}
+
+// @ports wp-includes/post.php wp_check_post_hierarchy_for_loops 7.2 (a page can't sit under itself or its own children)
+async function wp_check_post_hierarchy_for_loops(wp: WP, parent: number, id: number): Promise<number> {
+	for (let p = parent, n = 0; p && n < 100; n++) {
+		if (p === id) return 0;
+		p = (await wp.db.prepare('SELECT post_parent FROM wp_posts WHERE ID = ?').bind(p).first<{ post_parent: number }>())?.post_parent ?? 0;
+	}
+	return parent;
 }
 
 // @ports wp-admin/includes/post.php edit_post 7.2 (the fields Quick Edit sends)
@@ -68,7 +79,7 @@ export async function edit_post(wp: WP, post: Post, d: Fields): Promise<string |
 // @ports wp-admin/includes/post.php bulk_edit_posts 7.2 (author, template, comments, pings, status, sticky)
 export async function bulk_edit_posts(wp: WP, d: Fields, ids: number[]): Promise<{ updated: number; skipped: number; locked: number }> {
 	const shared: Fields = { ...d, post_status: str(d._status) === '-1' ? '' : d._status ?? '' };
-	for (const f of ['post_author', 'post_status', 'post_password', 'page_template', 'comment_status', 'ping_status', 'sticky']) {
+	for (const f of ['post_author', 'post_status', 'post_password', 'page_template', 'comment_status', 'ping_status', 'sticky', 'post_parent']) {
 		if (shared[f] === '' || shared[f] === '-1') delete shared[f];
 	}
 	let updated = 0, skipped = 0;

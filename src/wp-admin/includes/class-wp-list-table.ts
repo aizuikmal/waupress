@@ -25,6 +25,8 @@ export abstract class WP_List_Table<T> {
 	protected get_default_primary_column_name() { return ''; }
 	protected extra_tablenav(_which: 'top' | 'bottom'): string { return ''; }
 	protected abstract single_row(item: T): string;
+	protected display_rows(): string { return this.items.map(i => this.single_row(i)).join(''); }
+	get_pagination_arg(key: 'total_items' | 'per_page' | 'total_pages') { return this.pagination_args[key]; }
 	protected abstract no_items(): string;
 	protected get_table_classes() { return ['widefat', 'fixed', 'striped', this.args.plural]; }
 
@@ -178,15 +180,15 @@ export abstract class WP_List_Table<T> {
 
 	// @ports wp-admin/includes/class-wp-list-table.php WP_List_Table::display 7.2
 	display(nonce: string, heading: string): string {
-		const rows = this.has_items() ? this.items.map(i => this.single_row(i)).join('') : `<tr class="no-items"><td class="colspanchange" colspan="${this.get_column_count()}">${this.no_items()}</td></tr>`;
+		const rows = this.has_items() ? this.display_rows() : `<tr class="no-items"><td class="colspanchange" colspan="${this.get_column_count()}">${this.no_items()}</td></tr>`;
 		return `${this.display_tablenav('top', nonce)}		<h2 class='screen-reader-text'>${heading}</h2><table class="wp-list-table ${this.get_table_classes().join(' ')}">
 		${this.print_table_description()}	<thead>
 	<tr>
 		${this.print_column_headers()}	</tr>
 	</thead>
 
-	<tbody id="the-list"${this.args.singular ? ` data-wp-lists='list:${this.args.singular}'` : ''}
-				>
+	<tbody id="the-list"
+		${this.args.singular ? ` data-wp-lists='list:${this.args.singular}'` : ''}		>
 				${rows}
 		</tbody>
 

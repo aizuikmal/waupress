@@ -4,6 +4,19 @@
 export const wp_strip_all_tags = (s: string) =>
 	s.replace(/<(script|style)[^>]*?>.*?<\/\1>/gis, '').replace(/<[^>]*>/g, '').trim();
 
+// @ports wp-includes/formatting.php sanitize_text_field 7.2 (_sanitize_text_fields: tags, line breaks, extra spaces, octets)
+export function sanitize_text_field(str: string): string {
+	let filtered = str;
+	if (filtered.includes('<')) filtered = wp_strip_all_tags(filtered.replace(/<([^a-z/!?]|$)/gi, '&lt;$1'));
+	filtered = filtered.replace(/[\r\n\t ]+/g, ' ').trim();
+	let found = false;
+	while (/%[a-f0-9]{2}/i.test(filtered)) { filtered = filtered.replace(/%[a-f0-9]{2}/i, ''); found = true; }
+	return found ? filtered.replace(/ +/g, ' ').trim() : filtered;
+}
+
+// @ports wp-includes/formatting.php esc_textarea 7.2
+export const esc_textarea = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+
 // @ports wp-includes/formatting.php remove_accents 7.2 (Unicode decomposition, not WP's table)
 export const remove_accents = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
 

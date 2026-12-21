@@ -28,7 +28,8 @@ Early, and built one feature at a time. Tracking WordPress **7.2**.
 | ✅ | Block editor: new and existing posts, typing, inserter, save draft, publish, update, categories and tags, List View, preferences, code editor, move to trash; the REST API behind it | 20 screens at 0.00–0.03% |
 | ✅ | Front end: the Ipsum block theme's home, posts, pages, archives, search, 404, password form, comments and the comment form, toolbar, draft preview, canonical redirects; HTML byte-identical on every page type | 21 screens at 0.00–0.08% |
 | ✅ | Media: Library grid and list, uploads (in-browser resizing and server-side through Cloudflare Images), attachment details, Edit Media, the image editor, the editor's media modal and featured image, images on the public site | 31 screens at 0.00–0.31% |
-| ⬜ | Pages, users, settings, menus | later |
+| ✅ | Pages (the page tree, Quick and Bulk Edit of parent, order and template, the editor's parent), Categories and Tags (add without reload, Quick Edit, Edit Category/Tag, delete, bulk delete) | 42 screens at 0.00–0.10% |
+| ⬜ | Users, settings, menus | later |
 
 The full checklist (every WordPress page, interaction and function, ticked as they land):
 **https://886f39xfhu.publish.my**. Live notes: [PROGRESS.md](PROGRESS.md).

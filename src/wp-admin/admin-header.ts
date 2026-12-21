@@ -30,6 +30,7 @@ export type AdminPage = {
 	parent_file: string;      // the menu item to open
 	submenu_file?: string;    // the submenu item to mark current
 	typenow?: string;         // the post type a list or editor is about
+	taxonomy?: string;        // the taxonomy a terms screen is about (edit-tags.php, term.php)
 	screen: ScreenMeta;
 	scripts?: string[];       // the page's own script handles (queued after common and admin-bar)
 	styles?: string[];        // the page's own style handles
@@ -41,6 +42,7 @@ export type AdminPage = {
 	body_class?: string;      // the admin_body_class filter (printed first)
 	is_block_editor?: boolean; // the block editor: its body classes, and no emoji loader (it does not suit React)
 	editing?: PostRow;        // the post an editor screen edits (the toolbar's View link)
+	view_term?: [string, string]; // term.php: the toolbar's View Category link [title, href]
 };
 
 // @ports wp-includes/script-loader.php wp_enqueue_emoji_styles 7.2 (admin)
@@ -106,12 +108,13 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	if (!(await get_user_setting(wp, 'unfold'))) body_class += ' auto-fold';
 	body_class += ' admin-bar';
 	if (page.typenow) body_class += ` post-type-${page.typenow}`;
+	if (page.taxonomy) body_class += ` taxonomy-${page.taxonomy}`;
 	body_class += ` branch-${WP_VERSION.split('.').slice(0, 2).join('-')} version-${WP_VERSION.replaceAll('.', '-')} admin-color-${wp.admin_color} locale-en-us no-customize-support svg`;
 	if (page.is_block_editor) body_class += ' block-editor-page wp-embed-responsive';
 	body_class += ` wp-theme-${wp.options.get('template') ?? ''}`;
 
-	const menu = await adminmenu(wp, c, page.parent_file, page.hook_suffix, page.submenu_file);
-	const bar = await wp_admin_bar_render(wp, c.pending, page.editing);
+	const menu = await adminmenu(wp, c, page.parent_file, page.hook_suffix, page.submenu_file, page.typenow);
+	const bar = await wp_admin_bar_render(wp, c.pending, page.editing, undefined, page.view_term);
 	// @ports wp-admin/includes/misc.php wp_admin_canonical_url 7.2
 	const canonical = remove_query_arg(wp_removable_query_args(), wp.url.href);
 	const head = `<!DOCTYPE html>

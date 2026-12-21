@@ -136,7 +136,7 @@ async function prepare(wp: WP, s: MenuState) {
 
 // @ports wp-admin/menu-header.php _wp_menu_output 7.2
 // parent_file: the top item to open (e.g. 'index.php'); self: the current file (e.g. 'index.php').
-export async function adminmenu(wp: WP, s: MenuState, parent_file: string, self: string, submenu_file?: string): Promise<string> {
+export async function adminmenu(wp: WP, s: MenuState, parent_file: string, self: string, submenu_file?: string, typenow = ''): Promise<string> {
 	const { items, subs } = await prepare(wp, s);
 	let out = '';
 	let first = true;
@@ -146,7 +146,7 @@ export async function adminmenu(wp: WP, s: MenuState, parent_file: string, self:
 		if (first) { cls.push('wp-first-item'); first = false; }
 		const subItems = subs[item[2]] ?? [];
 		if (subItems.length) cls.push('wp-has-submenu');
-		if (item[2] === parent_file || self === item[2]) {
+		if (item[2] === parent_file || (!typenow && self === item[2])) {
 			if (subItems.length) cls.push('wp-has-current-submenu wp-menu-open');
 			else { cls.push('current'); aria += 'aria-current="page"'; }
 		} else {
