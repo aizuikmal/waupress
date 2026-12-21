@@ -188,3 +188,51 @@ export async function wp_dropdown_pages(wp: WP, a: { name: string; id?: string; 
 	if (a.show_option_none) out += `\t<option value="${esc_attr(String(a.option_none_value ?? ''))}">${a.show_option_none}</option>\n`;
 	return `${out}${walk(0, 0)}</select>\n`;
 }
+
+export type ListPagesArgs = {
+	depth: number; show_date: string; date_format: string; child_of: number; exclude: number[]; title_li: string; authors: string;
+	sort_column: string; sort_order: 'ASC' | 'DESC'; link_before: string; link_after: string; item_spacing: 'preserve' | 'discard';
+};
+
+// @ports wp-includes/post.php get_pages 7.2 (published pages, sorted; a subtree with child_of; exclusions)
+export async function get_pages(wp: WP, a: Partial<ListPagesArgs>): Promise<Post[]> {
+	const COLUMNS: Record<string, string> = { post_title: 'post_title', menu_order: 'menu_order', post_date: 'post_date', post_modified: 'post_modified', ID: 'ID', post_author: 'post_author', post_name: 'post_name' };
+	const dir = (a.sort_order ?? 'ASC').toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+	const order = (a.sort_column || 'post_title').split(',').map(c => c.trim().replace(/^post_/, '')).map(c => COLUMNS[c] ?? COLUMNS[`post_${c}`]).filter(Boolean)
+		.map(c => `${c === 'post_title' ? 'post_title COLLATE NOCASE' : c} ${dir}`).join(', ') || `post_title COLLATE NOCASE ${dir}`;
+	let pages = (await wp.db.prepare(`SELECT * FROM wp_posts WHERE post_type = 'page' AND post_status = 'publish' ORDER BY ${order}`).all<Post>()).results;
+	if (a.child_of) {
+		const under = (id: number): number[] => pages.filter(p => p.post_parent === id).flatMap(p => [p.ID, ...under(p.ID)]);
+		const keep = new Set(under(a.child_of));
+		pages = pages.filter(p => keep.has(p.ID));
+	}
+	if (a.exclude?.length) pages = pages.filter(p => !a.exclude!.includes(p.ID));
+	return pages;
+}
+
+// @ports wp-includes/post-template.php wp_list_pages 7.2 (the list as a string)
+export async function wp_list_pages(wp: WP, given: Partial<ListPagesArgs> = {}): Promise<string> {
+	const args: ListPagesArgs = {
+		depth: 0, show_date: '', date_format: wp.options.get('date_format') ?? 'F j, Y', child_of: 0, exclude: [], title_li: 'Pages', authors: '',
+		sort_column: 'menu_order, post_title', sort_order: 'ASC', link_before: '', link_after: '', item_spacing: 'preserve', ...given,
+	};
+	if (!['preserve', 'discard'].includes(args.item_spacing)) args.item_spacing = 'preserve';
+	const pages = await get_pages(wp, args);
+	if (!pages.length) return '';
+	let out = args.title_li ? `<li class="pagenav">${args.title_li}<ul>` : '';
+	const q = wp.globals.wp_query;
+	let current_page = 0;
+	if (q && (q.is_page || q.is_attachment || q.is_posts_page)) current_page = q.queried_object_id;
+	else if (q?.is_singular && (q.queried_object as Post | null)?.post_type === 'page') current_page = (q.queried_object as Post).ID;
+	out += await walk_page_tree(wp, pages, args.depth, current_page, args);
+	if (args.title_li) out += '</ul></li>';
+	return out;
+}
+
+// @ports wp-includes/post-template.php walk_page_tree 7.2 (Walker_Page)
+export async function walk_page_tree(wp: WP, pages: Post[], depth: number, current_page: number, a: ListPagesArgs): Promise<string> {
+	const { Walker_Page } = await import('./class-walker-page');
+	const pages_with_children: Record<number, true> = {};
+	for (const page of pages) if (page.post_parent) pages_with_children[page.post_parent] = true;
+	return new Walker_Page(wp).walk(pages, depth, { __array: true, item_spacing: a.item_spacing, link_before: a.link_before, link_after: a.link_after, show_date: a.show_date, date_format: a.date_format, pages_with_children }, current_page);
+}

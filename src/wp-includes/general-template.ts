@@ -5,7 +5,7 @@ import { esc_attr, esc_html } from '../html';
 import { get_queried_object, type Post, type WP_Query } from './class-wp-query';
 import { add_query_arg, mysql2date, number_format_i18n } from './functions';
 import { esc_url, wptexturize } from './formatting';
-import { get_pagenum_link, get_permalink } from './link-template';
+import { get_day_link, get_month_link, get_pagenum_link, get_permalink, get_year_link } from './link-template';
 import { html_entity_decode } from './class-wp-scripts';
 import { get_page_template_slug } from './post';
 import { get_option } from './option';
@@ -292,4 +292,49 @@ export function paginate_links(wp: WP, args: PaginateArgs = {}): string | string
 	if (a.type === 'array') return links;
 	if (a.type === 'list') return `<ul class='page-numbers'>\n\t<li>${links.join('</li>\n\t<li>')}</li>\n</ul>\n`;
 	return links.join('\n');
+}
+
+// @ports wp-includes/general-template.php get_archives_link 7.2
+export function get_archives_link(url: string, text: string, format = 'html', before = '', after = '', selected = false): string {
+	text = wptexturize(text);
+	url = esc_url(url);
+	const aria = selected ? ' aria-current="page"' : '';
+	if (format === 'link') return `\t<link rel='archives' title='${esc_attr(text)}' href='${url}' />\n`;
+	if (format === 'option') return `\t<option value='${url}'${selected ? " selected='selected'" : ''}>${before} ${text} ${after}</option>\n`;
+	if (format === 'html') return `\t<li>${before}<a href='${url}'${aria}>${text}</a>${after}</li>\n`;
+	return `\t${before}<a href='${url}'${aria}>${text}</a>${after}\n`;
+}
+
+const ARCHIVE_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// @ports wp-includes/general-template.php wp_get_archives 7.2 (monthly, yearly and daily, for posts; the list as a string)
+export async function wp_get_archives(wp: WP, given: { type?: string; limit?: number; format?: string; before?: string; after?: string; show_post_count?: boolean; order?: string } = {}): Promise<string> {
+	const a = { type: 'monthly', format: 'html', before: '', after: '', show_post_count: false, order: 'DESC', ...given };
+	if (a.type === '') a.type = 'monthly';
+	const order = a.order.toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+	const limit = a.limit ? ` LIMIT ${Math.abs(Math.trunc(a.limit))}` : '';
+	const q = wp.globals.wp_query;
+	const vars = (q?.query_vars ?? {}) as { year?: number; monthnum?: number; day?: number };
+	let out = '';
+	const after_of = (posts: number) => (a.show_post_count ? `&nbsp;(${posts})${a.after}` : a.after);
+	if (a.type === 'monthly') {
+		const rows = (await wp.db.prepare(`SELECT CAST(strftime('%Y', post_date) AS INTEGER) year, CAST(strftime('%m', post_date) AS INTEGER) month, COUNT(ID) posts FROM wp_posts
+			WHERE post_type = 'post' AND post_status = 'publish' GROUP BY year, month ORDER BY MAX(post_date) ${order}${limit}`).all<{ year: number; month: number; posts: number }>()).results;
+		for (const r of rows) {
+			const selected = !!q?.is_archive && String(vars.year ?? '') === String(r.year) && String(vars.monthnum ?? '') === String(r.month);
+			out += get_archives_link(get_month_link(wp, r.year, r.month), `${ARCHIVE_MONTHS[r.month - 1]} ${r.year}`, a.format, a.before, after_of(r.posts), selected);
+		}
+	} else if (a.type === 'yearly') {
+		const rows = (await wp.db.prepare(`SELECT CAST(strftime('%Y', post_date) AS INTEGER) year, COUNT(ID) posts FROM wp_posts
+			WHERE post_type = 'post' AND post_status = 'publish' GROUP BY year ORDER BY MAX(post_date) ${order}${limit}`).all<{ year: number; posts: number }>()).results;
+		for (const r of rows) out += get_archives_link(get_year_link(wp, r.year), String(r.year), a.format, a.before, after_of(r.posts), !!q?.is_archive && String(vars.year ?? '') === String(r.year));
+	} else if (a.type === 'daily') {
+		const rows = (await wp.db.prepare(`SELECT CAST(strftime('%Y', post_date) AS INTEGER) year, CAST(strftime('%m', post_date) AS INTEGER) month, CAST(strftime('%d', post_date) AS INTEGER) day,
+			COUNT(ID) posts FROM wp_posts WHERE post_type = 'post' AND post_status = 'publish' GROUP BY year, month, day ORDER BY MAX(post_date) ${order}${limit}`).all<{ year: number; month: number; day: number; posts: number }>()).results;
+		for (const r of rows) {
+			const selected = !!q?.is_archive && String(vars.year ?? '') === String(r.year) && String(vars.monthnum ?? '') === String(r.month) && String(vars.day ?? '') === String(r.day);
+			out += get_archives_link(get_day_link(wp, r.year, r.month, r.day), mysql2date(wp.options.get('date_format') ?? 'F j, Y', `${r.year}-${String(r.month).padStart(2, '0')}-${String(r.day).padStart(2, '0')} 00:00:00`), a.format, a.before, after_of(r.posts), selected);
+		}
+	}
+	return out;
 }

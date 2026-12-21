@@ -14,6 +14,7 @@ import { routes as comments } from './endpoints/class-wp-rest-comments-controlle
 import { routes as global_styles } from './endpoints/class-wp-rest-global-styles-controller';
 import { routes as menus } from './endpoints/class-wp-rest-menus-controller';
 import { routes as icons } from './endpoints/class-wp-rest-icons-controller';
+import { routes as block_renderer } from './endpoints/class-wp-rest-block-renderer-controller';
 import { routes as navigation_fallback } from './endpoints/class-wp-rest-navigation-fallback-controller';
 import { routes as posts } from './endpoints/class-wp-rest-posts-controller';
 import { routes as revisions } from './endpoints/class-wp-rest-revisions-controller';
@@ -50,7 +51,7 @@ function wp_get_registered_image_subsizes(wp: WP) {
 }
 
 // Most specific first: the first route whose pattern matches answers.
-const ROUTES: Route[] = [route('/', { methods: READABLE, callback: get_index }), ...autosaves, ...revisions, ...attachments, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates, ...menus, ...navigation_fallback, ...icons];
+const ROUTES: Route[] = [route('/', { methods: READABLE, callback: get_index }), ...autosaves, ...revisions, ...attachments, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates, ...menus, ...navigation_fallback, ...icons, ...block_renderer];
 
 // @ports wp-includes/rest-api/class-wp-rest-request.php WP_REST_Request::from_url 7.2
 function request(method: string, path: string, body: Record<string, PhpValue> = {}): WP_REST_Request {

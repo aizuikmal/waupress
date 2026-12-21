@@ -149,3 +149,39 @@ export async function get_adjacent_post_link(wp: WP, post: PostRow, format: stri
 	const inlink = `<a href="${get_permalink(wp, adjacent)}" rel="${previous ? 'prev' : 'next'}">${link.replace('%title', title).replace('%date', date)}</a>`;
 	return format.replace('%link', inlink);
 }
+
+// @ports wp-includes/class-wp-rewrite.php WP_Rewrite::get_date_permastruct 7.2
+function get_date_permastruct(wp: WP): string {
+	const structure = wp.options.get('permalink_structure') ?? '';
+	if (!structure) return '';
+	const date_endian = ['%year%/%monthnum%/%day%', '%day%/%monthnum%/%year%', '%monthnum%/%day%/%year%'].find(e => structure.includes(e)) ?? '%year%/%monthnum%/%day%';
+	let front = structure.slice(0, structure.indexOf('%'));
+	// Date tags and %post_id% may not overlap: the dates move to {front}date/.
+	const tokens = structure.match(/%.+?%/g) ?? [];
+	if (tokens.slice(0, 3).includes('%post_id%')) front += 'date/';
+	return front + date_endian;
+}
+// user_trailingslashit(): a trailing slash when the permalink structure ends with one.
+const user_trailingslashit = (wp: WP, s: string) => ((wp.options.get('permalink_structure') ?? '').endsWith('/') ? `${s.replace(/\/+$/, '')}/` : s.replace(/\/+$/, ''));
+const zeroise = (n: number, w: number) => String(n).padStart(w, '0');
+
+// @ports wp-includes/link-template.php get_year_link 7.2
+export function get_year_link(wp: WP, year: number): string {
+	const date = get_date_permastruct(wp);
+	if (!date) return `${home_url(wp, '')}?m=${year}`;
+	const yearlink = date.replace(/%monthnum%/, '').replace(/%day%/, '').replace(/\/+/g, '/').replace(/\/+$/, '');
+	return home_url(wp, user_trailingslashit(wp, yearlink.replace('%year%', String(year))));
+}
+// @ports wp-includes/link-template.php get_month_link 7.2
+export function get_month_link(wp: WP, year: number, month: number): string {
+	const date = get_date_permastruct(wp);
+	if (!date) return `${home_url(wp, '')}?m=${year}${zeroise(month, 2)}`;
+	const monthlink = date.replace(/%day%/, '').replace(/\/+/g, '/').replace(/\/+$/, '');
+	return home_url(wp, user_trailingslashit(wp, monthlink.replace('%year%', String(year)).replace('%monthnum%', zeroise(month, 2))));
+}
+// @ports wp-includes/link-template.php get_day_link 7.2
+export function get_day_link(wp: WP, year: number, month: number, day: number): string {
+	const date = get_date_permastruct(wp);
+	if (!date) return `${home_url(wp, '')}?m=${year}${zeroise(month, 2)}${zeroise(day, 2)}`;
+	return home_url(wp, user_trailingslashit(wp, date.replace('%year%', String(year)).replace('%monthnum%', zeroise(month, 2)).replace('%day%', zeroise(day, 2))));
+}
