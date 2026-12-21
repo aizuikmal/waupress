@@ -163,7 +163,9 @@ export abstract class WP_List_Table<T> {
 	// @ports wp-admin/includes/class-wp-list-table.php WP_List_Table::display_tablenav 7.2
 	protected display_tablenav(which: 'top' | 'bottom', nonce: string): string {
 		if (which === 'bottom' && !this.has_items()) return '';
-		const top = which === 'top' ? `<input type="hidden" id="_wpnonce" name="_wpnonce" value="${nonce}" /><input type="hidden" name="_wp_http_referer" value="${esc_attr(this.wp.url.pathname + this.wp.url.search)}" />` : '';
+		// @ports wp-includes/functions.php wp_referer_field 7.2
+		const referer = esc_url(remove_query_arg(['_wp_http_referer'], this.wp.url.pathname + this.wp.url.search));
+		const top = which === 'top' ? `<input type="hidden" id="_wpnonce" name="_wpnonce" value="${nonce}" /><input type="hidden" name="_wp_http_referer" value="${referer}" />` : '';
 		return `${top}	<div class="tablenav ${which}">
 
 				<div class="alignleft actions bulkactions${this.has_items() ? '' : ' hidden'}">
@@ -219,7 +221,7 @@ export abstract class WP_List_Table<T> {
 		return `		<label for="filter-by-date" class="screen-reader-text">Filter by date</label>
 		<select name="m" id="filter-by-date">
 			<option${selected === 0 ? " selected='selected'" : ''} value="0">All dates</option>
-		${months.filter(r => Number(r.y)).map(r => `<option ${selected === Number(r.y + r.m) ? "selected='selected'" : ''} value='${r.y}${r.m}'>${names[Number(r.m) - 1]} ${r.y}</option>\n`).join('')}		</select>
+		${months.filter(r => Number(r.y)).map(r => `<option ${selected === Number(r.y + r.m) ? " selected='selected'" : ''} value='${r.y}${r.m}'>${names[Number(r.m) - 1]} ${r.y}</option>\n`).join('')}		</select>
 `;
 	}
 

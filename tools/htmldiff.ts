@@ -1,5 +1,6 @@
 // Dev aid: fetch the same URL from the reference and from ours and show where the HTML differs.
-//   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all]
+//   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all] [--chrome]
+// --chrome sends a Chromium user agent (the media screens then set up in-browser image processing).
 // Hosts and nonces are normalised; one tag per line so the diff points at the element.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -17,7 +18,8 @@ async function cookie(base: string): Promise<string> {
 }
 
 async function page(base: string): Promise<string> {
-	const headers = flags.includes('--login') ? { cookie: await cookie(base) } : undefined;
+	const headers: Record<string, string> = flags.includes('--login') ? { cookie: await cookie(base) } : {};
+	if (flags.includes('--chrome')) headers['user-agent'] = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 	const res = await fetch(base + path, { headers, redirect: 'manual' });
 	const loc = res.headers.get('location');
 	const text = `${res.status}${loc ? ` -> ${loc}` : ''}\n${await res.text()}`;
@@ -25,6 +27,8 @@ async function page(base: string): Promise<string> {
 	return text.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
 		.replace(/(name="_wp_unfiltered_html_comment_disabled" value=")[0-9a-f]{10}/g, '$1NONCE')
+		.replace(/("(?:sendToEditor|setAttachmentThumbnail|update|delete|edit)":")[0-9a-f]{10}"/g, '$1NONCE"')
+		.replace(/(createNonceMiddleware\( ")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/>\s*</g, '>\n<');
 }
 

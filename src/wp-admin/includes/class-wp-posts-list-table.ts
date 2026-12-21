@@ -45,6 +45,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	private is_trash = false;
 	private authors = new Map<number, Author>();
 	private categories = new Map<number, Term[]>();
+	private thumbnails = new Set<number>(); // posts with a featured image (_thumbnail_id)
 	private tags = new Map<number, Term[]>();
 	private pending = new Map<number, number>();
 	private templates = new Map<number, string>();
@@ -121,6 +122,8 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			for (const r of results) this.pending.set(r.id, r.n);
 			const meta = await wp.db.prepare(`SELECT post_id id, meta_value v FROM wp_postmeta WHERE meta_key = '_wp_page_template' AND post_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number; v: string }>();
 			for (const r of meta.results) this.templates.set(r.id, r.v);
+			const thumbs = await wp.db.prepare(`SELECT post_id id FROM wp_postmeta WHERE meta_key = '_thumbnail_id' AND CAST(meta_value AS INTEGER) > 0 AND post_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number }>();
+			for (const r of thumbs.results) this.thumbnails.add(r.id);
 		}
 		for (const p of posts) this.rights.set(p.ID, { edit: await can_post(wp, p, 'edit'), delete: await can_post(wp, p, 'delete') });
 	}
@@ -295,6 +298,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	private post_class(post: Post): string {
 		const classes = [`post-${post.ID}`, `type-${post.post_type}`, `status-${post.post_status}`, 'format-standard'];
 		if (post.post_password) classes.push('post-password-required');
+		else if (this.thumbnails.has(post.ID)) classes.push('has-post-thumbnail');
 		classes.push('hentry');
 		for (const t of this.categories.get(post.ID) ?? []) classes.push(`category-${t.slug}`);
 		for (const t of this.tags.get(post.ID) ?? []) classes.push(`tag-${t.slug}`);
@@ -390,7 +394,7 @@ ${templates.map(([slug, title]) => `\t<option value='${slug}' >${title}</option>
 
 // @ports wp-includes/user.php wp_dropdown_users 7.2 (capability edit_posts, "display name (login)")
 async function authors_dropdown(wp: WP): Promise<(bulk: boolean) => string> {
-	const { results } = await wp.db.prepare(`SELECT u.ID, u.display_name, u.user_login, m.meta_value caps FROM wp_users u JOIN wp_usermeta m ON m.user_id = u.ID AND m.meta_key = 'wp_capabilities' ORDER BY u.display_name`).all<Author & { caps: string }>();
+	const { results } = await wp.db.prepare(`SELECT u.ID, u.display_name, u.user_login, m.meta_value caps FROM wp_users u JOIN wp_usermeta m ON m.user_id = u.ID AND m.meta_key = 'wp_capabilities' ORDER BY u.display_name COLLATE NOCASE`).all<Author & { caps: string }>();
 	const roles = (await get_option(wp, 'wp_user_roles', {})) as Record<string, { capabilities: Record<string, boolean> }>;
 	const users = results.filter(u => [...u.caps.matchAll(/s:\d+:"([^"]+)";b:1/g)].some(m => roles[m[1]]?.capabilities.edit_posts));
 	return (bulk: boolean) => `<select name='post_author' class='authors'>\n${bulk ? "\t<option value='-1'>&mdash; No Change &mdash;</option>\n" : ''}${users.map(u => `\t<option value='${u.ID}'>${esc_html(u.display_name)} (${esc_html(u.user_login)})</option>\n`).join('')}</select>`;

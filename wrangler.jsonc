@@ -13,5 +13,12 @@
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "waupress", "database_id": "local" }
-  ]
+  ],
+  // Uploaded files (wp-content/uploads/...), served by the Worker.
+  "r2_buckets": [
+    { "binding": "UPLOADS", "bucket_name": "waupress-uploads" }
+  ],
+  // Server-side image work (sub-sizes for uploads the browser did not process, the image editor).
+  // Local dev runs it offline.
+  "images": { "binding": "IMAGES" }
 }

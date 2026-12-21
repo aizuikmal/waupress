@@ -24,9 +24,33 @@ export type QueryVars = {
 	orderby?: string;            // date | title | comment_count | modified
 	order?: string;              // ASC | DESC
 	paged?: number;
-	posts_per_page: number;
+	posts_per_page: number;      // -1: all
 	post__in?: number[];
+	// Attachments (the Media Library):
+	post_statuses?: string[];    // several statuses ('inherit', 'private'); replaces post_status
+	post_mime_type?: string;     // 'image', 'image/png', or a comma-separated list
+	post_parent?: number;
+	post__not_in?: number[];
+	year?: number;
+	monthnum?: number;
+	search_filename?: boolean;   // wp_allow_query_attachment_by_filename: search _wp_attached_file too
 };
+
+// @ports wp-includes/post.php wp_post_mime_type_where 7.2
+export function wp_post_mime_type_where(post_mime_types: string, alias = 'p'): { sql: string; args: string[] } {
+	const ors: string[] = [], args: string[] = [];
+	for (const raw of post_mime_types.split(',').map(t => t.trim()).filter(Boolean)) {
+		const m = /^([a-z0-9*\-]+)(?:\/([a-z0-9*\-+.]+))?/i.exec(raw.replace(/\s/g, ''));
+		if (!m) continue;
+		const [, type, sub] = m;
+		if (type === '*' && (!sub || sub === '*')) continue;
+		let v = sub ? `${type}/${sub}` : `${type}/%`;
+		v = v.replace(/\*/g, '%');
+		if (v.includes('%')) { ors.push(`${alias}.post_mime_type LIKE ?`); } else ors.push(`${alias}.post_mime_type = ?`);
+		args.push(v);
+	}
+	return { sql: ors.length ? `(${ors.join(' OR ')})` : '', args };
+}
 
 // Statuses listed under "All" in wp-admin (show_in_admin_all_list), in registration order.
 export const ADMIN_ALL_STATUSES = ['publish', 'future', 'draft', 'pending', 'private'];
@@ -48,7 +72,9 @@ export async function wp_query(wp: WP, q: QueryVars): Promise<{ posts: Post[]; f
 	const uid = wp.user?.ID ?? 0;
 	const readPrivate = await current_user_can(wp, q.post_type === 'page' ? 'read_private_pages' : 'read_private_posts');
 
-	if (q.post_status) {
+	if (q.post_statuses) {
+		where.push(`p.post_status IN (${q.post_statuses.map(() => '?').join(',')})`); args.push(...q.post_statuses);
+	} else if (q.post_status) {
 		where.push('p.post_status = ?'); args.push(q.post_status);
 		if (q.post_status === 'private' && !readPrivate) { where.push('p.post_author = ?'); args.push(uid); }
 	} else {
@@ -59,6 +85,11 @@ export async function wp_query(wp: WP, q: QueryVars): Promise<{ posts: Post[]; f
 	}
 	if (q.author) { where.push('p.post_author = ?'); args.push(q.author); }
 	if (q.post__in) { where.push(`p.ID IN (${q.post__in.map(() => '?').join(',') || '0'})`); args.push(...q.post__in); }
+	if (q.post__not_in?.length) { where.push(`p.ID NOT IN (${q.post__not_in.map(() => '?').join(',')})`); args.push(...q.post__not_in); }
+	if (q.post_parent !== undefined) { where.push('p.post_parent = ?'); args.push(q.post_parent); }
+	if (q.post_mime_type) { const mt = wp_post_mime_type_where(q.post_mime_type); if (mt.sql) { where.push(mt.sql); args.push(...mt.args); } }
+	if (q.year) { where.push("CAST(substr(p.post_date, 1, 4) AS INTEGER) = ?"); args.push(q.year); }
+	if (q.monthnum) { where.push("CAST(substr(p.post_date, 6, 2) AS INTEGER) = ?"); args.push(q.monthnum); }
 	if (q.m) { where.push("substr(p.post_date, 1, 7) = ?"); args.push(`${String(q.m).slice(0, 4)}-${String(q.m).slice(4, 6)}`); }
 
 	// Categories include their children, as WordPress's tax query does.
@@ -84,8 +115,11 @@ export async function wp_query(wp: WP, q: QueryVars): Promise<{ posts: Post[]; f
 			const exclude = term.startsWith('-');
 			const t = exclude ? term.slice(1) : term;
 			const [op, join] = exclude ? ['NOT LIKE', 'AND'] : ['LIKE', 'OR'];
-			where.push(`(p.post_title ${op} ? ESCAPE '\\' ${join} p.post_excerpt ${op} ? ESCAPE '\\' ${join} p.post_content ${op} ? ESCAPE '\\')`);
+			// With search_filename, the file name (_wp_attached_file) matches too (_filter_query_attachment_filenames).
+			const file = q.search_filename ? ` ${join} p.ID ${exclude ? 'NOT ' : ''}IN (SELECT post_id FROM wp_postmeta WHERE meta_key = '_wp_attached_file' AND meta_value LIKE ? ESCAPE '\\')` : '';
+			where.push(`(p.post_title ${op} ? ESCAPE '\\' ${join} p.post_excerpt ${op} ? ESCAPE '\\' ${join} p.post_content ${op} ? ESCAPE '\\'${file})`);
 			args.push(like(t), like(t), like(t));
+			if (file) args.push(like(t));
 		}
 		const titles = terms.filter(t => !t.startsWith('-')).map(t => `p.post_title LIKE '${like(t).replace(/'/g, "''")}' ESCAPE '\\'`);
 		if (terms.length > 1) {
@@ -99,16 +133,20 @@ export async function wp_query(wp: WP, q: QueryVars): Promise<{ posts: Post[]; f
 		}
 	}
 
-	const column: Record<string, string> = { date: 'p.post_date', title: 'p.post_title', comment_count: 'p.comment_count', modified: 'p.post_modified', ID: 'p.ID', author: 'p.post_author', name: 'p.post_name', parent: 'p.post_parent' };
+	const column: Record<string, string> = { date: 'p.post_date', title: 'p.post_title', comment_count: 'p.comment_count', modified: 'p.post_modified', ID: 'p.ID', author: 'p.post_author', name: 'p.post_name', parent: 'p.post_parent', menu_order: 'p.menu_order', menuOrder: 'p.menu_order' };
 	const order = (q.order ?? '').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 	let orderBy = q.orderby && column[q.orderby] ? `${column[q.orderby]} ${order}` : `p.post_date ${order}`;
+	// Equal dates come back in ID order, as MySQL reads them from the type_status_date index.
+	if (orderBy.startsWith('p.post_date')) orderBy += `, p.ID ${order}`;
+	if (q.orderby === 'post__in' && q.post__in) orderBy = `CASE p.ID ${q.post__in.map((id, i) => `WHEN ${Number(id)} THEN ${i}`).join(' ')} END`;
 	if (q.s && !q.orderby && searchOrder) orderBy = `${searchOrder}, p.post_date DESC`;
 
 	const sqlWhere = where.join(' AND ');
 	const found = (await wp.db.prepare(`SELECT COUNT(*) n FROM wp_posts p WHERE ${sqlWhere}`).bind(...args).first<{ n: number }>())?.n ?? 0;
 	const page = Math.max(1, q.paged ?? 1);
+	const per_page = q.posts_per_page < 0 ? -1 : q.posts_per_page;
 	const { results } = await wp.db.prepare(`SELECT p.* FROM wp_posts p WHERE ${sqlWhere} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
-		.bind(...args, q.posts_per_page, (page - 1) * q.posts_per_page).all<Post>();
+		.bind(...args, per_page, per_page < 0 ? 0 : (page - 1) * per_page).all<Post>();
 	return { posts: results, found_posts: found };
 }
 

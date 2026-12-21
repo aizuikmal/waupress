@@ -6,6 +6,8 @@ import { dashboard } from './wp-admin';
 import { admin_ajax } from './wp-admin/admin-ajax';
 import { post_new_php, post_php } from './wp-admin/post';
 import { edit_php } from './wp-admin/edit';
+import { upload_php } from './wp-admin/upload';
+import { media_new_php } from './wp-admin/media-new';
 import { auth_redirect } from './wp-includes/pluggable';
 import { bootstrap, type WP } from './wp-settings';
 import { wp_user_settings } from './wp-includes/option';
@@ -37,10 +39,28 @@ app.all('/wp-admin/post.php', admin(post_php));
 app.get('/wp-admin/post-new.php', admin((_c, wp) => post_new_php(wp)));
 
 app.all('/wp-admin/edit.php', admin((_c, wp) => edit_php(wp)));
+app.all('/wp-admin/upload.php', admin((_c, wp) => upload_php(wp)));
+app.all('/wp-admin/media-new.php', admin(async (c, wp) => media_new_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 
 // The REST API: /wp-json/<route>, or ?rest_route=<route> on any URL (plain permalinks).
 app.all('/wp-json', async c => serve_request(await bootstrap(c.env, c.req.raw), '/'));
 app.all('/wp-json/*', async c => serve_request(await bootstrap(c.env, c.req.raw), decodeURIComponent(new URL(c.req.url).pathname.slice('/wp-json'.length)) || '/'));
+
+// Uploaded files. In PHP WordPress the web server sends these straight from disk; here they live in R2.
+app.get('/wp-content/uploads/*', async c => {
+	const key = decodeURIComponent(new URL(c.req.url).pathname.slice(1));
+	const obj = await c.env.UPLOADS.get(key, { onlyIf: c.req.raw.headers, range: c.req.raw.headers });
+	if (!obj) return template_canvas(await bootstrap(c.env, c.req.raw)); // no such file: WordPress's 404 page
+	const headers = new Headers({ etag: obj.httpEtag, 'last-modified': obj.uploaded.toUTCString(), 'accept-ranges': 'bytes' });
+	obj.writeHttpMetadata(headers);
+	if (!('body' in obj)) return new Response(null, { status: 304, headers });
+	if (c.req.header('range') && obj.range && 'offset' in obj.range) {
+		const { offset = 0, length = obj.size - offset } = obj.range as { offset?: number; length?: number };
+		headers.set('content-range', `bytes ${offset}-${offset + length - 1}/${obj.size}`);
+		return new Response(obj.body, { status: 206, headers });
+	}
+	return new Response(obj.body, { headers });
+});
 
 app.get('/', async c => {
 	const rest_route = new URL(c.req.url).searchParams.get('rest_route');

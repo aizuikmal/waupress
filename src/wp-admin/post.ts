@@ -10,6 +10,7 @@ import { add_query_arg, remove_query_arg } from '../wp-includes/functions';
 import { wp_dashboard_quick_press } from './includes/dashboard';
 import { get_default_post_to_edit } from './includes/post';
 import { edit_form_blocks } from './edit-form-blocks';
+import { edit_form_advanced } from './edit-form-advanced';
 
 // @ports wp-admin/post-new.php 7.2 (posts and pages)
 export async function post_new_php(wp: WP): Promise<Response> {
@@ -48,8 +49,9 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 		case 'edit': {
 			if (!post_id) return wp_redirect(wp, admin_url(wp, 'post.php'));
 			if (!post) return wp_die(h`You attempted to edit an item that does not exist. Perhaps it was deleted?`, '', 404);
-			if (!['post', 'page'].includes(post.post_type)) return wp_die(h`Sorry, you are not allowed to edit posts in this post type.`, '', 403);
+			if (!['post', 'page', 'attachment'].includes(post.post_type)) return wp_die(h`Sorry, you are not allowed to edit posts in this post type.`, '', 403);
 			if (!(await can_post(wp, post, 'edit'))) return wp_die(h`Sorry, you are not allowed to edit this item.`, '', 403);
+			if (post.post_type === 'attachment') return edit_form_advanced(wp, post);
 			if (post.post_status === 'trash') return wp_die(h`You cannot edit this item because it is in the Trash. Please restore it and try again.`, '', 409);
 			const page = post.post_type === 'page';
 			return edit_form_blocks(wp, post, { title: page ? 'Edit Page' : 'Edit Post', hook_suffix: 'post.php', submenu_file: page ? 'edit.php?post_type=page' : 'edit.php' });

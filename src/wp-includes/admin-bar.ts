@@ -1,5 +1,6 @@
 // ← wp-includes/admin-bar.php and class-wp-admin-bar.php: the toolbar at the top of every admin page.
 // Nodes are added like WordPress does (add_node with parent / group), then bound into groups and rendered.
+import { get_attachment_link } from './link-template';
 import { createHash } from 'node:crypto';
 import { esc_url } from './formatting';
 import { brand } from '../brand';
@@ -168,7 +169,7 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 
 	// @ports wp-includes/admin-bar.php wp_admin_bar_command_palette_menu 7.2 (wp-admin only)
 	if (!front) bar.add_node({ id: 'command-palette', href: '#', icon: 'core-admin/search',
-		title: '<span class="ab-label"><kbd>Ctrl+K</kbd><span class="screen-reader-text"> Open command palette</span></span>',
+		title: `<span class="ab-label"><kbd>${/Macintosh|Mac OS X|Mac_PowerPC/i.test(wp.req.headers.get('user-agent') ?? '') ? '⌘K' : 'Ctrl+K'}</kbd><span class="screen-reader-text"> Open command palette</span></span>`,
 		meta: { class: 'hide-if-no-js', onclick: 'wp.data.dispatch( "core/commands" ).open(); return false;', html: COMMAND_PALETTE_SCRIPT } });
 
 	// @ports wp-includes/admin-bar.php wp_admin_bar_comments_menu 7.2
@@ -191,8 +192,9 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 
 	// @ports wp-includes/admin-bar.php wp_admin_bar_edit_menu 7.2 (the post screen: View or Preview)
 	if (editing) {
-		const title = editing.post_type === 'page' ? 'View Page' : 'View Post';
-		if (editing.post_status === 'draft') bar.add_node({ id: 'preview', title, href: get_preview_post_link(wp, editing).replaceAll('&', '&#038;'), meta: { target: `wp-preview-${editing.ID}` } });
+		const title = editing.post_type === 'page' ? 'View Page' : editing.post_type === 'attachment' ? 'View Media File' : 'View Post';
+		if (editing.post_type === 'attachment') bar.add_node({ id: 'view', title, href: await get_attachment_link(wp, editing) });
+		else if (editing.post_status === 'draft') bar.add_node({ id: 'preview', title, href: get_preview_post_link(wp, editing).replaceAll('&', '&#038;'), meta: { target: `wp-preview-${editing.ID}` } });
 		else bar.add_node({ id: 'view', title, href: get_permalink(wp, editing) });
 	}
 

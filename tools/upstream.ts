@@ -377,6 +377,41 @@ function frontend() {
 	console.log(`front-end.json (theme ${out.theme}): ${Object.keys(registered.styles).length} styles and ${Object.keys(registered.scripts).length} scripts differ from wp-admin, ${(out.block_css as unknown[]).length} block CSS nodes, ${Object.keys(out.block_types as object).length} block types`);
 }
 
+// The media screens (wp_enqueue_media, plupload, the client-side upload pipeline) as WordPress sets them up
+// for the Media Library, plus the upload rules (mime types, image sub-sizes, size limit). Run as admin in a
+// Chromium that supports Document-Isolation-Policy, so the pipeline settings are made. Per-request values
+// become placeholders: nonces {{nonce:<action>}}; the months and the post are computed by media.ts.
+const MEDIA_PHP = `
+$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 Chrome/140.0.0.0'; $_SERVER['HTTP_HOST'] = 'localhost';
+global $hook_suffix, $pagenow, $_wp_cross_origin_isolated; $hook_suffix = $pagenow = 'upload.php';
+set_current_screen('upload'); $_wp_cross_origin_isolated = true;
+$o = ['nonces' => ['media-send-to-editor' => wp_create_nonce('media-send-to-editor'), 'set-attachment-thumbnail' => wp_create_nonce('set-attachment-thumbnail'), 'media-form' => wp_create_nonce('media-form')]];
+add_filter('media_view_strings', function ($s) use (&$o) { $o['strings'] = $s; return $s; }, PHP_INT_MAX);
+add_filter('media_view_settings', function ($s) use (&$o) { unset($s['months'], $s['post'], $s['nonce'], $s['infiniteScrolling']); $o['settings'] = $s; return $s; }, PHP_INT_MAX);
+wp_enqueue_media();
+$data = wp_scripts()->get_data('wp-plupload', 'data');
+$o['plupload'] = json_decode(preg_replace('/^.*var _wpPluploadSettings = (.*);$/s', '$1', $data), true);
+unset($o['plupload']['defaults']['heic_upload_error']); // wp-cli's Imagick has no HEIC; the web server's (and Cloudflare Images) do
+$o['pipeline'] = wp_get_media_library_upload_settings();
+$o['mime_types'] = get_allowed_mime_types();
+$o['all_mime_types'] = wp_get_mime_types();
+$o['ext_types'] = wp_get_ext_types();
+$o['post_mime_types'] = get_post_mime_types();
+$o['additional_image_sizes'] = wp_get_additional_image_sizes();
+$o['max_upload_size'] = wp_max_upload_size();
+$o['big_image_size_threshold'] = apply_filters('big_image_size_threshold', 2560, [0, 0], '', 0);
+echo wp_json_encode($o);`;
+function media() {
+	let text = refPhp('admin', MEDIA_PHP);
+	const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
+	for (const [action, nonce] of Object.entries(nonces)) text = text.replaceAll(nonce, `{{nonce:${action}}}`);
+	const site = 'http://localhost:8081';
+	const out = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+	delete out.nonces;
+	writeFileSync(join(ROOT, 'src/wp-includes/media.json'), JSON.stringify({ version: readLock().wordpress, ...out }, null, 1) + '\n');
+	console.log(`media.json: ${Object.keys(out.strings as object).length} strings, ${Object.keys(out.mime_types as object).length} mime types, max upload ${out.max_upload_size}`);
+}
+
 // A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
 // Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
 // random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
@@ -414,4 +449,5 @@ else if (cmd === 'registry') registry();
 else if (cmd === 'defaults') defaults();
 else if (cmd === 'editor') editor();
 else if (cmd === 'frontend') frontend();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend');
+else if (cmd === 'media') media();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media');

@@ -74,11 +74,11 @@ x | Block editor     | /wp-admin/post.php?post=1&action=edit           | Edit Po
 - | Categories and tags | /wp-admin/term.php?taxonomy=category&tag_ID=1 | Edit Category
 - | Categories and tags | /wp-admin/edit-tags.php?taxonomy=post_tag    | Tags
 - | Categories and tags | /wp-admin/term.php?taxonomy=post_tag&tag_ID=2 | Edit Tag
-- | Media            | /wp-admin/upload.php                            | Media Library (grid)
-- | Media            | /wp-admin/upload.php?mode=list                  | Media Library (list)
-- | Media            | /wp-admin/upload.php?item=5                     | Attachment details modal
-- | Media            | /wp-admin/media-new.php                         | Upload New Media
-- | Media            | /wp-admin/post.php?post=5&action=edit           | Edit Media
+~ | Media            | /wp-admin/upload.php                            | Media Library (grid)
+~ | Media            | /wp-admin/upload.php?mode=list                  | Media Library (list)
+~ | Media            | /wp-admin/upload.php?item=5                     | Attachment details modal
+~ | Media            | /wp-admin/media-new.php                         | Upload New Media
+~ | Media            | /wp-admin/post.php?post=5&action=edit           | Edit Media
 - | Media            | /wp-admin/media-upload.php                      | legacy media popup
 - | Pages            | /wp-admin/edit.php?post_type=page               | All Pages
 - | Pages            | /wp-admin/post-new.php?post_type=page           | Add New Page

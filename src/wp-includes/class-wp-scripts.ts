@@ -54,10 +54,18 @@ export const wp_enqueue_style = (wp: WP, ...handles: string[]) => enqueue(wp.ass
 // @ports wp-includes/functions.wp-scripts.php wp_dequeue_script 7.2
 export const wp_dequeue = (wp: WP, kind: Kind, handles: string[]) => { wp.assets[kind].queue = wp.assets[kind].queue.filter(h => !handles.includes(h)); };
 
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', hellip: '\u2026', lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d', larr: '\u2190', rarr: '\u2192', ndash: '\u2013', mdash: '\u2014' };
+const html_entity_decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
+	e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : NAMED[e] ?? m);
+
 // @ports wp-includes/functions.wp-scripts.php wp_localize_script 7.2
+// @ports wp-includes/class-wp-scripts.php WP_Scripts::localize 7.2 (top-level strings are entity-decoded)
 export function wp_localize_script(wp: WP, handle: string, name: string, data: unknown) {
+	if (data && typeof data === 'object' && !Array.isArray(data)) data = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? html_entity_decode(v) : v]));
 	const prev = wp.assets.data.get(handle);
-	wp.assets.data.set(handle, (prev ? prev + '\n' : '') + `var ${name} = ${JSON.stringify(data)};`);
+	// wp_json_encode( $l10n, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ): non-ASCII as \uXXXX, < and > as hex.
+	const json = JSON.stringify(data).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).replace(/</g, '\\u003C').replace(/>/g, '\\u003E');
+	wp.assets.data.set(handle, (prev ? prev + '\n' : '') + `var ${name} = ${json};`);
 }
 
 // @ports wp-includes/functions.wp-scripts.php wp_add_inline_script 7.2
@@ -105,7 +113,11 @@ const fill = (wp: WP, s: string) => s.replaceAll('{{siteurl}}', wp.siteurl)
 
 // Inline code that depends on the user, as WordPress prints it (the registry marks these "dynamic").
 const uid = (wp: WP) => wp.user?.ID ?? 0;
+const SHORTCODES = ['wp_caption', 'caption', 'gallery', 'playlist', 'audio', 'video', 'embed']; // the registered shortcodes
 const DYNAMIC: Record<string, { data?: (wp: WP) => string; after?: (wp: WP) => string }> = {
+	// @ports wp-includes/script-loader.php wp_just_in_time_script_localization 7.2 (mce-view: the registered shortcodes)
+	'mce-view': { data: () => `var mceViewL10n = ${JSON.stringify({ shortcodes: SHORTCODES })};` },
+	'word-count': { data: () => `var wordCountL10n = ${JSON.stringify({ type: 'words', shortcodes: SHORTCODES })};` },
 	// @ports wp-includes/script-loader.php wp_default_scripts 7.2 (userSettings, userProfileL10n, persistence)
 	'utils': { data: wp => `var userSettings = ${JSON.stringify({ url: '/', uid: String(uid(wp)), time: String(Math.floor(Date.now() / 1000)), secure: '' })};` },
 	'user-profile': { data: wp => `var userProfileL10n = ${JSON.stringify({ user_id: String(uid(wp)), nonce: wp_create_nonce(wp, `reset_password_for_${uid(wp)}`) })};` },

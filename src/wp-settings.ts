@@ -25,6 +25,9 @@ export type Globals = {
 	admin_bar: boolean;                                 // is_admin_bar_showing() on the public site
 	in_the_loop: boolean;                               // in_the_loop() of the main query
 	media_count: number;                                // wp_increase_content_media_count(): images in the loop so far
+	did_enqueue_media: boolean;                         // did_action( 'wp_enqueue_media' )
+	cross_origin_isolated: boolean;                     // $_wp_cross_origin_isolated: Document-Isolation-Policy sent
+	pipeline_settings_added: boolean;                   // media-upload-pipeline's settings are printed once
 };
 
 export type WP = {
@@ -53,6 +56,7 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 		globals: {
 			post: null, wp_query: null, id_counter: 0, prefixed_ids: new Map(), style_stores: new Map(), block_to_render: null,
 			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false, in_the_loop: false, media_count: 0,
+			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false,
 		},
 	};
 	const auth = await wp_validate_auth_cookie(wp);

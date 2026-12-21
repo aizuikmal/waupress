@@ -3,7 +3,7 @@ import { maybe_serialize, maybe_unserialize, type PhpValue } from '../php';
 import type { WP } from '../wp-settings';
 import type { Post } from './class-wp-query';
 import { sanitize_title } from './formatting';
-import { current_time_mysql } from './functions';
+import { current_time_mysql, wp_ext2type, wp_upload_dir } from './functions';
 import { get_option, update_option } from './option';
 
 // @ports wp-includes/post.php get_post 7.2
@@ -270,4 +270,82 @@ export async function wp_set_post_terms(wp: WP, id: number, taxonomy: 'category'
 	for (const t of removed) await wp.db.prepare('DELETE FROM wp_term_relationships WHERE object_id = ? AND term_taxonomy_id = ?').bind(id, t).run();
 	for (const t of added) await wp.db.prepare('INSERT INTO wp_term_relationships (object_id, term_taxonomy_id, term_order) VALUES (?, ?, 0)').bind(id, t).run();
 	await update_post_term_count(wp, [...removed, ...added]);
+}
+
+// What WordPress stores about an uploaded file (_wp_attachment_metadata).
+export type AttachmentMetadata = {
+	width?: number; height?: number; file?: string; filesize?: number; original_image?: string;
+	sizes?: Record<string, { file: string; width: number; height: number; 'mime-type': string; filesize?: number }>;
+	image_meta?: Record<string, PhpValue>; [key: string]: PhpValue | undefined;
+};
+
+// @ports wp-includes/post.php wp_get_attachment_metadata 7.2
+export const wp_get_attachment_metadata = async (wp: WP, id: number) =>
+	((await get_post_meta(wp, id, '_wp_attachment_metadata')) || false) as AttachmentMetadata | false;
+
+// @ports wp-includes/post.php get_attached_file 7.2 (the R2 key, wp-content/uploads/<_wp_attached_file>)
+export async function get_attached_file(wp: WP, id: number): Promise<string | false> {
+	const file = String(await get_post_meta(wp, id, '_wp_attached_file'));
+	return file ? `${wp_upload_dir(wp).basedir}/${file}` : false;
+}
+
+// @ports wp-includes/post.php wp_get_attachment_url 7.2
+export async function wp_get_attachment_url(wp: WP, post: Pick<Post, 'ID' | 'guid' | 'post_type'>): Promise<string | false> {
+	if (post.post_type !== 'attachment') return false;
+	const file = String(await get_post_meta(wp, post.ID, '_wp_attached_file'));
+	if (!file) return post.guid || false;
+	if (/^https?:\/\//.test(file)) return file;
+	return `${wp_upload_dir(wp).baseurl}/${file}`;
+}
+
+// @ports wp-includes/post.php get_post_status 7.2 (an attachment takes its parent's status)
+export async function get_post_status(wp: WP, post: Pick<Post, 'post_status' | 'post_type' | 'post_parent' | 'ID'>): Promise<string> {
+	if (post.post_type === 'attachment' && post.post_status === 'inherit') {
+		if (!post.post_parent || post.post_parent === post.ID) return 'publish';
+		const parent = await get_post(wp, post.post_parent);
+		if (!parent) return 'publish';
+		if (parent.post_status === 'trash') return String(await get_post_meta(wp, parent.ID, '_wp_trash_meta_status')) || 'publish';
+		return get_post_status(wp, parent);
+	}
+	return post.post_status;
+}
+
+const MIME_ICONS = ['archive', 'audio', 'code', 'default', 'document', 'interactive', 'spreadsheet', 'text', 'video'];
+// @ports wp-includes/post.php wp_mime_type_icon 7.2 (the icons in wp-includes/images/media)
+export async function wp_mime_type_icon(wp: WP, post: Pick<Post, 'ID' | 'post_mime_type'>, preferred_ext = '.png'): Promise<string> {
+	const file = String(await get_post_meta(wp, post.ID, '_wp_attached_file'));
+	const candidates: string[] = [];
+	const ext = /^.+?\.([^.]+)$/.exec(file)?.[1];
+	if (ext) { candidates.push(ext); const type = wp_ext2type(ext); if (type) candidates.push(type); }
+	const mime = post.post_mime_type;
+	candidates.push(mime, mime.replace('/', '_'), mime.split('/')[0]);
+	const icon = candidates.find(c => MIME_ICONS.includes(c)) ?? 'default';
+	return `${wp.siteurl}/wp-includes/images/media/${icon}${preferred_ext}`;
+}
+
+// @ports wp-includes/post.php wp_delete_attachment 7.2 (MEDIA_TRASH off: deleted at once)
+// @ports wp-includes/post.php wp_delete_attachment_files 7.2 (the original, its sizes, the pre-scaling original, edited backups)
+export async function wp_delete_attachment(wp: WP, id: number): Promise<Post | false> {
+	const post = await get_post(wp, id);
+	if (!post || post.post_type !== 'attachment') return false;
+	const meta = await wp_get_attachment_metadata(wp, id);
+	const backup_sizes = (await get_post_meta(wp, id, '_wp_attachment_backup_sizes')) as Record<string, { file: string }> | '';
+	const file = await get_attached_file(wp, id);
+	await wp.db.batch([
+		wp.db.prepare("DELETE FROM wp_postmeta WHERE meta_key = '_thumbnail_id' AND meta_value = ?").bind(String(id)),
+		wp.db.prepare('DELETE FROM wp_commentmeta WHERE comment_id IN (SELECT comment_ID FROM wp_comments WHERE comment_post_ID = ?)').bind(id),
+		wp.db.prepare('DELETE FROM wp_comments WHERE comment_post_ID = ?').bind(id),
+		wp.db.prepare('DELETE FROM wp_term_relationships WHERE object_id = ?').bind(id),
+		wp.db.prepare('DELETE FROM wp_postmeta WHERE post_id = ?').bind(id),
+		wp.db.prepare('DELETE FROM wp_posts WHERE ID = ?').bind(id),
+	]);
+	if (file) {
+		const dir = file.slice(0, file.lastIndexOf('/') + 1);
+		const keys = new Set([file]);
+		for (const s of Object.values(meta ? meta.sizes ?? {} : {})) keys.add(dir + s.file);
+		if (meta && meta.original_image) keys.add(dir + meta.original_image);
+		for (const s of Object.values(backup_sizes || {})) keys.add(dir + s.file);
+		await wp.env.UPLOADS.delete([...keys]);
+	}
+	return post;
 }

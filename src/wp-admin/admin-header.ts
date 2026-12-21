@@ -2,9 +2,10 @@
 // A page calls admin_page() with its title, its place in the menu, its Help/Screen Options and its body.
 import { brand } from '../brand';
 import { esc_attr } from '../html';
+import { esc_url } from '../wp-includes/formatting';
 import { wp_admin_bar_render } from '../wp-includes/admin-bar';
 import { current_user_can } from '../wp-includes/capabilities';
-import { print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
+import { wp_register, print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
 import { get_option, get_user_setting } from '../wp-includes/option';
 import { remove_query_arg, wp_removable_query_args } from '../wp-includes/functions';
 import { admin_url, nocache_headers, site_url, type WP } from '../wp-settings';
@@ -14,6 +15,7 @@ import type { PostRow } from '../wp-includes/link-template';
 import { get_user_meta } from '../wp-includes/user';
 import { PREFERENCES_KEY } from '../wp-includes/rest-api/endpoints/class-wp-rest-users-controller';
 import editor_data from '../wp-includes/block-editor.json';
+import { wp_is_client_side_media_processing_enabled, wp_is_document_isolation_policy_supported } from '../wp-includes/media';
 
 export const WP_VERSION = '7.2'; // the WordPress version we match (upstream.lock)
 
@@ -34,6 +36,7 @@ export type AdminPage = {
 	late_scripts?: string[];  // queued while the page body prints (editors, dialogs)
 	body: string;             // what the page prints inside #wpbody-content
 	admin_footer?: string;    // printed by the page's admin_footer hooks
+	head?: string;            // printed by the page's admin_head hooks (before the head scripts)
 	after_scripts?: string;   // printed after the footer scripts (editor init, dialogs)
 	body_class?: string;      // the admin_body_class filter (printed first)
 	is_block_editor?: boolean; // the block editor: its body classes, and no emoji loader (it does not suit React)
@@ -89,8 +92,13 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	wp_enqueue_style(wp, 'admin-bar', ...(page.styles ?? []), 'colors', 'wp-view-transitions-admin', 'wp-auth-check', 'wp-commands', 'wp-emoji-styles');
 	wp_enqueue_script(wp, 'common', 'admin-bar', ...(page.scripts ?? []), 'utils', 'svg-painter', 'wp-auth-check', 'wp-commands', 'wp-core-commands');
 	wp_add_inline_style(wp, 'admin-bar', '@media print { #wpadminbar { display:none; } }');
+	wp_register(wp, 'styles', 'wp-emoji-styles', [false, [], false, 'all', {}]); // wp_enqueue_emoji_styles registers it on the fly
 	wp_add_inline_style(wp, 'wp-emoji-styles', EMOJI_CSS);
-	wp_add_inline_script(wp, 'wp-block-editor', 'window.__clientSideMediaProcessing = true;', 'before');
+	// @ports wp-includes/media.php wp_set_client_side_media_processing_flag 7.2
+	if (wp_is_client_side_media_processing_enabled(wp)) {
+		wp_add_inline_script(wp, 'wp-block-editor', 'window.__clientSideMediaProcessing = true;', 'before');
+		if (wp_is_document_isolation_policy_supported(wp)) wp_add_inline_script(wp, 'wp-block-editor', 'window.__documentIsolationPolicy = true;', 'before');
+	}
 	wp_add_inline_script(wp, 'wp-core-commands', `wp.coreCommands.initializeCommandPalette( ${JSON.stringify(await menu_commands(wp))} );`);
 
 	let body_class = page.body_class ? `${page.body_class} ${adminpage}` : adminpage;
@@ -132,9 +140,9 @@ function addLoadEvent( func ) {
 <script>
 Object.assign( window, ${JSON.stringify({ ajaxurl: '/wp-admin/admin-ajax.php', pagenow: page.screen_id, typenow: page.typenow ?? '', adminpage, thousandsSeparator: ',', decimalPoint: '.', isRtl: 0 })} );
 </script>
-${print_admin_styles(wp)}${wp_print_font_faces(wp)}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
+${print_admin_styles(wp)}${wp_print_font_faces(wp)}${page.head ?? ''}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
 <script>var _wpColorScheme = ${JSON.stringify({ icons: SCHEME_ICONS[wp.admin_color] ?? SCHEME_ICONS.modern })};</script>
-	<link id="wp-admin-canonical" rel="canonical" href="${canonical}" />
+	<link id="wp-admin-canonical" rel="canonical" href="${esc_url(canonical)}" />
 	<script>
 		if ( window.history.replaceState ) {
 			window.history.replaceState( null, null, document.getElementById( 'wp-admin-canonical' ).href + window.location.hash );
@@ -176,6 +184,7 @@ ${JSON.stringify({ baseUrl: 'https://s.w.org/images/core/emoji/17.0.2/72x72/', e
 </script>
 <script type="module">
 ${emojiLoader.trim()}
+//# sourceURL=${site_url(wp, 'wp-includes/js/wp-emoji-loader.min.js')}
 </script>
 `;
 	const foot = `${print_import_map(wp)}${print_enqueued_script_modules(wp)}${print_late_styles(wp)}${print_footer_scripts(wp)}${emoji}${page.after_scripts ?? ''}
@@ -188,7 +197,8 @@ if ( typeof wpOnload === 'function' ) {
 </body>
 </html>
 `;
-	const headers = new Headers({ ...nocache_headers, 'Content-Type': 'text/html; charset=UTF-8', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
+	const headers = new Headers({ ...nocache_headers, 'Content-Type': 'text/html; charset=UTF-8', 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "frame-ancestors 'self';", 'Referrer-Policy': 'strict-origin-when-cross-origin' });
+	if (wp.globals.cross_origin_isolated) headers.set('Document-Isolation-Policy', 'isolate-and-credentialless');
 	for (const ck of wp.cookies) headers.append('Set-Cookie', ck);
 	return new Response(head + foot, { headers });
 }
@@ -215,12 +225,12 @@ const CUSTOMIZE_SUPPORT = `<script>
 			var request, b = document.body, c = 'className', cs = 'customize-support', rcs = new RegExp('(^|\\\\s+)(no-)?'+cs+'(\\\\s+|$)');
 
 				request = true;
-
+	
 			b[c] = b[c].replace( rcs, ' ' );
 			// The customizer requires postMessage and CORS (if the site is cross domain).
 			b[c] += ( window.postMessage && request ? ' ' : ' no-' ) + cs;
 		}());
-
+	
 //# sourceURL=wp_customize_support_script
 </script>`;
 

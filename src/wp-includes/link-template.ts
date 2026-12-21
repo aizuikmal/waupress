@@ -80,3 +80,22 @@ export function get_previous_posts_link(wp: WP, label: string, attr = ''): strin
 	if (!q || q.is_single || paged <= 1) return null;
 	return `<a href="${get_pagenum_link(wp, Math.max(1, paged - 1))}" ${attr}>${label.replace(/&([^#])(?![a-z]{1,8};)/gi, '&#038;$1')}</a>`;
 }
+
+// @ports wp-includes/link-template.php get_attachment_link 7.2
+// @ports wp-includes/link-template.php wp_force_plain_post_permalink 7.2 (viewable statuses)
+export async function get_attachment_link(wp: WP, post: PostRow): Promise<string> {
+	const { get_post, get_post_status } = await import('./post');
+	let link = '';
+	const status = await get_post_status(wp, post as Parameters<typeof get_post_status>[1]);
+	const force_plain = !['publish', 'inherit'].includes(status) && !(status === 'private' && wp.user);
+	const parent = post.post_parent ? await get_post(wp, post.post_parent) : null;
+	const parent_valid = !post.post_parent || (post.post_parent !== post.ID && !!parent && ['post', 'page', 'attachment'].includes(parent.post_type));
+	const permalinks = !!wp.options.get('permalink_structure');
+	if (force_plain || !parent_valid) link = '';
+	else if (permalinks && parent) {
+		const parentlink = get_permalink(wp, parent);
+		const name = /^\d+$/.test(post.post_name) || (wp.options.get('permalink_structure') ?? '').includes('%category%') ? `attachment/${post.post_name}` : post.post_name;
+		if (!parentlink.includes('?')) link = `${parentlink.replace(/\/+$/, '')}/${name}/`;
+	} else if (permalinks) link = home_url(wp, `${post.post_name}/`);
+	return link || home_url(wp, `?attachment_id=${post.ID}`);
+}

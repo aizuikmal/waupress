@@ -12,6 +12,8 @@ import { get_transient, set_transient } from '../wp-includes/option';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { get_user_by, get_user_meta, update_user_meta } from '../wp-includes/user';
 import type { WP } from '../wp-settings';
+import { wp_query, type QueryVars } from '../wp-includes/class-wp-query';
+import { wp_prepare_attachment_for_js } from '../wp-includes/media';
 import { client_ip, nocache_headers, home_url } from '../wp-settings';
 
 type Req = { post: Record<string, PhpValue>; get: URLSearchParams };
@@ -264,12 +266,36 @@ const remove_post_lock: Handler = async (wp, r) => {
 	return text('1');
 };
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_query_attachments 7.2 (MEDIA_TRASH off)
+const query_attachments: Handler = async (wp, r) => {
+	if (!(await current_user_can(wp, 'upload_files'))) return json({ success: false });
+	const query = (r.post.query ?? {}) as Data;
+	const num = (k: string) => (query[k] !== undefined && query[k] !== '' ? parseInt(str(query[k]), 10) || 0 : undefined);
+	const ids = (k: string) => (Array.isArray(query[k]) ? (query[k] as PhpValue[]) : query[k] ? Object.values(query[k] as Data) : []).map(v => parseInt(String(v), 10) || 0);
+	const statuses = ['inherit'];
+	if (await current_user_can(wp, 'read_private_posts')) statuses.push('private');
+	const per_page = num('posts_per_page') ?? Number(wp.options.get('posts_per_page') ?? 10);
+	const q: QueryVars = {
+		post_type: 'attachment', post_statuses: statuses, s: str(query.s) || undefined, search_filename: query.s !== undefined,
+		order: str(query.order) || undefined, orderby: str(query.orderby) || undefined, posts_per_page: per_page, paged: num('paged'),
+		post_mime_type: str(query.post_mime_type) || undefined, post_parent: num('post_parent'), author: num('author'),
+		post__in: query.post__in !== undefined ? ids('post__in') : undefined, post__not_in: ids('post__not_in'), year: num('year'), monthnum: num('monthnum'),
+	};
+	const { posts, found_posts } = await wp_query(wp, q);
+	const out = (await Promise.all(posts.map(p => wp_prepare_attachment_for_js(wp, p)))).filter(Boolean);
+	const max_pages = per_page > 0 ? Math.ceil(found_posts / per_page) : 0;
+	const res = json({ success: true, data: out });
+	res.headers.set('X-WP-Total', String(found_posts));
+	res.headers.set('X-WP-TotalPages', String(max_pages));
+	return res;
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
 	'hidden-columns': hidden_columns, 'update-welcome-panel': update_welcome_panel, 'logged-in': logged_in,
 	'dashboard-widgets': dashboard_widgets, 'get-community-events': get_community_events, 'inline-save': inline_save,
-	'wp-remove-post-lock': remove_post_lock,
+	'wp-remove-post-lock': remove_post_lock, 'query-attachments': query_attachments,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

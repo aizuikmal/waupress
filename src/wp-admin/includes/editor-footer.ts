@@ -3,14 +3,14 @@
 import type { WP } from '../../wp-settings';
 import { wp_create_nonce } from '../../wp-includes/pluggable';
 
-// @ports wp-includes/class-wp-editor.php _WP_Editors::editor_js 7.2 (the dashboard's reply editor: quicktags only)
-export const EDITOR_FOOTER = (wp: WP) => `
+// @ports wp-includes/class-wp-editor.php _WP_Editors::editor_js 7.2 (quicktags-only editors: the reply box, a media description)
+export const EDITOR_FOOTER = (wp: WP, ids = ['replycontent']) => `
 		<script>
 		tinyMCEPreInit = {
 			baseURL: "${wp.siteurl}/wp-includes/js/tinymce",
 			suffix: ".min",
 						mceInit: {},
-			qtInit: {'replycontent':{id:"replycontent",buttons:"strong,em,link,block,del,ins,img,ul,ol,li,code,close"}},
+			qtInit: {${ids.map(id => `'${id}':{id:"${id}",buttons:"strong,em,link,block,del,ins,img,ul,ol,li,code,close"}`).join(',')}},
 			ref: {plugins:"",theme:"modern",language:""},
 			load_ext: function(url,lang){var sl=tinymce.ScriptLoader;sl.markDone(url+'/langs/'+lang+'.js');sl.markDone(url+'/langs/'+lang+'_dlg.js');}
 		};

@@ -5,6 +5,7 @@ import { nocache_headers, type WP } from '../wp-settings';
 import { blake2b } from '@noble/hashes/blake2b';
 import { createHash } from 'node:crypto';
 import { wp_check_password, wp_create_nonce } from './pluggable';
+import media_data from './media.json';
 
 // The stylesheet of WordPress's default error page, copied from _default_wp_die_handler.
 const DIE_STYLE = `	<style>
@@ -292,4 +293,50 @@ export function human_time_diff(from: number, to = Math.floor(Date.now() / 1000)
 	if (diff < 2592000) return n(diff / 604800, 'week');
 	if (diff < 31536000) return n(diff / 2592000, 'month');
 	return n(diff / 31536000, 'year');
+}
+
+// @ports wp-includes/functions.php number_format_i18n 7.2 (English: "," thousands, "." decimals)
+export const number_format_i18n = (n: number, decimals = 0) =>
+	n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: true });
+
+// @ports wp-includes/functions.php size_format 7.2
+export function size_format(bytes: number, decimals = 0): string | false {
+	const quant: [string, number][] = [['TB', 1024 ** 4], ['GB', 1024 ** 3], ['MB', 1024 ** 2], ['KB', 1024], ['B', 1]];
+	if (bytes === 0) return `${number_format_i18n(0, decimals)} B`;
+	for (const [unit, mag] of quant) if (bytes >= mag) return `${number_format_i18n(bytes / mag, decimals)} ${unit}`;
+	return false;
+}
+
+// What WordPress allows and how it names file types (src/wp-includes/media.json, npm run upstream media).
+// @ports wp-includes/functions.php get_allowed_mime_types 7.2 (an administrator: unfiltered_html adds nothing for single sites)
+export const get_allowed_mime_types = () => media_data.mime_types as Record<string, string>;
+// @ports wp-includes/functions.php wp_get_mime_types 7.2
+export const wp_get_mime_types = () => media_data.all_mime_types as Record<string, string>;
+
+// @ports wp-includes/functions.php wp_ext2type 7.2
+export function wp_ext2type(ext: string): string | undefined {
+	ext = ext.toLowerCase();
+	for (const [type, exts] of Object.entries(media_data.ext_types as Record<string, string[]>)) if (exts.includes(ext)) return type;
+}
+
+// @ports wp-includes/functions.php wp_check_filetype 7.2
+export function wp_check_filetype(filename: string, mimes = get_allowed_mime_types()): { ext: string | false; type: string | false } {
+	for (const [ext_preg, mime_match] of Object.entries(mimes)) {
+		const m = new RegExp(`\\.(${ext_preg})$`, 'i').exec(filename);
+		if (m) return { ext: m[1], type: mime_match };
+	}
+	return { ext: false, type: false };
+}
+
+export type UploadDir = { path: string; url: string; subdir: string; basedir: string; baseurl: string; error: false };
+// @ports wp-includes/functions.php wp_upload_dir 7.2 (wp-content/uploads; "path" is the R2 key prefix)
+// `time` is "Y-m-d H:i:s" (site time); the month folder comes from it, or from now.
+export function wp_upload_dir(wp: WP, time: string | null = null): UploadDir {
+	const basedir = 'wp-content/uploads', baseurl = `${wp.siteurl}/wp-content/uploads`;
+	let subdir = '';
+	if ((wp.options.get('uploads_use_yearmonth_folders') ?? '1') === '1') {
+		const t = time ?? current_time_mysql(Number(wp.options.get('gmt_offset') ?? 0));
+		subdir = `/${t.slice(0, 4)}/${t.slice(5, 7)}`;
+	}
+	return { path: basedir + subdir, url: baseurl + subdir, subdir, basedir, baseurl, error: false };
 }
