@@ -2,8 +2,8 @@
 // Every block type WordPress registers: attributes, supports and context from the editor dump
 // (block-editor.json), assets from the front-end dump (front-end.json). A block is dynamic when we
 // have its render callback (src/wp-includes/blocks/), as in WordPress.
-import editor from './block-editor.json';
-import front from './front-end.json';
+import editor from './block-editor.json' with { type: 'json' };
+import front from './front-end.json' with { type: 'json' };
 import type { WP } from '../wp-settings';
 import type { BlockAttrs } from './class-wp-block-parser';
 import type { WP_Block } from './class-wp-block';
@@ -19,6 +19,7 @@ export type WP_Block_Type = {
 	uses_context: string[];
 	provides_context: Record<string, string>;
 	selectors: Record<string, unknown>;
+	styles: { name: string; label?: string; isDefault?: boolean }[];
 	style_handles: string[];
 	view_style_handles: string[];
 	script_handles: string[];
@@ -27,7 +28,7 @@ export type WP_Block_Type = {
 	render_callback?: RenderCallback;
 	skip_inner_blocks?: boolean;
 };
-type EditorBlock = { attributes?: Record<string, Schema>; supports?: Record<string, unknown>; usesContext?: string[]; providesContext?: Record<string, string>; selectors?: Record<string, unknown> };
+type EditorBlock = { attributes?: Record<string, Schema>; supports?: Record<string, unknown>; usesContext?: string[]; providesContext?: Record<string, string>; selectors?: Record<string, unknown>; styles?: WP_Block_Type['styles'] };
 type FrontBlock = { style_handles: string[]; view_style_handles: string[]; script_handles: string[]; view_script_handles: string[]; view_script_module_ids: string[] };
 
 const TYPES = new Map<string, WP_Block_Type>();
@@ -35,7 +36,7 @@ for (const [name, b] of Object.entries((editor as unknown as { blocks: Record<st
 	const f = (front as unknown as { block_types: Record<string, FrontBlock> }).block_types[name];
 	TYPES.set(name, {
 		name, attributes: b.attributes ?? {}, supports: b.supports ?? {}, uses_context: b.usesContext ?? [], provides_context: b.providesContext ?? {},
-		selectors: b.selectors ?? {}, style_handles: f?.style_handles ?? [], view_style_handles: f?.view_style_handles ?? [],
+		selectors: b.selectors ?? {}, styles: b.styles ?? [], style_handles: f?.style_handles ?? [], view_style_handles: f?.view_style_handles ?? [],
 		script_handles: f?.script_handles ?? [], view_script_handles: f?.view_script_handles ?? [], view_script_module_ids: f?.view_script_module_ids ?? [],
 	});
 }
@@ -48,6 +49,9 @@ export function register_block_type(name: string, args: { render_callback: Rende
 
 // @ports wp-includes/class-wp-block-type-registry.php WP_Block_Type_Registry::get_registered 7.2
 export const get_registered = (name: string | null): WP_Block_Type | null => (name ? TYPES.get(name) ?? null : null);
+
+// @ports wp-includes/class-wp-block-type-registry.php WP_Block_Type_Registry::get_all_registered 7.2
+export const get_all_registered = (): WP_Block_Type[] => [...TYPES.values()];
 
 // @ports wp-includes/class-wp-block-type.php WP_Block_Type::is_dynamic 7.2
 export const is_dynamic = (t: WP_Block_Type | null) => !!t?.render_callback;

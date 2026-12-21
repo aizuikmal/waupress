@@ -11,8 +11,8 @@ import { can_post } from './capabilities';
 import { wp_create_nonce } from './pluggable';
 import { get_user_by } from './user';
 import { extra_of, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_add_inline_script, wp_override_extra } from './class-wp-scripts';
-import media_data from './media.json';
-import editor_data from './block-editor.json';
+import media_data from './media.json' with { type: 'json' };
+import editor_data from './block-editor.json' with { type: 'json' };
 
 export type Size = { width: number; height: number; crop: boolean | [string, string] };
 

@@ -3,7 +3,7 @@
 // endpoints in rest-api/endpoints/, one file per WordPress controller.
 import type { PhpValue } from '../php';
 import { home_url, type WP } from '../wp-settings';
-import registered from './rest-api/registered.json';
+import registered from './rest-api/registered.json' with { type: 'json' };
 
 // A request as the endpoints see it: params = URL query, then the JSON or form body, then the route's
 // named groups (WP_REST_Request::get_params order: URL, body, defaults; route params win).

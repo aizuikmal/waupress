@@ -1,8 +1,9 @@
 // ← wp-includes/class-wp-scripts.php, class-wp-styles.php, class-wp-dependencies.php, functions.wp-scripts.php
 // Enqueue scripts and styles by handle; print them in dependency order with WordPress's exact tags.
 // What is registered comes from src/wp-includes/script-loader.json (npm run upstream registry).
-import registry from './script-loader.json';
-import front from './front-end.json';
+import registry from './script-loader.json' with { type: 'json' };
+import front from './front-end.json' with { type: 'json' };
+import themes from './themes.json' with { type: 'json' };
 import type { WP } from '../wp-settings';
 import { wp_create_nonce } from './pluggable';
 import { esc_attr } from '../html';
@@ -11,7 +12,7 @@ export type Entry = [src: string | boolean, deps: string[], ver: string | false 
 type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; fetchpriority?: string; dynamic?: string[]; module_dependencies?: { id: string }[]; path?: string; inlined_src?: string };
 type Kind = 'scripts' | 'styles';
 type Module = { src: string; version: string | false | null; dependencies: { id: string; import?: string }[]; in_footer?: boolean; fetchpriority?: string };
-const FRONT = front as unknown as { registered: Record<Kind, Record<string, Entry>> };
+const FRONT = front as unknown as { theme: string; registered: Record<Kind, Record<string, Entry>> };
 const REG = registry as unknown as { default_version: string; modules: Record<string, Module> } & Record<Kind, Record<string, Entry>>;
 
 // Per request: what is queued, what was printed, and inline code added by the page.
@@ -55,7 +56,7 @@ export const wp_enqueue_style = (wp: WP, ...handles: string[]) => enqueue(wp.ass
 export const wp_dequeue = (wp: WP, kind: Kind, handles: string[]) => { wp.assets[kind].queue = wp.assets[kind].queue.filter(h => !handles.includes(h)); };
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', hellip: '\u2026', lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d', larr: '\u2190', rarr: '\u2192', ndash: '\u2013', mdash: '\u2014' };
-const html_entity_decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
+export const html_entity_decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
 	e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : NAMED[e] ?? m);
 
 // @ports wp-includes/functions.wp-scripts.php wp_localize_script 7.2
@@ -311,6 +312,24 @@ export function print_enqueued_script_modules(wp: WP, where: 'head' | 'footer' |
 export const wp_script_is_registered = (h: string) => h in REG.scripts;
 
 // @ports wp-includes/script-loader.php wp_default_styles 7.2 (what the public site registers differently: front-end.json)
+// The dump was made with its theme active: that theme's block style CSS (enqueue_block_styles_assets) is taken
+// back out, and the active theme's added (template-canvas.ts).
+const DUMPED_BLOCK_STYLES = new Set(Object.values(block_styles_of(FRONT.theme)).flatMap(s => Object.values(s)).map(s => s.inline_style).filter(Boolean));
 export function wp_register_front_end_assets(wp: WP) {
-	for (const kind of ['scripts', 'styles'] as const) for (const [h, entry] of Object.entries(FRONT.registered[kind])) wp.assets.registered[kind].set(h, entry);
+	for (const kind of ['scripts', 'styles'] as const) {
+		for (const [h, entry] of Object.entries(FRONT.registered[kind])) {
+			const after = (entry[4] as { after?: unknown[] }).after;
+			if (kind === 'styles' && h.startsWith('wp-block-') && after?.some(a => DUMPED_BLOCK_STYLES.has(a as string))) {
+				const rest = after.filter(a => !DUMPED_BLOCK_STYLES.has(a as string));
+				const extra = { ...entry[4] } as Extra & { after?: unknown[] };
+				if (rest.length) extra.after = rest as typeof extra.after; else delete extra.after;
+				wp.assets.registered[kind].set(h, [entry[0], entry[1], entry[2], entry[3], extra]);
+			} else wp.assets.registered[kind].set(h, entry);
+		}
+	}
+}
+// The block styles a theme registers (register_block_style: inline_style, style_handle), from themes.json.
+export function block_styles_of(slug: string): Record<string, Record<string, { name: string; inline_style?: string; style_handle?: string }>> {
+	const s = (themes as unknown as { themes: Record<string, { block_styles: unknown }> }).themes[slug]?.block_styles;
+	return s && !Array.isArray(s) ? s as Record<string, Record<string, { name: string; inline_style?: string; style_handle?: string }>> : {};
 }

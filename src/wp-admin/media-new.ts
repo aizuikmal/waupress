@@ -8,7 +8,7 @@ import { get_post } from '../wp-includes/post';
 import { wp_create_nonce } from '../wp-includes/pluggable';
 import { wp_enqueue_media_new_upload, wp_set_up_cross_origin_isolation } from '../wp-includes/media';
 import { wp_enqueue_script } from '../wp-includes/class-wp-scripts';
-import media_data from '../wp-includes/media.json';
+import media_data from '../wp-includes/media.json' with { type: 'json' };
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
 

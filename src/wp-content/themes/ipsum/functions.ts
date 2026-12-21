@@ -1,8 +1,6 @@
 // ← wp-content/themes/ipsum/functions.php: what the Ipsum theme (bundled with WordPress) adds at runtime.
-// Its block styles, pattern categories and search aria-label support are in the dumps (npm run upstream).
-import type { WP } from '../../../wp-settings';
+// Its block styles, pattern categories, stylesheet and search aria-label support are in the dumps (npm run upstream).
 import { register_block_bindings_source } from '../../../wp-includes/block-bindings';
-import { wp_enqueue_style } from '../../../wp-includes/class-wp-scripts';
 import { comments_open, get_comments_link, get_comments_number } from '../../../wp-includes/comment-template';
 import { get_post } from '../../../wp-includes/post';
 import { get_the_title } from '../../../wp-includes/post-template';
@@ -26,10 +24,3 @@ register_block_bindings_source('ipsum/comments-cta', {
 		return `<a href="${esc_url(get_comments_link(wp, post))}">${text}</a>`;
 	},
 });
-
-export function theme_setup(wp: WP) {
-	return {
-		// @ports wp-content/themes/ipsum/functions.php ipsum_enqueue_styles 7.2
-		enqueue_styles: () => wp_enqueue_style(wp, 'ipsum-style'),
-	};
-}

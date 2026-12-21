@@ -15,7 +15,7 @@ import { adminmenu } from './menu';
 import type { PostRow } from '../wp-includes/link-template';
 import { get_user_meta } from '../wp-includes/user';
 import { PREFERENCES_KEY } from '../wp-includes/rest-api/endpoints/class-wp-rest-users-controller';
-import editor_data from '../wp-includes/block-editor.json';
+import editor_data from '../wp-includes/block-editor.json' with { type: 'json' };
 import { wp_is_client_side_media_processing_enabled, wp_is_document_isolation_policy_supported } from '../wp-includes/media';
 
 export const WP_VERSION = '7.2'; // the WordPress version we match (upstream.lock)

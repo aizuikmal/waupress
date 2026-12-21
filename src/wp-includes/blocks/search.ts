@@ -9,6 +9,7 @@ import { esc_url, wp_strip_all_tags } from '../formatting';
 import { _wp_array_get, _wp_to_kebab_case, wp_json_encode, wp_unique_id } from '../functions';
 import { WP_HTML_Tag_Processor } from '../html-api/class-wp-html-tag-processor';
 import { safecss_filter_attr } from '../kses';
+import { wp_get_global_settings } from '../global-styles-and-settings';
 import { wp_style_engine_get_styles } from '../style-engine';
 import { wp_get_typography_font_size_value } from '../block-supports/typography';
 
@@ -41,10 +42,10 @@ function border_style(a: BlockAttrs, property: string, side: string | null, wrap
 }
 
 // @ports wp-includes/blocks/search.php get_typography_styles_for_block_core_search 7.2
-function typography_styles(a: BlockAttrs): string {
+function typography_styles(wp: WP, a: BlockAttrs): string {
 	const t = a.style?.typography ?? {};
 	const out: string[] = [];
-	if (!empty(t.fontSize)) out.push(`font-size: ${wp_get_typography_font_size_value({ size: t.fontSize })};`);
+	if (!empty(t.fontSize)) out.push(`font-size: ${wp_get_typography_font_size_value({ size: t.fontSize }, wp_get_global_settings(wp))};`);
 	if (!empty(t.fontFamily)) out.push(`font-family: ${t.fontFamily};`);
 	if (!empty(t.letterSpacing)) out.push(`letter-spacing: ${t.letterSpacing};`);
 	if (!empty(t.fontWeight)) out.push(`font-weight: ${t.fontWeight};`);
@@ -92,7 +93,7 @@ function styles_for_block_core_search(wp: WP, a: BlockAttrs) {
 	if (!empty(a.style?.color?.background)) to.push(`background-color: ${a.style.color.background};`);
 	if (!empty(a.style?.color?.gradient)) to.push(`background: ${a.style.color.gradient};`);
 	if (!empty(a.style?.background?.gradient)) { const bg = wp_style_engine_get_styles(wp, { background: { gradient: a.style.background.gradient } }); if (bg.css) to.push(bg.css); }
-	const typo = esc_attr(typography_styles(a));
+	const typo = esc_attr(typography_styles(wp, a));
 	if (typo) { label.push(typo); button.push(typo); input.push(typo); }
 	if (!empty(a.style?.typography?.textDecoration)) {
 		const deco = `text-decoration: ${esc_attr(a.style.typography.textDecoration)};`;

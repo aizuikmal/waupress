@@ -18,7 +18,7 @@ import { get_transient, set_transient } from '../wp-includes/option';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { get_user_by, get_user_meta, retrieve_password, update_user_meta } from '../wp-includes/user';
 import { WP_Session_Tokens } from '../wp-includes/class-wp-session-tokens';
-import settings from './settings.json';
+import settings from './settings.json' with { type: 'json' };
 import type { WP } from '../wp-settings';
 import { wp_query, type Post, type QueryVars } from '../wp-includes/class-wp-query';
 import { wp_get_registered_image_subsizes, wp_prepare_attachment_for_js } from '../wp-includes/media';

@@ -1,5 +1,4 @@
 // ← wp-includes/block-supports/typography.php
-import front from '../front-end.json';
 import type { WP } from '../../wp-settings';
 import { esc_attr } from '../../html';
 import type { BlockAttrs } from '../class-wp-block-parser';
@@ -10,9 +9,8 @@ import { wp_style_engine_get_styles } from '../style-engine';
 import { wp_enqueue_script_module } from '../class-wp-scripts';
 import { WP_HTML_Tag_Processor } from '../html-api/class-wp-html-tag-processor';
 import { wp_should_skip_block_supports_serialization as skip } from './utils';
+import { wp_get_global_settings } from '../global-styles-and-settings';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const SETTINGS = (front as any).global_settings as { typography?: { fluid?: any }; layout?: { wideSize?: string } };
 // PHP's round(x, 3).
 const round3 = (x: number) => Math.round(x * 1000 + Number.EPSILON * Math.sign(x)) / 1000;
 
@@ -23,7 +21,7 @@ export function wp_apply_typography_support(wp: WP, t: WP_Block_Type, a: BlockAt
 	const ty = a.style?.typography ?? {};
 	const s: Record<string, unknown> = {};
 	if (sup.fontSize && !skip(t, 'typography', 'fontSize')) {
-		s.fontSize = 'fontSize' in a ? `var:preset|font-size|${a.fontSize}` : wp_get_typography_font_size_value({ size: ty.fontSize ?? null });
+		s.fontSize = 'fontSize' in a ? `var:preset|font-size|${a.fontSize}` : wp_get_typography_font_size_value({ size: ty.fontSize ?? null }, wp_get_global_settings(wp));
 	}
 	if (sup.__experimentalFontFamily && !skip(t, 'typography', 'fontFamily')) {
 		s.fontFamily = 'fontFamily' in a ? `var:preset|font-family|${a.fontFamily}` : ty.fontFamily != null ? wp_typography_get_preset_inline_style_value(ty.fontFamily, 'font-family') : null;
@@ -75,7 +73,7 @@ export function wp_render_typography_support(wp: WP, content: string, block: { a
 	}
 	const custom = block.attrs?.style?.typography?.fontSize;
 	if (custom == null) return content;
-	const fluid = wp_get_typography_font_size_value({ size: custom });
+	const fluid = wp_get_typography_font_size_value({ size: custom }, wp_get_global_settings(wp));
 	if (fluid && fluid !== custom) {
 		const esc = String(custom).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 		return content.replace(new RegExp(`font-size\\s*:\\s*${esc}\\s*;?`), 'font-size:' + esc_attr(fluid) + ';');
@@ -120,14 +118,15 @@ export function wp_get_computed_fluid_typography_value(args: { minimum_viewport_
 }
 
 // @ports wp-includes/block-supports/typography.php wp_get_typography_font_size_value 7.2
-export function wp_get_typography_font_size_value(preset: { size: unknown; fluid?: false | { min?: string; max?: string } }): string | null {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function wp_get_typography_font_size_value(preset: { size: unknown; fluid?: false | { min?: string; max?: string } }, settings: any): string | null {
 	if (preset.size == null) return null;
 	const fluid_preset = preset.fluid;
 	if (fluid_preset === false || preset.size === '' || preset.size === 0 || preset.size === '0') return preset.size as string;
-	const ty = SETTINGS.typography ?? {};
+	const ty = settings.typography ?? {};
 	if (!ty.fluid && !fluid_preset) return preset.size as string;
 	const fluid = typeof ty.fluid === 'object' ? ty.fluid : {};
-	const wide = SETTINGS.layout?.wideSize;
+	const wide = settings.layout?.wideSize;
 	const min_vw = fluid.minViewportWidth ?? '320px';
 	let max_vw = wide && wp_get_typography_value_and_unit(wide) ? wide : '1600px';
 	if (fluid.maxViewportWidth) max_vw = fluid.maxViewportWidth;

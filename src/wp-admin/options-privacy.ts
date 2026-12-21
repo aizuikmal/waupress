@@ -11,7 +11,7 @@ import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { admin_url, type WP } from '../wp-settings';
 import { add_settings_error, options_page } from './includes/options';
 import { wp_redirect } from './post';
-import settings from './settings.json';
+import settings from './settings.json' with { type: 'json' };
 
 // @ports wp-admin/options-privacy.php 7.2
 export async function options_privacy_php(wp: WP, form: FormData | null): Promise<Response> {

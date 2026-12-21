@@ -15,7 +15,7 @@ import { wp_check_post_lock, wp_set_post_lock } from '../wp-includes/post';
 import { ACTIVE_THEME } from '../wp-includes/rest-api';
 import { rest_preload_api_request } from '../wp-includes/rest-api/class-wp-rest-server';
 import { get_user_by, get_user_meta } from '../wp-includes/user';
-import editor from '../wp-includes/block-editor.json';
+import editor from '../wp-includes/block-editor.json' with { type: 'json' };
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
 import { print_default_editor_scripts, wp_link_dialog } from './includes/editor-footer';

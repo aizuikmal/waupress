@@ -4,7 +4,7 @@
 import { esc_html } from '../html';
 import type { WP } from '../wp-settings';
 import { get_option, update_option } from './option';
-import manifest from './themes.json';
+import manifest from './themes.json' with { type: 'json' };
 
 type Headers = Record<string, string>;
 type Installed = { headers: Headers; screenshot: string; block_theme: boolean };

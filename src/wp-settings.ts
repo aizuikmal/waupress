@@ -1,5 +1,6 @@
 // ← wp-settings.php: per-request bootstrap. Every handler gets one `wp` object.
 import { wp_timezone_override_offset } from './wp-includes/functions';
+import { wp_theme_json, type ResolvedThemeJson } from './wp-includes/class-wp-theme-json-resolver';
 import type { Env } from './env';
 import { new_assets, type Assets } from './wp-includes/class-wp-scripts';
 import { wp_load_alloptions } from './wp-includes/option';
@@ -49,13 +50,14 @@ export type WP = {
 	persisted_preferences?: unknown; // the user's block editor preferences (usermeta), for wp-preferences
 	user_settings?: string;          // admin UI settings after wp_user_settings() ran ("mfold=f&posts_list_mode=list")
 	pages: Map<number, { name: string; parent: number }>; // every page's slug and parent, for get_page_uri
+	theme_json: ResolvedThemeJson;  // the active theme's theme.json with the user's styles (WP_Theme_JSON_Resolver)
 	globals: Globals;
 };
 
 export async function bootstrap(env: Env, req: Request): Promise<WP> {
 	const options = await wp_load_alloptions(env.DB);
 	wp_timezone_override_offset(options);
-	const wp: WP = {
+	const wp = {
 		env, db: env.DB, req, url: new URL(req.url), options,
 		siteurl: (options.get('siteurl') ?? new URL(req.url).origin).replace(/\/$/, ''),
 		user: null, token: '', cookies: [], assets: new_assets(), admin_color: 'modern',
@@ -65,7 +67,8 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false, in_the_loop: false, media_count: 0,
 			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false, site_icon: '',
 		},
-	};
+	} as Omit<WP, 'theme_json'> as WP;
+	wp.theme_json = await wp_theme_json(wp);
 	const auth = await wp_validate_auth_cookie(wp);
 	if (auth) { wp.user = auth.user; wp.token = auth.token; }
 	return wp;

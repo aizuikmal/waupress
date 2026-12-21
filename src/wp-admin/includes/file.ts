@@ -2,7 +2,7 @@
 import type { WP } from '../../wp-settings';
 import { current_user_can } from '../../wp-includes/capabilities';
 import { wp_check_filetype_and_ext, wp_unique_filename, wp_upload_dir } from '../../wp-includes/functions';
-import media_data from '../../wp-includes/media.json';
+import media_data from '../../wp-includes/media.json' with { type: 'json' };
 
 export type Upload = { file: string; url: string; type: string } | { error: string };
 

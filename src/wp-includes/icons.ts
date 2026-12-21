@@ -1,6 +1,6 @@
 // ← wp-includes/icons.php, class-wp-icons-registry.php
 // The core-admin icons as wp_get_icon() prints them (src/wp-includes/admin-icons.json, npm run upstream registry).
-import icons from './admin-icons.json';
+import icons from './admin-icons.json' with { type: 'json' };
 
 const NAMES = icons.names as Record<string, string>;
 const DASHICONS = icons.dashicons as Record<string, string>;

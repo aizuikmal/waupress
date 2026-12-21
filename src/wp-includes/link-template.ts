@@ -112,3 +112,40 @@ export async function get_attachment_link(wp: WP, post: PostRow, leavename = fal
 	} else if (permalinks && !leavename) link = home_url(wp, `${post.post_name}/`);
 	return link || home_url(wp, `?attachment_id=${post.ID}`);
 }
+
+// @ports wp-includes/link-template.php get_adjacent_post 7.2 (posts read by their author or with read_private_posts)
+export async function get_adjacent_post(wp: WP, post: PostRow & { post_title?: string }, previous = true, in_same_term = false, taxonomy = 'category'): Promise<(PostRow & { post_title: string }) | null> {
+	const { current_user_can } = await import('./capabilities');
+	let join = '', where = '';
+	const binds: unknown[] = [];
+	if (in_same_term) {
+		const terms = (await wp.db.prepare('SELECT tt.term_id FROM wp_term_relationships tr JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tr.object_id = ? AND tt.taxonomy = ?')
+			.bind(post.ID, taxonomy).all<{ term_id: number }>()).results.map(t => t.term_id);
+		if (!terms.length) return null;
+		join = ' INNER JOIN wp_term_relationships AS tr ON p.ID = tr.object_id INNER JOIN wp_term_taxonomy AS tt ON tr.term_taxonomy_id = tt.term_taxonomy_id';
+		where += ` AND tt.taxonomy = ? AND tt.term_id IN (${terms.join(',')})`;
+		binds.push(taxonomy);
+	}
+	if (wp.user) {
+		const cap = post.post_type === 'page' ? 'read_private_pages' : 'read_private_posts';
+		where += await current_user_can(wp, cap) ? " AND ( p.post_status = 'publish' OR p.post_status = 'private' )" : " AND ( p.post_status = 'publish' OR (p.post_author = ? AND p.post_status = 'private') )";
+		if (!(await current_user_can(wp, cap))) binds.push(wp.user.ID);
+	} else where += " AND p.post_status = 'publish'";
+	const op = previous ? '<' : '>', order = previous ? 'DESC' : 'ASC';
+	const row = await wp.db.prepare(`SELECT p.* FROM wp_posts AS p${join} WHERE (p.post_date ${op} ? OR (p.post_date = ? AND p.ID ${op} ?)) AND p.post_type = ?${where} ORDER BY p.post_date ${order}, p.ID ${order} LIMIT 1`)
+		.bind(post.post_date, post.post_date, post.ID, post.post_type, ...binds).first<PostRow & { post_title: string }>();
+	return row ?? null;
+}
+
+// @ports wp-includes/link-template.php get_adjacent_post_link 7.2 (no attachments)
+export async function get_adjacent_post_link(wp: WP, post: PostRow, format: string, link: string, previous = true, in_same_term = false, taxonomy = 'category'): Promise<string> {
+	const { get_the_title } = await import('./post-template');
+	const { mysql2date } = await import('./functions');
+	const adjacent = await get_adjacent_post(wp, post, previous, in_same_term, taxonomy);
+	if (!adjacent) return '';
+	// The the_title filters on the bare title (no Protected:/Private: prefix).
+	const title = get_the_title({ ...adjacent, post_title: adjacent.post_title || (previous ? 'Previous Post' : 'Next Post'), post_password: '', post_status: 'publish' } as never);
+	const date = mysql2date(wp.options.get('date_format') ?? 'F j, Y', adjacent.post_date);
+	const inlink = `<a href="${get_permalink(wp, adjacent)}" rel="${previous ? 'prev' : 'next'}">${link.replace('%title', title).replace('%date', date)}</a>`;
+	return format.replace('%link', inlink);
+}

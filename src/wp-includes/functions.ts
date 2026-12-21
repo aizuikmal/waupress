@@ -1,12 +1,12 @@
 // ← wp-includes/functions.php
-import settings_dump from '../wp-admin/settings.json';
+import settings_dump from '../wp-admin/settings.json' with { type: 'json' };
 import { brand } from '../brand';
 import { html, raw, type Html } from '../html';
 import { nocache_headers, type WP } from '../wp-settings';
 import { blake2b } from '@noble/hashes/blake2b';
 import { createHash } from 'node:crypto';
 import { wp_check_password, wp_create_nonce } from './pluggable';
-import media_data from './media.json';
+import media_data from './media.json' with { type: 'json' };
 
 // The stylesheet of WordPress's default error page, copied from _default_wp_die_handler.
 const DIE_STYLE = `	<style>

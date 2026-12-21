@@ -1,7 +1,6 @@
 // ← wp-includes/block-supports/layout.php
 // Layout classes on a block's wrapper (is-layout-flex, wp-container-…-is-layout-<hash>) and the CSS
 // for them in the block-supports store. The theme sets no viewports, so per-viewport layouts are left out.
-import front from '../front-end.json';
 import type { WP } from '../../wp-settings';
 import type { BlockAttrs, ParsedBlock } from '../class-wp-block-parser';
 import { block_has_support, get_registered } from '../class-wp-block-type-registry';
@@ -11,9 +10,8 @@ import { WP_HTML_Tag_Processor } from '../html-api/class-wp-html-tag-processor';
 import { safecss_filter_attr } from '../kses';
 import { wp_style_engine_get_styles, wp_style_engine_get_stylesheet_from_css_rules, type CSSRuleInput, type Declarations } from '../style-engine';
 import { wp_should_skip_block_supports_serialization } from './utils';
+import { wp_get_global_settings, wp_get_global_styles } from '../global-styles-and-settings';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const F = front as any;
 type Gap = string | Record<string, string> | null;
 const VOID = new Set(['AREA', 'BASE', 'BASEFONT', 'BGSOUND', 'BR', 'COL', 'EMBED', 'FRAME', 'HR', 'IMG', 'INPUT', 'KEYGEN', 'LINK', 'META', 'PARAM', 'SOURCE', 'TRACK', 'WBR']);
 const CLASS_NAMES: Record<string, string> = { default: 'is-layout-flow', constrained: 'is-layout-constrained', flex: 'is-layout-flex', grid: 'is-layout-grid' };
@@ -179,7 +177,7 @@ export function wp_render_layout_support_flag(wp: WP, content: string, block: Pa
 	const supports_layout = block_has_support(t, 'layout') || block_has_support(t, '__experimentalLayout');
 	const style = block.attrs?.style ?? {};
 	if (!supports_layout && !Object.keys(style).length) return content;
-	const settings = F.global_settings;
+	const settings = wp_get_global_settings(wp);
 	const child_layout = style.layout ?? null;
 	if (!supports_layout && !child_layout) return content;
 	const outer: string[] = [];
@@ -215,11 +213,11 @@ export function wp_render_layout_support_flag(wp: WP, content: string, block: Pa
 	const skip_gap = wp_should_skip_block_supports_serialization(t, 'spacing', 'blockGap');
 	const has_gap = settings.spacing?.blockGap != null;
 	const name = block.blockName ?? '';
-	const gs = F.global_styles;
+	const gs = wp_get_global_styles(wp);
 	let variation_gap = null;
 	const cls_attr = typeof block.attrs.className === 'string' ? block.attrs.className : '';
 	if (cls_attr && cls_attr.includes('is-style-') && name) {
-		const v = variation_name(cls_attr, Object.keys(F.block_styles[name] ?? {}));
+		const v = variation_name(cls_attr, Object.keys(wp.theme_json.env.block_styles[name] ?? {}));
 		if (v) variation_gap = gs.blocks?.[name]?.variations?.[v]?.spacing?.blockGap ?? null;
 	}
 	for (const candidate of [variation_gap, gs.blocks?.[name]?.spacing?.blockGap ?? null, gs.spacing?.blockGap ?? null]) {

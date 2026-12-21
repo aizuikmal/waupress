@@ -3,9 +3,10 @@
 import type { WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { get_queried_object, type Post, type WP_Query } from './class-wp-query';
-import { mysql2date } from './functions';
+import { add_query_arg, mysql2date, number_format_i18n } from './functions';
 import { esc_url, wptexturize } from './formatting';
-import { get_permalink } from './link-template';
+import { get_pagenum_link, get_permalink } from './link-template';
+import { html_entity_decode } from './class-wp-scripts';
 import { get_page_template_slug } from './post';
 import { get_option } from './option';
 import { get_the_title } from './post-template';
@@ -224,4 +225,68 @@ export async function wp_site_icon(wp: WP): Promise<string> {
 	if (icon_180) tags.push(`<link rel="apple-touch-icon" href="${esc_url(icon_180)}" />`);
 	if (icon_270) tags.push(`<meta name="msapplication-TileImage" content="${esc_url(icon_270)}" />`);
 	return tags.map(t => `${t}\n`).join('');
+}
+
+type PaginateArgs = {
+	base?: string; format?: string; total?: number; current?: number; aria_current?: string; show_all?: boolean; prev_next?: boolean;
+	prev_text?: string; next_text?: string; end_size?: number; mid_size?: number; type?: 'plain' | 'list' | 'array';
+	add_args?: Record<string, string | number>; add_fragment?: string; before_page_number?: string; after_page_number?: string;
+};
+// @ports wp-includes/general-template.php paginate_links 7.2
+export function paginate_links(wp: WP, args: PaginateArgs = {}): string | string[] | null {
+	const q = wp.globals.wp_query;
+	const structure = wp.options.get('permalink_structure') ?? '';
+	const pretty = !!structure, trailing = structure.endsWith('/');
+	let pagenum_link = html_entity_decode(get_pagenum_link(wp));
+	const url_parts = pagenum_link.split('?');
+	const total_default = q?.max_num_pages ?? 0;
+	const current_default = Number(q?.query_vars.paged) || 1;
+	pagenum_link = pretty && !trailing ? url_parts[0].replace(/\/+$/, '') : url_parts[0].replace(/\/+$/, '') + '/';
+	pagenum_link += '%_%';
+	let format = structure.startsWith('/index.php') && !pagenum_link.includes('index.php') ? 'index.php/' : '';
+	format += pretty ? (trailing ? 'page/%#%/' : 'page/%#%') : '?paged=%#%';
+	if (pretty && !trailing) format = '/' + format.replace(/^\/+/, '');
+	const a = {
+		base: pagenum_link, format, total: total_default, current: current_default, aria_current: 'page', show_all: false, prev_next: true,
+		prev_text: '&laquo; Previous', next_text: 'Next &raquo;', end_size: 1, mid_size: 2, type: 'plain' as const, add_args: {} as Record<string, string | number>,
+		add_fragment: '', before_page_number: '', after_page_number: '', ...args,
+	};
+	// The query string of the current page is carried over, except what the format sets.
+	if (url_parts[1] !== undefined) {
+		const format_query = a.base.replace('%_%', a.format).split('?')[1] ?? '';
+		const url_args = Object.fromEntries(new URLSearchParams(url_parts[1]));
+		for (const k of new URLSearchParams(format_query).keys()) delete url_args[k];
+		a.add_args = { ...a.add_args, ...Object.fromEntries(Object.entries(url_args).map(([k, v]) => [k, encodeURIComponent(v)])) };
+	}
+	const total = Math.trunc(Number(a.total));
+	if (total < 2) return null;
+	const current = Math.trunc(Number(a.current));
+	const end_size = Math.max(1, Math.trunc(Number(a.end_size)));
+	let mid_size = Math.trunc(Number(a.mid_size));
+	if (mid_size < 0) mid_size = 2;
+	const has_args = Object.keys(a.add_args).length > 0;
+	const link_to = (n: number, first: boolean) => {
+		let link = a.base.replace('%_%', first ? '' : a.format).replace('%#%', String(n));
+		if (has_args) link = add_query_arg(a.add_args, link);
+		return link + a.add_fragment;
+	};
+	const links: string[] = [];
+	let dots = false;
+	if (a.prev_next && current && 1 < current) links.push(`<a class="prev page-numbers" href="${esc_url(link_to(current - 1, current === 2))}">${a.prev_text}</a>`);
+	for (let n = 1; n <= total; n++) {
+		if (n === current) {
+			links.push(`<span aria-current="${esc_attr(a.aria_current)}" class="page-numbers current">${a.before_page_number}${number_format_i18n(n)}${a.after_page_number}</span>`);
+			dots = true;
+		} else if (a.show_all || n <= end_size || (current && n >= current - mid_size && n <= current + mid_size) || n > total - end_size) {
+			links.push(`<a class="page-numbers" href="${esc_url(link_to(n, n === 1))}">${a.before_page_number}${number_format_i18n(n)}${a.after_page_number}</a>`);
+			dots = true;
+		} else if (dots && !a.show_all) {
+			links.push('<span class="page-numbers dots">&hellip;</span>');
+			dots = false;
+		}
+	}
+	if (a.prev_next && current && current < total) links.push(`<a class="next page-numbers" href="${esc_url(link_to(current + 1, false))}">${a.next_text}</a>`);
+	if (a.type === 'array') return links;
+	if (a.type === 'list') return `<ul class='page-numbers'>\n\t<li>${links.join('</li>\n\t<li>')}</li>\n</ul>\n`;
+	return links.join('\n');
 }

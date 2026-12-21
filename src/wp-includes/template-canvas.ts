@@ -2,7 +2,7 @@
 // (default-filters.php), in their priority order. The template renders first, so blocks can enqueue
 // the styles and script modules the head prints.
 import { wp_site_icon } from './general-template';
-import front from './front-end.json';
+import front from './front-end.json' with { type: 'json' };
 import type { WP } from '../wp-settings';
 import { redirect_canonical } from './canonical';
 import { nocache_headers } from '../wp-settings';
@@ -12,7 +12,7 @@ import { wp_admin_bar_render } from './admin-bar';
 import { get_user_meta } from './user';
 import {
 	print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_script_module_preloads,
-	wp_add_inline_style, wp_enqueue_script, wp_enqueue_style, wp_maybe_inline_styles, wp_register, wp_register_front_end_assets,
+	block_styles_of, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style, wp_maybe_inline_styles, wp_register, wp_register_front_end_assets,
 } from './class-wp-scripts';
 import { get_the_block_template_html } from './block-template';
 import {
@@ -21,18 +21,54 @@ import {
 } from './general-template';
 import { wp_style_engine_get_stylesheet_from_context } from './style-engine';
 import { template_loader } from './template';
-import { theme_setup } from '../wp-content/themes/ipsum/functions';
+import '../wp-content/themes/ipsum/functions';
+import themes from './themes.json' with { type: 'json' };
+import { wp_get_global_settings, wp_get_global_stylesheet, wp_styles_for_blocks } from './global-styles-and-settings';
+import { get_fonts_from_theme_json, wp_print_font_faces } from './fonts';
+import type { Entry } from './class-wp-scripts';
 import './blocks/index';
 
-const F = front as unknown as { block_css: [string | null, string][]; fonts: string; speculation_rules: unknown };
+const F = front as unknown as { theme: string; speculation_rules: unknown };
+const THEMES = themes.themes as unknown as Record<string, { styles: Record<string, Entry> }>;
 
-// @ports wp-includes/global-styles-and-settings.php wp_add_global_styles_for_blocks 7.2
-// The theme.json CSS of each block the page renders goes into global-styles.
+// @ports wp-includes/script-loader.php wp_enqueue_global_styles 7.2 (a block theme on the public site)
+function wp_enqueue_global_styles(wp: WP) {
+	// wp_filter_out_block_nodes: each block's styles are added only when the block is on the page.
+	let stylesheet = wp_get_global_stylesheet(wp, [], { skip_block_nodes: true });
+	stylesheet += wp_get_global_stylesheet(wp, ['custom-css']);
+	if (!stylesheet) return;
+	wp_register(wp, 'styles', 'global-styles', [false, [], false, 'all', {}]);
+	wp_add_inline_style(wp, 'global-styles', stylesheet);
+	wp_enqueue_style(wp, 'global-styles');
+	wp_add_global_styles_for_blocks(wp);
+}
+
+// @ports wp-includes/global-styles-and-settings.php wp_add_global_styles_for_blocks 7.2 (block assets on demand)
 function wp_add_global_styles_for_blocks(wp: WP) {
-	for (const [name, css] of F.block_css) {
-		if (name && name.startsWith('core/') && !wp.assets.styles.queue.includes('wp-block-' + name.slice(5))) continue;
-		if (name === null) continue;
+	for (const { name, css } of wp_styles_for_blocks(wp)) {
+		if (!name) continue;
+		if (name.startsWith('core/') && !wp.assets.styles.queue.includes('wp-block-' + name.slice(5))) continue;
 		wp_add_inline_style(wp, 'global-styles', css);
+	}
+}
+
+// @ports wp-includes/script-loader.php enqueue_block_styles_assets 7.2 (block assets on demand: the inline CSS goes on the block's stylesheet)
+function enqueue_block_styles_assets(wp: WP) {
+	for (const [block, styles] of Object.entries(block_styles_of(wp.theme_json.src.slug))) {
+		for (const style of Object.values(styles)) {
+			if (style.inline_style) {
+				const handle = `wp-block-${block.replace(/^core\//, '').replaceAll('/', '-')}`;
+				wp_add_inline_style(wp, wp.assets.registered.styles.has(handle) ? handle : 'wp-block-library', style.inline_style);
+			}
+		}
+	}
+}
+
+// The theme's wp_enqueue_scripts callback: its stylesheet (as registered by its functions.php, themes.json).
+function theme_enqueue_styles(wp: WP) {
+	for (const [handle, entry] of Object.entries(THEMES[wp.theme_json.src.slug]?.styles ?? {})) {
+		wp_register(wp, 'styles', handle, entry);
+		wp_enqueue_style(wp, handle);
 	}
 }
 
@@ -41,8 +77,7 @@ function wp_enqueue_scripts(wp: WP) {
 	wp_enqueue_style(wp, 'block-style-variation-styles');   // wp_enqueue_block_style_variation_styles (priority 1)
 	wp_enqueue_style(wp, 'wp-emoji-styles');                // wp_enqueue_emoji_styles
 	wp_enqueue_style(wp, 'wp-block-library');               // wp_common_block_scripts_and_styles
-	wp_enqueue_style(wp, 'global-styles');                  // wp_enqueue_global_styles
-	wp_add_global_styles_for_blocks(wp);
+	wp_enqueue_global_styles(wp);
 	// @ports wp-includes/script-loader.php wp_enqueue_stored_styles 7.2
 	const supports = wp_style_engine_get_stylesheet_from_context(wp, 'block-supports');
 	if (supports) {
@@ -52,7 +87,7 @@ function wp_enqueue_scripts(wp: WP) {
 	}
 	// @ports wp-includes/theme-templates.php wp_enqueue_block_template_skip_link 7.2
 	if (wp.globals.template_content) wp_enqueue_style(wp, 'wp-block-template-skip-link');
-	theme_setup(wp).enqueue_styles();
+	theme_enqueue_styles(wp);
 	if (wp.globals.admin_bar) {
 		// @ports wp-includes/admin-bar.php wp_enqueue_admin_bar_bump_styles 7.2
 		// @ports wp-includes/admin-bar.php wp_enqueue_admin_bar_header_styles 7.2
@@ -89,7 +124,7 @@ async function wp_head(wp: WP, q: WP_Query): Promise<string> {
 	out += print_admin_styles(wp) + print_head_scripts(wp);
 	out += await rest_output_link_wp_head(wp, q) + rsd_link(wp) + wp_generator() + rel_canonical_and_shortlink(wp, q);
 	out += print_import_map(wp) + print_enqueued_script_modules(wp, 'head') + print_script_module_preloads(wp);
-	out += F.fonts.replaceAll('{{siteurl}}', wp.siteurl);
+	out += wp_print_font_faces(get_fonts_from_theme_json(wp_get_global_settings(wp), `${wp.siteurl}/wp-content/themes/${wp.theme_json.src.slug}`));
 	out += await wp_site_icon(wp); // priority 99
 	return out;
 }
@@ -97,7 +132,9 @@ async function wp_head(wp: WP, q: WP_Query): Promise<string> {
 // @ports wp-includes/general-template.php wp_footer 7.2
 async function wp_footer(wp: WP): Promise<string> {
 	// @ports wp-includes/speculative-loading.php wp_print_speculation_rules 7.2 (visitors only: wp_get_speculation_rules_configuration)
-	let out = wp.user ? '' : `<script type="speculationrules">\n${JSON.stringify(F.speculation_rules).replace(/</g, '\\u003C').replace(/>/g, '\\u003E')}\n</script>\n`;
+	// The rules leave out the theme's folder: the dumped theme's, swapped for the active one's.
+	const rules = JSON.stringify(F.speculation_rules).replaceAll(`/wp-content/themes/${F.theme}/*`, `/wp-content/themes/${wp.theme_json.src.slug}/*`);
+	let out = wp.user ? '' : `<script type="speculationrules">\n${rules.replace(/</g, '\\u003C').replace(/>/g, '\\u003E')}\n</script>\n`;
 	out += print_enqueued_script_modules(wp, 'footer');
 	out += print_footer_scripts(wp);
 	out += await print_emoji_detection_script(wp);
@@ -111,7 +148,7 @@ export async function template_canvas(wp: WP): Promise<Response> {
 	const canonical = await redirect_canonical(wp, query, wp.url.href);
 	if (canonical) return new Response(null, { status: 301, headers: { 'X-Redirect-By': 'WordPress', Location: canonical, 'Content-Type': 'text/html; charset=UTF-8' } });
 	wp_register_front_end_assets(wp);
-	theme_setup(wp);
+	enqueue_block_styles_assets(wp);
 	wp.globals.admin_bar = await is_admin_bar_showing(wp);
 	// @ports wp-includes/admin-bar.php _wp_admin_bar_init 7.2 (template_redirect: the toolbar's script and style come first)
 	if (wp.globals.admin_bar) { wp_enqueue_script(wp, 'admin-bar'); wp_enqueue_style(wp, 'admin-bar'); }

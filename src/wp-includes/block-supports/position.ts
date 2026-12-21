@@ -1,5 +1,5 @@
 // ← wp-includes/block-supports/position.php (sticky and fixed; the theme sets no viewports)
-import front from '../front-end.json';
+import { wp_get_global_settings } from '../global-styles-and-settings';
 import type { WP } from '../../wp-settings';
 import type { ParsedBlock } from '../class-wp-block-parser';
 import { block_has_support, get_registered } from '../class-wp-block-type-registry';
@@ -25,7 +25,7 @@ function wp_get_position_support_styles(selector: string, position: Record<strin
 export function wp_render_position_support(wp: WP, content: string, block: ParsedBlock): string {
 	const style = block.attrs?.style;
 	if (!block_has_support(get_registered(block.blockName), 'position') || !style || typeof style !== 'object' || !style.position) return content;
-	const g = (front as { global_settings: { position?: { sticky?: boolean; fixed?: boolean } } }).global_settings.position ?? {};
+	const g: { sticky?: boolean; fixed?: boolean } = wp_get_global_settings(wp).position ?? {};
 	const allowed = [...(g.sticky === true ? ['sticky'] : []), ...(g.fixed === true ? ['fixed'] : [])];
 	const class_name = wp_unique_id(wp, 'wp-container-');
 	const styles = wp_get_position_support_styles(`.${class_name}`, style.position, allowed);

@@ -12,7 +12,7 @@ import { get_attached_file, get_post, wp_delete_attachment, wp_get_attachment_ur
 import { wp_get_attachment_image } from '../../wp-includes/media';
 import { wp_create_nonce, wp_verify_nonce } from '../../wp-includes/pluggable';
 import { get_user_by, get_user_meta } from '../../wp-includes/user';
-import media_data from '../../wp-includes/media.json';
+import media_data from '../../wp-includes/media.json' with { type: 'json' };
 import { admin_url, type WP } from '../../wp-settings';
 import { admin_page } from '../admin-header';
 import { wp_redirect } from '../post';

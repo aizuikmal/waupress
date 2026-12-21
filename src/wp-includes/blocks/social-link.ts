@@ -1,5 +1,5 @@
 // ← wp-includes/blocks/social-link.php (the services' names and icons: front-end.json)
-import front from '../front-end.json';
+import front from '../front-end.json' with { type: 'json' };
 import type { WP } from '../../wp-settings';
 import { esc_html } from '../../html';
 import type { BlockAttrs } from '../class-wp-block-parser';

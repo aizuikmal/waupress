@@ -456,6 +456,67 @@ function themes() {
 	console.log(`themes.json: ${Object.keys(out).join(', ')}; ${Object.keys(features).length} feature names`);
 }
 
+// PHP run on the reference with another theme in place of the active one, for that run only (no option is written):
+// wp-cli's --exec runs before WordPress loads, so the filters go in as pre-initialized hooks.
+const refPhpTheme = (slug: string, php: string) => execFileSync('docker',
+	['compose', '-f', join(ROOT, 'reference/compose.yml'), 'run', '--rm', '-T', 'cli', 'wp', '--context=admin', '--user=admin',
+		`--exec=foreach (['stylesheet', 'template'] as $o) $GLOBALS['wp_filter']["pre_option_$o"][10][] = ['function' => fn() => '${slug}', 'accepted_args' => 1];`, 'eval', php],
+	{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 });
+
+// The theme.json engine's data (WP_Theme_JSON and WP_Theme_JSON_Schema constants, core's theme.json) -> src/wp-includes/theme-json.json;
+// what each installed theme adds in PHP (functions.php, patterns/*.php) -> src/wp-includes/themes.json;
+// and what WordPress makes of every theme (stylesheet, settings, styles, fonts) -> tests/fixtures/theme-json/<slug>.json,
+// the expected values the port is checked against, also with a sample of user styles on top.
+const SAMPLE_USER_STYLES = { version: 3, isGlobalStylesUserThemeJSON: true, settings: { color: { palette: { custom: [{ slug: 'harbour', name: 'Harbour', color: '#0b4f6c' }] } } },
+	styles: { color: { background: '#fdf6e3', text: 'var:preset|color|harbour' }, typography: { fontSize: '19px', lineHeight: '1.7' }, spacing: { blockGap: '1.4rem' },
+		elements: { link: { color: { text: '#b5179e' }, ':hover': { color: { text: '#7209b7' } } }, h1: { typography: { fontSize: '3.2rem' } } },
+		blocks: { 'core/site-title': { typography: { fontWeight: '800' } }, 'core/button': { border: { radius: '0' }, variations: { outline: { color: { text: '#0b4f6c' } } } } }, css: '.wp-site-blocks{outline:0}' } };
+function theme_json() {
+	const data = JSON.parse(refPhp('admin', `echo wp_json_encode([
+		'constants' => (new ReflectionClass('WP_Theme_JSON'))->getConstants(),
+		'schema' => (new ReflectionClass('WP_Theme_JSON_Schema'))->getConstants(),
+		'core' => wp_json_file_decode(ABSPATH . WPINC . '/theme.json', ['associative' => true]),
+		'layout_definitions' => wp_get_layout_definitions(),
+	]);`));
+	writeFileSync(join(ROOT, 'src/wp-includes/theme-json.json'), JSON.stringify({ version: readLock().wordpress, ...data }) + '\n');
+	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
+	const fixtures = join(ROOT, 'tests/fixtures/theme-json');
+	mkdirSync(fixtures, { recursive: true });
+	const expected = `$tree = WP_Theme_JSON_Resolver::resolve_theme_file_uris(WP_Theme_JSON_Resolver::get_merged_data());
+		$block_css = [];
+		foreach ($tree->get_styles_block_nodes() as $m) $block_css[] = [$m['name'] ?? null, $m['selector'] ?? null, $tree->get_styles_for_block($m)];
+		ob_start(); wp_print_font_faces(); $fonts = ob_get_clean();
+		$out = [
+			'stylesheet' => wp_get_global_stylesheet(),
+			'by_type' => array_map(fn($t) => wp_get_global_stylesheet([$t]), ['variables' => 'variables', 'presets' => 'presets', 'styles' => 'styles', 'base-layout-styles' => 'base-layout-styles']),
+			'block_css' => $block_css,
+			'settings' => wp_get_global_settings(), 'styles' => wp_get_global_styles(), 'custom_css' => wp_get_global_styles_custom_css(),
+			'fonts' => $fonts,
+			'raw' => ['core' => WP_Theme_JSON_Resolver::get_core_data()->get_raw_data(), 'blocks' => WP_Theme_JSON_Resolver::get_block_data()->get_raw_data(),
+				'theme' => WP_Theme_JSON_Resolver::get_theme_data()->get_raw_data(), 'user' => WP_Theme_JSON_Resolver::get_user_data()->get_raw_data(),
+				'merged' => WP_Theme_JSON_Resolver::get_merged_data()->get_raw_data()],
+			'variations' => WP_Theme_JSON_Resolver::get_style_variations(), 'block_variations' => WP_Theme_JSON_Resolver::get_style_variations('block'),
+		];`;
+	for (const slug of Object.keys(manifest.themes)) {
+		// What the theme registers from PHP: block styles, pattern categories and patterns, its front-end stylesheet.
+		const php = JSON.parse(refPhpTheme(slug, `ob_start(); do_action('wp_enqueue_scripts'); ob_end_clean();
+			$styles = []; foreach (wp_styles()->queue as $h) { $r = wp_styles()->registered[$h] ?? null; if ($r && is_string($r->src) && str_contains($r->src, '/themes/')) $styles[$h] = [str_replace(home_url(), '{{siteurl}}', $r->src), $r->deps, $r->ver, $r->args, (object) $r->extra]; }
+			$patterns = []; foreach (WP_Block_Patterns_Registry::get_instance()->get_all_registered() as $p) if (str_starts_with($p['name'], '${slug}/')) { unset($p['filePath']); $patterns[] = $p; }
+			$cats = []; foreach (WP_Block_Pattern_Categories_Registry::get_instance()->get_all_registered() as $c) $cats[] = $c;
+			echo wp_json_encode(['block_styles' => WP_Block_Styles_Registry::get_instance()->get_all_registered(), 'pattern_categories' => $cats, 'patterns' => $patterns, 'styles' => (object) $styles,
+				'supports' => (object) array_intersect_key($GLOBALS['_wp_theme_features'], array_flip(['disable-custom-colors', 'disable-custom-font-sizes', 'disable-custom-gradients', 'disable-layout-styles', 'custom-line-height', 'custom-spacing', 'custom-units', 'editor-color-palette', 'editor-font-sizes', 'editor-gradient-presets', 'editor-spacing-sizes']))]);`));
+		const files = (sub: string) => { const d = join(ROOT, 'public/wp-content/themes', slug, sub); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter(f => f.endsWith('.json')).sort() : []; };
+		manifest.themes[slug] = { ...manifest.themes[slug], ...php, style_files: files('styles') };
+		const plain = JSON.parse(refPhpTheme(slug, `${expected} echo wp_json_encode($out);`));
+		const user = JSON.parse(refPhpTheme(slug, `add_filter('wp_theme_json_data_user', fn($d) => $d->update_with(json_decode('${JSON.stringify(SAMPLE_USER_STYLES).replaceAll("'", "\\'")}', true))); wp_clean_theme_json_cache(); WP_Theme_JSON_Resolver::clean_cached_data();
+			${expected} echo wp_json_encode($out);`));
+		writeFileSync(join(fixtures, `${slug}.json`), JSON.stringify({ version: readLock().wordpress, theme: slug, sample_user: SAMPLE_USER_STYLES, plain, user }) + '\n');
+		console.log(`${slug}: ${php.patterns.length} patterns, ${Object.keys(php.styles).length} styles; stylesheet ${plain.stylesheet.length} / with user styles ${user.stylesheet.length} bytes`);
+	}
+	// Absolute paths in the reference container -> paths under public/ (the 'path' of inlined styles).
+	writeFileSync(join(ROOT, 'src/wp-includes/themes.json'), JSON.stringify(manifest, null, 1).replaceAll('/var/www/html/', '/').replaceAll('http://localhost:8081', '{{siteurl}}') + '\n');
+}
+
 // A fresh install's options and content (wp_install + wp_install_defaults), from the reference.
 // Left out: per-site values (URLs, title, admin email), caches (transients, rewrite rules, cron) and
 // random salts. Dates become {{now}} / {{now_gmt}}, the site URL {{siteurl}}.
@@ -496,4 +557,5 @@ else if (cmd === 'frontend') frontend();
 else if (cmd === 'media') media();
 else if (cmd === 'settings') settings();
 else if (cmd === 'themes') themes();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes');
+else if (cmd === 'theme-json') theme_json();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json');

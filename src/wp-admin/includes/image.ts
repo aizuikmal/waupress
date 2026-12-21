@@ -4,7 +4,7 @@ import type { WP } from '../../wp-settings';
 import { WP_Image_Editor, wp_getimagesize } from '../../wp-includes/class-wp-image-editor';
 import { wp_get_registered_image_subsizes } from '../../wp-includes/media';
 import { get_post, update_attached_file, wp_update_attachment_metadata, type AttachmentMetadata } from '../../wp-includes/post';
-import media_data from '../../wp-includes/media.json';
+import media_data from '../../wp-includes/media.json' with { type: 'json' };
 
 // @ports wp-admin/includes/image.php wp_read_image_metadata 7.2 (no EXIF/IPTC reader yet: the empty set WordPress stores)
 export const wp_read_image_metadata = (): Record<string, PhpValue> => ({

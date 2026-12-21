@@ -13,7 +13,7 @@ import { get_editable_roles } from '../wp-includes/user';
 import { admin_url, home_url, type WP } from '../wp-settings';
 import { options_page, settings_fields } from './includes/options';
 import { wp_dropdown_languages } from './user-edit';
-import settings from './settings.json';
+import settings from './settings.json' with { type: 'json' };
 
 // @ports wp-includes/functions.php wp_timezone_choice 7.2 (the dumped list, with the current zone selected)
 const wp_timezone_choice = (selected: string) => settings.timezones.replace(`<option value="${selected}" dir="auto">`, `<option selected="selected" value="${selected}" dir="auto">`);
