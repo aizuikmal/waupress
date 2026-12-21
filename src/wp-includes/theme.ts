@@ -2,6 +2,7 @@
 // The themes' headers come from src/wp-includes/themes.json (npm run upstream themes): Workers cannot list
 // the asset folders.
 import { esc_html } from '../html';
+import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
 import { get_option, update_option } from './option';
 import manifest from './themes.json' with { type: 'json' };
@@ -32,24 +33,59 @@ export const theme_tags = (theme: WP_Theme) => theme.headers.Tags.split(',').map
 export const theme_author_and_uri = (theme: WP_Theme) =>
 	theme.headers.AuthorURI ? `<a href="${theme.headers.AuthorURI}">${esc_html(theme.headers.Author)}</a>` : esc_html(theme.headers.Author);
 
-// @ports wp-includes/theme.php switch_theme 7.2 (a block theme: no widget or menu locations to carry over)
+// @ports wp-includes/theme.php switch_theme 7.2 (the old theme keeps its widget layout and menu locations; a block theme
+// remembers the classic sidebars)
 export async function switch_theme(wp: WP, stylesheet: string): Promise<void> {
+	const { registered_sidebars } = await import('./widgets');
+	const { get_theme_mod, set_theme_mod } = await import('./class-wp-customize-manager');
 	const theme = wp_get_theme(wp, stylesheet)!;
 	const old = String(await get_option(wp, 'stylesheet', ''));
+	// global $sidebars_widgets: the layout the old theme had, kept in its theme mods.
+	const sidebars = await get_option(wp, 'sidebars_widgets', false);
+	if (sidebars && typeof sidebars === 'object') await set_theme_mod(wp, 'sidebars_widgets', { time: Math.floor(Date.now() / 1000), data: await wp_get_sidebars_widgets_raw(wp) });
+	const nav_menu_locations = await get_theme_mod(wp, 'nav_menu_locations');
+	await update_option(wp, 'theme_switch_menu_locations', nav_menu_locations);
+	const classic_sidebars = registered_sidebars(wp);
 	await update_option(wp, 'template', theme.template);
 	await update_option(wp, 'stylesheet', stylesheet);
 	await update_option(wp, 'current_theme', theme.headers.Name);
-	// The theme's mods start from the old mods_{name} option (false the first time, as PHP's (array) false).
+	// The theme's mods start from the old mods_{name} option (false the first time, as PHP's (array) false), with the
+	// menu locations carried over.
 	if ((await get_option(wp, `theme_mods_${stylesheet}`, false)) === false) {
 		const legacy = await get_option(wp, `mods_${theme.headers.Name}`, false);
-		await update_option(wp, `theme_mods_${stylesheet}`, legacy === false ? [false] : legacy);
+		const mods = (legacy === false ? [false] : legacy) as PhpValue;
+		if (nav_menu_locations && typeof nav_menu_locations === 'object' && Object.keys(nav_menu_locations).length && Array.isArray(mods)) (mods as unknown as Record<string, PhpValue>).nav_menu_locations = nav_menu_locations;
+		await update_option(wp, `theme_mods_${stylesheet}`, mods);
 	}
+	if (theme.block_theme) await set_theme_mod(wp, 'wp_classic_sidebars', classic_sidebars as unknown as PhpValue);
 	await update_option(wp, 'theme_switched', old);
 }
+// The sidebars_widgets option as stored (with array_version), as the global $sidebars_widgets holds it.
+async function wp_get_sidebars_widgets_raw(wp: WP): Promise<PhpValue> {
+	const v = await get_option(wp, 'sidebars_widgets', []);
+	if (v && typeof v === 'object' && !Array.isArray(v)) { const { array_version: _, ...rest } = v as Record<string, PhpValue>; return rest; }
+	return v;
+}
 
-// @ports wp-includes/theme.php check_theme_switched 7.2 (after_switch_theme ran: the flag is cleared)
+// @ports wp-includes/theme.php check_theme_switched 7.2 (after_switch_theme: _wp_sidebars_changed, _wp_menus_changed)
 export async function check_theme_switched(wp: WP): Promise<void> {
-	if (wp.options.get('theme_switched') && wp.options.get('theme_switched') !== '0') await update_option(wp, 'theme_switched', false);
+	const switched = wp.options.get('theme_switched');
+	if (!switched || switched === '0') return;
+	const { retrieve_widgets } = await import('./widgets');
+	await retrieve_widgets(wp, true); // _wp_sidebars_changed
+	// @ports wp-includes/nav-menu.php _wp_menus_changed 7.2 (wp_map_nav_menu_locations: a location of the same name only, not
+	// its slug-group guesses yet)
+	const { get_registered_nav_menus } = await import('./nav-menu');
+	const { get_theme_mod, set_theme_mod } = await import('./class-wp-customize-manager');
+	const old = await get_option(wp, 'theme_switch_menu_locations', []);
+	const current = await get_theme_mod(wp, 'nav_menu_locations', []);
+	const registered = get_registered_nav_menus(wp);
+	const mapped: Record<string, PhpValue> = {};
+	if (old && typeof old === 'object') for (const [loc, menu] of Object.entries(old)) if (loc in registered) mapped[loc] = menu;
+	await set_theme_mod(wp, 'nav_menu_locations', (Object.keys(mapped).length ? { ...(current as object), ...mapped } : current) as PhpValue);
+	const { delete_option } = await import('./option');
+	await delete_option(wp, 'theme_switch_menu_locations');
+	await update_option(wp, 'theme_switched', false);
 }
 
 // $_wp_theme_features per theme: what each theme's functions.php declares with add_theme_support().

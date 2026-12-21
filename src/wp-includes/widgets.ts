@@ -123,3 +123,81 @@ widget_types.set('block', {
 	},
 });
 
+
+// The widget types WordPress and the themes register (their ids are "<id_base>-<number>").
+const WIDGET_ID_BASES = ['block', 'pages', 'calendar', 'archives', 'media_audio', 'media_image', 'media_gallery', 'media_video', 'meta', 'search', 'text', 'categories',
+	'recent-posts', 'recent-comments', 'rss', 'tag_cloud', 'nav_menu', 'custom_html', 'aboutmewidget', 'adsensewidget', 'advwidget'];
+// array_keys( $wp_registered_widgets ): one widget per saved instance of each type.
+async function registered_widget_ids(wp: WP): Promise<string[]> {
+	const ids: string[] = [];
+	for (const base of WIDGET_ID_BASES) {
+		const settings = await get_option(wp, `widget_${base}`, false);
+		if (settings && typeof settings === 'object') for (const [n, instance] of Object.entries(settings)) if (/^\d+$/.test(n) && instance && typeof instance === 'object') ids.push(`${base}-${n}`);
+	}
+	return ids;
+}
+
+// @ports wp-includes/widgets.php _wp_remove_unregistered_widgets 7.2
+const _wp_remove_unregistered_widgets = (sidebars: Record<string, string[]>, allowed: string[]) =>
+	Object.fromEntries(Object.entries(sidebars).map(([k, v]) => [k, v.filter(id => allowed.includes(id))]));
+
+// @ports wp-includes/widgets.php wp_map_sidebars_widgets 7.2 (sidebars of the same id; the rest inactive, the slug-group guesses not yet)
+async function wp_map_sidebars_widgets(wp: WP, existing: Record<string, string[]>): Promise<Record<string, string[]>> {
+	const out: Record<string, string[]> = { wp_inactive_widgets: [] };
+	const rest = { ...existing };
+	for (const [sidebar, widgets] of Object.entries(rest)) {
+		if (sidebar === 'wp_inactive_widgets' || sidebar.startsWith('orphaned_widgets')) { out.wp_inactive_widgets.push(...widgets); delete rest[sidebar]; }
+	}
+	const registered = registered_sidebars(wp);
+	if (Object.keys(rest).length === 1 && registered.length === 1) { out[registered[0].id] = Object.values(rest)[0]; return out; }
+	for (const { id } of registered) {
+		if (id in rest) { out[id] = rest[id]; delete rest[id]; } else if (!(id in out)) out[id] = [];
+	}
+	for (const widgets of Object.values(rest)) if (widgets.length) out.wp_inactive_widgets.push(...widgets);
+	// The layout this theme had before it was switched away from comes back, less the widgets shown elsewhere now.
+	// (PHP keeps the array keys an unset leaves; the lists here are renumbered.)
+	const { get_theme_mod } = await import('./class-wp-customize-manager');
+	const saved = await get_theme_mod(wp, 'sidebars_widgets');
+	const data = saved && typeof saved === 'object' ? (saved as Record<string, PhpValue>).data : undefined;
+	if (data && typeof data === 'object') {
+		let old: Record<string, string[]> = {};
+		for (const [k, v] of Object.entries(data)) {
+			const list = Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.values(v).map(String) : [];
+			if (list.length && !k.startsWith('orphaned_widgets') && !(k in out && out[k].length)) old[k] = list;
+		}
+		old = _wp_remove_unregistered_widgets(old, await registered_widget_ids(wp));
+		for (const [old_sidebar, old_widgets] of Object.entries(old)) {
+			for (const [new_sidebar, new_widgets] of Object.entries(out)) {
+				for (const widget_id of [...old_widgets]) {
+					if (!new_widgets.includes(widget_id)) continue;
+					if (new_sidebar === 'wp_inactive_widgets') out.wp_inactive_widgets = out.wp_inactive_widgets.filter(w => w !== widget_id);
+					else old[old_sidebar] = old[old_sidebar].filter(w => w !== widget_id);
+				}
+			}
+		}
+		Object.assign(out, old);
+	}
+	return out;
+}
+
+// @ports wp-includes/widgets.php retrieve_widgets 7.2 (after a theme switch: the widgets mapped onto the new theme's sidebars)
+export async function retrieve_widgets(wp: WP, theme_changed = false): Promise<Record<string, string[]>> {
+	const registered = registered_sidebars(wp).map(s => s.id).sort();
+	const allowed = await registered_widget_ids(wp);
+	let sidebars = await wp_get_sidebars_widgets(wp);
+	const { get_theme_mod } = await import('./class-wp-customize-manager');
+	if (!Array.isArray(await get_theme_mod(wp, 'sidebars_widgets')) && typeof (await get_theme_mod(wp, 'sidebars_widgets')) !== 'object') {
+		if (!Object.keys(sidebars).length) return {};
+		if (JSON.stringify(Object.keys(sidebars).sort()) === JSON.stringify(registered)) return _wp_remove_unregistered_widgets(sidebars, allowed);
+	}
+	sidebars = await wp_map_sidebars_widgets(wp, _wp_remove_unregistered_widgets(sidebars, allowed));
+	const shown = Object.values(sidebars).flat();
+	const lost = allowed.filter(id => !shown.includes(id) && !(Number(/-(\d+)$/.exec(id)?.[1]) < 2));
+	sidebars.wp_inactive_widgets = [...lost, ...sidebars.wp_inactive_widgets];
+	// @ports wp-includes/widgets.php wp_set_sidebars_widgets 7.2
+	if (theme_changed) {
+		const { update_option } = await import('./option');
+		await update_option(wp, 'sidebars_widgets', { ...sidebars, array_version: 3 });
+	}
+	return sidebars;
+}

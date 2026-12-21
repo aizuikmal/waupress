@@ -28,7 +28,10 @@ import { wp_style_engine_get_stylesheet_from_context } from './style-engine';
 import { template_loader } from './template';
 import { add_action, do_action } from './plugin';
 import { current_theme_supports } from './theme';
-import { wp_is_block_theme } from '../wp-content/themes';
+import { theme_template, wp_is_block_theme } from '../wp-content/themes';
+import '../wp-content/themes/Divi/functions';
+import { html } from '../html';
+import { wp_die } from './functions';
 import '../wp-content/themes/ipsum/functions';
 import themes from './themes.json' with { type: 'json' };
 import { wp_get_global_settings, wp_get_global_stylesheet, wp_styles_for_blocks } from './global-styles-and-settings';
@@ -192,16 +195,24 @@ export async function template_canvas(wp: WP): Promise<Response> {
 	if (wp.globals.admin_bar) { wp_enqueue_script(wp, 'admin-bar'); wp_enqueue_style(wp, 'admin-bar'); }
 	if (is_customize_preview(wp)) customize_preview_enqueue(wp);
 	await template_loader(wp, query);
+	const headers = new Headers({ 'Content-Type': 'text/html; charset=UTF-8', Link: `<${wp.siteurl}/wp-json/>; rel="https://api.w.org/"` });
+	if (wp.user || is_customize_preview(wp)) for (const [k, v] of Object.entries(nocache_headers)) headers.set(k, v);
+	if (is_customize_preview(wp)) for (const [k, v] of Object.entries(customize_preview_headers)) headers.set(k, v);
+	// A classic theme: its template prints the whole page (template-loader.php includes it).
+	if (!wp_is_block_theme(wp)) {
+		const template = theme_template(wp, wp.globals.classic_template);
+		if (!template) return wp_die(html`The theme's ${wp.globals.classic_template || 'template'} is not ported yet.`, 'Not ported yet', 501);
+		const page = await template(wp);
+		for (const c of wp.cookies) headers.append('Set-Cookie', c);
+		return new Response(page, { status, headers });
+	}
 	const template_html = await get_the_block_template_html(wp);
 	const head = await wp_head(wp);
 	const admin_bar = await is_admin_bar_showing(wp);
 	const body_class = (await get_body_class(wp, query, admin_bar)).join(' ');
 	// wp_body_open: the toolbar (wp_admin_bar_render at priority 0).
 	const body_open = admin_bar ? `\t\t${await wp_admin_bar_render(wp, await pending_comments(wp), undefined, { queried_object: await get_queried_object(wp, query), template_id: wp.globals.template_id })}\n\t\t` : '';
-	const html = `<!DOCTYPE html>\n<html lang="en-US">\n<head>\n\t<meta charset="UTF-8" />\n\t${head}</head>\n\n<body class="${body_class}">\n${body_open}\n${template_html}\n${await wp_footer(wp)}</body>\n</html>\n`;
-	const headers = new Headers({ 'Content-Type': 'text/html; charset=UTF-8', Link: `<${wp.siteurl}/wp-json/>; rel="https://api.w.org/"` });
-	if (wp.user || is_customize_preview(wp)) for (const [k, v] of Object.entries(nocache_headers)) headers.set(k, v);
-	if (is_customize_preview(wp)) for (const [k, v] of Object.entries(customize_preview_headers)) headers.set(k, v);
+	const page_html = `<!DOCTYPE html>\n<html lang="en-US">\n<head>\n\t<meta charset="UTF-8" />\n\t${head}</head>\n\n<body class="${body_class}">\n${body_open}\n${template_html}\n${await wp_footer(wp)}</body>\n</html>\n`;
 	for (const c of wp.cookies) headers.append('Set-Cookie', c);
-	return new Response(html, { status, headers });
+	return new Response(page_html, { status, headers });
 }

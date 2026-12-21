@@ -9,6 +9,7 @@ import { get_day_link, get_month_link, get_pagenum_link, get_permalink, get_year
 import { html_entity_decode } from './class-wp-scripts';
 import { get_page_template_slug } from './post';
 import { get_option } from './option';
+import { apply_filters } from './plugin';
 import { get_the_title } from './post-template';
 import { get_term_link, type Term } from './taxonomy';
 import type { WP_User } from './user';
@@ -95,7 +96,8 @@ export async function get_body_class(wp: WP, q: WP_Query, admin_bar: boolean): P
 		if (kind) c.push(`${kind}-paged-${page}`);
 	}
 	c.push(`wp-theme-${sanitize_html_class(wp.options.get('template') ?? '')}`);
-	return [...new Set(c.map(esc_attr))];
+	const filtered = await apply_filters(wp, 'body_class', c.map(esc_attr), [] as string[]);
+	return [...new Set(filtered)];
 }
 
 // @ports wp-includes/formatting.php sanitize_html_class 7.2

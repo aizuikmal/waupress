@@ -485,3 +485,21 @@ export async function get_queried_object(wp: WP, q: WP_Query): Promise<Post | Te
 	} else if (q.is_singular && q.posts[0]) { q.queried_object = q.posts[0]; q.queried_object_id = q.posts[0].ID; }
 	return q.queried_object;
 }
+
+// The classic loop over the main query (have_posts / the_post), with its position in wp.globals.loop_index.
+// @ports wp-includes/query.php have_posts 7.2
+export function have_posts(wp: WP): boolean {
+	const q = wp.globals.wp_query;
+	if (!q) return false;
+	if (wp.globals.loop_index + 1 < q.posts.length) return true;
+	if (wp.globals.in_the_loop) { wp.globals.in_the_loop = false; wp.globals.loop_index = -1; wp.globals.post = q.posts[0] ?? null; } // loop_end, rewind_posts
+	return false;
+}
+// @ports wp-includes/query.php the_post 7.2 (setup_postdata: the global post)
+export function the_post(wp: WP): Post {
+	const q = wp.globals.wp_query!;
+	wp.globals.in_the_loop = true;
+	wp.globals.loop_index++;
+	wp.globals.post = q.posts[wp.globals.loop_index];
+	return wp.globals.post;
+}
