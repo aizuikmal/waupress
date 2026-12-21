@@ -60,6 +60,24 @@ $add('menu.pdf', $post('market-day'), '2026-10-19 12:00:00', 'Market day menu');
 $add('logo.png', 0, '2026-12-01 08:00:00', 'Site logo', 'Blue ring with a yellow bar');
 `;
 
+// Pages and terms for Feature 7: a three-level page tree with an order, every status, a custom
+// template; a category with a description, an empty category and an unused tag. Added last, so the
+// media and editor fixtures above keep their IDs.
+const PAGES = `
+$page = fn($title, $day, $extra = []) => wp_insert_post($extra + ['post_type' => 'page', 'post_title' => $title, 'post_status' => 'publish',
+	'post_content' => "<!-- wp:paragraph --><p>About $title.</p><!-- /wp:paragraph -->", 'post_date' => $day, 'post_date_gmt' => $day, 'post_author' => 1]);
+$about = $page('About', '2026-11-02 09:00:00', ['menu_order' => 1]);
+$team = $page('Team', '2026-11-03 09:00:00', ['post_parent' => $about]);
+$page('Alumni', '2026-11-04 09:00:00', ['post_parent' => $team, 'post_author' => get_user_by('login', 'eddie')->ID]);
+$page('Contact', '2026-11-05 09:00:00', ['menu_order' => 2]);
+$page('Opening hours', '2026-11-06 09:00:00', ['post_status' => 'draft']);
+$page('Staff notes', '2026-11-07 09:00:00', ['post_status' => 'private', 'post_parent' => $about]);
+$page('Welcome', '2026-11-08 09:00:00', ['page_template' => 'page-no-title']);
+wp_update_term(get_cat_ID('News'), 'category', ['description' => 'Announcements and changes.']);
+wp_insert_term('Events', 'category');
+wp_insert_term('sunrise', 'post_tag');
+`;
+
 export default function globalSetup() {
 	if (process.env.SKIP_RESET) return;
 	wp('db', 'reset', '--yes');
@@ -75,6 +93,7 @@ export default function globalSetup() {
 	// The public site: the first page view creates the Navigation block's fallback menu (a wp_navigation
 	// post). Create it now, so it is cloned and later posts keep the same IDs on both sites.
 	wp('eval', `WP_Navigation_Fallback::get_fallback();`);
+	wp('eval', PAGES);
 	run('npx', ['tsx', 'tools/install.ts', '--reset']);
 	run('npx', ['tsx', 'tools/clone-ref.ts']);
 }
