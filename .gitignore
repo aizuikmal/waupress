@@ -8,3 +8,6 @@ test-results/
 playwright-report/
 .DS_Store
 todo/
+
+# Licensed third-party themes (Divi): kept locally, never committed.
+vendor/
