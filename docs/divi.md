@@ -131,3 +131,49 @@ registers them at the same priorities so Divi's land between them as in WordPres
   - pre_get_document_title: elegant_titles_filter
   - post_class: et_layout_post_class, et_pb_post_class
   - wp_print_footer_scripts: et_builder_dequeue_minified_scripts (9), _wp_footer_scripts (10)
+
+## The public site's assets (10c)
+
+What prints where, and the port that prints it:
+
+- **Head:** the Google Fonts CSS for Open Sans, fetched once per user agent (ttf, woff, woff2) and cached in
+  `_et_builder_gf_feature_cache` (`includes/builder/class-et-builder-google-fonts-feature.ts`). `style.min.css` is
+  printed inline as `divi-style-inline` (`functions.ts`). The critical CSS comes next (`class-dynamic-assets.ts`), then
+  the Customizer CSS link (`core/components/PageResource.ts`, its CSS in `customizer-css.ts`).
+- **jQuery moves to the footer** (`includes/builder/feature/JQueryBody.ts`). A stub in the head collects early calls,
+  and jQuery's inline `after` script replays them.
+- **Footer:** `divi-custom-script` carries `DIVI`, `et_builder_utils_params`, `et_frontend_scripts`, `et_pb_custom` and
+  `et_pb_box_shadow_elements`, followed by fitvids and `et-core-common`.
+- **Block styles on demand (WordPress 7.2, classic themes):** the blocks' styles and the global styles are captured
+  in the footer and moved up into the head (`wp_hoist_late_printed_styles` in `template-canvas.ts`).
+
+### et-cache (in R2: `wp-content/et-cache/...`)
+
+- **Dynamic CSS:** one folder per page: the post id, `home`, `search`, `archive`, `notfound`, `author/<id>`,
+  `taxonomy/<tax>/<id>`. The folder holds `et-divi-dynamic[-<id>]-critical.css` (printed inline),
+  `et-divi-dynamic[-<id>].css` (linked) and an empty `-late` file.
+- **When Divi splits the CSS:** with page content, Critical CSS splits it and everything is "above the fold", so it
+  all goes inline. With no content (a 404, an empty search), nothing is split and the CSS is linked.
+- **Reuse:** Divi reuses a folder's files until something clears them. So `search` keeps whatever the first search
+  made, empty or not. The port keeps the same files with a stamp (widget, `et_divi` and `theme_mods_Divi` options,
+  plus the post's or the site's last save) and treats a changed stamp as Divi's clearing.
+- **Switching away from Divi empties et-cache** (`et_core_page_resource_auto_clear`, fired with the old theme's hooks).
+- **Divi's first front-end view after et-cache was emptied generates nothing:** it only creates the directory. The
+  port generates from the first view, so specs view each site once after activating Divi.
+- **The Customizer CSS:** `et-cache/global/et-divi-customizer-global.min.css`, linked at `wp_head` 103. Previews and
+  password-protected posts print it inline. The port makes it on every request and rewrites the file when it changes.
+  `npm run upstream divi-customizer-css` dumps it for six option sets, for `tests/divi-customizer-css.spec.ts`.
+- **Singular pages:** from their second view on, they also print an empty `<style id="et-critical-inline-css">`. That
+  is the builder's unified styles; their 0-byte files exist after the first view.
+
+### Not ported yet (each throws "not ported yet" when used)
+
+- Post formats other than standard.
+- The full-content blog style.
+- Customizer fonts.
+- ePanel colour schemes and custom colours.
+- AdSense on single posts.
+- Builder pages: unified styles and modules (10f).
+- `<!--nextpage-->`.
+- Trackbacks and pingbacks.
+- Unlisted: the Visual Builder link points at a builder that comes in 10h.

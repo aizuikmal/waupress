@@ -1,4 +1,5 @@
 // ← wp-includes/class-wp-query.php: the part of WP_Query the admin lists use so far.
+import { do_action } from './plugin';
 import type { WP } from '../wp-settings';
 import { can_post, current_user_can } from './capabilities';
 import { get_post_status } from './post';
@@ -284,8 +285,10 @@ export async function get_page_by_path(wp: WP, path: string, post_type = 'page')
 
 const like_param = (s: string) => `%${s.replace(/[\\%_]/g, c => '\\' + c)}%`;
 
-// @ports wp-includes/class-wp-query.php WP_Query::get_posts 7.2 (the public site: statuses, stickies, singular visibility)
+// @ports wp-includes/class-wp-query.php WP_Query::get_posts 7.2 (the public site: statuses, stickies, singular visibility;
+// pre_get_posts)
 export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
+	await do_action(wp, 'pre_get_posts', q); // a theme can change the query here ($query->set( … ): q.query_vars)
 	const v = q.query_vars;
 	const where: string[] = ['1=1'];
 	const args: unknown[] = [];
@@ -499,6 +502,7 @@ export function have_posts(wp: WP): boolean {
 export function the_post(wp: WP): Post {
 	const q = wp.globals.wp_query!;
 	wp.globals.in_the_loop = true;
+	wp.globals.before_loop = false; // loop_start
 	wp.globals.loop_index++;
 	wp.globals.post = q.posts[wp.globals.loop_index];
 	return wp.globals.post;

@@ -1,5 +1,6 @@
 // ← wp-includes/post-template.php, and the slice of the_content / the_excerpt filters the REST API
 // needs. The full the_content chain (do_blocks, wptexturize, wpautop, shortcodes…) comes with the front end.
+import { wp_is_block_theme } from '../wp-content/themes';
 import type { Post } from './class-wp-query';
 import type { Term } from './taxonomy';
 import { wpautop, wptexturize } from './formatting';
@@ -32,7 +33,7 @@ export { wpautop };
 // What the_content prints for block content, for now: block delimiters removed, and the class name
 // block supports give a paragraph. Classic (non-block) content gets wpautop's paragraphs.
 // @ports wp-includes/blocks.php do_blocks 7.2 (static blocks only)
-export function the_content(content: string): string {
+export function static_block_content(content: string): string {
 	if (!content) return '';
 	if (!content.includes('<!-- wp:')) return wpautop(content);
 	return content
@@ -44,7 +45,7 @@ export function the_content(content: string): string {
 // @ports wp-includes/formatting.php wp_trim_words 7.2
 export function get_the_excerpt_rendered(post: Post): string {
 	if (post.post_excerpt) return wpautop(post.post_excerpt);
-	const text = the_content(post.post_content).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+	const text = static_block_content(post.post_content).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 	if (!text) return '';
 	const words = text.split(' ');
 	return wpautop(words.length > 55 ? words.slice(0, 55).join(' ') + ' [&hellip;]' : text);
@@ -72,13 +73,16 @@ export function post_password_required(wp: WP, post: Post): boolean {
 	return !hash.startsWith('$P$B') || !phpass_check(post.post_password, hash);
 }
 
-// @ports wp-includes/post-template.php get_the_password_form 7.2 (block theme, no invalid-password notice yet)
+// @ports wp-includes/post-template.php get_the_password_form 7.2 (no invalid-password notice yet)
 export async function get_the_password_form(wp: WP, post: Post): Promise<string> {
 	const id = `pwbox-${post.ID}`;
-	wp_enqueue_style(wp, 'wp-block-button');
+	// A block theme styles the button as a button block.
+	const block = wp_is_block_theme(wp);
+	if (block) wp_enqueue_style(wp, 'wp-block-button');
+	const button = block ? '<span class="wp-block-button"><input type="submit" name="Submit" class="wp-block-button__link wp-element-button" value="Enter" /></span>' : '<input type="submit" name="Submit" value="Enter" />';
 	const output = `<form action="${wp.siteurl}/wp-login.php?action=postpass" class="post-password-form" method="post"><input type="hidden" name="redirect_to" value="${esc_attr(get_permalink(wp, post))}" />
 	<p>This content is password-protected. To view it, please enter the password below.</p>
-	<p><label for="${id}">Password: <input name="post_password" id="${id}" type="password" spellcheck="false" required size="20" /></label> <span class="wp-block-button"><input type="submit" name="Submit" class="wp-block-button__link wp-element-button" value="Enter" /></span></p></form>
+	<p><label for="${id}">Password: <input name="post_password" id="${id}" type="password" spellcheck="false" required size="20" /></label> ${button}</p></form>
 	`;
 
 	return apply_filters(wp, 'the_password_form', output, post);
@@ -238,4 +242,13 @@ export async function walk_page_tree(wp: WP, pages: Post[], depth: number, curre
 	const pages_with_children: Record<number, true> = {};
 	for (const page of pages) if (page.post_parent) pages_with_children[page.post_parent] = true;
 	return new Walker_Page(wp).walk(pages, depth, { __array: true, item_spacing: a.item_spacing, link_before: a.link_before, link_after: a.link_after, show_date: a.show_date, date_format: a.date_format, pages_with_children }, current_page);
+}
+
+// @ports wp-includes/post-template.php the_content 7.2 (what it prints)
+export const the_content = async (wp: WP, post: Post) => (await apply_the_content(wp, await get_the_content(wp, post))).replaceAll(']]>', ']]&gt;');
+
+// @ports wp-includes/post-template.php wp_link_pages 7.2 (a post in one page: nothing; <!--nextpage--> is not ported yet)
+export function wp_link_pages(post: Post): string {
+	if (post.post_content.includes('<!--nextpage-->')) throw new Error('Posts split into pages (<!--nextpage-->) are not ported yet.');
+	return '';
 }

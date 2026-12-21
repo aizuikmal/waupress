@@ -7,9 +7,11 @@ import { wp_list_categories, get_categories } from '../../../../wp-includes/cate
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
 import { get_option } from '../../../../wp-includes/option';
-import { apply_filters } from '../../../../wp-includes/plugin';
+import { add_action, apply_filters } from '../../../../wp-includes/plugin';
+import { THEME } from '../theme';
 import { get_post, get_post_meta } from '../../../../wp-includes/post';
 import { apply_the_content, get_the_password_form, post_password_required, wp_list_pages } from '../../../../wp-includes/post-template';
+import type { WP_Query } from '../../../../wp-includes/class-wp-query';
 import { is_customize_preview } from '../../../../wp-includes/customize-preview';
 
 // PHP's empty() and (string) of an option value.
@@ -141,3 +143,40 @@ export async function print_thumbnail(wp: WP, thumbnail: string, alttext: string
 	const alt = esc_attr(alttext.replace(/<[^>]*>/g, ''));
 	return `<img src="${esc_url(thumb)}" alt="${alt}" class=""${dims} />`;
 }
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php head_addons 4.27.6 (no color scheme, child stylesheet or custom
+// colors set: the generator meta)
+add_action('wp_head', 'head_addons', async (wp: WP) => {
+	const color_scheme = await apply_filters(wp, 'et_get_additional_color_scheme', await et_get_option(wp, 'divi_color_scheme'));
+	if (!php_empty(color_scheme) && color_scheme !== 'Default') throw new Error("Divi's color schemes are not ported yet.");
+	if ((await et_get_option(wp, 'divi_child_css')) === 'on' && !php_empty(await et_get_option(wp, 'divi_child_cssurl'))) throw new Error("Divi's child stylesheet option is not ported yet.");
+	if ((await et_get_option(wp, 'divi_custom_colors')) === 'on') throw new Error("Divi's ePanel custom colors are not ported yet.");
+	return '<meta content="Divi v.4.27.6" name="generator"/>';
+}, 7, THEME);
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_custom_posts_per_page 4.27.6 (the main query of the public
+// site: Divi's posts per page for categories, tags, searches and archives; its own search form's filters; no WooCommerce)
+add_action('pre_get_posts', 'et_custom_posts_per_page', async (wp: WP, query: WP_Query) => {
+	if (!query.main) return;
+	const per_page = async (name: string) => { query.query_vars.posts_per_page = Number.parseInt(strval(await et_get_option(wp, name, '5')), 10) || 0; };
+	if (query.is_category) await per_page('divi_catnum_posts');
+	else if (query.is_tag) await per_page('divi_tagnum_posts');
+	else if (query.is_search) {
+		const get = wp.url.searchParams;
+		if (get.has('et_searchform_submit')) {
+			let types: string[] = [];
+			if (!get.has('et-inc-posts') && !get.has('et-inc-pages')) types = ['post'];
+			if (get.has('et-inc-pages')) types = ['page'];
+			if (get.has('et-inc-posts')) types.push('post');
+			query.query_vars.post_type = types;
+			const month = get.get('et-month-choice');
+			if (month !== null && month !== 'no-choice') {
+				query.query_vars.year = Math.abs(Number.parseInt(month.slice(0, 4), 10) || 0);
+				query.query_vars.monthnum = Math.abs(Number.parseInt(month.slice(4), 10) || 0);
+			}
+			const cat = get.get('et-cat');
+			if (cat !== null && cat !== '0') query.query_vars.cat = Math.abs(Number.parseInt(cat, 10) || 0);
+		}
+		await per_page('divi_searchnum_posts');
+	} else if (query.is_archive) await per_page('divi_archivenum_posts');
+}, 10, THEME);

@@ -13,6 +13,11 @@ import { wp_get_icon, wp_is_valid_icon_name } from './icons';
 import { get_permalink, get_edit_post_link, get_preview_post_link, type PostRow } from './link-template';
 import { get_option } from './option';
 import { wp_create_nonce } from './pluggable';
+import { current_theme_supports } from './theme';
+import { do_action } from './plugin';
+import { theme_post_types } from './post';
+import { wp_is_block_theme } from '../wp-content/themes';
+import { CUSTOMIZE_SUPPORT } from '../wp-admin/admin-header';
 
 type Meta = { class?: string; menu_title?: string; html?: string; onclick?: string; target?: string; title?: string; tabindex?: number };
 type NodeArgs = { id: string; title?: string | false; parent?: string | false; href?: string | false; group?: boolean; icon?: string | false; meta?: Meta };
@@ -28,6 +33,9 @@ export class WP_Admin_Bar {
 	}
 	add_menu(args: NodeArgs) { this.add_node(args); }
 	add_group(args: NodeArgs) { this.add_node({ ...args, group: true }); }
+	// @ports wp-includes/class-wp-admin-bar.php WP_Admin_Bar::remove_node 7.2
+	remove_node(id: string) { this.nodes.delete(id); }
+	remove_menu(id: string) { this.remove_node(id); }
 
 	// @ports wp-includes/class-wp-admin-bar.php WP_Admin_Bar::_bind 7.2
 	private bind(): Node {
@@ -133,6 +141,7 @@ export async function get_avatar(wp: WP, email: string, size: number, extra_clas
 // `editing` = the post an editor screen shows (not a new one): the toolbar links to it.
 // `front` = the public site: its menus link to wp-admin, and Edit links follow the page shown.
 export async function wp_admin_bar_render(wp: WP, pending: number, editing?: PostRow, front?: { queried_object: unknown; template_id: string }, view_link?: [string, string]): Promise<string> {
+	let customize_support = false;
 	const bar = new WP_Admin_Bar();
 	const user = wp.user!;
 	const blogname = wp.options.get('blogname') ?? '';
@@ -168,14 +177,26 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 	} else {
 		bar.add_node({ id: 'site-name', title: site_icon + esc_html(blogname), href: admin_url(wp), icon: 'core-admin/dashboard', meta: { menu_title: blogname, ...(site_icon ? { class: 'has-site-icon' } : {}) } });
 		bar.add_node({ parent: 'site-name', id: 'dashboard', title: 'Dashboard', href: admin_url(wp) });
-		// @ports wp-includes/admin-bar.php wp_admin_bar_appearance_menu 7.2 (a block theme: no menus or widgets)
+		// @ports wp-includes/admin-bar.php wp_admin_bar_appearance_menu 7.2 (no custom header here)
 		bar.add_group({ parent: 'site-name', id: 'appearance' });
 		if (await current_user_can(wp, 'switch_themes')) bar.add_node({ parent: 'appearance', id: 'themes', title: 'Themes', href: admin_url(wp, 'themes.php') });
-		if (await current_user_can(wp, 'activate_plugins')) bar.add_node({ parent: 'site-name', id: 'plugins', title: 'Plugins', href: admin_url(wp, 'plugins.php') });
-		// @ports wp-includes/admin-bar.php wp_admin_bar_edit_site_menu 7.2
 		if (await current_user_can(wp, 'edit_theme_options')) {
+			const widgets = current_theme_supports(wp, 'widgets');
+			if (widgets) bar.add_node({ parent: 'appearance', id: 'widgets', title: 'Widgets', href: admin_url(wp, 'widgets.php') });
+			if (current_theme_supports(wp, 'menus') || widgets) bar.add_node({ parent: 'appearance', id: 'menus', title: 'Menus', href: admin_url(wp, 'nav-menus.php') });
+			if (current_theme_supports(wp, 'custom-background')) bar.add_node({ parent: 'appearance', id: 'background', title: 'Background', href: admin_url(wp, 'themes.php?page=custom-background'), meta: { class: 'hide-if-customize' } });
+		}
+		if (await current_user_can(wp, 'activate_plugins')) bar.add_node({ parent: 'site-name', id: 'plugins', title: 'Plugins', href: admin_url(wp, 'plugins.php') });
+		const block_theme = wp_is_block_theme(wp);
+		// @ports wp-includes/admin-bar.php wp_admin_bar_edit_site_menu 7.2
+		if (block_theme && await current_user_can(wp, 'edit_theme_options')) {
 			bar.add_node({ id: 'site-editor', icon: 'core-admin/brush', title: 'Edit Site',
 				href: admin_url(wp, `site-editor.php?postType=wp_template&#038;postId=${front.template_id}&#038;canvas=edit`) });
+		}
+		// @ports wp-includes/admin-bar.php wp_admin_bar_customize_menu 7.2 (classic themes; not in the Customizer's preview)
+		if (!block_theme && await current_user_can(wp, 'customize')) {
+			bar.add_node({ id: 'customize', icon: 'core-admin/brush', title: 'Customize', href: admin_url(wp, `customize.php?url=${encodeURIComponent(wp.url.href)}`), meta: { class: 'hide-if-no-customize' } });
+			customize_support = true;
 		}
 	}
 
@@ -196,6 +217,9 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 	if (await current_user_can(wp, 'edit_posts')) actions.push(['post-new.php', 'Post', 'new-post']);
 	if (await current_user_can(wp, 'upload_files')) actions.push(['media-new.php', 'Media', 'new-media']);
 	if (await current_user_can(wp, 'edit_pages')) actions.push(['post-new.php?post_type=page', 'Page', 'new-page']);
+	for (const type of theme_post_types(wp)) {
+		if (type.show_in_admin_bar && await current_user_can(wp, `edit_${type.capability_type}s`)) actions.push([`post-new.php?post_type=${type.name}`, type.labels.name_admin_bar ?? type.labels.singular_name, `new-${type.name}`]);
+	}
 	if (await current_user_can(wp, 'create_users')) actions.push(['user-new.php', 'User', 'new-user']);
 	if (actions.length) {
 		bar.add_node({ id: 'new-content', title: '<span class="ab-label">New</span>', href: admin_url(wp, actions[0][0]), icon: 'core-admin/plus', meta: { menu_title: 'New' } });
@@ -238,7 +262,10 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 		bar.add_node({ parent: 'top-secondary', id: 'search', title: form, meta: { class: 'admin-bar-search', tabindex: -1 } });
 	}
 
-	return bar.render(!!front);
+	// What themes add to the toolbar (admin_bar_menu, after WordPress's menus).
+	await do_action(wp, 'admin_bar_menu', bar);
+	// wp_before_admin_bar_render: the Customize menu's support check prints first (wp_customize_support_script).
+	return (customize_support ? `${CUSTOMIZE_SUPPORT}\n` : '') + bar.render(!!front);
 }
 
 const COMMAND_PALETTE_SCRIPT = `<script>

@@ -77,9 +77,9 @@ test('Twenty Twenty-Five on the public site, then back to Ipsum', async ({ brows
 	await activate(browser, 'twentytwentyfive');
 	try {
 		for (const [name, path] of [['tt5-home', '/'], ['tt5-single', '/2026/10/04/a-walk-in-the-park/'], ['tt5-page', '/about/'], ['tt5-category', '/category/news/'], ['tt5-search', '/?s=coffee'], ['tt5-404', '/missing/']]) {
-			await compare(browser, name, async (page, base) => { await page.goto(base + path); await page.waitForLoadState('load'); await page.waitForTimeout(500); });
+			await compare(browser, name, async (page, base) => { await page.goto(base + path); await page.waitForLoadState('load'); await settle(page); });
 		}
-		await compare(browser, 'tt5-home-phone', async (page, base) => { await page.goto(base + '/'); await page.waitForLoadState('load'); await page.waitForTimeout(500); }, { width: 375 });
+		await compare(browser, 'tt5-home-phone', async (page, base) => { await page.goto(base + '/'); await page.waitForLoadState('load'); await settle(page); }, { width: 375 });
 	} finally {
 		await activate(browser, 'ipsum');
 	}

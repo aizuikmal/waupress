@@ -1,6 +1,7 @@
 // The themes whose PHP is ported: each one's templates (header.php, index.php, … as functions that return the page),
 // registered by its functions.ts when it loads, as its functions.php would on a request.
 import type { WP } from '../../wp-settings';
+import { do_action } from '../../wp-includes/plugin';
 import manifest from '../../wp-includes/themes.json' with { type: 'json' };
 
 export type ThemeTemplate = (wp: WP) => Promise<string>;
@@ -44,9 +45,9 @@ async function locate_and_load(wp: WP, names: string[], load_once: boolean): Pro
 	return '';
 }
 // @ports wp-includes/general-template.php get_header 7.2
-export const get_header = (wp: WP, name = '') => locate_and_load(wp, [...(name ? [`header-${name}.php`] : []), 'header.php'], true);
+export const get_header = async (wp: WP, name = '') => (await do_action(wp, 'get_header', name)) + await locate_and_load(wp, [...(name ? [`header-${name}.php`] : []), 'header.php'], true);
 // @ports wp-includes/general-template.php get_footer 7.2
-export const get_footer = (wp: WP, name = '') => locate_and_load(wp, [...(name ? [`footer-${name}.php`] : []), 'footer.php'], true);
+export const get_footer = async (wp: WP, name = '') => (await do_action(wp, 'get_footer', name)) + await locate_and_load(wp, [...(name ? [`footer-${name}.php`] : []), 'footer.php'], true);
 // @ports wp-includes/general-template.php get_sidebar 7.2
 export const get_sidebar = (wp: WP, name = '') => locate_and_load(wp, [...(name ? [`sidebar-${name}.php`] : []), 'sidebar.php'], true);
 // @ports wp-includes/general-template.php get_template_part 7.2

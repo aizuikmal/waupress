@@ -31,6 +31,7 @@ Early, and built one feature at a time. Tracking WordPress **7.2**.
 | ✅ | Pages (the page tree, Quick and Bulk Edit of parent, order and template, the editor's parent), Categories and Tags (add without reload, Quick Edit, Edit Category/Tag, delete, bulk delete) | 42 screens at 0.00–0.10% |
 | ✅ | Users (list, roles, delete with reassign, Add User, Profile, Edit User, email change confirmation) and Settings (General, Writing, Reading, Discussion, Media, Permalinks, Privacy, All Settings, Site Icon), with their effects on the site | 54 screens at 0.00–0.19% |
 | ✅ | Site Editor, Themes, Customizer | Themes, theme.json engine, Site Editor, Customizer (block theme): 32 screens 0.00–0.05% |
+| 🔄 | Divi → BINA: Divi's public site (blog, posts and comments, pages, archives, search, 404, protected posts, toolbar), its fonts, CSS on demand, critical and Customizer CSS | 37 page types HTML-identical, logged out and in |
 
 The full checklist (every WordPress page, interaction and function, ticked as they land):
 **https://886f39xfhu.publish.my**. Live notes: [PROGRESS.md](PROGRESS.md).
@@ -57,6 +58,11 @@ npm run dev                                             # http://localhost:8084
 npm run ref:up                                          # optional: PHP WordPress 7.2 on :8081 for the tests
 npx playwright test                                     # side-by-side checks
 ```
+
+**Online dev copy:** https://waupress-dev.aizu-ikmal.workers.dev (`npx wrangler deploy --env dev`, its own D1
+`waupress-dev` and R2 `waupress-dev-uploads` on Aizu's account; Smart Placement keeps the Worker by the database).
+Its content was copied once from the local site, with the site URL rewritten (serialized values included) and
+random passwords.
 
 Contributing, by people or LLMs: start with [AGENTS.md](AGENTS.md), the one-page rulebook.
 

@@ -1,6 +1,7 @@
 // ← wp-includes/widgets.php, class-wp-widget.php and widgets/class-wp-widget-block.php: sidebars (widget areas) and
 // the widgets in them. A theme registers its sidebars (its functions.php); sidebars_widgets says which widgets each
 // holds ("block-2", …), and each widget type keeps its instances in an option (widget_block[2] = { content }).
+import { add_theme_support } from './theme';
 import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
 import { parse_blocks } from './class-wp-block-parser';
@@ -30,6 +31,7 @@ export function register_sidebar(theme: string, args: Partial<Sidebar>): string 
 		before_title: '<h2 class="widgettitle">', after_title: '</h2>\n', before_sidebar: '', after_sidebar: '', show_in_rest: false, ...args,
 	};
 	sidebars_by_theme.set(theme, [...list.filter(s => s.id !== sidebar.id), sidebar]);
+	add_theme_support(theme, 'widgets');
 	return sidebar.id;
 }
 // $wp_registered_sidebars: the active theme's.

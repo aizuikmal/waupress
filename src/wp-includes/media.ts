@@ -1,4 +1,5 @@
 // ← wp-includes/media.php: image sizes, attachments for the media views, and wp_enqueue_media().
+import { apply_filters, did_action } from './plugin';
 import type { WP } from '../wp-settings';
 import { admin_url } from '../wp-settings';
 import type { Post } from './class-wp-query';
@@ -197,7 +198,7 @@ export async function wp_get_attachment_image(wp: WP, post: Post, size: SizeArg 
 			if (srcset && (sizes || a.sizes)) { a.srcset = srcset; if (!a.sizes) a.sizes = sizes as string; }
 		}
 	}
-	if (a.loading === 'lazy' && a.sizes !== undefined && !wp_sizes_attribute_includes_valid_auto(String(a.sizes))) a.sizes = `auto, ${a.sizes}`;
+	if (a.loading === 'lazy' && a.sizes !== undefined && !wp_sizes_attribute_includes_valid_auto(String(a.sizes)) && await apply_filters(wp, 'wp_img_tag_add_auto_sizes', true)) a.sizes = `auto, ${a.sizes}`;
 	// @ports wp-includes/media.php _wp_post_thumbnail_class_filter 7.2
 	if (post_thumbnail) a.class = `${a.class} wp-post-image`;
 	width = Math.abs(Number(a.width)); height = Math.abs(Number(a.height));
@@ -411,6 +412,8 @@ export function wp_get_loading_optimization_attributes(wp: WP, tag: 'img' | 'ifr
 	if (in_viewport === null) {
 		if (context === 'template_part_header' || context === 'get_header_image_tag') { in_viewport = true; maybe_increase = true; }
 		else if (!wp.url.pathname.startsWith('/wp-admin/') && g.in_the_loop) { increase = true; in_viewport = g.media_count < 3; }
+		// The main query before its loop, inside a classic theme's header (get_header ran, get_footer not yet).
+		else if (g.before_loop && did_action(wp, 'get_header') && !did_action(wp, 'get_footer')) { in_viewport = true; maybe_increase = true; }
 	}
 	if (in_viewport) wp_maybe_add_fetchpriority_high_attr(wp, out, tag, attr);
 	else if (!low) out.loading = 'lazy';
@@ -472,7 +475,7 @@ export async function wp_filter_content_tags(wp: WP, content: string, context = 
 			}
 			if (!fetchpriority && opt.fetchpriority) image = image.replace('<img', `<img fetchpriority="${opt.fetchpriority}"`);
 		}
-		if (/ loading="lazy"/i.test(image) && / width="/.test(image)) {
+		if (/ loading="lazy"/i.test(image) && / width="/.test(image) && await apply_filters(wp, 'wp_img_tag_add_auto_sizes', true)) {
 			const sizes = / sizes="([^"]*)"/.exec(image)?.[1];
 			if (sizes !== undefined && !/^auto(?:\s*,|$)/i.test(sizes.trim())) image = image.replace(` sizes="${sizes}"`, ` sizes="auto, ${sizes}"`);
 		}

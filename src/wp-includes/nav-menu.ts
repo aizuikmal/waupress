@@ -1,6 +1,7 @@
 // ← wp-includes/nav-menu.php: classic navigation menus, read side. A menu is a `nav_menu` term; its items are
 // `nav_menu_item` posts in that term, with what they point at in post meta (_menu_item_type, _object, _object_id, …).
 // Theme locations are registered per theme (its functions.php) and assigned in the nav_menu_locations theme mod.
+import { add_theme_support } from './theme';
 import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
 import type { Post } from './class-wp-query';
@@ -21,6 +22,7 @@ const locations_by_theme = new Map<string, Record<string, string>>();
 
 // @ports wp-includes/nav-menu.php register_nav_menus 7.2 (`theme`: the theme whose functions.php registers them)
 export function register_nav_menus(theme: string, locations: Record<string, string>) {
+	add_theme_support(theme, 'menus');
 	locations_by_theme.set(theme, { ...locations_by_theme.get(theme), ...locations });
 }
 // @ports wp-includes/nav-menu.php get_registered_nav_menus 7.2

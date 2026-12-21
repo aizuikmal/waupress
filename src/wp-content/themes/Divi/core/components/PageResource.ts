@@ -1,0 +1,84 @@
+// ← wp-content/themes/Divi/core/components/PageResource.php: ET_Core_PageResource, CSS Divi generates for a page and
+// serves as a static file in et-cache (here in R2), or inline when it cannot (previews, protected posts). Only the
+// Customizer's resource is ported: et-divi-customizer-global (the builder's unified styles come with the builder).
+import type { WP } from '../../../../../wp-settings';
+import { esc_attr } from '../../../../../html';
+import { is_customize_preview } from '../../../../../wp-includes/customize-preview';
+import { get_post_meta } from '../../../../../wp-includes/post';
+import { post_password_required } from '../../../../../wp-includes/post-template';
+import { add_action } from '../../../../../wp-includes/plugin';
+import { et_get_option, strval } from '../../epanel/custom_functions';
+import { et_divi_customizer_css } from '../../customizer-css';
+import { et_pb_is_pagebuilder_used } from '../../includes/builder/core';
+import { et_builder_is_critical_enabled } from '../../includes/builder/framework';
+import { THEME } from '../../theme';
+import { et_core_data_utils_minify_css } from './data/Utils';
+
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::set_data 4.27.6
+// The CSS minified, empty media queries dropped, and the "\n"s implode() put between the parts taken out.
+function set_data(css: string): string {
+	css = et_core_data_utils_minify_css(css).replace(/@media\s+([\w\s]+)?\([\w-]+:[\w\d-]+\)\{\s*\}/g, '');
+	return css.replaceAll('\\n', '').replace(/<[^>]*>/g, '').replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, ''); // trim( strip_tags( … ) )
+}
+
+// The Customizer CSS as the resource keeps it.
+export const customizer_css_resource_data = async (wp: WP) => set_data(await et_divi_customizer_css(wp));
+
+// A file in et-cache (R2), written when its contents change. Its version: when it was written (filemtime).
+export async function et_cache_file(wp: WP, key: string, contents: string): Promise<number> {
+	const body = new TextEncoder().encode(contents);
+	const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-1', body))].map(x => x.toString(16).padStart(2, '0')).join('');
+	const head = await wp.env.UPLOADS.head(key);
+	if (head && head.customMetadata?.sha === sha) return Math.floor(head.uploaded.getTime() / 1000);
+	const put = await wp.env.UPLOADS.put(key, body, { httpMetadata: { contentType: 'text/css' }, customMetadata: { sha } });
+	return Math.floor(put!.uploaded.getTime() / 1000);
+}
+
+// @ports wp-content/themes/Divi/functions.php et_divi_add_customizer_css 4.27.6 (the resource: global, inline in previews)
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::head_late_output_cb 4.27.6 (create
+// the file, link it, or print it inline)
+// Divi writes the file once and serves it until the cache is cleared; here the CSS is made on every request and the
+// file rewritten when it changes, so it is never stale.
+add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP) => {
+	const q = wp.globals.wp_query!;
+	const post = wp.globals.post;
+	const is_preview = q.is_preview || wp.url.searchParams.has('et_pb_preview_nonce') || is_customize_preview(wp);
+	const is_singular = q.is_singular;
+	const disabled_global = (await et_get_option(wp, 'et_pb_static_css_file', 'on')) === 'off';
+	const disabled_post = disabled_global || (is_singular && !!post && strval(await get_post_meta(wp, post.ID, '_et_pb_static_css_file')) === 'off');
+	const forced_inline = is_preview || disabled_global || disabled_post || (!!post && post_password_required(wp, post));
+	const builder_in_footer = (await et_get_option(wp, 'et_pb_css_in_footer', 'off')) === 'on';
+	if (is_singular && !forced_inline && !builder_in_footer && post && await et_pb_is_pagebuilder_used(wp, post.ID)) {
+		throw new Error("Divi's unified styles for builder pages (et-core-unified) are not ported yet.");
+	}
+	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}-global`; // et-{owner}-{slug}-{post_id}
+	const slug = `${filename}-cached-inline-styles`;
+	const data = await customizer_css_resource_data(wp);
+	let out = '';
+	// Nothing to write or print when there is no CSS (it would move on to the footer, empty there too).
+	if (data && forced_inline) out += `<style id="${esc_attr(slug)}">${data.replace(/<[^>]*>/g, '')}</style>`;
+	else if (data) {
+		const key = `wp-content/et-cache/global/${filename}.min.css`;
+		const version = await et_cache_file(wp, key, data);
+		// _enqueue_style(): wp_print_scripts has run, so the link prints here.
+		out += `<link rel="stylesheet" id="${esc_attr(slug)}" href="${esc_attr(`${wp.siteurl}/${key}?ver=${version}`)}" />`;
+	}
+	// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_advanced_styles_manager 4.27.6
+	// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::builder_style_tag 4.27.6
+	// A singular page's builder styles (et-core-unified-<id>, priority 40), with Critical CSS on: the above-the-fold
+	// part printed inline, the deferred part (empty) left out. Divi prints them once their et-cache files exist,
+	// from a page's second view on; without builder modules both are empty.
+	if (is_singular && post && !forced_inline && !builder_in_footer && await et_builder_is_critical_enabled(wp)) out += '<style id="et-critical-inline-css"></style>\n';
+	return out;
+}, 103, THEME);
+
+// @ports wp-content/themes/Divi/core/components/init.php et_core_page_resource_auto_clear 4.27.6
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (all of et-cache)
+add_action('switch_theme', 'et_core_page_resource_auto_clear', async (wp: WP) => {
+	let cursor: string | undefined;
+	do {
+		const page = await wp.env.UPLOADS.list({ prefix: 'wp-content/et-cache/', cursor });
+		if (page.objects.length) await wp.env.UPLOADS.delete(page.objects.map(o => o.key));
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+}, 10, THEME);

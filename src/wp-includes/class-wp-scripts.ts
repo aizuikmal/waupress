@@ -7,6 +7,7 @@ import themes from './themes.json' with { type: 'json' };
 import type { WP } from '../wp-settings';
 import { wp_create_nonce } from './pluggable';
 import { esc_attr } from '../html';
+import { apply_filters_sync } from './plugin';
 
 export type Entry = [src: string | boolean, deps: string[], ver: string | false | null, args: unknown, extra: Extra];
 type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; fetchpriority?: string; dynamic?: string[]; module_dependencies?: { id: string }[]; path?: string; inlined_src?: string };
@@ -35,10 +36,23 @@ export const new_assets = (): Assets => ({
 // A handle's registered extra with the page's changes (localized data, inline code, group) applied.
 // A handle as registered: in the registry, or by the page (wp_register_script while it prepared).
 const reg = (wp: WP, kind: Kind, h: string): Entry | undefined => wp.assets.registered[kind].get(h) ?? REG[kind][h];
+// A script as registered ($wp_scripts->registered[ $handle ]), or undefined.
+export const wp_registered_script = (wp: WP, h: string) => reg(wp, 'scripts', h);
 export const extra_of = (wp: WP, kind: Kind, h: string): Extra => ({ ...reg(wp, kind, h)![4], ...wp.assets.override[kind].get(h) });
 
 // @ports wp-includes/functions.wp-scripts.php wp_register_script 7.2 (a handle the registry does not have)
 export const wp_register = (wp: WP, kind: Kind, handle: string, entry: Entry) => { wp.assets.registered[kind].set(handle, entry); };
+
+// @ports wp-includes/functions.wp-scripts.php wp_register_script 7.2 (in the footer: group 1; a handle registered already stays)
+export function wp_register_script(wp: WP, handle: string, src: string | false, deps: string[] = [], ver: string | false | null = false, in_footer = false) {
+	if (!reg(wp, 'scripts', handle)) wp_register(wp, 'scripts', handle, [src, deps, ver, null, in_footer ? { group: 1 } : {}]);
+}
+// @ports wp-includes/functions.wp-styles.php wp_register_style 7.2 (a handle registered already stays)
+export function wp_register_style(wp: WP, handle: string, src: string | false, deps: string[] = [], ver: string | false | null = false, media = 'all') {
+	if (!reg(wp, 'styles', handle)) wp_register(wp, 'styles', handle, [src, deps, ver, media, {}]);
+}
+// @ports wp-includes/functions.wp-styles.php wp_deregister_style 7.2 (what the page registered)
+export const wp_deregister_style = (wp: WP, handle: string) => { wp.assets.registered.styles.delete(handle); };
 
 // The page's changes to registered handles, as WordPress makes them while it prepares the page
 // (wp_localize_script, wp_add_inline_script/style on registered handles): `fields` replace the registered ones.
@@ -60,9 +74,10 @@ export const html_entity_decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[
 	e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : NAMED[e] ?? m);
 
 // @ports wp-includes/functions.wp-scripts.php wp_localize_script 7.2
-// @ports wp-includes/class-wp-scripts.php WP_Scripts::localize 7.2 (top-level strings are entity-decoded)
+// @ports wp-includes/class-wp-scripts.php WP_Scripts::localize 7.2 (top-level scalars become entity-decoded strings)
 export function wp_localize_script(wp: WP, handle: string, name: string, data: unknown) {
-	if (data && typeof data === 'object' && !Array.isArray(data)) data = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? html_entity_decode(v) : v]));
+	const scalar = (v: unknown) => (typeof v === 'string' ? html_entity_decode(v) : typeof v === 'number' ? String(v) : typeof v === 'boolean' ? (v ? '1' : '') : v);
+	if (data && typeof data === 'object' && !Array.isArray(data)) data = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, scalar(v)]));
 	const prev = wp.assets.data.get(handle);
 	// wp_json_encode( $l10n, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ): non-ASCII as \uXXXX, < and > as hex.
 	const json = JSON.stringify(data).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).replace(/</g, '\\u003C').replace(/>/g, '\\u003E');
@@ -165,7 +180,11 @@ function style_tag(wp: WP, h: string): string {
 	// 'colors' is the user's admin color scheme (wp_style_loader_src).
 	const href = h === 'colors' ? `/wp-admin/css/colors/${wp.admin_color}/colors.min.css` : src;
 	const media = typeof args === 'string' ? args : 'all';
-	let out = typeof href === 'string' && href ? `<link rel='stylesheet' id='${h}-css' href='${url(wp, href, ver)}' media='${media}' />\n` : '';
+	let out = '';
+	if (typeof href === 'string' && href) {
+		const full = url(wp, href, ver);
+		out = apply_filters_sync(wp, 'style_loader_tag', `<link rel='stylesheet' id='${h}-css' href='${full}' media='${media}' />\n`, h, full, media);
+	}
 	const after = [...(extra.after ?? []).filter(Boolean) as string[], ...(wp.assets.style_after.get(h) ?? [])].map(c => fill(wp, c));
 	// One inline style that is the inlined file: its URL is the sourceURL; otherwise the handle's.
 	if (after.length) out += `<style id="${h}-inline-css">\n${after.join('\n')}\n/*# sourceURL=${after.length === 1 && extra.inlined_src ? fill(wp, extra.inlined_src) : `${h}-inline-css`} */\n</style>\n`;
@@ -205,8 +224,8 @@ export async function wp_maybe_inline_styles(wp: WP) {
 
 // Print what is queued and not printed yet. group 0 = head, 1 = footer (scripts); styles print all.
 // @ports wp-includes/class-wp-dependencies.php WP_Dependencies::do_items 7.2
-function do_items(wp: WP, kind: Kind, group: number): string {
-	const { queue, done } = wp.assets[kind];
+function do_items(wp: WP, kind: Kind, group: number, queue = wp.assets[kind].queue): string {
+	const { done } = wp.assets[kind];
 	const { order, group: groups } = all_deps(wp, kind, queue);
 	let out = '';
 	for (const h of order) {
@@ -225,6 +244,8 @@ export const print_head_scripts = (wp: WP) => do_items(wp, 'scripts', 0);
 export const print_footer_scripts = (wp: WP) => do_items(wp, 'scripts', 1);
 // @ports wp-includes/script-loader.php print_late_styles 7.2
 export const print_late_styles = (wp: WP) => do_items(wp, 'styles', 0);
+// WP_Styles::do_items( $handles ): these styles (and what they need), unless printed already.
+export const print_styles = (wp: WP, handles: string[]) => do_items(wp, 'styles', 0, handles);
 
 // @ports wp-includes/class-wp-script-modules.php WP_Script_Modules::print_import_map 7.2
 // The script modules that the page's classic scripts import (module_dependencies), printed before them.

@@ -37,7 +37,11 @@ export type Globals = {
 	classic_template: string;                           // a classic theme's template for this page (template_loader: 'page.php', …)
 	loop_index: number;                                 // the classic loop's position in the main query (the_post)
 	emoji_detection: boolean;                           // print_emoji_detection_script ran in wp_head: the loader prints in the footer
+	late_styles: LateStyles | null;
+	before_loop: boolean;                               // $wp_query->before_loop: the main loop has not started
+	comments?: import('./wp-includes/class-walker-comment').CommentsState; // the comments comments_template() loaded ($wp_query->comments)                     // a classic theme's styles printed late, for the head (wp_hoist_late_printed_styles)
 };
+export type LateStyles = { placeholder: string; core: string; other: string; global: string; late: string };
 
 export type WP = {
 	env: Env;
@@ -56,6 +60,7 @@ export type WP = {
 	pages: Map<number, { name: string; parent: number }>; // every page's slug and parent, for get_page_uri
 	theme_json: ResolvedThemeJson;  // the active theme's theme.json with the user's styles (WP_Theme_JSON_Resolver)
 	customize?: Customizer & { channel: string }; // the Customizer's preview of the site (is_customize_preview())
+	loaded_theme?: string;                       // the theme whose code this request runs, when not the active one (plugin.ts)
 	hooks_removed?: Map<string, Set<string>>;     // remove_action / remove_filter on this request (plugin.ts)
 	actions_done?: Map<string, number>;          // did_action()
 	globals: Globals;
@@ -72,7 +77,7 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 		globals: {
 			post: null, wp_query: null, id_counter: 0, prefixed_ids: new Map(), style_stores: new Map(), block_to_render: null,
 			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false, in_the_loop: false, media_count: 0,
-			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false, site_icon: '', classic_template: '', loop_index: -1, emoji_detection: false,
+			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false, site_icon: '', classic_template: '', loop_index: -1, emoji_detection: false, late_styles: null, before_loop: true,
 		},
 	} as Omit<WP, 'theme_json'> as WP;
 	// check_theme_switched() on init: the request after a theme switch finishes it (after_switch_theme).

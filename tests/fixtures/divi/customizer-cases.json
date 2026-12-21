@@ -1,0 +1,39 @@
+[
+  {},
+  {
+    "primary_nav_text_color": "Light", "secondary_nav_text_color": "Dark", "color_schemes": "green",
+    "body_font_size": "16", "body_font_height": "1.8", "body_header_size": "34", "body_header_style": "bold|italic", "body_header_spacing": "2", "body_header_height": "1.2",
+    "font_color": "#333333", "header_color": "#111111", "heading_font_weight": "700", "body_font_weight": "400", "accent_color": "#ff0000", "link_color": "#00ff00",
+    "content_width": "1200", "use_sidebar_width": true, "sidebar_width": "25", "section_padding": "5", "row_padding": "3",
+    "tablet_header_font_size": "28", "tablet_body_font_size": "13", "tablet_section_height": "40", "tablet_row_height": "20",
+    "phone_header_font_size": "22", "phone_body_font_size": "12", "phone_section_height": "30", "phone_row_height": "10",
+    "header_style": "left", "menu_height": "80", "logo_height": "60", "menu_margin_top": "5", "menu_link": "#123456", "menu_link_active": "#654321",
+    "hide_primary_logo": "true", "primary_nav_font_size": "16", "primary_nav_font_spacing": "1", "primary_nav_bg": "rgba(255,255,255,0.5)",
+    "primary_nav_font_style": "uppercase", "primary_nav_dropdown_bg": "#eeeeee", "primary_nav_dropdown_link_color": "#222222", "primary_nav_dropdown_line_color": "#333333",
+    "mobile_menu_link": "#444444", "mobile_primary_nav_bg": "#555555", "secondary_nav_font_size": "13", "secondary_nav_font_spacing": "1", "secondary_nav_font_style": "bold",
+    "secondary_nav_text_color_new": "#666666", "secondary_nav_bg": "#777777", "secondary_nav_dropdown_bg": "#888888", "secondary_nav_dropdown_link_color": "#999999",
+    "fixed_primary_nav_font_size": "12", "fixed_primary_nav_bg": "#aaaaaa", "fixed_secondary_nav_bg": "#bbbbbb", "minimized_menu_height": "50",
+    "fixed_menu_link": "#cccccc", "fixed_menu_link_active": "#dddddd", "fixed_secondary_menu_link": "#eeeeee",
+    "footer_bg": "#101010", "footer_widget_link_color": "#202020", "footer_widget_text_color": "#303030", "footer_widget_header_color": "#404040", "footer_widget_bullet_color": "#505050",
+    "widget_header_font_size": "19", "widget_body_font_size": "15", "widget_body_line_height": "1.9", "widget_header_font_style": "italic", "widget_body_font_style": "underline",
+    "all_buttons_font_size": "18", "all_buttons_text_color": "#010101", "all_buttons_bg_color": "#020202", "all_buttons_border_width": "3", "all_buttons_border_color": "#030303",
+    "all_buttons_border_radius": "5", "all_buttons_font_style": "bold", "all_buttons_selected_icon": "$", "all_buttons_spacing": "1", "all_buttons_icon_color": "#040404",
+    "all_buttons_text_color_hover": "#050505", "all_buttons_bg_color_hover": "#060606", "all_buttons_border_color_hover": "#070707", "all_buttons_border_radius_hover": "6", "all_buttons_spacing_hover": "2",
+    "footer_menu_background_color": "#111", "footer_menu_text_color": "#222", "footer_menu_active_link_color": "#333", "footer_menu_letter_spacing": "2", "footer_menu_font_style": "bold", "footer_menu_font_size": "15",
+    "bottom_bar_background_color": "#444", "bottom_bar_text_color": "#555", "bottom_bar_font_style": "italic", "bottom_bar_font_size": "13", "bottom_bar_social_icon_size": "20", "bottom_bar_social_icon_color": "#666",
+    "post_meta_height": "1.5", "post_meta_spacing": "1", "post_meta_style": "uppercase", "post_header_height": "1.3", "post_header_spacing": "1", "post_header_style": "bold",
+    "post_meta_font_size": "13", "post_header_font_size": "33"
+  },
+  {
+    "header_style": "slide", "accent_color": "#2ea3f2", "slide_nav_show_top_bar": false, "slide_nav_bg": "#123123", "slide_nav_links_color": "#aaaaaa", "slide_nav_links_color_active": "#bbbbbb",
+    "slide_nav_top_color": "#cccccc", "slide_nav_search": "#dddddd", "slide_nav_search_bg": "#eeeeee", "slide_nav_width": "300", "slide_nav_font_style": "bold|uppercase",
+    "slide_nav_font_size": "15", "slide_nav_top_font_size": "13", "slide_nav_font_spacing": "1", "menu_height": "67", "minimized_menu_height": "41", "all_buttons_selected_icon": "'",
+    "body_font_height": "1.75", "widget_body_line_height": "1.65"
+  },
+  {
+    "header_style": "fullscreen", "fullscreen_nav_font_size": "31", "fullscreen_nav_top_font_size": "19", "vertical_nav": true, "logo_height": "50", "menu_margin_top": "12",
+    "primary_nav_bg": "rgba(0,0,0,0.2)", "secondary_nav_bg": "#2ea3f2", "accent_color": "#abcdef", "all_buttons_font_size": "21", "all_buttons_icon_color": "#fefefe", "hide_fixed_logo": "true"
+  },
+  { "header_style": "split", "logo_height": "70", "menu_height": "70", "minimized_menu_height": "45", "fixed_primary_nav_bg": "rgba(1,2,3,0.5)" },
+  { "header_style": "centered", "logo_height": "80", "vertical_nav": true, "menu_height": "90", "tablet_header_font_size": "30", "phone_header_font_size": "24", "tablet_body_font_size": "15" }
+]

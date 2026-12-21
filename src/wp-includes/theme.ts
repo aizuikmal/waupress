@@ -1,6 +1,7 @@
 // ← wp-includes/theme.php and class-wp-theme.php: the installed themes and switching between them.
 // The themes' headers come from src/wp-includes/themes.json (npm run upstream themes): Workers cannot list
 // the asset folders.
+import { do_action } from './plugin';
 import { esc_html } from '../html';
 import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
@@ -40,6 +41,7 @@ export async function switch_theme(wp: WP, stylesheet: string): Promise<void> {
 	const { get_theme_mod, set_theme_mod } = await import('./class-wp-customize-manager');
 	const theme = wp_get_theme(wp, stylesheet)!;
 	const old = String(await get_option(wp, 'stylesheet', ''));
+	const old_template = String(await get_option(wp, 'template', ''));
 	// global $sidebars_widgets: the layout the old theme had, kept in its theme mods.
 	const sidebars = await get_option(wp, 'sidebars_widgets', false);
 	if (sidebars && typeof sidebars === 'object') await set_theme_mod(wp, 'sidebars_widgets', { time: Math.floor(Date.now() / 1000), data: await wp_get_sidebars_widgets_raw(wp) });
@@ -59,6 +61,10 @@ export async function switch_theme(wp: WP, stylesheet: string): Promise<void> {
 	}
 	if (theme.block_theme) await set_theme_mod(wp, 'wp_classic_sidebars', classic_sidebars as unknown as PhpValue);
 	await update_option(wp, 'theme_switched', old);
+	// The request runs the old theme's code: its callbacks hear the switch.
+	const was = wp.loaded_theme;
+	wp.loaded_theme = old_template;
+	try { await do_action(wp, 'switch_theme', theme.headers.Name, theme, old); } finally { wp.loaded_theme = was; }
 }
 // The sidebars_widgets option as stored (with array_version), as the global $sidebars_widgets holds it.
 async function wp_get_sidebars_widgets_raw(wp: WP): Promise<PhpValue> {

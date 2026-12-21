@@ -7,7 +7,9 @@ import { get_comment, type Comment } from './comment';
 import { esc_url, wptexturize } from './formatting';
 import { add_query_arg, mysql2date, remove_query_arg } from './functions';
 import { COOKIEHASH, wp_create_nonce, wp_hash } from './pluggable';
-import { current_user_can } from './capabilities';
+import { can_post, current_user_can } from './capabilities';
+import { current_theme_supports } from './theme';
+import { wp_is_block_theme } from '../wp-content/themes';
 import { get_post } from './post';
 import { wpautop } from './post-template';
 import { get_user_by } from './user';
@@ -98,8 +100,9 @@ export async function get_comment_class(wp: WP, c: Comment, post: Post | null): 
 }
 
 // @ports wp-includes/comment-template.php get_comment_reply_link 7.2
-export async function get_comment_reply_link(wp: WP, args: { depth: number; max_depth: number }, c: Comment): Promise<string | null | false> {
-	if (args.depth === 0 || args.max_depth <= args.depth) return null;
+export async function get_comment_reply_link(wp: WP, args: { depth: number; max_depth?: number; reply_text?: string }, c: Comment): Promise<string | null | false> {
+	const max_depth = args.max_depth ?? 0;
+	if (args.depth === 0 || max_depth <= args.depth) return null;
 	const post = await get_post(wp, c.comment_post_ID);
 	if (!post || !comments_open(wp, post)) return false;
 	const permalink = wp.options.get('page_comments') === '1' ? (await get_comment_link(wp, c)).replace(`#comment-${c.comment_ID}`, '') : get_permalink(wp, post);
@@ -110,7 +113,7 @@ export async function get_comment_reply_link(wp: WP, args: { depth: number; max_
 	const data = { commentid: c.comment_ID, postid: post.ID, belowelement: `comment-${c.comment_ID}`, respondelement: 'respond', replyto: `Reply to ${author}` };
 	const data_string = Object.entries(data).map(([k, v]) => `data-${k}="${esc_attr(String(v))}"`).join(' ');
 	const href = esc_url(add_query_arg({ replytocom: c.comment_ID }, permalink)) + '#respond';
-	return `<a rel="nofollow" class="comment-reply-link" href="${href}" ${data_string} aria-label="${esc_attr(`Reply to ${author}`)}">Reply</a>`;
+	return `<a rel="nofollow" class="comment-reply-link" href="${href}" ${data_string} aria-label="${esc_attr(`Reply to ${author}`)}">${args.reply_text ?? 'Reply'}</a>`;
 }
 
 // @ports wp-includes/link-template.php get_edit_comment_link 7.2
@@ -129,24 +132,34 @@ const REQUIRED = '<span class="required">*</span>';
 // @ports wp-includes/general-template.php wp_required_field_message 7.2
 const REQUIRED_MESSAGE = `<span class="required-field-message">Required fields are marked ${REQUIRED}</span>`;
 
-// @ports wp-includes/comment-template.php comment_form 7.2 (html5, the block theme's submit button)
-export async function comment_form(wp: WP, post: Post): Promise<string> {
+export type CommentFormArgs = {
+	label_submit?: string; title_reply?: string; title_reply_to?: string; class_submit?: string; submit_field?: string; class_container?: string;
+};
+
+// @ports wp-includes/comment-template.php comment_form 7.2 (the fields WordPress makes; html5 when the theme supports it,
+// as block themes do; the arguments themes pass for titles and the submit button)
+export async function comment_form(wp: WP, post: Post, args: CommentFormArgs = {}): Promise<string> {
 	if (!comments_open(wp, post)) return '';
 	const commenter = wp_get_current_commenter(wp);
 	const req = wp.options.get('require_name_email') === '1';
 	const identity = wp.user?.display_name ?? '';
+	const html5 = wp_is_block_theme(wp) || current_theme_supports(wp, 'html5');
+	const required = html5 ? ' required' : ' required="required"';
+	const checked = html5 ? ' checked' : ' checked="checked"';
 	const fields: Record<string, string> = {
-		author: `<p class="comment-form-author"><label for="author">Name${req ? ' ' + REQUIRED : ''}</label> <input id="author" name="author" type="text" value="${esc_attr(commenter.comment_author)}" size="30" maxlength="245" autocomplete="name"${req ? ' required' : ''} /></p>`,
-		email: `<p class="comment-form-email"><label for="email">Email${req ? ' ' + REQUIRED : ''}</label> <input id="email" name="email" type="email" value="${esc_attr(commenter.comment_author_email)}" size="30" maxlength="100" aria-describedby="email-notes" autocomplete="email"${req ? ' required' : ''} /></p>`,
-		url: `<p class="comment-form-url"><label for="url">Website</label> <input id="url" name="url" type="url" value="${esc_attr(commenter.comment_author_url)}" size="30" maxlength="200" autocomplete="url" /></p>`,
+		author: `<p class="comment-form-author"><label for="author">Name${req ? ' ' + REQUIRED : ''}</label> <input id="author" name="author" type="text" value="${esc_attr(commenter.comment_author)}" size="30" maxlength="245" autocomplete="name"${req ? required : ''} /></p>`,
+		email: `<p class="comment-form-email"><label for="email">Email${req ? ' ' + REQUIRED : ''}</label> <input id="email" name="email" ${html5 ? 'type="email"' : 'type="text"'} value="${esc_attr(commenter.comment_author_email)}" size="30" maxlength="100" aria-describedby="email-notes" autocomplete="email"${req ? required : ''} /></p>`,
+		url: `<p class="comment-form-url"><label for="url">Website</label> <input id="url" name="url" ${html5 ? 'type="url"' : 'type="text"'} value="${esc_attr(commenter.comment_author_url)}" size="30" maxlength="200" autocomplete="url" /></p>`,
 	};
 	if (wp.options.get('show_comments_cookies_opt_in') === '1') {
-		fields.cookies = `<p class="comment-form-cookies-consent"><input id="wp-comment-cookies-consent" name="wp-comment-cookies-consent" type="checkbox" value="yes"${commenter.comment_author_email ? ' checked' : ''} /> <label for="wp-comment-cookies-consent">Save my name, email, and website in this browser for the next time I comment.</label></p>`;
+		fields.cookies = `<p class="comment-form-cookies-consent"><input id="wp-comment-cookies-consent" name="wp-comment-cookies-consent" type="checkbox" value="yes"${commenter.comment_author_email ? checked : ''} /> <label for="wp-comment-cookies-consent">Save my name, email, and website in this browser for the next time I comment.</label></p>`;
 	}
+	const a = { label_submit: 'Post Comment', title_reply: 'Leave a Reply', title_reply_to: 'Leave a Reply to %s', class_submit: 'submit', submit_field: '<p class="form-submit">%1$s %2$s</p>', class_container: 'comment-respond', ...args };
+	// comment_form_title()
 	const reply_to = await _get_comment_reply_id(wp, post);
-	let title = 'Leave a Reply';
-	if (reply_to) { const c = await get_comment(wp, reply_to); title = `Leave a Reply to <a href="#comment-${reply_to}">${c ? await get_comment_author(wp, c) : ''}</a>`; }
-	let out = `\t<div id="respond" class="comment-respond">\n\t\t<h3 id="reply-title" class="comment-reply-title">${title}`;
+	let title = a.title_reply;
+	if (reply_to) { const c = await get_comment(wp, reply_to); title = a.title_reply_to.replace('%s', `<a href="#comment-${reply_to}">${c ? await get_comment_author(wp, c) : ''}</a>`); }
+	let out = `\t<div id="respond" class="${esc_attr(a.class_container)}">\n\t\t<h3 id="reply-title" class="comment-reply-title">${title}`;
 	if (wp.options.get('thread_comments') === '1') {
 		const url = esc_url(remove_query_arg(['replytocom', 'unapproved', 'moderation-hash'], wp.url.pathname + wp.url.search)) + '#respond';
 		out += ` <small><a rel="nofollow" id="cancel-comment-reply-link" href="${url}"${reply_to ? '' : ' style="display:none;"'}>Cancel reply</a></small>`;
@@ -162,10 +175,12 @@ export async function comment_form(wp: WP, post: Post): Promise<string> {
 			out += `<p class="logged-in-as">Logged in as ${identity}. <a href="${wp.siteurl}/wp-admin/profile.php">Edit your profile</a>. <a href="${logout}">Log out?</a> ${REQUIRED_MESSAGE}</p>`;
 		}
 		else out += `<p class="comment-notes"><span id="email-notes">Your email address will not be published.</span> ${REQUIRED_MESSAGE}</p>`;
-		out += `<p class="comment-form-comment"><label for="comment">Comment ${REQUIRED}</label> <textarea id="comment" name="comment" cols="45" rows="8" maxlength="65525" required></textarea></p>`;
+		out += `<p class="comment-form-comment"><label for="comment">Comment ${REQUIRED}</label> <textarea id="comment" name="comment" cols="45" rows="8" maxlength="65525"${required}></textarea></p>`;
 		if (!wp.user) for (const f of Object.values(fields)) out += f + '\n';
+		// get_comment_id_fields()
 		const ids = `<input type='hidden' name='comment_post_ID' value='${post.ID}' id='comment_post_ID' />\n<input type='hidden' name='comment_parent' id='comment_parent' value='${reply_to}' />\n`;
-		out += `<p class="form-submit wp-block-button"><input name="submit" type="submit" id="submit" class="wp-block-button__link wp-element-button" value="Post Comment" /> ${ids}</p>`;
+		const button = `<input name="submit" type="submit" id="submit" class="${esc_attr(a.class_submit)}" value="${esc_attr(a.label_submit)}" />`;
+		out += a.submit_field.replace('%1$s', button).replace('%2$s', ids);
 		// @ports wp-includes/comment-template.php wp_comment_form_unfiltered_html_nonce 7.2 (the comment_form action)
 		if (await current_user_can(wp, 'unfiltered_html')) {
 			out += `<input type="hidden" id="_wp_unfiltered_html_comment_disabled" name="_wp_unfiltered_html_comment_disabled" value="${wp_create_nonce(wp, `unfiltered-html-comment_${post.ID}`)}" />`;
@@ -199,4 +214,33 @@ export function get_previous_comments_link(wp: WP, label: string, page: number |
 	const p = page ?? Number(wp.globals.wp_query.query_vars.cpage ?? 0);
 	if (p <= 1) return null;
 	return `<a href="${esc_url(get_comments_pagenum_link(wp, p - 1))}" ${attr}>${label.replace(/&([^#])(?![a-z]{1,8};)/gi, '&#038;$1')}</a>`;
+}
+
+// @ports wp-includes/comment-template.php get_comment_time 7.2 (local time, the site's time format)
+export const get_comment_time = (wp: WP, c: Comment, format = '') => mysql2date(format || (wp.options.get('time_format') ?? 'g:i a'), c.comment_date);
+
+// @ports wp-includes/comment-template.php get_comments_number_text 7.2
+// @ports wp-includes/comment-template.php comments_number 7.2 (what it prints)
+export function comments_number(post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): string {
+	const n = get_comments_number(post);
+	if (n > 1) return more === false ? `${n.toLocaleString('en-US')} Comments` : more.replace('%', n.toLocaleString('en-US'));
+	if (n === 0) return zero === false ? 'No Comments' : zero;
+	return one === false ? '1 Comment' : one;
+}
+
+// @ports wp-includes/comment-template.php get_comment_author_link 7.2 (links off the site are external and nofollow)
+export async function get_comment_author_link(wp: WP, c: Comment): Promise<string> {
+	const url = get_comment_author_url(c), author = await get_comment_author(wp, c);
+	if (!url || url === 'http://') return author;
+	const home = new URL(wp.options.get('home') ?? wp.siteurl).host;
+	let internal = false;
+	try { internal = new URL(url.replaceAll('&#038;', '&')).host === home; } catch { /* not a URL: external */ }
+	return `<a href="${url}" class="url" rel="${internal ? 'ugc' : 'ugc external nofollow'}">${author}</a>`;
+}
+
+// @ports wp-includes/link-template.php edit_comment_link 7.2 (what it prints, for users who can edit the comment's post)
+export async function edit_comment_link(wp: WP, c: Comment, text: string, before = '', after = ''): Promise<string> {
+	const post = await get_post(wp, c.comment_post_ID);
+	if (!post || !(await can_post(wp, post, 'edit'))) return '';
+	return `${before}<a class="comment-edit-link" href="${esc_url(get_edit_comment_link(wp, c.comment_ID))}">${text}</a>${after}`;
 }

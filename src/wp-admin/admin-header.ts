@@ -228,7 +228,7 @@ const wp_auth_check_html = (wp: WP) => `	<div id="wp-auth-check-wrap" class="hid
 `;
 
 // @ports wp-includes/theme.php wp_customize_support_script 7.2
-const CUSTOMIZE_SUPPORT = `<script>
+export const CUSTOMIZE_SUPPORT = `<script>
 		(function() {
 			var request, b = document.body, c = 'className', cs = 'customize-support', rcs = new RegExp('(^|\\\\s+)(no-)?'+cs+'(\\\\s+|$)');
 

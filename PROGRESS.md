@@ -1,4 +1,4 @@
-WAUPRESS - PROGRESS                                     updated 2026-12-21
+WAUPRESS - PROGRESS                                     updated 2026-12-22
 ==========================================================================
  #    FEATURE                          SCREEN  MECH    CHECK   NOTE
  ---  -------------------------------  ------  ------  ------  -----------
@@ -13,11 +13,12 @@ WAUPRESS - PROGRESS                                     updated 2026-12-21
  7    Pages, categories, tags          [x]     [x]     [x]     42 screens 0.00-0.10%, HTML identical
  8    Users, Settings                  [x]     [x]     [x]     54 screens 0.00-0.19%, HTML identical
  9    Site Editor, Themes, Customizer  [x]     [x]     [x]     32 screens 0.00-0.05%, theme.json engine byte-identical, HTML identical
- 10   Divi -> BINA                     [~]     [ ]     [ ]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup
+ 10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets
 
- NOW   Feature 10c: Divi's public site (header, footer, index/page/single, Divi head CSS) — plan 10a-10i: ~/.claude/plans/valiant-crafting-mccarthy.md
- NEXT  10d Menus/Widgets screens | 10e Customizer | 10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
+ NOW   Feature 10c done, full suite running before commit | then 10d Menus/Widgets screens — plan 10a-10i: ~/.claude/plans/valiant-crafting-mccarthy.md
+ NEXT  10d Menus/Widgets screens | 10e Customizer (with Divi's admin head fonts, it still assumes ipsum's) | 10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
  LATER Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)
  RUN   ours http://localhost:8084 (npm run dev) | ref http://localhost:8081 (npm run ref:up)
+ ONLINE https://waupress-dev.aizu-ikmal.workers.dev (npx wrangler deploy --env dev; slow until Smart Placement moves it next to D1)

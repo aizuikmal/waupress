@@ -432,3 +432,15 @@ export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 	if (p.post_type === 'page') wp.pages.set(id, { name, parent: p.post_parent ?? 0 });
 	return id;
 }
+
+// A theme's post types (register_post_type), with what the screens built so far read. WordPress's own types are not
+// in it: the screens handle them by name.
+export type PostTypeObject = { name: string; labels: { name: string; singular_name: string; name_admin_bar?: string }; public: boolean; show_in_admin_bar?: boolean; capability_type: string };
+const post_types_by_theme = new Map<string, PostTypeObject[]>();
+// @ports wp-includes/post.php register_post_type 7.2 (a theme's; show_in_admin_bar defaults to show_in_menu, which
+// defaults to show_ui, which defaults to public)
+export function register_post_type(theme: string, type: PostTypeObject) {
+	post_types_by_theme.set(theme, [...(post_types_by_theme.get(theme) ?? []).filter(t => t.name !== type.name), { show_in_admin_bar: type.public, ...type }]);
+}
+// The active theme's post types, in the order they were registered.
+export const theme_post_types = (wp: WP) => post_types_by_theme.get(wp.options.get('template') ?? '') ?? [];

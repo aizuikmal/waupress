@@ -20,5 +20,22 @@
   ],
   // Server-side image work (sub-sizes for uploads the browser did not process, the image editor).
   // Local dev runs it offline.
-  "images": { "binding": "IMAGES" }
+  "images": { "binding": "IMAGES" },
+  // The online dev copy (Aizu's own Cloudflare account): npx wrangler deploy --env dev
+  // -> https://waupress-dev.<subdomain>.workers.dev, with its own database and uploads bucket.
+  "env": {
+    "dev": {
+      "name": "waupress-dev",
+      "account_id": "fd8d7da66e86f77343c7e173ef11122a",
+      // Run next to the database (APAC): a page makes many queries in a row, and visitors can land on far edges.
+      "placement": { "mode": "smart" },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "waupress-dev", "database_id": "8c15aae0-fcd0-44dc-a2a6-ad8e0300de38" }
+      ],
+      "r2_buckets": [
+        { "binding": "UPLOADS", "bucket_name": "waupress-dev-uploads" }
+      ],
+      "images": { "binding": "IMAGES" }
+    }
+  }
 }

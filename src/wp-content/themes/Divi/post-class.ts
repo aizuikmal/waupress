@@ -8,7 +8,9 @@ import { apply_filters } from '../../../wp-includes/plugin';
 
 // @ports wp-includes/post-template.php post_class 7.2 (the attribute, for the loop's post)
 export async function post_class(wp: WP, css_class: string): Promise<string> {
-	const post = wp.globals.post!;
+	const post = wp.globals.post;
+	// No post (a 404): the classes given, unfiltered.
+	if (!post) return `class="${esc_attr(css_class.split(/\s+/).filter(Boolean).join(' '))}"`;
 	const terms = (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count FROM wp_term_relationships r
 		JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id JOIN wp_terms t ON t.term_id = tt.term_id
 		WHERE r.object_id = ? AND tt.taxonomy IN ('category', 'post_tag') ORDER BY CASE tt.taxonomy WHEN 'category' THEN 0 ELSE 1 END, t.name`).bind(post.ID).all<{ term_id: number; name: string; slug: string; term_taxonomy_id: number; taxonomy: string; parent: number; count: number }>()).results;

@@ -3,7 +3,9 @@
 // is the port of its PHP.
 import { register_theme_templates } from '..';
 import type { WP } from '../../../wp-settings';
-import { esc_attr } from '../../../html';
+import { esc_attr, esc_html } from '../../../html';
+import type { WP_Admin_Bar } from '../../../wp-includes/admin-bar';
+import { current_user_can } from '../../../wp-includes/capabilities';
 import { is_customize_preview } from '../../../wp-includes/customize-preview';
 import { register_nav_menus } from '../../../wp-includes/nav-menu';
 import { add_action, add_filter, remove_action } from '../../../wp-includes/plugin';
@@ -14,26 +16,125 @@ import { post_password_required } from '../../../wp-includes/post-template';
 import { add_theme_support } from '../../../wp-includes/theme';
 import { is_active_sidebar } from '../../../wp-includes/widgets';
 import { et_get_option, php_empty, strval } from './epanel/custom_functions';
+import { comments_open } from '../../../wp-includes/comment-template';
+import { sanitize_text_field } from '../../../wp-includes/formatting';
+import {
+	wp_add_inline_style, wp_dequeue, wp_deregister_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
+} from '../../../wp-includes/class-wp-scripts';
+import { et_core_use_google_fonts } from './core/functions';
+import { et_builder_should_wrap_styles, et_pb_is_pagebuilder_used } from './includes/builder/core';
+import { google_fonts_feature } from './includes/builder/class-et-builder-google-fonts-feature';
+import { et_use_dynamic_css } from './includes/builder/feature/dynamic-assets/dynamic-assets';
 import './includes/functions/sidebars';
 import { footer_php } from './footer';
 import { header_php } from './header';
 import { navigation_php, no_results_php } from './includes/navigation';
 import { social_icons_php } from './includes/social_icons';
 import { index_php } from './index';
+import { page_php } from './page';
+import { single_php } from './single';
+import { _404_php } from './404';
+import { comments_php } from './comments';
 import { sidebar_footer_php, sidebar_php } from './sidebar';
 
-export const THEME = 'Divi';
+import { THEME } from './theme';
+export { THEME };
 
 // @ports wp-content/themes/Divi/functions.php et_setup_theme 4.27.6 (menus and theme supports)
 register_nav_menus(THEME, { 'primary-menu': 'Primary Menu', 'secondary-menu': 'Secondary Menu', 'footer-menu': 'Footer Menu' });
 add_theme_support(THEME, 'title-tag');
+// epanel/custom_functions.php adds these when it loads.
+add_theme_support(THEME, 'custom-background');
+add_theme_support(THEME, 'automatic-feed-links');
 add_theme_support(THEME, 'post-formats', ['video', 'audio', 'quote', 'gallery', 'link']);
 for (const f of ['woocommerce', 'wc-product-gallery-zoom', 'wc-product-gallery-lightbox', 'wc-product-gallery-slider', 'customize-selective-refresh-widgets', 'wp-block-styles']) add_theme_support(THEME, f);
 
 register_theme_templates(THEME, {
-	'index.php': index_php, 'header.php': header_php, 'footer.php': footer_php, 'sidebar.php': sidebar_php, 'sidebar-footer.php': sidebar_footer_php,
+	'index.php': index_php, 'page.php': page_php, 'single.php': single_php, '404.php': _404_php, 'comments.php': comments_php, 'header.php': header_php, 'footer.php': footer_php, 'sidebar.php': sidebar_php, 'sidebar-footer.php': sidebar_footer_php,
 	'includes/navigation.php': navigation_php, 'includes/no-results.php': no_results_php, 'includes/social_icons.php': social_icons_php,
 });
+
+// ---- The front end's fonts, scripts and stylesheet (wp_enqueue_scripts) ----
+
+const template_directory_uri = (wp: WP) => `${wp.siteurl}/wp-content/themes/Divi`;
+const et_get_theme_version = () => '4.27.6'; // et_get_theme_version(): Divi's Version header (no child themes here)
+
+// @ports wp-content/themes/Divi/functions.php et_divi_fonts_url 4.27.6 (add_query_arg leaves the values as they are)
+async function et_divi_fonts_url(wp: WP): Promise<string> {
+	if (!(await et_core_use_google_fonts(wp))) return '';
+	const subset = (await et_get_option(wp, 'divi_gf_enable_all_character_sets', 'false')) === 'false' ? 'latin,latin-ext' : 'cyrillic,cyrillic-ext,greek,greek-ext,latin,latin-ext,vietnamese';
+	return `https://fonts.googleapis.com/css?family=Open+Sans:300italic,400italic,600italic,700italic,800italic,400,300,600,700,800&subset=${subset}&display=swap`;
+}
+
+// @ports wp-content/themes/Divi/functions.php et_divi_load_fonts 4.27.6 (Open Sans, inline from the Google Fonts cache)
+add_action('wp_enqueue_scripts', 'et_divi_load_fonts', async (wp: WP) => {
+	const url = await et_divi_fonts_url(wp);
+	const body_font = sanitize_text_field(strval(await et_get_option(wp, 'body_font', 'none')));
+	const no_open_sans = !is_customize_preview(wp) && body_font !== 'none' && body_font !== '';
+	if (!url || no_open_sans) return '';
+	const feature = await google_fonts_feature(wp);
+	if (await feature.is_option_enabled('google_fonts_inline')) {
+		const contents = await feature.get('google-fonts', async () => feature.fetch(url), sanitize_text_field(url));
+		if (contents !== false) return `<style id="et-divi-open-sans-inline-css">${strval(contents)}</style>`;
+	}
+	wp_register_style(wp, 'et-divi-open-sans', url, [], null);
+	wp_enqueue_style(wp, 'et-divi-open-sans');
+	return '';
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_divi_load_scripts_styles 4.27.6 (Divi's fonts set in the Customizer are
+// not ported yet)
+add_action('wp_enqueue_scripts', 'et_divi_load_scripts_styles', async (wp: WP) => {
+	const q = wp.globals.wp_query!;
+	const post = wp.globals.post;
+	const threaded = !php_empty(wp.options.get('thread_comments'));
+	const open = !!post && comments_open(wp, post);
+	const page_comments = q.is_page && !(post && await et_pb_is_pagebuilder_used(wp, post.ID)) && open && threaded && (await et_get_option(wp, 'divi_show_pagescomments', 'off')) === 'on';
+	if ((q.is_single && open && threaded) || page_comments) wp_enqueue_script(wp, 'comment-reply');
+	if (q.is_singular && await et_pb_post_format(wp) === 'audio') { wp_enqueue_style(wp, 'wp-mediaelement'); wp_enqueue_script(wp, 'wp-mediaelement'); }
+	const header_style = strval(await et_get_option(wp, 'header_style', 'left'));
+	const deps = ['jquery', ...(is_customize_preview(wp) || header_style === 'slide' || header_style === 'fullscreen' ? ['jquery-effects-core'] : [])];
+	wp_register_script(wp, 'divi-custom-script', `${template_directory_uri(wp)}/js/scripts.min.js`, deps, et_get_theme_version(), true);
+	wp_enqueue_script(wp, 'divi-custom-script');
+	wp_localize_script(wp, 'divi-custom-script', 'DIVI', { item_count: '%d Item', items_count: '%d Items' });
+	for (const name of ['heading_font', 'body_font', 'all_buttons_font', 'primary_nav_font', 'secondary_nav_font', 'slide_nav_font']) {
+		const font = strval(await et_get_option(wp, name, 'none'));
+		if (font !== 'none' && font !== '') throw new Error("Divi's Customizer fonts (et_builder_enqueue_font) are not ported yet.");
+	}
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_divi_enqueue_stylesheet 4.27.6
+add_action('wp_enqueue_scripts', 'et_divi_enqueue_stylesheet', (wp: WP) => {
+	wp_register_style(wp, 'divi-style', `${template_directory_uri(wp)}/style.css`, [], et_get_theme_version());
+	wp_enqueue_style(wp, 'divi-style');
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_divi_replace_parent_stylesheet 4.27.6
+// @ports wp-content/themes/Divi/core/functions.php et_core_replace_enqueued_style 4.27.6 (style.css becomes the minified
+// stylesheet: the static one when the CSS is not loaded on demand)
+add_action('wp_enqueue_scripts', 'et_divi_replace_parent_stylesheet', async (wp: WP) => {
+	const cpt = await et_builder_should_wrap_styles(wp) ? '-cpt' : '';
+	const dynamic = await et_use_dynamic_css(wp) ? '' : '-static';
+	wp_dequeue(wp, 'styles', ['divi-style']);
+	wp_deregister_style(wp, 'divi-style');
+	wp_register_style(wp, 'divi-style', `${template_directory_uri(wp)}/style${dynamic}${cpt}.min.css`, [], et_get_theme_version());
+	wp_enqueue_style(wp, 'divi-style');
+}, 99999998, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_divi_print_stylesheet 4.27.6
+// @ports wp-content/themes/Divi/functions.php et_divi_dequeue_stylesheet 4.27.6 (at 99999999 in PHP: nothing runs between)
+// The minified stylesheet prints inline, its url()s made absolute, in place of the link.
+add_action('wp_enqueue_scripts', 'et_divi_print_stylesheet', async (wp: WP) => {
+	if ((await et_get_option(wp, 'divi_inline_stylesheet', 'on')) !== 'on' || !(await et_use_dynamic_css(wp))) return;
+	const cpt = await et_builder_should_wrap_styles(wp) ? '-cpt' : '';
+	const res = await wp.env.ASSETS.fetch(new Request(`${template_directory_uri(wp)}/style${cpt}.min.css`));
+	if (!res.ok) return;
+	const contents = (await res.text()).replace(/url\(/gi, `url(${template_directory_uri(wp)}/`);
+	wp_register_style(wp, 'divi-style-inline', false, [], et_get_theme_version());
+	wp_enqueue_style(wp, 'divi-style-inline');
+	wp_add_inline_style(wp, 'divi-style-inline', contents);
+	wp_dequeue(wp, 'styles', ['divi-style']);
+}, 99999998, THEME);
 
 // @ports wp-content/themes/Divi/functions.php et_divi_get_top_nav_items 4.27.6
 export async function et_divi_get_top_nav_items(wp: WP) {
@@ -220,5 +321,16 @@ add_action('et_head_meta', 'et_force_edge_compatibility_mode', () => '<meta http
 
 // @ports wp-content/themes/Divi/core/functions.php et_disable_emojis 4.27.6 (on init; on by default: WordPress's emoji script goes)
 add_action('init', 'et_disable_emojis', async (wp: WP) => {
-	if ((await et_get_option(wp, 'divi_disable_emojis', 'on')) === 'on') remove_action(wp, 'wp_head', 'print_emoji_detection_script', 7);
+	if ((await et_get_option(wp, 'divi_disable_emojis', 'on')) !== 'on') return;
+	remove_action(wp, 'wp_head', 'print_emoji_detection_script', 7);
+	remove_action(wp, 'wp_print_styles', 'print_emoji_styles');
 }, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php add_divi_customizer_admin_menu 4.27.6 (Divi's Theme Customizer in place of
+// WordPress's Customize; the Role Editor's theme_customizer permission is not ported yet: allowed)
+add_action('admin_bar_menu', 'add_divi_customizer_admin_menu', async (wp: WP, bar: WP_Admin_Bar) => {
+	if (!(await current_user_can(wp, 'customize'))) return;
+	const customize_url = `${wp.siteurl}/wp-admin/customize.php?url=${encodeURIComponent(wp.url.href)}`;
+	bar.add_menu({ parent: 'appearance', id: 'customize-divi-theme', title: esc_html('Theme Customizer'), href: `${customize_url}&#038;et_customizer_option_set=theme`, meta: { class: 'hide-if-no-customize' } });
+	bar.remove_menu('customize');
+}, 999, THEME);

@@ -1,7 +1,8 @@
 // ← wp-includes/plugin.php and class-wp-hook.php: actions and filters, for the parts of a page a classic theme builds
 // through hooks (wp_head, wp_footer, body_class, wp_enqueue_scripts, the_content, …). Callbacks run by priority, then in
 // the order they were added. An action's callback returns what it prints; a filter's returns the new value.
-// A theme's callbacks (added with its slug, as its functions.php adds them) run only while that theme is active.
+// A theme's callbacks (added with its slug, as its functions.php adds them) run only while that theme is active (the
+// theme whose functions.php the request loaded: the old one, while switch_theme finishes).
 // Per request, remove_action / remove_filter can take a callback out (WP.hooks_removed).
 import type { WP } from '../wp-settings';
 
@@ -17,7 +18,8 @@ let added = 0;
 export function add_filter(hook: string, name: string, fn: Callback, priority = 10, theme = '') {
 	const list = (hooks.get(hook) ?? []).filter(e => !(e.name === name && e.theme === theme && e.priority === priority));
 	list.push({ name, fn, priority, theme, order: added++ });
-	list.sort((a, b) => a.priority - b.priority || a.order - b.order);
+	// WordPress's own callbacks (default-filters.php) are added before any theme's functions.php loads.
+	list.sort((a, b) => a.priority - b.priority || Number(!!a.theme) - Number(!!b.theme) || a.order - b.order);
 	hooks.set(hook, list);
 }
 // @ports wp-includes/plugin.php add_action 7.2
@@ -25,7 +27,7 @@ export const add_action = add_filter;
 
 // The callbacks on a hook for this request: WordPress's, the active theme's, less the ones removed on this request.
 function callbacks(wp: WP, hook: string): Entry[] {
-	const theme = wp.options.get('template') ?? '';
+	const theme = wp.loaded_theme ?? wp.options.get('template') ?? '';
 	const removed = wp.hooks_removed?.get(hook);
 	return (hooks.get(hook) ?? []).filter(e => (!e.theme || e.theme === theme) && !removed?.has(`${e.name}@${e.priority}`));
 }
@@ -50,6 +52,15 @@ export const has_action = has_filter;
 // @ports wp-includes/plugin.php apply_filters 7.2
 export async function apply_filters<T>(wp: WP, hook: string, value: T, ...args: unknown[]): Promise<T> {
 	for (const e of callbacks(wp, hook)) value = (await e.fn(wp, value, ...args)) as T;
+	return value;
+}
+
+// apply_filters() for filters WordPress applies while it prints (style_loader_tag): the callbacks must not wait.
+export function apply_filters_sync<T>(wp: WP, hook: string, value: T, ...args: unknown[]): T {
+	for (const e of callbacks(wp, hook)) {
+		value = e.fn(wp, value, ...args) as T;
+		if (value instanceof Promise) throw new Error(`A ${hook} callback (${e.name}) must not be async.`);
+	}
 	return value;
 }
 

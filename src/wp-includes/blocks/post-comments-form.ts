@@ -18,7 +18,9 @@ export async function render_block_core_post_comments_form(wp: WP, attributes: B
 	if (attributes.textAlign !== undefined) classes.push(`has-text-align-${attributes.textAlign}`);
 	if (attributes.style?.elements?.link?.color?.text !== undefined) classes.push('has-link-color');
 	const wrapper = get_block_wrapper_attributes(wp, { class: classes.join(' ') });
-	const form = (await comment_form(wp, post)).replace('class="comment-respond"', wrapper);
+	// post_comments_form_block_form_defaults(): the submit button as a button block.
+	const form = (await comment_form(wp, post, { class_submit: 'wp-block-button__link wp-element-button', submit_field: '<p class="form-submit wp-block-button">%1$s %2$s</p>' }))
+		.replace('class="comment-respond"', wrapper);
 	wp_enqueue_script(wp, 'comment-reply');
 	return form;
 }

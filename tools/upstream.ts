@@ -821,6 +821,25 @@ function customize() {
 // The Shortcode API against WordPress: tests/fixtures/shortcodes/cases.json through do_shortcode, shortcode_parse_atts and
 // shortcode_unautop with one test shortcode ([echo], which prints what it was given) -> tests/fixtures/shortcodes/php.json.
 // The parsed attributes are [key, value] pairs, so their order (names and positions as written) survives JSON.
+// Divi's Customizer CSS (et_divi_add_customizer_css) for each option set in tests/fixtures/divi/customizer-cases.json:
+// et_divi replaced by the set, in a preview (forced inline, so the existing et-cache file is not reused), the CSS as
+// ET_Core_PageResource keeps it -> tests/fixtures/divi/customizer-css.json.
+function divi_customizer_css() {
+	const cases = readFileSync(join(ROOT, 'tests/fixtures/divi/customizer-cases.json'), 'utf8');
+	const out = refPhpTheme('Divi', `$_GET['et_pb_preview_nonce'] = '1'; $out = [];
+		foreach (json_decode(${JSON.stringify(cases)}, true) as $opts) {
+			$GLOBALS['et_theme_options'] = null; $GLOBALS['wp_filter']['pre_option_et_divi'] = null;
+			add_filter('pre_option_et_divi', fn() => $opts);
+			et_divi_add_customizer_css();
+			$resource = et_core_page_resource_get('divi', 'customizer-preview', 'global');
+			$out[] = $resource->get_data('inline');
+			$resource->data = [];
+		}
+		echo wp_json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);`, 'frontend');
+	writeFileSync(join(ROOT, 'tests/fixtures/divi/customizer-css.json'), out + '\n');
+	console.log(`tests/fixtures/divi/customizer-css.json: ${JSON.parse(out).length} cases`);
+}
+
 function shortcodes() {
 	const cases = readFileSync(join(ROOT, 'tests/fixtures/shortcodes/cases.json'), 'utf8');
 	const out = refPhp('admin', `add_shortcode('echo', function ($a, $c, $t) { return '{' . wp_json_encode([$a, $c, $t]) . '}'; });
@@ -876,4 +895,5 @@ else if (cmd === 'site-editor') site_editor();
 else if (cmd === 'customize') customize();
 else if (cmd === 'theme' && x) theme(x);
 else if (cmd === 'shortcodes') shortcodes();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | theme <zip> | shortcodes');
+else if (cmd === 'divi-customizer-css') divi_customizer_css();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | theme <zip> | shortcodes | divi-customizer-css');

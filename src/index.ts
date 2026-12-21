@@ -81,8 +81,9 @@ app.all('/wp-admin/media-new.php', admin(async (c, wp) => media_new_php(wp, c.re
 app.all('/wp-json', async c => serve_request(await bootstrap(c.env, c.req.raw), '/'));
 app.all('/wp-json/*', async c => serve_request(await bootstrap(c.env, c.req.raw), decodeURIComponent(new URL(c.req.url).pathname.slice('/wp-json'.length)) || '/'));
 
-// Uploaded files. In PHP WordPress the web server sends these straight from disk; here they live in R2.
-app.get('/wp-content/uploads/*', async c => {
+// Uploaded files, and the CSS Divi keeps in wp-content/et-cache. In PHP WordPress the web server sends these straight
+// from disk; here they live in R2.
+const r2_file = async (c: Context<{ Bindings: Env }>) => {
 	const key = decodeURIComponent(new URL(c.req.url).pathname.slice(1));
 	const obj = await c.env.UPLOADS.get(key, { onlyIf: c.req.raw.headers, range: c.req.raw.headers });
 	if (!obj) return template_canvas(await bootstrap(c.env, c.req.raw)); // no such file: WordPress's 404 page
@@ -95,7 +96,9 @@ app.get('/wp-content/uploads/*', async c => {
 		return new Response(obj.body, { status: 206, headers });
 	}
 	return new Response(obj.body, { headers });
-});
+};
+app.get('/wp-content/uploads/*', r2_file);
+app.get('/wp-content/et-cache/*', r2_file);
 
 app.get('/', async c => {
 	const rest_route = new URL(c.req.url).searchParams.get('rest_route');
