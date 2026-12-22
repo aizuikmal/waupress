@@ -5,6 +5,8 @@
 import type { WP } from '../../../../../wp-settings';
 import type { Post } from '../../../../../wp-includes/class-wp-query';
 import { esc_attr } from '../../../../../html';
+import { esc_url } from '../../../../../wp-includes/formatting';
+import { get_style } from '../../includes/builder/class-et-builder-element';
 import { is_customize_preview } from '../../../../../wp-includes/customize-preview';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { post_password_required } from '../../../../../wp-includes/post-template';
@@ -50,34 +52,73 @@ async function et_pb_get_page_custom_css(wp: WP, post_id: number): Promise<strin
 	return '';
 }
 
+// The unified resources of a builder page's first view, whose files the footer writes (per request).
+const first_views = new WeakMap<WP, { post: Post; keys: string[][]; customizer: string; builder: string }>();
+// The views whose unified files exist (the builder's styles are not written again).
+const cached_views = new WeakSet<WP>();
+
 // @ports wp-content/themes/Divi/functions.php et_divi_add_customizer_css 4.27.6 (a builder page: the unified resource)
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_advanced_styles_manager 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::set_advanced_styles 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::filter_page_resource_data 4.27.6
-// A builder page's unified styles: the Customizer's CSS (priority 10) and the builder's (40: none, the ported elements set
-// no styles with default settings), with Critical CSS the deferred part beside it (empty). On the first view the files
-// do not exist yet: the Customizer's CSS prints inline under the resource's id and both files are written (in the footer,
-// in PHP; the builder's part would print there). From the next view the critical file prints inline, and a deferred file
-// with content would be preloaded.
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::builder_style_tag 4.27.6
+// A builder page's unified styles (et-core-unified-<id>): the Customizer's CSS (priority 10) and the builder's critical
+// styles (40), with Critical CSS the deferred styles beside it (et-core-unified-deferred-<id>). Once both files exist
+// the critical file prints inline and a deferred file with content is preloaded. On the first view they do not exist
+// yet: the Customizer's CSS prints inline under the resource's id, and the footer writes the files (the builder's styles
+// are only known once the content has rendered) and prints the builder's parts inline (footer_output_cb).
 async function unified_styles_output(wp: WP, post: Post): Promise<string> {
 	if (await et_builder_should_wrap_styles(wp)) throw new Error("BINA's unified styles of a custom post type (unified-cpt) are not ported yet.");
 	if (!(await et_builder_is_critical_enabled(wp))) throw new Error("BINA's builder styles without Critical CSS are not ported yet.");
 	const customizer = await customizer_css_resource_data(wp);
-	const builder = await et_pb_get_page_custom_css(wp, post.ID); // + the modules' styles: none
+	const builder = await et_pb_get_page_custom_css(wp, post.ID);
 	const keys = [`et-core-unified-${post.ID}`, `et-core-unified-deferred-${post.ID}`].map(f => [f, `wp-content/et-cache/${post.ID}/${f}.min.css`]);
 	const stamp = post.post_modified_gmt;
 	const file = await wp.env.UPLOADS.head(keys[0][1]);
 	const deferred = await wp.env.UPLOADS.head(keys[1][1]);
 	if (file?.customMetadata?.stamp === stamp && deferred?.customMetadata?.stamp === stamp) {
-		// ET_Builder_Critical_CSS::builder_style_tag: the critical file inline, the deferred one preloaded unless empty.
-		if (deferred.size) throw new Error("BINA's deferred builder styles are not ported yet.");
-		return `<style id="et-critical-inline-css">${await (await wp.env.UPLOADS.get(keys[0][1]))!.text()}</style>\n`;
+		cached_views.add(wp);
+		let out = `<style id="et-critical-inline-css">${await (await wp.env.UPLOADS.get(keys[0][1]))!.text()}</style>\n`;
+		// _enqueue_style(): the deferred file, preloaded (et_core_page_resource_tag); no Mod PageSpeed.
+		if (deferred.size) {
+			const href = esc_url(`${wp.siteurl}/${keys[1][1]}?ver=${Math.floor(deferred.uploaded.getTime() / 1000)}`);
+			out += `<link rel="preload" as="style" id="${esc_attr(`${keys[1][0]}-cached-inline-styles`)}" href="${href}" onload="this.onload=null;this.rel='stylesheet';" />`;
+		}
+		return out;
 	}
-	for (const [i, [, key]] of keys.entries()) {
-		await wp.env.UPLOADS.put(key, i === 0 ? customizer + builder : '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
-	}
+	first_views.set(wp, { post, keys, customizer, builder });
 	return customizer ? `<style id="${esc_attr(`${keys[0][0]}-cached-inline-styles`)}">${customizer.replace(/<[^>]*>/g, '')}</style>` : '';
 }
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::set_advanced_styles 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::filter_page_resource_data 4.27.6
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::footer_output_cb 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::force_resource_write 4.27.6
+// The footer of a builder page's first view: the builder's styles split into the critical ones (with the page's custom
+// CSS, after the Customizer's in the unified file) and the deferred ones; both files written (even empty), and each
+// part printed inline under its resource's id with "-2" (the head printed the Customizer's CSS under the first one).
+add_action('wp_footer', 'ET_Core_PageResource::footer_output_cb', async (wp: WP) => {
+	const first = first_views.get(wp);
+	if (!first) {
+		// The other places Divi prints the builder's styles (the module-design resource: previews, protected posts, static
+		// CSS off, a page that is not a builder page) are not ported yet.
+		if (!cached_views.has(wp) && (get_style(wp) || get_style(wp, true))) {
+			throw new Error("BINA's builder styles outside a builder page's unified styles (et-builder-module-design) are not ported yet.");
+		}
+		return '';
+	}
+	const critical = get_style(wp, true), styles = get_style(wp);
+	// set_advanced_styles(): no critical styles: everything is deferred.
+	const critical_data = critical ? set_data(first.builder + critical) : '';
+	const deferred_data = critical ? (styles ? set_data(styles) : '') : (first.builder + styles ? set_data(first.builder + styles) : '');
+	const { post, keys } = first;
+	const stamp = post.post_modified_gmt;
+	await wp.env.UPLOADS.put(keys[0][1], first.customizer + critical_data, { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
+	await wp.env.UPLOADS.put(keys[1][1], deferred_data, { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
+	let out = '';
+	for (const [i, data] of [critical_data, deferred_data].entries()) {
+		if (data) out += `<style id="${esc_attr(`${keys[i][0]}-cached-inline-styles-2`)}">${data.replace(/<[^>]*>/g, '')}</style>`;
+	}
+	return out;
+}, 20, THEME);
 
 // @ports wp-content/themes/Divi/functions.php et_divi_add_customizer_css 4.27.6 (the resource: global, inline in previews)
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::head_late_output_cb 4.27.6 (create

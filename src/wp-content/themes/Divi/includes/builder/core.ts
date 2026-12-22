@@ -172,3 +172,23 @@ add_filter('the_content', 'et_builder_add_builder_content_wrapper', async (wp: W
 	}
 	return content;
 }, 10, THEME);
+
+// ---- The Code module and wpautop ----
+
+// @ports wp-content/themes/Divi/includes/builder/core.php _et_pb_code_module_prep_content 4.27.6
+function _et_pb_code_module_prep_content(content: string): string {
+	// convert <br /> tags into placeholder so wpautop will leave them alone.
+	content = content.replace(/<br[\s]?[/]?>/g, '<!–- [et_pb_br_holder] -–>');
+	// convert <p> tag to <pee> tag, so wpautop will leave them alone, *and* so that we can clearly spot the <p> tags that
+	// wpautop adds so we can quickly remove them.
+	return content.replace(/<p /g, '<pee ').replace(/<p>/g, '<pee>').replace(/<\/p>/g, '</pee>');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php _et_pb_code_module_prep_content_regex_cb 4.27.6
+const _et_pb_code_module_prep_content_regex_cb = (matches: string, inner: string) => (inner === '' ? matches : matches.replaceAll(inner, _et_pb_code_module_prep_content(inner)));
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_prep_code_module_for_wpautop 4.27.6
+export function et_pb_prep_code_module_for_wpautop(content: string): string {
+	content = content.replace(/\[et_pb_code(?:(?![^\]]*\/\])[^\]]*)\]([\s\S]*?)\[\/et_pb_code\]/gi, _et_pb_code_module_prep_content_regex_cb);
+	return content.replace(/\[et_pb_fullwidth_code(?:(?![^\]]*\/\])[^\]]*)\]([\s\S]*?)\[\/et_pb_fullwidth_code\]/gi, _et_pb_code_module_prep_content_regex_cb);
+}

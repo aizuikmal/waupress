@@ -1,6 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php: ET_Dynamic_Assets loads
 // Divi's CSS and scripts by what the page uses (its modules, its attributes, the theme's header, sidebar, widgets…).
-// Of the builder's modules, sections, rows, columns and the Text module are ported.
+// Of the builder's modules, the structure elements and the batch-1 modules are ported.
 //
 // Divi writes the CSS it puts together to et-cache files and reuses them until something clears the cache; here they
 // are kept in R2 (wp-content/et-cache/…) the same way. Divi's per-page caches of what it detected
@@ -67,15 +67,27 @@ function get_early_shortcodes(content: string): string[] {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_shortcode_assets_list 4.27.6
-// (the used modules' files: the structure elements and the Text module; no et_required_module_assets filters)
+// (the used modules' files: the structure elements and the ported modules; no et_required_module_assets filters)
 function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Assets {
-	const css = (...files: string[]) => ({ css: files.map(f => `${et_get_dynamic_assets_path(wp)}/css/${f}.css`) });
-	const assets_list: Record<string, { css: string[] }> = {
+	const file = (f: string) => `${et_get_dynamic_assets_path(wp)}/css/${f}.css`;
+	const css = (...files: string[]) => ({ css: files.map(file) });
+	const assets_list: Record<string, Asset> = {
 		et_pb_section: css('section', 'row'), // Some fullwidth section modules use the et_pb_row class.
 		et_pb_row: css('row'),
 		et_pb_column: { css: [] },
 		et_pb_row_inner: css('row'),
+		et_pb_accordion: css('accordion', 'toggle'),
+		et_pb_blurb: css('blurb', 'legacy_animations'),
+		et_pb_button: css('button', 'buttons'),
+		et_pb_code: css('code'),
+		// Divi lists buttons.css under the key 0, not 'css': read (and so not read again for this part) but not printed.
+		et_pb_cta: { ...css('cta'), other: [file('buttons')] },
+		et_pb_divider: css('divider'),
+		et_pb_image: css('image', 'overlay'),
+		et_pb_tabs: css('tabs'),
+		et_pb_testimonial: css('testimonial'),
 		et_pb_text: css('text'),
+		et_pb_toggle: css('toggle'),
 	};
 	const list: Assets = new Map();
 	for (const asset of SHORTCODE_ASSETS) {
@@ -149,7 +161,9 @@ add_action('wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_late', async
 
 // ---- The CSS ----
 
-type Assets = Map<string, { css: string[]; maybe_defer?: boolean }>; // asset key -> its files, in order (a PHP array)
+// An asset's files, in order (a PHP array): its CSS, and other files read but not printed.
+type Asset = { css: string[]; other?: string[]; maybe_defer?: boolean };
+type Assets = Map<string, Asset>; // asset key -> its files
 
 const theme_uri = (wp: WP) => `${wp.siteurl}/wp-content/themes/Divi`;
 
@@ -291,30 +305,43 @@ const read = (wp: WP, url: string) => {
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_assets_data 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::generate_dynamic_assets_files 4.27.6
-// The files' CSS, each trimmed, the icon fonts' URLs pointed at the theme, joined by new lines.
+// The files' contents, each trimmed, the icon fonts' URLs pointed at the theme, grouped by their key in the asset ('css',
+// or another one: the Call To Action's buttons.css), each group's distinct contents joined by new lines, the groups
+// one after the other. (Divi remembers the files read only once the call ends: within one, a file listed twice is
+// read twice, and the groups' contents are made distinct.)
 async function assets_css(wp: WP, assets: Assets, processed: Set<string>): Promise<string> {
-	const contents: string[] = [];
+	const groups = new Map<string, string[]>();
 	const product_dir = theme_uri(wp).replace(/https?:/g, '');
-	for (const { css } of assets.values()) {
-		for (const file of css) {
-			if (processed.has(file)) continue;
-			processed.add(file);
-			let content = await read(wp, file);
-			const base = file.slice(file.lastIndexOf('/') + 1).replace(/\.css$/, '');
-			if (['signup', 'icons_base', 'icons_base_social', 'icons_all', 'icons_fa_all'].includes(base)) content = content.replace(/#dynamic-product-dir/gi, product_dir);
-			content = content.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
-			if (content === '' || content === '0') continue;
-			if (!contents.includes(content)) contents.push(content);
+	const newly_processed: string[] = [];
+	for (const { css, other } of assets.values()) {
+		for (const [type, files] of [['css', css], ['0', other ?? []]] as const) {
+			for (const file of files) {
+				if (processed.has(file)) continue;
+				newly_processed.push(file);
+				let content = await read(wp, file);
+				const base = file.slice(file.lastIndexOf('/') + 1).replace(/\.css$/, '');
+				if (['signup', 'icons_base', 'icons_base_social', 'icons_all', 'icons_fa_all'].includes(base)) content = content.replace(/#dynamic-product-dir/gi, product_dir);
+				content = content.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+				if (content === '' || content === '0') continue;
+				if (!groups.has(type)) groups.set(type, []);
+				groups.get(type)!.push(content);
+			}
 		}
 	}
-	return contents.join('\n');
+	for (const file of newly_processed) processed.add(file);
+	return [...groups.values()].map(contents => [...new Set(contents)].join('\n')).join('');
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::split_global_assets_data 4.27.6
-// (the required assets count as above the fold: et_dynamic_assets_atf_includes_required; no images to count for lazy loading
-// yet: the Image module is not ported)
+// (the required assets count as above the fold: et_dynamic_assets_atf_includes_required; no et_dynamic_assets_atf_omit_image_attributes
+// filters)
 // The global assets used above the fold (their CSS goes in the critical part) and the rest.
 async function split_global_assets_data(wp: WP, content: FoldContent, all: Assets): Promise<{ atf: Assets; btf: Assets }> {
+	// The images above the fold: more than one is saved as the page's lazy loading threshold (wp_omit_loading_attr_threshold).
+	if ((wp.globals.post?.ID ?? 0) > 0) {
+		const skip_images = (content.atf.match(/(src=)|(image_url=)|(image=)|(logo_image_url=)|(header_image_url=)|(logo=)|(portrait_url=)|(image_src=)/g) ?? []).length;
+		if (skip_images > 1) throw new Error("BINA's lazy loading threshold (_et_builder_dynamic_assets_loading_attr_threshold: more than one image above the fold) is not ported yet.");
+	}
 	let atf = [...(await get_global_assets_list(wp, content.atf)).keys()];
 	const has_btf = content.btf !== '';
 	// The icon set is the page's (the first of these in the list): the content above the fold uses that one.

@@ -11,7 +11,9 @@ import { esc_url } from '../../../../../wp-includes/formatting';
 import { get_permalink } from '../../../../../wp-includes/link-template';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
 import { et_pb_is_pagebuilder_used } from './core';
-import { module_slugs } from './class-et-builder-element';
+import { convert_smart_quotes_and_amp, module_slugs } from './class-et-builder-element';
+import { et_get_option } from '../../epanel/custom_functions';
+import { et_pb_prep_code_module_for_wpautop } from './core';
 import { ET_CORE_VERSION, et_core_use_google_fonts } from '../../core/functions';
 import { THEME } from '../../theme';
 import { google_fonts_feature } from './class-et-builder-google-fonts-feature';
@@ -67,10 +69,11 @@ export function et_pb_admin_hooks() {
 // PCRE's \s (no /u): JavaScript's would also match Unicode spaces.
 const S = ' \\t\\n\\x0B\\f\\r';
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_shortcodes 4.27.6 (not raw content)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_shortcodes 4.27.6
 // The line breaks and paragraphs wpautop() put around the builder's shortcodes, taken out.
-export function et_pb_fix_shortcodes(content: string): string {
+export function et_pb_fix_shortcodes(content: string, is_raw_content = false): string {
 	if (content.includes('data-et-target-link=')) content = content.replaceAll(' data-et-target-link=', ' target=');
+	if (is_raw_content) content = convert_smart_quotes_and_amp(et_builder_replace_code_content_entities(content));
 	const shortcode = `(\\[\\/?(${module_slugs.join('|')})[^\\]]*\\])`;
 	content = content.replace(new RegExp(`${shortcode}[${S}*|\\n]*(<br[${S}]*\\/?>|<\\/p>|\\n)+`, 'g'), '$1');
 	return content.replace(new RegExp(`(<br[${S}]*\\/?>|<p>|\\n)+[${S}*|\\n]*${shortcode}`, 'g'), '$2');
@@ -79,12 +82,45 @@ export function et_pb_fix_shortcodes(content: string): string {
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_the_content_prep_code_module_for_wpautop 4.27.6
 add_filter('the_content', 'et_pb_the_content_prep_code_module_for_wpautop', async (wp: WP, content: string) => {
 	const post = wp.globals.post;
-	// et_pb_prep_code_module_for_wpautop(): the Code modules' content.
-	if (post && (await get_post_meta(wp, post.ID, '_et_pb_use_builder')) === 'on' && /\[et_pb_(fullwidth_)?code[\s\]]/.test(content)) {
-		throw new Error("BINA's Code module (et_pb_prep_code_module_for_wpautop) is not ported yet.");
-	}
+	if (post && (await get_post_meta(wp, post.ID, '_et_pb_use_builder')) === 'on') content = et_pb_prep_code_module_for_wpautop(content);
 	return content;
 }, 0, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_replace_code_content_entities 4.27.6
+// The do_shortcode() replaces square brackers with html entities, convert them back to make sure js code works ok.
+export const et_builder_replace_code_content_entities = (content: string) => content.replaceAll('&#091;', '[').replaceAll('&#093;', ']').replaceAll('&#215;', 'x');
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_convert_line_breaks 4.27.6
+// We use placeholders to preserve the line-breaks, convert them back to "\n" (the <p> tags and new lines wpautop added go).
+export function et_builder_convert_line_breaks(content: string, line_breaks_format = '\n'): string {
+	content = content.replace(/\n/g, '').replace(/<p>/gi, '').replace(/<\/p>/gi, '');
+	for (const holder of ['<!\u2013 [et_pb_line_break_holder] \u2013>', '<!-- [et_pb_line_break_holder] -->', '||et_pb_line_break_holder||']) content = content.replaceAll(holder, line_breaks_format);
+	content = content.replaceAll('<!\u2013- [et_pb_br_holder] -\u2013>', '<br />');
+	// convert the <pee tags back to <p (see et_pb_prep_code_module_for_wpautop()).
+	return content.replaceAll('<pee', '<p').replaceAll('</pee>', '</p> ');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_header_level 4.27.6
+export const et_pb_process_header_level = (new_level: string, default_level: string) => (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(new_level) ? new_level : default_level);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_alignment 4.27.6 (left to right)
+export const et_pb_get_alignment = (key: string) => (key === 'force_left' ? 'left' : key === 'justified' ? 'justify' : key);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_accent_color 4.27.6 (no et_builder_accent_color filters)
+export const et_builder_accent_color = async (wp: WP, default_color = '#7EBEC5') => String(await et_get_option(wp, 'accent_color', default_color));
+
+// floatval() of a string, printed as PHP prints a float.
+const floatval_string = (value: string) => String(Number.parseFloat(value) || 0);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_sanitize_input_unit 4.27.6 (no !important, no default unit)
+export function et_sanitize_input_unit(value: string): string {
+	if (value.endsWith('!important')) throw new Error(`BINA's !important values ("${value}") are not ported yet.`);
+	for (const units of [['deg', 'rem'], ['em', 'px', 'cm', 'mm', 'in', 'pt', 'pc', 'ex', 'vh', 'vw', 'ms'], ['%', 'x']]) {
+		const unit = value.slice(-units[0].length);
+		if (units.includes(unit)) return floatval_string(value) + unit;
+	}
+	return `${floatval_string(value)}px`;
+}
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_builder_shortcodes 4.27.6 (no Theme Builder layouts)
 add_filter('the_content', 'et_pb_fix_builder_shortcodes', async (wp: WP, content: string) => {

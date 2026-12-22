@@ -1,6 +1,8 @@
 // ← wp-content/themes/Divi/core/functions.php: Elegant Themes' shared core (the common front-end script, the stylesheet
 // and Google Fonts switches).
-import { admin_url, type WP } from '../../../../wp-settings';
+import { admin_url, site_url, type WP } from '../../../../wp-settings';
+import { esc_url } from '../../../../wp-includes/formatting';
+import { wp_upload_dir } from '../../../../wp-includes/functions';
 import { WP_VERSION } from '../../../../wp-admin/admin-header';
 import { wp_dequeue, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../wp-includes/class-wp-scripts';
 import { sanitize_text_field } from '../../../../wp-includes/formatting';
@@ -120,3 +122,64 @@ add_action('get_footer', 'et_enqueue_block_css', async (wp: WP) => {
 // @ports wp-content/themes/Divi/core/functions.php et_defer_gb_css 4.27.6
 add_filter('style_loader_tag', 'et_defer_gb_css', (wp: WP, html: string, handle: string) =>
 	(deferred_block_css.has(wp) && handle === 'wp-block-library' ? html.replaceAll("media='all'", 'media=\'none\' onload="media=\'all\'"') : html), 10, THEME);
+
+// ---- Images by URL ----
+
+// @ports wp-content/themes/Divi/core/functions.php et_attachment_normalize_url 4.27.6
+// An image URL made absolute (a path in uploads or wp-content on this site), or false when it is not an image URL.
+export function et_attachment_normalize_url(wp: WP, url: string): string | false {
+	// Remove URL query and string after
+	url = url.split('?')[0];
+	// Fixes the issue with x symbol between width and height values in the filename.
+	url = url.replaceAll('&#215;', 'x');
+	// Set as full path URL.
+	if (!url.startsWith('http')) {
+		const wp_upload_dir_ = wp_upload_dir(wp);
+		const upload_dir = wp_upload_dir_.baseurl.replace(site_url(wp, '/'), '');
+		const url_trimmed = url.replace(/^\/+/, '');
+		url = url_trimmed.startsWith(upload_dir) || url_trimmed.startsWith('wp-content') ? site_url(wp, url_trimmed) : `${wp_upload_dir_.baseurl}/${url_trimmed}`;
+	}
+	// Validate URL format and file extension (filter_var( FILTER_VALIDATE_URL )).
+	let valid = false;
+	try { valid = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\s]+/i.test(url) && !!new URL(url); } catch { valid = false; }
+	if (!valid || !/^(.+)\.(jpg|jpeg|gif|png|svg|webp)$/.test(url)) return false;
+	return esc_url(url);
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_is_uploads_dir_url 4.27.6
+const et_core_is_uploads_dir_url = (wp: WP, url: string) => url.startsWith(wp_upload_dir(wp).baseurl);
+
+// @ports wp-content/themes/Divi/core/functions.php et_get_attachment_id_by_url_sql 4.27.6 (the query, run)
+async function attachment_id_by_guid(wp: WP, normalized_url: string): Promise<number> {
+	const cleaned_url = normalized_url.replace(/^https?:/i, '');
+	const fallback_url = cleaned_url.replace(/-(\d+)x(\d+)\.(jpg|jpeg|gif|png|svg|webp)$/, '.$3');
+	const urls = cleaned_url === fallback_url ? [`https:${cleaned_url}`, `http:${cleaned_url}`] : [`https:${cleaned_url}`, `https:${fallback_url}`, `http:${cleaned_url}`, `http:${fallback_url}`];
+	const row = await wp.db.prepare(`SELECT ID AS id FROM wp_posts WHERE post_type = 'attachment' AND guid IN (${urls.map(() => '?').join(', ')}) ORDER BY LENGTH(guid) DESC`)
+		.bind(...urls).first<{ id: number }>();
+	return row ? Number(row.id) : 0;
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_get_attachment_id_by_url 4.27.6 (no filters)
+// An image's attachment ID: 0 for an image that is not in the media library. A media library image (its wp-image-<id>
+// class, the et-cache file of found IDs, its srcset) is not ported yet.
+export async function et_get_attachment_id_by_url(wp: WP, url: string): Promise<number> {
+	const normalized_url = et_attachment_normalize_url(wp, url);
+	// Bail early if the url is invalid.
+	if (!normalized_url) return 0;
+	const not_ported = () => new Error(`BINA's images from the media library (${normalized_url}) are not ported yet.`);
+	if (et_core_is_uploads_dir_url(wp, normalized_url)) throw not_ported(); // ET_Core_Cache_File, the _wp_attached_file lookup
+	let attachment_id = await attachment_id_by_guid(wp, normalized_url);
+	if (!attachment_id && normalized_url.includes('-scaled.')) attachment_id = await attachment_id_by_guid(wp, normalized_url.replace('-scaled.', '.'));
+	if (attachment_id) throw not_ported();
+	return 0;
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_get_image_srcset_sizes 4.27.6 (an image outside the media library: none)
+export async function et_get_image_srcset_sizes(wp: WP, url: string): Promise<{ srcset?: string; sizes?: string }> {
+	if (!et_attachment_normalize_url(wp, url)) return {};
+	await et_get_attachment_id_by_url(wp, url);
+	return {};
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_is_responsive_images_enabled 4.27.6
+export const et_is_responsive_images_enabled = async (wp: WP) => (await et_get_option(wp, 'divi_enable_responsive_images', 'on')) === 'on';

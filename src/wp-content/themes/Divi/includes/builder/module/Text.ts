@@ -8,13 +8,7 @@ import {
 	_render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
 	video_background, type Element,
 } from '../class-et-builder-element';
-
-// @ports wp-content/themes/Divi/includes/builder/module/helpers/BackgroundLayout.php ET_Builder_Module_Helper_Background_Layout::get_background_layout_class 4.27.6
-// (one layout for every device)
-const get_background_layout_class = (props: Record<string, string>) => [`et_pb_bg_layout_${props.background_layout}`];
-// @ports wp-content/themes/Divi/includes/builder/module/helpers/BackgroundLayout.php ET_Builder_Module_Helper_Background_Layout::get_background_layout_attrs 4.27.6
-// (no hover or sticky layout)
-const get_background_layout_attrs = (_props: Record<string, string>) => '';
+import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::render_element 4.27.6
 // (one value for every device: '{{content}}' is the content prop, and nothing renders without it)

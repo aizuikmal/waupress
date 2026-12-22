@@ -2,6 +2,7 @@
 // that theme and count only while it is the active one, as if its functions.php had added them on this request.
 import type { WP } from '../wp-settings';
 import { wp_kses_one_attr } from './kses';
+import { apply_filters } from './plugin';
 
 // In the order written, as PHP's array keeps them: names, and positional values under '0', '1', ….
 export type ShortcodeAtts = Map<string, string>;
@@ -76,8 +77,12 @@ async function do_shortcode_tag(wp: WP, m: RegExpExecArray): Promise<string> {
 	const callback = shortcode_tags(wp).get(tag);
 	if (!callback) return all;
 	const atts = shortcode_parse_atts(attr_text);
+	// Short-circuit: a filter may print the shortcode itself (or, as Divi's Critical CSS does, watch it start).
+	const pre = await apply_filters<string | false>(wp, 'pre_do_shortcode_tag', false, tag, atts, m);
+	if (pre !== false) return pre;
 	// $m[5] ?? null: an unmatched group before group 6 (always set) comes back as '' in PHP.
-	return open + await callback(wp, atts, content ?? '', tag) + close;
+	const output = open + await callback(wp, atts, content ?? '', tag) + close;
+	return apply_filters(wp, 'do_shortcode_tag', output, tag, atts, m);
 }
 
 // @ports wp-includes/shortcodes.php do_shortcode 7.2

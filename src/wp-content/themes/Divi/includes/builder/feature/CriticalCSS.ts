@@ -1,10 +1,14 @@
 // ← wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php: ET_Builder_Critical_CSS, which estimates which builder
 // sections are above the fold (each module counts 100px, the threshold is the theme option's height) so their assets go
-// inline and the rest is deferred. Its style splitting (check_section_start/end: styles set while an above-the-fold
-// section renders are critical) has nothing to split yet: the ported elements set no styles with default settings.
+// inline and the rest is deferred. The styles the modules set while an above-the-fold section renders are critical
+// (check_section_start/end), the others deferred.
 import type { WP } from '../../../../../../wp-settings';
+import { add_filter } from '../../../../../../wp-includes/plugin';
 import { get_shortcode_regex, shortcode_parse_atts } from '../../../../../../wp-includes/shortcodes';
 import { et_get_option } from '../../../epanel/custom_functions';
+import { THEME } from '../../../theme';
+import { builder_state } from '../class-et-builder-element';
+import { et_builder_is_critical_enabled } from '../framework';
 
 // The content split at the fold ($this->_content).
 export type FoldContent = { atf: string; btf: string };
@@ -36,7 +40,8 @@ export async function extract(wp: WP, content: string): Promise<{ tags: string[]
 	const root: Node = { tag: 'root', height: 0, count: shortcodes.length, children: [] };
 	const stack: Node[] = [root];
 	const tags: string[] = [];
-	let atf_content = '', section_shortcode = '';
+	let atf_content = '', section_shortcode = '', section = '';
+	const atf_sections = builder_state(wp).atf_sections; // $this->_atf_sections
 	const structure_slugs = ['et_pb_section', 'et_pb_row', 'et_pb_row_inner', 'et_pb_column', 'et_pb_column_inner'];
 	let shortcode: RegExpExecArray | undefined;
 	while (is_above_the_fold && (shortcode = shortcodes.pop())) {
@@ -45,7 +50,7 @@ export async function extract(wp: WP, content: string): Promise<{ tags: string[]
 		const children = parse_shortcode(wp, inner);
 		let element: Node = { tag, children: [], height: 0 };
 		if (tag === 'et_pb_pricing_table') throw new Error("BINA's Pricing Tables module is not ported yet.");
-		if (tag === 'et_pb_section') section_shortcode = raw;
+		if (tag === 'et_pb_section') { section = attrs; section_shortcode = raw; }
 		const props = shortcode_parse_atts(attrs);
 		if (props.has('custom_margin') || props.has('custom_padding')) throw new Error(`BINA's [${tag}] custom margin and padding are not ported yet.`);
 		if (children !== false) {
@@ -70,6 +75,8 @@ export async function extract(wp: WP, content: string): Promise<{ tags: string[]
 						parent.height += element.height;
 						break;
 					case 'et_pb_section':
+						// Update Above The Fold Sections.
+						atf_sections.set(section, (atf_sections.get(section) ?? 0) + 1);
 						atf_content += section_shortcode;
 						root.height += element.height;
 						if (root.height >= fold) is_above_the_fold = false;
@@ -88,3 +95,24 @@ export async function extract(wp: WP, content: string): Promise<{ tags: string[]
 	const btf_content = shortcodes.map(s => s[0]).join(''); // what is left, in the stack's (reversed) order
 	return { tags: [...new Set(tags)], content: { atf: atf_content, btf: btf_content } };
 }
+
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::check_section_start 4.27.6
+// (its set_style filter: a flag the builder's set_style reads)
+// An above-the-fold section starts rendering: the styles set from now on are critical.
+add_filter('pre_do_shortcode_tag', 'ET_Builder_Critical_CSS::check_section_start', async (wp: WP, value: string | false, tag: string, _attr: unknown, m: RegExpExecArray) => {
+	if (tag !== 'et_pb_section' || !(await et_builder_is_critical_enabled(wp))) return value;
+	const s = builder_state(wp);
+	const attrs = m[3] ?? '';
+	const count = s.atf_sections.get(attrs) ?? 0;
+	if (count) {
+		s.atf_sections.set(attrs, count - 1);
+		s.critical_styles = true;
+	}
+	return value;
+}, 99, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::check_section_end 4.27.6
+add_filter('do_shortcode_tag', 'ET_Builder_Critical_CSS::check_section_end', async (wp: WP, output: string, tag: string) => {
+	if (tag === 'et_pb_section') builder_state(wp).critical_styles = false;
+	return output;
+}, 99, THEME);

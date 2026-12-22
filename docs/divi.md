@@ -404,3 +404,22 @@ the old Custom Background screen.
 - `tests/bina-modules.spec.ts`: builder pages made on both sites, viewed logged out and in (second view): screens at
   0.00%, HTML identical but for the page's own id. The porting was drafted by a helper agent in the worktree and checked
   here against the live sites.
+
+## BINA modules, batch 1 (10f2)
+
+- `module/{Image,Button,Blurb,Divider,Code,CTA,Toggle,Accordion,Tabs,TabsItem,Testimonial}.ts`, with their default settings
+  and main content attributes; any other attribute throws "not ported yet" (the allowed lists are in each shortcode).
+  The Accordion's items render with the Toggle's render (`et_pb_accordion_item`, slug `et_pb_toggle`).
+- **Module styles** (`class-et-builder-element.ts`: `set_style`, `get_style`, `generate_styles`): kept per request,
+  marked critical while an above-the-fold section renders (`CriticalCSS.ts` on WordPress's new `pre_do_shortcode_tag` /
+  `do_shortcode_tag` filters, the sections counted by `extract`). First view: the footer writes both unified files
+  (Customizer CSS + critical styles; deferred styles) and prints the builder's parts inline under `…-cached-inline-styles-2`;
+  later views: `et-critical-inline-css`, and the deferred file preloaded when it has content.
+- Defaults that print: the Button's transition, the Image's alignment, the Blurb icon's color (accent) and font, the
+  Divider's color (accent; its style, weight and position are global settings, cleared from the props), the Call To
+  Action's and Testimonial's background color (process_advanced_background_options; the Testimonial sets it twice).
+- Helpers: `module/helpers/{MultiViewOptions,ResponsiveOptions,BackgroundLayout,Background,StyleProcessor}.ts` (desktop
+  values only), `feature/icon-manager/ExtendedFontIcons.ts` (the theme's `full_icons_list.json`), images by URL in
+  `core/functions.ts` (a media library image throws). Dynamic assets: the modules' CSS files (the CTA's `buttons.css` is
+  read under Divi's key 0, printed after the CSS group); more than one image above the fold throws (loading threshold).
+- `tests/bina-modules.spec.ts`: one or two cases per module.
