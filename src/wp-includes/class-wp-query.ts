@@ -16,6 +16,7 @@ export type Post = {
 
 export type QueryVars = {
 	post_type: string;
+	post_types?: string[];       // several types (post_type IN), in place of post_type
 	post_status?: string;        // one status, '' = every status shown in "All"
 	author?: number;
 	s?: string;
@@ -26,6 +27,7 @@ export type QueryVars = {
 	orderby?: string;            // date | title | comment_count | modified
 	order?: string;              // ASC | DESC
 	paged?: number;
+	offset?: number;             // in place of the page's
 	posts_per_page: number;      // -1: all
 	post__in?: number[];
 	// Attachments (the Media Library):
@@ -69,8 +71,8 @@ const like = (s: string) => `%${s.replace(/[\\%_]/g, c => '\\' + c)}%`;
 
 // @ports wp-includes/class-wp-query.php WP_Query::get_posts 7.2 (admin lists: status, author, search, month, terms, order, paging)
 export async function wp_query(wp: WP, q: QueryVars): Promise<{ posts: Post[]; found_posts: number }> {
-	const where: string[] = ['p.post_type = ?'];
-	const args: unknown[] = [q.post_type];
+	const where: string[] = [q.post_types ? `p.post_type IN (${q.post_types.map(() => '?').join(',') || "''"})` : 'p.post_type = ?'];
+	const args: unknown[] = q.post_types ? [...q.post_types] : [q.post_type];
 	const uid = wp.user?.ID ?? 0;
 	const readPrivate = await current_user_can(wp, q.post_type === 'page' ? 'read_private_pages' : 'read_private_posts');
 
@@ -143,14 +145,15 @@ export async function wp_query(wp: WP, q: QueryVars): Promise<{ posts: Post[]; f
 	// Equal dates come back in ID order, as MySQL reads them from the type_status_date index.
 	if (orderBy.startsWith('p.post_date')) orderBy += `, p.ID ${order}`;
 	if (q.orderby === 'post__in' && q.post__in) orderBy = `CASE p.ID ${q.post__in.map((id, i) => `WHEN ${Number(id)} THEN ${i}`).join(' ')} END`;
-	if (q.s && !q.orderby && searchOrder) orderBy = `${searchOrder}, p.post_date DESC`;
+	// (equal dates in ID order: MySQL scans the table for a search, and its sort keeps that order)
+	if (q.s && !q.orderby && searchOrder) orderBy = `${searchOrder}, p.post_date DESC, p.ID ASC`;
 
 	const sqlWhere = where.join(' AND ');
 	const found = (await wp.db.prepare(`SELECT COUNT(*) n FROM wp_posts p WHERE ${sqlWhere}`).bind(...args).first<{ n: number }>())?.n ?? 0;
 	const page = Math.max(1, q.paged ?? 1);
 	const per_page = q.posts_per_page < 0 ? -1 : q.posts_per_page;
 	const { results } = await wp.db.prepare(`SELECT p.* FROM wp_posts p WHERE ${sqlWhere} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
-		.bind(...args, per_page, per_page < 0 ? 0 : (page - 1) * per_page).all<Post>();
+		.bind(...args, per_page, per_page < 0 ? 0 : q.offset ?? (page - 1) * per_page).all<Post>();
 	return { posts: results, found_posts: found };
 }
 
@@ -405,7 +408,8 @@ export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
 	const column: Record<string, string> = { date: 'p.post_date', title: 'p.post_title', comment_count: 'p.comment_count', modified: 'p.post_modified', ID: 'p.ID', author: 'p.post_author', name: 'p.post_name', parent: 'p.post_parent', menu_order: 'p.menu_order' };
 	const order = String(v.order ?? '').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 	let order_by = v.orderby && column[v.orderby] ? `${column[v.orderby]} ${order}` : `p.post_date ${order}`;
-	if (v.s && !v.orderby && search_order) order_by = `${search_order}, p.post_date DESC`;
+	// (equal dates in ID order: MySQL scans the table for a search, and its sort keeps that order)
+	if (v.s && !v.orderby && search_order) order_by = `${search_order}, p.post_date DESC, p.ID ASC`;
 
 	const sql_where = where.join(' AND ');
 	let limit = '';

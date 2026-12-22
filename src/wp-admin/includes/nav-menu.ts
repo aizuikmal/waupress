@@ -40,14 +40,14 @@ const CORE_TAXONOMIES: ObjectInfo[] = [
 	{ name: 'post_tag', title: 'Tags', all_items: 'All Tags', search_items: 'Search Tags', most_used: 'Most Used', archives: '', hierarchical: false, has_archive: false },
 ];
 // get_post_types( array( 'show_in_nav_menus' => true ) ), in the order they were registered.
-function nav_menu_post_types(wp: WP): ObjectInfo[] {
+export function nav_menu_post_types(wp: WP): ObjectInfo[] {
 	return [...CORE_TYPES, ...theme_post_types(wp).filter(t => t.show_in_nav_menus).map(t => ({
 		name: t.name, title: t.labels.name, all_items: t.labels.all_items ?? t.labels.name, search_items: t.labels.search_items ?? `Search ${t.labels.name}`,
 		most_used: '', archives: t.labels.archives ?? t.labels.all_items ?? t.labels.name, hierarchical: !!t.hierarchical, has_archive: !!t.has_archive,
 	}))];
 }
 // get_taxonomies( array( 'show_in_nav_menus' => true ) ): post_format shows when the theme supports post formats.
-function nav_menu_taxonomies(wp: WP): ObjectInfo[] {
+export function nav_menu_taxonomies(wp: WP): ObjectInfo[] {
 	const formats: ObjectInfo[] = current_theme_supports(wp, 'post-formats')
 		? [{ name: 'post_format', title: 'Formats', all_items: 'All Tags', search_items: 'Search Tags', most_used: 'Most Used', archives: '', hierarchical: false, has_archive: false }] : [];
 	return [...CORE_TAXONOMIES, ...formats, ...theme_taxonomies(wp).filter(t => t.show_in_nav_menus).map(t => ({

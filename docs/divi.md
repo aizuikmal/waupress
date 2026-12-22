@@ -340,3 +340,13 @@ the old Custom Background screen.
   the home page and a post: 4 screens at 0.00%, both pages' HTML identical, Divi's Customizer CSS file identical.
   The preview page is HTML-identical on 5 page types; `htmldiff` now normalises the preview nonces, menu arg hashes,
   et-cache `?ver=` and random password-box ids.
+
+## Customizer menus: items to add and search (10e3a)
+
+- `load-available-menu-items-customizer` and `search-available-menu-items-customizer` (`src/wp-includes/class-wp-customize-nav-menus.ts`,
+  wired in `admin-ajax.ts`): the Menus panel's lists of pages (the Home link or front/posts/privacy pages first), posts,
+  terms by count, a post type's archive link, paged by 10; the search over the types and taxonomies shown in menus (20 a
+  page, relevance), the Home link when it matches. They answer only with `wp_customize=on` (WordPress registers them
+  when the Customizer is loaded), else `0` with 400.
+- Search order ties (same date) come back in ID order, as MySQL's table scan returns them: now in our post searches too.
+- `tests/customize-menus.spec.ts`: 20 calls compared whole.

@@ -1,8 +1,9 @@
 // ← wp-admin/admin-ajax.php and wp-admin/includes/ajax-actions.php: the ajax calls of the admin screens.
 // Add an action by writing its handler below and listing it in ACTIONS.
+import { ajax_load_available_items, search_available_items_query } from '../wp-includes/class-wp-customize-nav-menus';
 import type { Context } from 'hono';
 import { current_time_mysql, mysql2date, wp_json_encode } from '../wp-includes/functions';
-import { sanitize_option } from '../wp-includes/formatting';
+import { sanitize_option, sanitize_text_field } from '../wp-includes/formatting';
 import { esc_html } from '../html';
 import { createHash } from 'node:crypto';
 import { parse_request, type PhpValue } from '../php';
@@ -552,6 +553,31 @@ const crop_image: Handler = async (wp, r) => {
 const rest_nonce: Handler = async wp => text(wp_create_nonce(wp, 'wp_rest'));
 
 // @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::save 7.2 (the Customizer's Publish)
+// @ports wp-includes/class-wp-customize-nav-menus.php WP_Customize_Nav_Menus::ajax_load_available_items 7.2 (the checks and
+// the request's item types)
+const load_available_menu_items: Handler = async (wp, r) => {
+	if (str(r.post.wp_customize) !== 'on' && r.get.get('wp_customize') !== 'on') return text('0', 400); // only with the Customizer loaded
+	if (!check_ajax_referer(wp, r, 'customize-menus', 'customize-menus-nonce')) return text('-1', 403);
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return text('-1');
+	type ItemType = { type?: string; object?: string; page?: string };
+	let types: ItemType[];
+	if (r.post.item_types && typeof r.post.item_types === 'object') types = Object.values(r.post.item_types as Record<string, ItemType>);
+	else if (r.post.type !== undefined && r.post.object !== undefined) types = [{ type: str(r.post.type), object: str(r.post.object), page: str(r.post.page) }]; // back compat
+	else return json({ success: false, data: 'nav_menus_missing_type_or_object_parameter' });
+	return json(await ajax_load_available_items(wp, types));
+};
+
+// @ports wp-includes/class-wp-customize-nav-menus.php WP_Customize_Nav_Menus::ajax_search_available_items 7.2
+const search_available_menu_items: Handler = async (wp, r) => {
+	if (str(r.post.wp_customize) !== 'on' && r.get.get('wp_customize') !== 'on') return text('0', 400); // only with the Customizer loaded
+	if (!check_ajax_referer(wp, r, 'customize-menus', 'customize-menus-nonce')) return text('-1', 403);
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return text('-1');
+	if (empty(r.post.search)) return json({ success: false, data: 'nav_menus_missing_search_parameter' });
+	const pagenum = Math.max(1, Math.abs(parseInt(str(r.post.page), 10) || 0));
+	const items = await search_available_items_query(wp, { pagenum, s: sanitize_text_field(str(r.post.search)) });
+	return json(items.length ? { success: true, data: { items } } : { success: false, data: { message: 'No results found.' } });
+};
+
 const customize_save_action: Handler = async (wp, r) => {
 	const res = await customize_save(wp, r.post);
 	return json({ success: res.success, data: res.data }, res.status ?? 200);
@@ -605,6 +631,7 @@ const ACTIONS: Record<string, Handler> = {
 	'crop-image': crop_image, 'date_format': format_preview, 'time_format': format_preview,
 	'destroy-sessions': destroy_sessions, 'send-password-reset': send_password_reset, 'save-user-color-scheme': save_user_color_scheme,
 	'rest-nonce': rest_nonce, 'customize_save': customize_save_action, 'customize_dismiss_autosave_or_lock': customize_dismiss_action,
+	'load-available-menu-items-customizer': load_available_menu_items, 'search-available-menu-items-customizer': search_available_menu_items,
 	'add-menu-item': add_menu_item_action, 'menu-get-metabox': menu_get_metabox_action, 'menu-quick-search': menu_quick_search, 'menu-locations-save': menu_locations_save,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
