@@ -4,8 +4,8 @@ import { wp_is_block_theme } from '../wp-content/themes';
 import type { Post } from './class-wp-query';
 import type { Term } from './taxonomy';
 import { wpautop, wptexturize } from './formatting';
-import { do_shortcode, shortcode_unautop } from './shortcodes';
-import { apply_filters } from './plugin';
+import { do_shortcode, shortcode_tag_names, shortcode_unautop } from './shortcodes';
+import { add_filter, apply_filters } from './plugin';
 import { is_admin, type WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { do_blocks, render_block } from './blocks';
@@ -96,22 +96,35 @@ export const get_the_content = async (wp: WP, post: Post) => (post_password_requ
 // @ports wp-includes/formatting.php capital_P_dangit 7.2
 const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220;'"])Wordpress\b|\bWordpress(?=[\s.,:;!?)<'"])/g, 'WordPress');
 
-// apply_filters( 'the_content', … ): do_blocks 9, wptexturize 10, wpautop 10 (not for block content), shortcode_unautop 10,
-// prepend_attachment 10, capital_P_dangit 11, do_shortcode 11, wp_filter_content_tags 12.
+// default-filters.php: WordPress's the_content callbacks, by priority (a theme's run after them at the same priority):
+// do_blocks 9, wptexturize 10, wpautop 10 (not for block content), shortcode_unautop 10, prepend_attachment 10,
+// capital_P_dangit 11, do_shortcode 11, wp_filter_content_tags 12.
+// do_blocks() takes wpautop off for block content until _restore_wpautop_hook (11) puts it back, as WordPress does
+// (a the_content run nested in a shortcode at 11 goes without it too).
+const wpautop_removed = new WeakSet<WP>();
+// @ports wp-includes/blocks.php do_blocks 7.2 (the wpautop switch)
+add_filter('the_content', 'do_blocks', async (wp: WP, content: string) => {
+	if (!wpautop_removed.has(wp) && has_blocks(content)) wpautop_removed.add(wp);
+	return do_blocks(wp, content);
+}, 9);
+add_filter('the_content', 'wptexturize', async (wp: WP, content: string) =>
+	wptexturize(content, shortcode_tag_names(wp), await apply_filters(wp, 'no_texturize_shortcodes', ['code'])), 10);
+add_filter('the_content', 'wpautop', (wp: WP, content: string) => (wpautop_removed.has(wp) ? content : wpautop(content)), 10);
+add_filter('the_content', 'shortcode_unautop', (wp: WP, content: string) => shortcode_unautop(wp, content), 10);
+add_filter('the_content', 'prepend_attachment', async (wp: WP, content: string) =>
+	(wp.globals.post?.post_type === 'attachment' ? prepend_attachment(wp, wp.globals.post, content) : content), 10);
+add_filter('the_content', 'capital_P_dangit', (_wp: WP, content: string) => capital_P_dangit(content), 11);
+add_filter('the_content', 'do_shortcode', (wp: WP, content: string) => do_shortcode(wp, content), 11);
+// @ports wp-includes/blocks.php _restore_wpautop_hook 7.2
+add_filter('the_content', '_restore_wpautop_hook', (wp: WP, content: string) => { wpautop_removed.delete(wp); return content; }, 11);
+add_filter('the_content', 'wp_filter_content_tags', async (wp: WP, content: string) => (await import('./media')).wp_filter_content_tags(wp, content, 'the_content'), 12);
+
+// apply_filters( 'the_content', … )
 export async function apply_the_content(wp: WP, content: string): Promise<string> {
 	const g = wp.globals, was = g.doing_the_content;
 	g.doing_the_content = true;
 	try {
-		const blocks = has_blocks(content);
-		content = await do_blocks(wp, content);
-		content = wptexturize(content);
-		if (!blocks) content = wpautop(content);
-		content = shortcode_unautop(wp, content);
-		if (g.post?.post_type === 'attachment') content = await prepend_attachment(wp, g.post, content);
-		content = capital_P_dangit(content);
-		content = await do_shortcode(wp, content);
-		const { wp_filter_content_tags } = await import('./media');
-		return await wp_filter_content_tags(wp, content, 'the_content');
+		return await apply_filters(wp, 'the_content', content);
 	} finally {
 		g.doing_the_content = was;
 	}

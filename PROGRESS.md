@@ -13,9 +13,9 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
  7    Pages, categories, tags          [x]     [x]     [x]     42 screens 0.00-0.10%, HTML identical
  8    Users, Settings                  [x]     [x]     [x]     54 screens 0.00-0.19%, HTML identical
  9    Site Editor, Themes, Customizer  [x]     [x]     [x]     32 screens 0.00-0.05%, theme.json engine byte-identical, HTML identical
- 10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1 | 10d5 REST menus: menus, menu-items, menu-locations read+write, 33 calls identical | 10e1 Customizer pane with Divi: 14 states 0.00%, HTML identical | 10e2 Customizer preview + publish with Divi: preview HTML identical, publish 4 screens 0.00%, site HTML + Customizer CSS identical | 10e3a Customizer menus ajax (items to add, search): 20 calls identical | 10e3b Customizer menus made, previewed, published: 5 screens 0.00%, REST + HTML identical | 10e4 Customizer widgets: block added, previewed (selective refresh), published: 5 screens 0.00%, REST + HTML identical
+ 10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1 | 10d5 REST menus: menus, menu-items, menu-locations read+write, 33 calls identical | 10e1 Customizer pane with Divi: 14 states 0.00%, HTML identical | 10e2 Customizer preview + publish with Divi: preview HTML identical, publish 4 screens 0.00%, site HTML + Customizer CSS identical | 10e3a Customizer menus ajax (items to add, search): 20 calls identical | 10e3b Customizer menus made, previewed, published: 5 screens 0.00%, REST + HTML identical | 10e4 Customizer widgets: block added, previewed (selective refresh), published: 5 screens 0.00%, REST + HTML identical | 10f1 BINA renderer + Text: 2 pages, 4 screens 0.00%, HTML identical
 
- NOW   10f1 BINA renderer + Text (10e done and pushed) | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
+ NOW   10f2 BINA batch 1 modules (10f1 pushed) | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
  NEXT  10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
  LATER Posts list: the reference prints the editor's prefetch links on edit.php?s=… with Divi (seen 10e3, not checked further) | Revisions: 3 the reference saves and ours doesn't in a full run (see decisions) | Divi: its one-time migrations (Library, presets, email providers; they write et_divi) | Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
@@ -73,6 +73,12 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
 
  2026-12-23 10e4  Full suite 156/157: customize-menus' page HTML met a drifted menu item id (now ignored there). Its
                   first rerun timed out waiting for the Customizer to load (60 s), the second passed: logged as flaky.
+
+ 2026-12-23 10f1  The renderer port was drafted by a helper agent in the worktree (it reported a byte-identical page from
+                  a copy of the local data); reviewed and checked here on the live sites before it went into main.
+
+ 2026-12-23 10f1  Full suite 157/158: bina-modules met another created page's drifted id in Divi's page menu (now every
+                  page the test made is numbered); rerun passes.
 
  QUEUED FOR AIZU (deletions are never done in loop mode)
  (none)

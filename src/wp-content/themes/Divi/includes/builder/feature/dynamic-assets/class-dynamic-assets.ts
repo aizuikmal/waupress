@@ -1,10 +1,11 @@
 // ← wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php: ET_Dynamic_Assets loads
 // Divi's CSS and scripts by what the page uses (its modules, its attributes, the theme's header, sidebar, widgets…).
-// No builder modules are ported yet, so a page uses none of them.
+// Of the builder's modules, sections, rows, columns and the Text module are ported.
 //
 // Divi writes the CSS it puts together to et-cache files and reuses them until something clears the cache; here they
 // are kept in R2 (wp-content/et-cache/…) the same way. Divi's per-page caches of what it detected
-// (_et_dynamic_cached_shortcodes / _attributes) are not kept: nothing is detected late without builder modules.
+// (_et_dynamic_cached_shortcodes / _attributes) are not kept: the modules are read from the content on every request, and
+// nothing is detected late (the ported modules render no other shortcodes and no attributes that need assets).
 import type { WP } from '../../../../../../../wp-settings';
 import {
 	wp_add_inline_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
@@ -22,6 +23,7 @@ import { THEME } from '../../../../theme';
 import { ET_CORE_VERSION } from '../../../../core/functions';
 import { et_pb_is_pagebuilder_used } from '../../core';
 import { et_builder_is_critical_enabled } from '../../framework';
+import { extract, type FoldContent } from '../CriticalCSS';
 import {
 	et_disable_js_on_demand, et_get_dynamic_assets_path, et_is_media_embedded_in_content, et_should_generate_dynamic_assets, et_use_dynamic_css,
 } from './dynamic-assets';
@@ -38,10 +40,50 @@ async function state(wp: WP): Promise<State> {
 		states.set(wp, {
 			all_content: post?.post_content ?? '', // et_builder_get_entire_page_content()
 			page_builder_used: q.is_singular && !!post && await et_pb_is_pagebuilder_used(wp, post.ID),
-			early_shortcodes: [], // get_early_shortcodes(): the builder modules in the content
+			early_shortcodes: get_early_shortcodes(post?.post_content ?? ''),
 		});
 	}
 	return states.get(wp)!;
+}
+
+// get_shortcode_assets_list()'s modules, in its order: ET_Dynamic_Assets::get_early_shortcodes() lists the content's in this order.
+const SHORTCODE_ASSETS = ('et_pb_section et_pb_row et_pb_column et_pb_row_inner et_pb_accordion et_pb_audio et_pb_counter et_pb_blog et_pb_blurb '
+	+ 'et_pb_icon et_pb_button et_pb_circle_counter et_pb_code et_pb_comments et_pb_contact_form et_pb_countdown_timer et_pb_cta et_pb_divider '
+	+ 'et_pb_filterable_portfolio et_pb_fullwidth_code et_pb_fullwidth_header et_pb_fullwidth_image et_pb_fullwidth_map et_pb_fullwidth_menu '
+	+ 'et_pb_fullwidth_portfolio et_pb_fullwidth_post_slider et_pb_fullwidth_post_title et_pb_fullwidth_slider et_pb_gallery et_pb_heading et_pb_image '
+	+ 'et_pb_login et_pb_map et_pb_menu et_pb_number_counter et_pb_portfolio et_pb_post_slider et_pb_post_nav et_pb_post_title et_pb_pricing_tables '
+	+ 'et_pb_search et_pb_shop et_pb_sidebar et_pb_signup et_pb_slider et_pb_social_media_follow et_pb_tabs et_pb_team_member et_pb_testimonial '
+	+ 'et_pb_text et_pb_toggle et_pb_video et_pb_video_slider et_pb_wc_additional_info et_pb_wc_add_to_cart et_pb_wc_breadcrumb et_pb_wc_cart_notice '
+	+ 'et_pb_wc_description et_pb_wc_gallery et_pb_wc_images et_pb_wc_meta et_pb_wc_price et_pb_wc_rating et_pb_wc_related_products et_pb_wc_upsells '
+	+ 'et_pb_wc_reviews et_pb_wc_stock et_pb_wc_tabs et_pb_wc_title et_pb_wc_cart_totals et_pb_wc_cart_products et_pb_wc_cross_sells '
+	+ 'et_pb_wc_checkout_billing et_pb_wc_checkout_shipping et_pb_wc_checkout_additional_info et_pb_wc_checkout_order_details '
+	+ 'et_pb_wc_checkout_payment_info').split(' ');
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_early_shortcodes 4.27.6
+// (no global modules: their attribute is not ported)
+function get_early_shortcodes(content: string): string[] {
+	const used = new Set([...content.matchAll(/\[([^<>&/[\]\x00-\x20=]+)/g)].map(m => m[1]));
+	return SHORTCODE_ASSETS.filter(s => used.has(s));
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_shortcode_assets_list 4.27.6
+// (the used modules' files: the structure elements and the Text module; no et_required_module_assets filters)
+function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Assets {
+	const css = (...files: string[]) => ({ css: files.map(f => `${et_get_dynamic_assets_path(wp)}/css/${f}.css`) });
+	const assets_list: Record<string, { css: string[] }> = {
+		et_pb_section: css('section', 'row'), // Some fullwidth section modules use the et_pb_row class.
+		et_pb_row: css('row'),
+		et_pb_column: { css: [] },
+		et_pb_row_inner: css('row'),
+		et_pb_text: css('text'),
+	};
+	const list: Assets = new Map();
+	for (const asset of SHORTCODE_ASSETS) {
+		if (!processed_shortcodes.includes(asset)) continue;
+		if (!assets_list[asset]) throw new Error(`BINA's [${asset}] module is not ported yet.`);
+		list.set(asset, assets_list[asset]);
+	}
+	return list;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::enqueue_dynamic_scripts 4.27.6
@@ -268,19 +310,59 @@ async function assets_css(wp: WP, assets: Assets, processed: Set<string>): Promi
 	return contents.join('\n');
 }
 
-// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::generate_dynamic_assets 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::split_global_assets_data 4.27.6
-// The page's CSS: above the fold (critical, inline) and the rest (a file). With content, the Critical CSS feature
-// splits it when it is on (et_dynamic_assets_content): without builder sections every asset is above the fold, the required ones
-// included. Without content there is no split.
+// (the required assets count as above the fold: et_dynamic_assets_atf_includes_required; no images to count for lazy loading
+// yet: the Image module is not ported)
+// The global assets used above the fold (their CSS goes in the critical part) and the rest.
+async function split_global_assets_data(wp: WP, content: FoldContent, all: Assets): Promise<{ atf: Assets; btf: Assets }> {
+	let atf = [...(await get_global_assets_list(wp, content.atf)).keys()];
+	const has_btf = content.btf !== '';
+	// The icon set is the page's (the first of these in the list): the content above the fold uses that one.
+	const icons_sets = ['et_icons_base', 'et_icons_social', 'et_icons_all'];
+	const icon_set = icons_sets.find(set => all.has(set));
+	if (icon_set) atf = [...new Set(atf.map(v => (icons_sets.includes(v) ? icon_set : v)))];
+	const atf_assets: Assets = new Map(), btf_assets: Assets = new Map();
+	for (const [key, asset] of all) {
+		const force_defer = has_btf && !!asset.maybe_defer;
+		// A CSS asset used above the fold, not one to defer when there is content below it.
+		if (asset.css && atf.includes(key) && !force_defer) {
+			atf_assets.set(key, { css: asset.css });
+			if (asset.maybe_defer) btf_assets.set(key, { css: [], maybe_defer: true }); // what is left of it (no CSS)
+			continue;
+		}
+		btf_assets.set(key, asset);
+	}
+	return { atf: atf_assets, btf: btf_assets };
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::generate_dynamic_assets 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::dynamic_assets_modules_atf 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::dynamic_assets_content 4.27.6
+// The page's CSS: above the fold (critical, inline) and the rest (a file). With content and Critical CSS on, the content
+// is split at the fold (et_dynamic_assets_content): the global assets used above it and the modules met before it are
+// critical. Content without shortcodes has nothing below the fold. Without content there is no split.
 async function dynamic_css(wp: WP): Promise<{ critical: string | null; rest: string }> {
-	const content = (await state(wp)).all_content;
-	const assets = await get_global_assets_list(wp, content);
-	const processed = new Set<string>();
-	if (!content || !(await et_builder_is_critical_enabled(wp))) return { critical: null, rest: await assets_css(wp, assets, processed) };
-	const atf: Assets = new Map(), btf: Assets = new Map();
-	for (const [key, asset] of assets) atf.set(key, { css: asset.css }); // no content below the fold: nothing is deferred
-	return { critical: await assets_css(wp, atf, processed), rest: await assets_css(wp, btf, processed) };
+	const s = await state(wp);
+	const content = s.all_content;
+	const global_assets_list = await get_global_assets_list(wp, content);
+	const shortcode_assets_list = get_shortcode_assets_list(wp, s.early_shortcodes);
+	if (!content || !(await et_builder_is_critical_enabled(wp))) {
+		return { critical: null, rest: await assets_css(wp, new Map([...global_assets_list, ...shortcode_assets_list]), new Set()) };
+	}
+	const { tags: atf_shortcodes, content: fold } = await extract(wp, content);
+	const split = await split_global_assets_data(wp, fold ?? { atf: '', btf: '' }, global_assets_list);
+	const btf_shortcode_assets_list = new Map(shortcode_assets_list), atf_shortcode_assets_list: Assets = new Map();
+	for (const shortcode of atf_shortcodes) {
+		const asset = shortcode_assets_list.get(shortcode);
+		if (!asset) continue;
+		atf_shortcode_assets_list.set(shortcode, asset);
+		btf_shortcode_assets_list.delete(shortcode);
+	}
+	// The files read for the critical part are read again for the rest (_processed_files is reset in between).
+	return {
+		critical: await assets_css(wp, new Map([...split.atf, ...atf_shortcode_assets_list]), new Set()),
+		rest: await assets_css(wp, new Map([...split.btf, ...btf_shortcode_assets_list]), new Set()),
+	};
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_style_css_handle 4.27.6

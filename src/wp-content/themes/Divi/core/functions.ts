@@ -2,11 +2,12 @@
 // and Google Fonts switches).
 import { admin_url, type WP } from '../../../../wp-settings';
 import { WP_VERSION } from '../../../../wp-admin/admin-header';
-import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../wp-includes/class-wp-scripts';
+import { wp_dequeue, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../wp-includes/class-wp-scripts';
 import { sanitize_text_field } from '../../../../wp-includes/formatting';
 import { get_option } from '../../../../wp-includes/option';
-import { add_action } from '../../../../wp-includes/plugin';
+import { add_action, add_filter } from '../../../../wp-includes/plugin';
 import { et_get_option } from '../epanel/custom_functions';
+import { et_pb_is_pagebuilder_used } from '../includes/builder/core';
 import { THEME } from '../theme';
 
 export const ET_CORE_VERSION = '4.27.6';
@@ -94,3 +95,28 @@ export function et_core_get_websafe_fonts(): Record<string, EtFont> {
 	for (const name of Object.keys(fonts)) fonts[name].standard = true;
 	return ksort(fonts);
 }
+
+// ---- The block library's stylesheet on builder pages ----
+
+const deferred_block_css = new WeakSet<WP>();
+
+// @ports wp-content/themes/Divi/core/functions.php et_dequeue_block_css 4.27.6 (a classic theme: no WP editor templates)
+// A builder page's head goes without the block library's stylesheet...
+add_action('wp_enqueue_scripts', 'et_dequeue_block_css', async (wp: WP) => {
+	const post_id = wp.globals.post?.ID ?? 0;
+	if (await et_pb_is_pagebuilder_used(wp, post_id) && (await et_get_option(wp, 'divi_defer_block_css', 'on')) === 'on') wp_dequeue(wp, 'styles', ['wp-block-library']);
+}, 100, THEME);
+
+// @ports wp-content/themes/Divi/core/functions.php et_enqueue_block_css 4.27.6
+// ...and gets it back before the footer, deferred.
+add_action('get_footer', 'et_enqueue_block_css', async (wp: WP) => {
+	const post_id = wp.globals.post?.ID ?? 0;
+	if (await et_pb_is_pagebuilder_used(wp, post_id) && (await et_get_option(wp, 'divi_defer_block_css', 'on')) === 'on') {
+		deferred_block_css.add(wp); // add_filter( 'style_loader_tag', 'et_defer_gb_css' )
+		wp_enqueue_style(wp, 'wp-block-library');
+	}
+}, 100, THEME);
+
+// @ports wp-content/themes/Divi/core/functions.php et_defer_gb_css 4.27.6
+add_filter('style_loader_tag', 'et_defer_gb_css', (wp: WP, html: string, handle: string) =>
+	(deferred_block_css.has(wp) && handle === 'wp-block-library' ? html.replaceAll("media='all'", 'media=\'none\' onload="media=\'all\'"') : html), 10, THEME);

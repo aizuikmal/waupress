@@ -24,6 +24,8 @@ export function add_shortcode(tag: string, callback: ShortcodeCallback, theme = 
 }
 // The names of the shortcodes registered by the active theme ($shortcode_tags beyond WordPress's own).
 export const theme_shortcode_tags = (wp: WP) => [...registry].filter(([, r]) => r.theme && r.theme === (wp.options.get('stylesheet') ?? '')).map(([tag]) => tag);
+// array_keys( $shortcode_tags ): every shortcode registered on this request.
+export const shortcode_tag_names = (wp: WP) => [...shortcode_tags(wp).keys()];
 // @ports wp-includes/shortcodes.php shortcode_exists 7.2
 export const shortcode_exists = (wp: WP, tag: string) => shortcode_tags(wp).has(tag);
 

@@ -101,15 +101,23 @@ function texturize_split(text: string): string[] {
 	return out;
 }
 
+// @ports wp-includes/formatting.php _get_wptexturize_shortcode_regex 7.2 (PCRE's \s spelled out, its possessive loop as a
+// plain one: only a ] can end it, so it never gives back)
+const wptexturize_shortcode_regex = (tagnames: string[]) =>
+	`\\[[\\/\\[]?(?:${tagnames.map(t => t.replace(/[.\\+*?[^\]$(){}=!<>|:\-#/]/g, '\\$&')).join('|')})(?=[ \\t\\n\\x0B\\f\\r\\]\\/])(?:[^\\[\\]<>]+|<[^\\[\\]>]*>)*\\]\\]?`;
+// @ports wp-includes/formatting.php _get_wptexturize_split_regex 7.2 (with shortcodes; the conditional as lookaheads)
+const wptexturize_split_regex = (shortcode_regex: string) =>
+	new RegExp(`(<(?:(?=!--)!(?:-(?!->)[^-]*)*(?:-->)?|(?!!--)[^>]*>?)|${shortcode_regex})`);
+
 // @ports wp-includes/formatting.php _wptexturize_pushpop_element 7.2
-function pushpop(text: string, stack: string[]) {
+function pushpop(text: string, stack: string[], disabled_elements = NO_TEXTURIZE) {
 	let opening: boolean, offset: number;
 	if (text[1] !== undefined && text[1] !== '/') { opening = true; offset = 1; }
 	else if (!stack.length) return;
 	else { opening = false; offset = 2; }
 	const space = text.indexOf(' ');
 	const tag = space < 0 ? text.slice(offset, -1) : text.slice(offset, space);
-	if (!NO_TEXTURIZE.includes(tag)) return;
+	if (!disabled_elements.includes(tag)) return;
 	if (opening) stack.push(tag); else if (stack[stack.length - 1] === tag) stack.pop();
 }
 
@@ -140,18 +148,29 @@ function wptexturize_primes(haystack: string, needle: string, prime: string, ope
 	}).join(open_quote);
 }
 
-// @ports wp-includes/formatting.php wptexturize 7.2 (no shortcodes)
-export function wptexturize(text: string): string {
+// @ports wp-includes/formatting.php wptexturize 7.2 (`shortcode_tags`: the registered shortcodes, whose tags are left as they
+// are; `no_texturize_shortcodes`: the no_texturize_shortcodes filter's list)
+export function wptexturize(text: string, shortcode_tags: string[] = [], no_texturize_shortcodes = ['code']): string {
 	if (!text) return text;
-	const stack: string[] = [];
-	return texturize_split(text).map(curl => {
+	const stack: string[] = [], shortcode_stack: string[] = [];
+	const used = new Set([...text.matchAll(/\[\/?([^<>&/[\]\x00-\x20=]+)/g)].map(m => m[1]));
+	const tagnames = shortcode_tags.filter(t => used.has(t));
+	const shortcode_regex = tagnames.length ? wptexturize_shortcode_regex(tagnames) : '';
+	const textarr = shortcode_regex ? text.split(wptexturize_split_regex(shortcode_regex)).filter(p => p !== '' && p !== undefined) : texturize_split(text);
+	return textarr.map(curl => {
 		if (curl[0] === '<') {
 			if (curl.startsWith('<!--')) return curl;
 			curl = curl.replace(AMP, '&#038;');
 			pushpop(curl, stack);
 			return curl;
 		}
-		if (curl.trim() === '' || stack.length) return curl;
+		if (curl.trim() === '') return curl;
+		if (curl[0] === '[' && shortcode_regex && new RegExp(`^${shortcode_regex}$`).test(curl)) {
+			// A shortcode delimiter (an escaped one, [[…]], is left alone).
+			if (!curl.startsWith('[[') && !curl.endsWith(']]')) pushpop(curl, shortcode_stack, no_texturize_shortcodes);
+			return curl;
+		}
+		if (shortcode_stack.length || stack.length) return curl;
 		for (const [from, to] of STATIC) curl = curl.split(from).join(to);
 		if (curl.includes("'")) {
 			for (const [re, to] of DYN_APOS) curl = curl.replace(re, to);

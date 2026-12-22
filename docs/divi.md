@@ -387,3 +387,20 @@ the old Custom Background screen.
 - `tests/customize-widgets.spec.ts`: the Sidebar's block editor in the panel, a Paragraph added (the preview re-renders
   it), published, the panel again, Divi's post with it: 5 screens 0.00%; `/wp/v2/sidebars`, `/wp/v2/widgets` and the
   post's HTML identical.
+
+## BINA pages: the renderer, sections, rows, columns, Text (10f1)
+
+- `includes/builder/class-et-builder-element.ts` (`_render` for default settings: order classes like `et_pb_text_0`
+  per request, the column state, `module_classname`), `main-structure-elements.ts` (section, row, column `render`),
+  `module/Text.ts`, `feature/CriticalCSS.ts` (the above-the-fold split). A builder page (`_et_pb_use_builder` on) is
+  wrapped in `.et-l.et-l--post > .et_builder_inner_content.et_pb_gutters3`; its module CSS comes from dynamic assets
+  and its unified style files are written to et-cache (first view: the Customizer CSS inline; later views:
+  `et-critical-inline-css`).
+- Any attribute outside the default slice (`_builder_version`, `_module_preset="default"`, `global_colors_info="{}"`,
+  `hover_enabled="0"`, `sticky_enabled="0"`, `fb_built`, `column_structure`, `type`) throws "not ported yet", as do
+  presets, A/B testing, dynamic content, other modules, inner rows, builder pages without Critical CSS.
+- WordPress core: `the_content` runs as real filters at their priorities (a theme's callbacks among them), and
+  `wptexturize` leaves registered shortcode tags alone (`_get_wptexturize_split_regex`), as WordPress does.
+- `tests/bina-modules.spec.ts`: builder pages made on both sites, viewed logged out and in (second view): screens at
+  0.00%, HTML identical but for the page's own id. The porting was drafted by a helper agent in the worktree and checked
+  here against the live sites.

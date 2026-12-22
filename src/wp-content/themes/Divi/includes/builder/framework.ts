@@ -3,7 +3,8 @@
 import type { WP } from '../../../../../wp-settings';
 import { wp_localize_script, wp_register_script } from '../../../../../wp-includes/class-wp-scripts';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
-import { add_action, apply_filters } from '../../../../../wp-includes/plugin';
+import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
+import { et_pb_is_pagebuilder_used } from './core';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { et_get_option } from '../../epanel/custom_functions';
 import { THEME } from '../../theme';
@@ -78,3 +79,16 @@ add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP
 		waypoints_options: await apply_filters(wp, 'et_builder_waypoints_options', []),
 	});
 }, 11, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_pb_content_main_query 4.27.6
+// On a builder post's main query Divi marks the comments printed outside the builder (comment_class) and, when a
+// Comments module is in the content, hides the post's own: neither is ported yet. A builder page prints no comments,
+// and lists of posts print none either.
+add_filter('the_content', 'et_pb_content_main_query', async (wp: WP, content: string) => {
+	const q = wp.globals.wp_query;
+	const post = wp.globals.post;
+	if (q?.is_singular && !q.is_page && post && wp.globals.in_the_loop && await et_pb_is_pagebuilder_used(wp, post.ID)) {
+		throw new Error("BINA's comments on a builder post (et_pb_add_non_builder_comment_class) are not ported yet.");
+	}
+	return content;
+}, 1500, THEME);

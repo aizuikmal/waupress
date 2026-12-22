@@ -1,8 +1,14 @@
 // ← wp-content/themes/Divi/includes/builder/main-modules.php and main-structure-elements.php: the builder's modules, each a
 // shortcode (et_builder_add_main_elements). Registered here under their names, in Divi's order (the editors list them);
 // what they print comes with the BINA modules (10f), so content using one fails loudly instead of showing the raw tag.
+// Sections, rows, columns and the Text module are ported (main-structure-elements.ts, module/Text.ts).
 import { add_shortcode } from '../../../../../wp-includes/shortcodes';
 import { THEME } from '../../theme';
+import { module_slugs } from './class-et-builder-element';
+import './main-structure-elements';
+import './module/Text';
+
+const PORTED = ['et_pb_section', 'et_pb_row', 'et_pb_column', 'et_pb_text'];
 
 const MODULES = ['et_pb_accordion', 'et_pb_audio', 'et_pb_counters', 'et_pb_counter', 'et_pb_blog', 'et_pb_blurb', 'et_pb_button', 'et_pb_circle_counter',
 	'et_pb_code', 'et_pb_comments', 'et_pb_contact_form', 'et_pb_contact_field', 'et_pb_signup_custom_field', 'et_pb_countdown_timer', 'et_pb_cta', 'et_pb_divider',
@@ -16,5 +22,7 @@ const MODULES = ['et_pb_accordion', 'et_pb_audio', 'et_pb_counters', 'et_pb_coun
 	// main-structure-elements.php
 	'et_pb_section', 'et_pb_row', 'et_pb_row_inner', 'et_pb_column', 'et_pb_column_inner'];
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_add_main_elements 4.27.6 (the names; the modules are not ported yet)
-for (const tag of MODULES) add_shortcode(tag, () => { throw new Error(`BINA's [${tag}] module is not ported yet.`); }, THEME);
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_add_main_elements 4.27.6 (the names; most modules are
+// not ported yet)
+for (const tag of MODULES) if (!PORTED.includes(tag)) add_shortcode(tag, () => { throw new Error(`BINA's [${tag}] module is not ported yet.`); }, THEME);
+module_slugs.push(...MODULES);

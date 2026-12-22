@@ -32,6 +32,7 @@ async function page(base: string): Promise<string> {
 		.replace(/("(?:hash|instance_hash_key)":")[0-9a-f]{32}"/g, '$1HASH"') // a widget instance's wp_hash: each site's own salt
 		.replace(/"([0-9a-f]{32})":\{/g, "\"HASH\":{").replace(/("args_hmac":"|nav_menu_instance\[)[0-9a-f]{32}/g, "$1HASH") // a menu's preview args: wp_hash too
 		.replace(/pwbox-\d{6,}/g, 'pwbox-RAND') // a password form for a post with no ID: wp_rand()
+		.replace(/(wp_block_styles_on_demand_placeholder:)[0-9a-f]+/g, '$1RAND') // uniqid()
 		.replace(/(\/et-cache\/[^"'?]+\.css\?ver=)\d+/g, '$1TIME') // Divi's cache files: when each site wrote them
 		.replace(/>\s*</g, '>\n<');
 }

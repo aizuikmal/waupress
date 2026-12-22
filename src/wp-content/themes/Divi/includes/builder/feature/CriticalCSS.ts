@@ -1,0 +1,90 @@
+// ← wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php: ET_Builder_Critical_CSS, which estimates which builder
+// sections are above the fold (each module counts 100px, the threshold is the theme option's height) so their assets go
+// inline and the rest is deferred. Its style splitting (check_section_start/end: styles set while an above-the-fold
+// section renders are critical) has nothing to split yet: the ported elements set no styles with default settings.
+import type { WP } from '../../../../../../wp-settings';
+import { get_shortcode_regex, shortcode_parse_atts } from '../../../../../../wp-includes/shortcodes';
+import { et_get_option } from '../../../epanel/custom_functions';
+
+// The content split at the fold ($this->_content).
+export type FoldContent = { atf: string; btf: string };
+type Node = { tag: string; height: number; count?: number; children: Node[] };
+
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::parse_shortcode 4.27.6
+// The shortcodes in the content (with the pricing table's items), or false without a [.
+function parse_shortcode(wp: WP, content: string): RegExpExecArray[] | false {
+	if (!content.includes('[')) return false;
+	const regex = get_shortcode_regex(wp).replace('et_pb_pricing_tables', 'et_pb_pricing_tables|et_pb_pricing_item');
+	return [...content.matchAll(new RegExp(regex, 'g'))] as RegExpExecArray[];
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::__construct 4.27.6 (the threshold)
+async function above_the_fold_height(wp: WP): Promise<number> {
+	const height = await et_get_option(wp, 'divi_critical_threshold_height', 'Medium');
+	return height === 'High' ? 1500 : height === 'Medium' ? 1000 : 500;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::extract 4.27.6 (no custom
+// margin or padding, no pricing tables: those modules are not ported)
+// The shortcodes met before the fold (the tags, for the modules' assets) and the content split at the fold.
+export async function extract(wp: WP, content: string): Promise<{ tags: string[]; content: FoldContent | null }> {
+	const fold = await above_the_fold_height(wp);
+	const found = parse_shortcode(wp, content);
+	if (found === false) return { tags: [], content: null };
+	const shortcodes = [...found].reverse();
+	let is_above_the_fold = true;
+	const root: Node = { tag: 'root', height: 0, count: shortcodes.length, children: [] };
+	const stack: Node[] = [root];
+	const tags: string[] = [];
+	let atf_content = '', section_shortcode = '';
+	const structure_slugs = ['et_pb_section', 'et_pb_row', 'et_pb_row_inner', 'et_pb_column', 'et_pb_column_inner'];
+	let shortcode: RegExpExecArray | undefined;
+	while (is_above_the_fold && (shortcode = shortcodes.pop())) {
+		const [raw, , tag, attrs = '', , inner = ''] = shortcode;
+		tags.push(tag);
+		const children = parse_shortcode(wp, inner);
+		let element: Node = { tag, children: [], height: 0 };
+		if (tag === 'et_pb_pricing_table') throw new Error("BINA's Pricing Tables module is not ported yet.");
+		if (tag === 'et_pb_section') section_shortcode = raw;
+		const props = shortcode_parse_atts(attrs);
+		if (props.has('custom_margin') || props.has('custom_padding')) throw new Error(`BINA's [${tag}] custom margin and padding are not ported yet.`);
+		if (children !== false) {
+			// Non empty structure element.
+			element.count = children.length;
+			stack.push(element);
+			shortcodes.push(...[...children].reverse());
+		} else {
+			// Only add default content height for modules, not empty structure.
+			if (!structure_slugs.includes(tag)) element.height += 100;
+			let parent: Node;
+			do {
+				parent = stack[stack.length - 1];
+				switch (element.tag) {
+					case 'et_pb_column':
+					case 'et_pb_column_inner':
+						break;
+					case 'et_pb_row':
+					case 'et_pb_row_inner':
+						// Row height is determined by its tallest column.
+						element.height += Math.max(0, ...element.children.map(c => c.height));
+						parent.height += element.height;
+						break;
+					case 'et_pb_section':
+						atf_content += section_shortcode;
+						root.height += element.height;
+						if (root.height >= fold) is_above_the_fold = false;
+						break;
+					default:
+						parent.height += element.height;
+				}
+				parent.children.push(element);
+				if (--parent.count! !== 0) break;
+				element = parent;
+				stack.pop();
+				if (!stack.length) break;
+			} while (is_above_the_fold && --parent.count! !== 0);
+		}
+	}
+	const btf_content = shortcodes.map(s => s[0]).join(''); // what is left, in the stack's (reversed) order
+	return { tags: [...new Set(tags)], content: { atf: atf_content, btf: btf_content } };
+}

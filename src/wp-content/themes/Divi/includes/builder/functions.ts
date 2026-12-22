@@ -1,8 +1,9 @@
 // ← wp-content/themes/Divi/includes/builder/functions.php: the builder's front-end helpers.
 import type { WP } from '../../../../../wp-settings';
 import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../../wp-includes/class-wp-scripts';
-import { admin_url } from '../../../../../wp-settings';
-import { add_action, apply_filters } from '../../../../../wp-includes/plugin';
+import { admin_url, is_admin } from '../../../../../wp-settings';
+import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
+import { get_post_meta } from '../../../../../wp-includes/post';
 import { esc_html } from '../../../../../html';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
@@ -10,6 +11,7 @@ import { esc_url } from '../../../../../wp-includes/formatting';
 import { get_permalink } from '../../../../../wp-includes/link-template';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
 import { et_pb_is_pagebuilder_used } from './core';
+import { module_slugs } from './class-et-builder-element';
 import { ET_CORE_VERSION, et_core_use_google_fonts } from '../../core/functions';
 import { THEME } from '../../theme';
 import { google_fonts_feature } from './class-et-builder-google-fonts-feature';
@@ -59,3 +61,35 @@ export function et_pb_admin_hooks() {
 		// The block editor is on (et_core_is_gutenberg_enabled): no backend builder assets.
 	}, 10, THEME);
 }
+
+// ---- Builder content in the_content ----
+
+// PCRE's \s (no /u): JavaScript's would also match Unicode spaces.
+const S = ' \\t\\n\\x0B\\f\\r';
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_shortcodes 4.27.6 (not raw content)
+// The line breaks and paragraphs wpautop() put around the builder's shortcodes, taken out.
+export function et_pb_fix_shortcodes(content: string): string {
+	if (content.includes('data-et-target-link=')) content = content.replaceAll(' data-et-target-link=', ' target=');
+	const shortcode = `(\\[\\/?(${module_slugs.join('|')})[^\\]]*\\])`;
+	content = content.replace(new RegExp(`${shortcode}[${S}*|\\n]*(<br[${S}]*\\/?>|<\\/p>|\\n)+`, 'g'), '$1');
+	return content.replace(new RegExp(`(<br[${S}]*\\/?>|<p>|\\n)+[${S}*|\\n]*${shortcode}`, 'g'), '$2');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_the_content_prep_code_module_for_wpautop 4.27.6
+add_filter('the_content', 'et_pb_the_content_prep_code_module_for_wpautop', async (wp: WP, content: string) => {
+	const post = wp.globals.post;
+	// et_pb_prep_code_module_for_wpautop(): the Code modules' content.
+	if (post && (await get_post_meta(wp, post.ID, '_et_pb_use_builder')) === 'on' && /\[et_pb_(fullwidth_)?code[\s\]]/.test(content)) {
+		throw new Error("BINA's Code module (et_pb_prep_code_module_for_wpautop) is not ported yet.");
+	}
+	return content;
+}, 0, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_builder_shortcodes 4.27.6 (no Theme Builder layouts)
+add_filter('the_content', 'et_pb_fix_builder_shortcodes', async (wp: WP, content: string) => {
+	if (is_admin(wp)) return content;
+	const post = wp.globals.post;
+	const is_singular = !!wp.globals.wp_query?.is_singular && !!post && (await get_post_meta(wp, post.ID, '_et_pb_use_builder')) === 'on';
+	return is_singular ? et_pb_fix_shortcodes(content) : content;
+}, 10, THEME);

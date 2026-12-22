@@ -1,7 +1,9 @@
 // ← wp-content/themes/Divi/core/components/PageResource.php: ET_Core_PageResource, CSS Divi generates for a page and
-// serves as a static file in et-cache (here in R2), or inline when it cannot (previews, protected posts). Only the
-// Customizer's resource is ported: et-divi-customizer-global (the builder's unified styles come with the builder).
+// serves as a static file in et-cache (here in R2), or inline when it cannot (previews, protected posts): the Customizer's
+// CSS (et-divi-customizer-global) and a singular page's unified styles (et-core-unified-<id>: the builder's styles, and
+// on a builder page the Customizer's CSS too).
 import type { WP } from '../../../../../wp-settings';
+import type { Post } from '../../../../../wp-includes/class-wp-query';
 import { esc_attr } from '../../../../../html';
 import { is_customize_preview } from '../../../../../wp-includes/customize-preview';
 import { get_post_meta } from '../../../../../wp-includes/post';
@@ -9,7 +11,7 @@ import { post_password_required } from '../../../../../wp-includes/post-template
 import { add_action } from '../../../../../wp-includes/plugin';
 import { et_get_option, strval } from '../../epanel/custom_functions';
 import { et_divi_customizer_css } from '../../customizer-css';
-import { et_pb_is_pagebuilder_used } from '../../includes/builder/core';
+import { et_builder_should_wrap_styles, et_pb_is_pagebuilder_used } from '../../includes/builder/core';
 import { et_builder_is_critical_enabled } from '../../includes/builder/framework';
 import { THEME } from '../../theme';
 import { et_core_data_utils_minify_css } from './data/Utils';
@@ -34,6 +36,49 @@ export async function et_cache_file(wp: WP, key: string, contents: string): Prom
 	return Math.floor(put!.uploaded.getTime() / 1000);
 }
 
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_page_custom_css 4.27.6 (the page settings that print
+// CSS, when they differ from their defaults: not ported yet)
+async function et_pb_get_page_custom_css(wp: WP, post_id: number): Promise<string> {
+	const defaults: Record<string, string> = {
+		_et_pb_custom_css: '', _et_pb_light_text_color: '#ffffff', _et_pb_dark_text_color: '#666666', _et_pb_content_area_background_color: 'rgba(255,255,255,0)',
+		_et_pb_section_background_color: '#ffffff', _et_pb_page_z_index: '', '_et_pb_overflow-x': '', '_et_pb_overflow-y': '',
+	};
+	for (const [key, value] of Object.entries(defaults)) {
+		const saved = strval(await get_post_meta(wp, post_id, key));
+		if (saved !== '' && saved !== value) throw new Error(`BINA's page settings CSS (${key}) is not ported yet.`);
+	}
+	return '';
+}
+
+// @ports wp-content/themes/Divi/functions.php et_divi_add_customizer_css 4.27.6 (a builder page: the unified resource)
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_advanced_styles_manager 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::set_advanced_styles 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::filter_page_resource_data 4.27.6
+// A builder page's unified styles: the Customizer's CSS (priority 10) and the builder's (40: none, the ported elements set
+// no styles with default settings), with Critical CSS the deferred part beside it (empty). On the first view the files
+// do not exist yet: the Customizer's CSS prints inline under the resource's id and both files are written (in the footer,
+// in PHP; the builder's part would print there). From the next view the critical file prints inline, and a deferred file
+// with content would be preloaded.
+async function unified_styles_output(wp: WP, post: Post): Promise<string> {
+	if (await et_builder_should_wrap_styles(wp)) throw new Error("BINA's unified styles of a custom post type (unified-cpt) are not ported yet.");
+	if (!(await et_builder_is_critical_enabled(wp))) throw new Error("BINA's builder styles without Critical CSS are not ported yet.");
+	const customizer = await customizer_css_resource_data(wp);
+	const builder = await et_pb_get_page_custom_css(wp, post.ID); // + the modules' styles: none
+	const keys = [`et-core-unified-${post.ID}`, `et-core-unified-deferred-${post.ID}`].map(f => [f, `wp-content/et-cache/${post.ID}/${f}.min.css`]);
+	const stamp = post.post_modified_gmt;
+	const file = await wp.env.UPLOADS.head(keys[0][1]);
+	const deferred = await wp.env.UPLOADS.head(keys[1][1]);
+	if (file?.customMetadata?.stamp === stamp && deferred?.customMetadata?.stamp === stamp) {
+		// ET_Builder_Critical_CSS::builder_style_tag: the critical file inline, the deferred one preloaded unless empty.
+		if (deferred.size) throw new Error("BINA's deferred builder styles are not ported yet.");
+		return `<style id="et-critical-inline-css">${await (await wp.env.UPLOADS.get(keys[0][1]))!.text()}</style>\n`;
+	}
+	for (const [i, [, key]] of keys.entries()) {
+		await wp.env.UPLOADS.put(key, i === 0 ? customizer + builder : '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
+	}
+	return customizer ? `<style id="${esc_attr(`${keys[0][0]}-cached-inline-styles`)}">${customizer.replace(/<[^>]*>/g, '')}</style>` : '';
+}
+
 // @ports wp-content/themes/Divi/functions.php et_divi_add_customizer_css 4.27.6 (the resource: global, inline in previews)
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::head_late_output_cb 4.27.6 (create
 // the file, link it, or print it inline)
@@ -52,9 +97,9 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	// ET_Builder_Element::setup_advanced_styles_manager: the builder's styles, forced inline by a post preview only.
 	const builder_inline = post_preview || disabled_global || disabled_post || protected_post;
 	const builder_in_footer = (await et_get_option(wp, 'et_pb_css_in_footer', 'off')) === 'on';
-	if (is_singular && !builder_inline && !builder_in_footer && post && await et_pb_is_pagebuilder_used(wp, post.ID)) {
-		throw new Error("Divi's unified styles for builder pages (et-core-unified) are not ported yet.");
-	}
+	// et_divi_add_customizer_css: a builder page's Customizer CSS goes in its unified styles (et_core_is_builder_used_on_current_request).
+	const unified_styles = is_singular && !!post && !forced_inline && !builder_in_footer && await et_pb_is_pagebuilder_used(wp, post.ID);
+	if (unified_styles) return unified_styles_output(wp, post!);
 	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}-global`; // et-{owner}-{slug}-{post_id}
 	const slug = `${filename}-cached-inline-styles`;
 	const data = await customizer_css_resource_data(wp);

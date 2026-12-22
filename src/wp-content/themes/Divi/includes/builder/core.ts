@@ -132,3 +132,43 @@ export async function et_builder_post_is_of_custom_post_type(wp: WP, post_id = 0
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_force_regenerate_templates 4.27.6 (et_fb_delete_builder_assets:
 // no builder assets in et-cache yet, 10h; the term hooks it is also on are not fired here yet)
 add_action('customize_save_after', 'et_pb_force_regenerate_templates', async (wp: WP) => { await et_update_option(wp, 'et_pb_clear_templates_cache', true); }, 10, THEME);
+
+// ---- The wrappers around builder content ----
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_builder_inner_content_class 4.27.6 (the
+// et_builder_inner_content_class filter)
+async function et_builder_add_builder_inner_content_class(wp: WP, classes: string[]): Promise<string[]> {
+	const page_custom_gutter = String(await get_post_meta(wp, wp.globals.post?.ID ?? 0, '_et_pb_gutter_width'));
+	return [...classes, `et_pb_gutters${['1', '2', '3', '4'].includes(page_custom_gutter) ? page_custom_gutter : '3'}`];
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_builder_content_opening_wrapper 4.27.6 (no filters,
+// not the builder plugin)
+const et_builder_get_builder_content_opening_wrapper = () => '<div id="et-boc" class="et-boc">\n\t\t\t\n\t\t';
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_builder_content_closing_wrapper 4.27.6
+const et_builder_get_builder_content_closing_wrapper = () => '\n\t\t\t\n\t\t</div>\n\t\t';
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_layout_opening_wrapper 4.27.6 (a post's layout: no
+// Theme Builder layouts, no et_builder_layout_id / et_builder_layout_class filters)
+export const et_builder_get_layout_opening_wrapper = async (wp: WP) =>
+	`<div class="et-l et-l--post">\n\t\t\t<div class="${(await et_builder_add_builder_inner_content_class(wp, ['et_builder_inner_content'])).join(' ')}">\n\t\t`;
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_layout_closing_wrapper 4.27.6
+export const et_builder_get_layout_closing_wrapper = () => '\n\t\t</div>\n\t</div>\n\t';
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_builder_content_wrapper 4.27.6 (no Theme Builder
+// layouts, not the Visual Builder or the builder plugin)
+add_filter('the_content', 'et_builder_add_builder_content_wrapper', async (wp: WP, content: string) => {
+	const post = wp.globals.post;
+	const post_id = post?.ID ?? 0;
+	const is_bfb_new_page = wp.url.searchParams.get('is_new_page') === '1';
+	if (wp.url.searchParams.has('et_pb_preview')) throw new Error("Divi's builder preview (is_et_pb_preview) is not ported yet.");
+	if (post?.post_content.includes('<!-- wp:divi/layout')) throw new Error("BINA's Divi Layout block (has_block divi/layout) is not ported yet.");
+	if (!(await et_pb_is_pagebuilder_used(wp, post_id)) && !is_bfb_new_page) return content;
+	if (!wp.globals.wp_query?.is_singular && !is_bfb_new_page) return content;
+	content = await et_builder_get_layout_opening_wrapper(wp) + content + et_builder_get_layout_closing_wrapper();
+	// et_builder_add_outer_content_wrap: a custom post type's builder content.
+	if (await et_builder_post_is_of_custom_post_type(wp, wp.globals.wp_query?.is_singular ? post_id : 0)) {
+		content = et_builder_get_builder_content_opening_wrapper() + content + et_builder_get_builder_content_closing_wrapper();
+	}
+	return content;
+}, 10, THEME);
