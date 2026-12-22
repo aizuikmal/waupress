@@ -1,6 +1,7 @@
 // ← wp-includes/taxonomy.php, category-template.php: terms, and which posts have them.
 import { esc_html } from '../html';
 import type { WP } from '../wp-settings';
+import { do_action } from './plugin';
 import { current_user_can } from './capabilities';
 import { sanitize_text_field, sanitize_title, wpautop, wptexturize } from './formatting';
 import { update_post_term_count } from './post';
@@ -230,7 +231,7 @@ const pre_term_name = (name: string) => sanitize_text_field(name).replace(/&(?!(
 
 // @ports wp-includes/taxonomy.php wp_insert_term 7.2
 export async function wp_insert_term(wp: WP, term: string, taxonomy: string, args: { slug?: string; parent?: number; description?: string } = {}): Promise<TermResult> {
-	if (!TAXONOMY_LABELS[taxonomy] && taxonomy !== 'wp_pattern_category') return term_error('invalid_taxonomy', 'Invalid taxonomy.');
+	if (!TAXONOMY_LABELS[taxonomy] && !['wp_pattern_category', 'nav_menu'].includes(taxonomy) && !theme_taxonomies(wp).some(t => t.name === taxonomy)) return term_error('invalid_taxonomy', 'Invalid taxonomy.');
 	if (term.trim() === '') return term_error('empty_term_name', 'A name is required for this term.');
 	let parent = Math.max(0, Number(args.parent) || 0);
 	if (parent > 0 && !(await get_term(wp, parent))) return term_error('missing_parent', 'Parent term does not exist.');
@@ -306,5 +307,6 @@ export async function wp_delete_term(wp: WP, term_id: number, taxonomy: string):
 	await wp.db.prepare('DELETE FROM wp_term_taxonomy WHERE term_taxonomy_id = ?').bind(term.term_taxonomy_id).run();
 	if (!(await wp.db.prepare('SELECT 1 FROM wp_term_taxonomy WHERE term_id = ?').bind(term_id).first())) await wp.db.prepare('DELETE FROM wp_terms WHERE term_id = ?').bind(term_id).run();
 	if (touched.size) await update_post_term_count(wp, [...touched]);
+	await do_action(wp, 'delete_term', term_id, term.term_taxonomy_id, taxonomy, term);
 	return true;
 }

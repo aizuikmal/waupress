@@ -4,6 +4,7 @@
 // src/wp-admin/customize.json (npm run upstream customize); the values come from the site.
 import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
+import { do_action } from './plugin';
 import { sanitize_title } from './formatting';
 import { get_option, update_option } from './option';
 import type { Post } from './class-wp-query';
@@ -267,6 +268,7 @@ async function _publish_changeset_values(wp: WP, data: Record<string, Record<str
 		} else if (params.type === 'theme_mod') await set_theme_mod(wp, id, value ?? null);
 		else if (params.type === 'custom_css') await wp_update_custom_css_post(wp, String(value ?? ''), /^custom_css\[(.+)\]$/.exec(id)?.[1] ?? stylesheet);
 	}
+	await do_action(wp, 'customize_save_after');
 }
 
 // @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::trash_changeset_post 7.2 (the status only: the slug stays the UUID)

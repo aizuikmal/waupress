@@ -1,6 +1,7 @@
 // ← wp-includes/post.php: changing posts (status, trash, delete) and their meta.
 import { maybe_serialize, maybe_unserialize, type PhpValue } from '../php';
 import type { WP } from '../wp-settings';
+import { do_action } from './plugin';
 import type { Post } from './class-wp-query';
 import { sanitize_title } from './formatting';
 import { current_time_mysql, wp_ext2type, wp_upload_dir } from './functions';
@@ -99,6 +100,7 @@ export async function unstick_post(wp: WP, id: number) {
 export async function wp_delete_post(wp: WP, id: number): Promise<boolean> {
 	const post = await get_post(wp, id);
 	if (!post) return false;
+	await do_action(wp, 'delete_post', id, post);
 	const tts = await post_tt_ids(wp, id);
 	await unstick_post(wp, id);
 	await wp.db.batch([
@@ -180,6 +182,7 @@ export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing
 		await wp_set_post_terms(wp, id, 'category', []);
 	}
 	if ((post.post_status === 'publish') !== (next.post_status === 'publish')) await update_post_term_count(wp, await post_tt_ids(wp, id));
+	await do_action(wp, 'transition_post_status', next.post_status, post.post_status, next); // wp_transition_post_status
 	if (!doing_autosave && post_type_supports_revisions(post.post_type)) await wp_save_post_revision(wp, id);
 	return true;
 }
@@ -430,6 +433,8 @@ export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 	}
 	for (const [key, value] of Object.entries(p.meta_input ?? {})) await update_post_meta(wp, id, key, value);
 	if (p.post_type === 'page') wp.pages.set(id, { name, parent: p.post_parent ?? 0 });
+	const inserted = await get_post(wp, id);
+	if (inserted) await do_action(wp, 'transition_post_status', status, 'new', inserted); // wp_transition_post_status
 	return id;
 }
 

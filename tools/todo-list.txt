@@ -17,7 +17,7 @@ x | 7   | Pages                       | pages list, page editor, hierarchy, temp
 x | 7   | Categories and tags         | taxonomy screens, term edit, assign to posts
 ~ | 8   | Users and profiles          | users list, add/edit user, roles, profile, application passwords
 x | 8   | Settings                    | general, writing, reading, discussion, media, permalinks, privacy
-- | 10  | Menus                       | classic nav menus, locations (with Divi, a classic theme)
+x | 10  | Menus                       | classic nav menus, locations (with Divi, a classic theme); bulk delete and lists over 50 items later
 x | 9   | Customizer                  | customize.php, live preview, site identity (block theme: reduced; full with Divi)
 ~ | 10  | Divi (BINA)                 | run the Divi theme and builder (10a: Divi installed from the user's zip on both sites; 10c: its public site, logged out and in; 10d1: wp-admin with Divi active)
 - | -   | Comments                    | moderation, edit, reply, front-end comment form
@@ -103,8 +103,8 @@ x | Site editor      | /wp-admin/site-editor.php?p=/pattern            | Pattern
 x | Customizer       | /wp-admin/customize.php                         | Customizer
 - | Widgets          | /wp-admin/widgets.php                           | Widgets (block widgets editor)
 - | Widgets          | /wp-admin/widgets.php?classic                   | legacy widgets screen
-- | Menus            | /wp-admin/nav-menus.php                         | Menus
-- | Menus            | /wp-admin/nav-menus.php?action=locations        | Manage Locations
+x | Menus            | /wp-admin/nav-menus.php                         | Menus
+x | Menus            | /wp-admin/nav-menus.php?action=locations        | Manage Locations
 - | Plugins          | /wp-admin/plugins.php                           | Plugins
 - | Plugins          | /wp-admin/plugin-install.php                    | Add Plugins
 - | Plugins          | /wp-admin/plugin-install.php?tab=upload         | Upload Plugin
@@ -310,11 +310,11 @@ x | Settings         | options-discussion.php | comment defaults, moderation, bl
 x | Settings         | options-media.php   | image sizes, organize uploads by month
 x | Settings         | options-permalink.php | structure presets, custom structure tags, category/tag bases, rewrite flush
 x | Settings         | all                 | "Settings saved." notice, field validation errors
-- | Menus            | nav-menus.php       | create, rename, delete menu
-- | Menus            | nav-menus.php       | add items: pages, posts, custom links, categories (search, View All)
-- | Menus            | nav-menus.php       | drag and drop order and nesting, move up/down links
-- | Menus            | nav-menus.php       | item settings: label, title attribute, CSS classes, open in new tab
-- | Menus            | nav-menus.php       | assign to theme locations
+x | Menus            | nav-menus.php       | create, rename, delete menu
+~ | Menus            | nav-menus.php       | add items: pages, posts, custom links, categories (search, View All) (done; paging over 50 and no-JS search later)
+x | Menus            | nav-menus.php       | drag and drop order and nesting, move up/down links
+x | Menus            | nav-menus.php       | item settings: label, title attribute, CSS classes, open in new tab
+x | Menus            | nav-menus.php       | assign to theme locations
 ~ | Customizer       | customize.php       | live preview iframe, publish, save draft, schedule (preview and publish done; draft and schedule later)
 ~ | Customizer       | customize.php       | site identity, colors, menus, widgets, homepage settings, additional CSS (block theme: done; menus and widgets with Divi)
 x | Customizer       | customize.php       | device preview (desktop, tablet, mobile)
@@ -403,6 +403,10 @@ x | rest | GET / |
 ~ | rest | GET /wp/v2/templates |
 ~ | rest | POST /wp/v2/posts |
 x | ajax | wp-remove-post-lock |
+x | ajax | add-menu-item |
+x | ajax | menu-get-metabox |
+x | ajax | menu-quick-search |
+x | ajax | menu-locations-save |
 x | rest | GET /wp/v2/global-styles/themes/(?P<stylesheet>[\/\s%\w\.\(\)\[\]\@_\-]+)/variations |
 x | rest | GET /wp/v2/global-styles/themes/(?P<stylesheet>[^\/:<>\*\?"\|]+(?:\/[^\/:<>\*\?"\|]+)?) |
 x | rest | GET /wp/v2/view-config |

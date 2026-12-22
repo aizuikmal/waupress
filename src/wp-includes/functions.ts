@@ -1,7 +1,7 @@
 // ← wp-includes/functions.php
 import settings_dump from '../wp-admin/settings.json' with { type: 'json' };
 import { brand } from '../brand';
-import { html, raw, type Html } from '../html';
+import { esc_html, html, raw, type Html } from '../html';
 import { nocache_headers, type WP } from '../wp-settings';
 import { blake2b } from '@noble/hashes/blake2b';
 import { createHash } from 'node:crypto';
@@ -214,6 +214,17 @@ export function add_query_arg(args: Record<string, string | number>, url: string
 	const qs = params.toString();
 	return qs ? `${base}?${qs}` : base;
 }
+// @ports wp-includes/functions.php wp_get_admin_notice 7.2 (no attributes)
+export function wp_get_admin_notice(message: string, args: { type?: string; dismissible?: boolean; id?: string; additional_classes?: string[]; paragraph_wrap?: boolean } = {}): string {
+	const classes = ['notice', ...(args.type?.trim() ? [`notice-${args.type.trim()}`] : []), ...(args.dismissible ? ['is-dismissible'] : []), ...(args.additional_classes ?? [])];
+	const id = args.id?.trim() ? ` id="${esc_html(args.id.trim())}"` : '';
+	const wrap = args.paragraph_wrap !== false;
+	return `<div class="${[...new Set(classes)].join(' ')}"${id}>${wrap ? '<p>' : ''}${message}${wrap ? '</p>' : ''}</div>`;
+}
+
+// @ports wp-includes/functions.php wp_nonce_url 7.2
+export const wp_nonce_url = (wp: WP, actionurl: string, action: string, name = '_wpnonce') =>
+	esc_html(add_query_arg({ [name]: wp_create_nonce(wp, action) }, actionurl.replaceAll('&amp;', '&')));
 // @ports wp-includes/functions.php remove_query_arg 7.2
 export function remove_query_arg(keys: string[], url: string): string {
 	const [base, query = ''] = url.split('?');

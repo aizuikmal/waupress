@@ -11,6 +11,7 @@ import { get_option, get_user_setting, set_user_setting } from '../../wp-include
 import { wp_create_nonce } from '../../wp-includes/pluggable';
 import { current_theme_supports, get_theme_support } from '../../wp-includes/theme';
 import { apply_filters } from '../../wp-includes/plugin';
+import { _post_states, get_post_states } from './template';
 import { get_the_terms, wp_dropdown_categories, wp_terms_checklist, type Term } from '../../wp-includes/taxonomy';
 import { get_user_meta } from '../../wp-includes/user';
 import { esc_url } from '../../wp-includes/formatting';
@@ -141,7 +142,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 		for (const p of posts) this.rights.set(p.ID, { edit: await can_post(wp, p, 'edit'), delete: await can_post(wp, p, 'delete') });
 		for (const p of posts) {
 			this.actions.set(p.ID, await apply_filters(wp, p.post_type === 'page' ? 'page_row_actions' : 'post_row_actions', this.base_row_actions(p, this.can_edit(p)), p));
-			this.states.set(p.ID, await apply_filters(wp, 'display_post_states', this.base_post_states(p), p));
+			this.states.set(p.ID, await get_post_states(wp, p, { sticky_posts: this.sticky_posts }));
 		}
 		// Parents of every row, whatever their status (the level-N class, "Child of …").
 		for (const p of posts) {
@@ -315,29 +316,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	private can_edit(post: Post) { return this.rights.get(post.ID)?.edit ?? false; }
 	private can_delete(post: Post) { return this.rights.get(post.ID)?.delete ?? false; }
 
-	// @ports wp-admin/includes/template.php _post_states 7.2
-	private post_states(post: Post): string {
-		const states = this.states.get(post.ID) ?? [];
-		return states.length ? ' &mdash; ' + states.map((s, i) => `<span class='post-state'>${s}${i < states.length - 1 ? ', ' : ''}</span>`).join('') : '';
-	}
-
-	// @ports wp-admin/includes/template.php get_post_states 7.2 (before display_post_states)
-	private base_post_states(post: Post): string[] {
-		const view = this.wp.url.searchParams.get('post_status') ?? '';
-		const states: string[] = [];
-		if (post.post_password) states.push('Password protected');
-		if (post.post_status === 'private' && view !== 'private') states.push('Private');
-		if (post.post_status === 'draft' && view !== 'draft') states.push('Draft');
-		if (post.post_status === 'pending' && view !== 'pending') states.push('Pending');
-		if (this.sticky_posts.includes(post.ID)) states.push('Sticky');
-		if (post.post_status === 'future') states.push('Scheduled');
-		if (this.wp.options.get('show_on_front') === 'page') {
-			if (Number(this.wp.options.get('page_on_front')) === post.ID) states.push('Front Page');
-			if (Number(this.wp.options.get('page_for_posts')) === post.ID) states.push('Posts Page');
-		}
-		if (Number(this.wp.options.get('wp_page_for_privacy_policy')) === post.ID) states.push('Privacy Policy Page');
-		return states;
-	}
+	private post_states(post: Post): string { return _post_states(this.states.get(post.ID) ?? []); }
 
 	// @ports wp-admin/includes/template.php get_inline_data 7.2
 	private inline_data(post: Post): string {

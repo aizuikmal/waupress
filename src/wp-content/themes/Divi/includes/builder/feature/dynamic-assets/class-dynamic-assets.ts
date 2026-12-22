@@ -261,10 +261,11 @@ async function dynamic_css(wp: WP): Promise<{ critical: string | null; rest: str
 const style_css_handle = async (wp: WP) => `divi-style${await et_core_is_inline_stylesheet_enabled(wp) ? '-inline' : ''}`;
 
 // What Divi's et-cache files were made from, as far as clearing them goes: Divi clears every page's files when the
-// Customizer, the theme options or a widget are saved, and the archive pages' (home, search, …) and a post's own
-// files when a post is saved. A file made under another stamp has been cleared.
+// theme options or a widget are saved (the Customizer's save clears all of et-cache: customize_save_after), and the
+// archive pages' (home, search, …) and a post's own files when a post is saved. A theme mod set elsewhere (the Menus
+// screen's locations) clears nothing. A file made under another stamp has been cleared.
 async function cache_stamp(wp: WP): Promise<string> {
-	const options = (await wp.db.prepare("SELECT option_name, option_value FROM wp_options WHERE option_name IN ('sidebars_widgets', 'et_divi', 'theme_mods_Divi') OR option_name LIKE 'widget\\_%' ESCAPE '\\' ORDER BY option_name")
+	const options = (await wp.db.prepare("SELECT option_name, option_value FROM wp_options WHERE option_name IN ('sidebars_widgets', 'et_divi') OR option_name LIKE 'widget\\_%' ESCAPE '\\' ORDER BY option_name")
 		.all<{ option_name: string; option_value: string }>()).results.map(o => `${o.option_name}=${o.option_value}`).join('\n');
 	const post = wp.globals.wp_query!.is_singular ? wp.globals.post : null;
 	const saved = post ? `${post.ID}:${post.post_modified_gmt}` : (await wp.db.prepare('SELECT MAX(post_modified_gmt) m FROM wp_posts').first<{ m: string }>())?.m ?? '';

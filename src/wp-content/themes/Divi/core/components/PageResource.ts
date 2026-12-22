@@ -68,17 +68,29 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	// A singular page's builder styles (et-core-unified-<id>, priority 40), with Critical CSS on: the above-the-fold
 	// part printed inline, the deferred part (empty) left out. Divi prints them once their et-cache files exist,
 	// from a page's second view on; without builder modules both are empty.
-	if (is_singular && post && !forced_inline && !builder_in_footer && await et_builder_is_critical_enabled(wp)) out += '<style id="et-critical-inline-css"></style>\n';
+	if (is_singular && post && !forced_inline && !builder_in_footer && await et_builder_is_critical_enabled(wp)) {
+		// The page's unified style file in et-cache: made (empty) on the first view, printed from the next one on, and
+		// gone when Divi clears the page's files: everything (switch_theme, customize_save_after), or the post's own
+		// when it is saved (save_post_cb: another post_modified_gmt).
+		const key = `wp-content/et-cache/${post.ID}/et-core-unified-${post.ID}.min.css`;
+		const stamp = post.post_modified_gmt;
+		const file = await wp.env.UPLOADS.head(key);
+		if (file?.customMetadata?.stamp === stamp) out += '<style id="et-critical-inline-css"></style>\n';
+		else await wp.env.UPLOADS.put(key, '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
+	}
 	return out;
 }, 103, THEME);
 
 // @ports wp-content/themes/Divi/core/components/init.php et_core_page_resource_auto_clear 4.27.6
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (all of et-cache)
-add_action('switch_theme', 'et_core_page_resource_auto_clear', async (wp: WP) => {
+async function remove_all_static_resources(wp: WP) {
 	let cursor: string | undefined;
 	do {
 		const page = await wp.env.UPLOADS.list({ prefix: 'wp-content/et-cache/', cursor });
 		if (page.objects.length) await wp.env.UPLOADS.delete(page.objects.map(o => o.key));
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
-}, 10, THEME);
+}
+add_action('switch_theme', 'et_core_page_resource_auto_clear', remove_all_static_resources, 10, THEME);
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::customize_save_after_cb 4.27.6
+add_action('customize_save_after', 'ET_Core_PageResource::customize_save_after_cb', remove_all_static_resources, 10, THEME);

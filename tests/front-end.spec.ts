@@ -18,8 +18,19 @@ async function login(page: Page, base: string) {
 	await page.waitForURL(/wp-admin/);
 }
 
+// After load: the web fonts, then the text measured again with them. Fit-text headings size themselves on a resize
+// (ResizeObserver) and may have measured before the fonts came: a 1px nudge of the window makes them measure again.
+async function view(page: Page, url: string) {
+	await page.goto(url);
+	await page.evaluate('document.fonts.ready');
+	const size = page.viewportSize()!;
+	await page.setViewportSize({ width: size.width + 1, height: size.height });
+	await page.setViewportSize(size);
+	await page.waitForTimeout(500);
+}
+
 test('every kind of page', async ({ browser }) => {
-	for (const [name, path] of PAGES) await compare(browser, name, async (page, base) => { await page.goto(base + path); });
+	for (const [name, path] of PAGES) await compare(browser, name, (page, base) => view(page, base + path));
 });
 
 test('at phone width, and the navigation overlay', async ({ browser }) => {

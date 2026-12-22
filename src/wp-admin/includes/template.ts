@@ -3,6 +3,9 @@ import { esc_attr } from '../../html';
 import { current_user_can } from '../../wp-includes/capabilities';
 import { wp_create_nonce } from '../../wp-includes/pluggable';
 import type { WP } from '../../wp-settings';
+import type { Post } from '../../wp-includes/class-wp-query';
+import { get_option } from '../../wp-includes/option';
+import { apply_filters } from '../../wp-includes/plugin';
 
 // @ports wp-admin/includes/template.php do_meta_boxes 7.2 (one box)
 export function postbox(w: { id: string; title: string }, body: string, closed: boolean, hidden: boolean, aria = w.title): string {
@@ -100,3 +103,27 @@ export const wp_comment_trashnotice = () => `<div class="hidden" id="trash-undo-
 		Comment by <strong></strong> marked as spam.		<span class="undo unspam"><a href="#">Undo</a></span>
 	</div>
 </div>`;
+
+// @ports wp-admin/includes/template.php get_post_states 7.2 (sticky_posts: the option, when the caller has it already)
+export async function get_post_states(wp: WP, post: Post, opts: { sticky_posts?: number[] } = {}): Promise<string[]> {
+	const view = wp.url.searchParams.get('post_status') ?? '';
+	const states: string[] = [];
+	if (post.post_password) states.push('Password protected');
+	if (post.post_status === 'private' && view !== 'private') states.push('Private');
+	if (post.post_status === 'draft' && view !== 'draft') states.push('Draft');
+	if (post.post_status === 'pending' && view !== 'pending') states.push('Pending');
+	const sticky = opts.sticky_posts ?? Object.values((await get_option(wp, 'sticky_posts', [])) as Record<string, number>).map(Number);
+	if (sticky.includes(post.ID)) states.push('Sticky');
+	if (post.post_status === 'future') states.push('Scheduled');
+	if (wp.options.get('show_on_front') === 'page') {
+		if (Number(wp.options.get('page_on_front')) === post.ID) states.push('Front Page');
+		if (Number(wp.options.get('page_for_posts')) === post.ID) states.push('Posts Page');
+	}
+	if (Number(wp.options.get('wp_page_for_privacy_policy')) === post.ID) states.push('Privacy Policy Page');
+	return apply_filters(wp, 'display_post_states', states, post);
+}
+
+// @ports wp-admin/includes/template.php _post_states 7.2 (returned, not printed)
+export function _post_states(states: string[]): string {
+	return states.length ? ' &mdash; ' + states.map((s, i) => `<span class='post-state'>${s}${i < states.length - 1 ? ', ' : ''}</span>`).join('') : '';
+}

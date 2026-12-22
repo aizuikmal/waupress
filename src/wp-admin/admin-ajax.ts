@@ -1,7 +1,7 @@
 // ← wp-admin/admin-ajax.php and wp-admin/includes/ajax-actions.php: the ajax calls of the admin screens.
 // Add an action by writing its handler below and listing it in ACTIONS.
 import type { Context } from 'hono';
-import { current_time_mysql, mysql2date } from '../wp-includes/functions';
+import { current_time_mysql, mysql2date, wp_json_encode } from '../wp-includes/functions';
 import { sanitize_option } from '../wp-includes/formatting';
 import { esc_html } from '../html';
 import { createHash } from 'node:crypto';
@@ -26,7 +26,8 @@ import { wp_copy_parent_attachment_properties, wp_crop_image, wp_generate_attach
 import { WP_Site_Icon } from './includes/class-wp-site-icon';
 import { stream_preview_image, wp_image_editor, wp_restore_image, wp_save_image, type EditMessage } from './includes/image-edit';
 import { client_ip, nocache_headers, home_url } from '../wp-settings';
-import { customize_dismiss_autosave_or_lock, customize_save } from '../wp-includes/class-wp-customize-manager';
+import { customize_dismiss_autosave_or_lock, customize_save, set_theme_mod } from '../wp-includes/class-wp-customize-manager';
+import { _wp_ajax_menu_quick_search, add_menu_item, menu_get_metabox } from './includes/nav-menu';
 
 type Req = { post: Record<string, PhpValue>; get: URLSearchParams };
 type Handler = (wp: WP, r: Req) => Promise<Response>;
@@ -562,6 +563,36 @@ const customize_dismiss_action: Handler = async (wp, r) => {
 	return json({ success: res.success, data: res.data }, res.status ?? 200);
 };
 
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_add_menu_item 7.2
+const add_menu_item_action: Handler = async (wp, r) => {
+	if (!check_ajax_referer(wp, r, 'add-menu_item', 'menu-settings-column-nonce')) return text('-1', 403);
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return text('-1');
+	return text(await add_menu_item(wp, (r.post['menu-item'] && typeof r.post['menu-item'] === 'object' ? r.post['menu-item'] : {}) as Data));
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_menu_get_metabox 7.2
+const menu_get_metabox_action: Handler = async (wp, r) => {
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return text('-1');
+	const box = str(r.post['item-object']) ? await menu_get_metabox(wp, str(r.post['item-type']), str(r.post['item-object'])) : null;
+	return text(box ? wp_json_encode(box) : '');
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_menu_quick_search 7.2
+const menu_quick_search: Handler = async (wp, r) => {
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return text('-1');
+	return text(await _wp_ajax_menu_quick_search(wp, Object.fromEntries(Object.entries(r.post).map(([k, v]) => [k, str(v)]))));
+};
+
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_menu_locations_save 7.2
+const menu_locations_save: Handler = async (wp, r) => {
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return text('-1');
+	if (!check_ajax_referer(wp, r, 'add-menu_item', 'menu-settings-column-nonce')) return text('-1', 403);
+	const locations = r.post['menu-locations'];
+	if (!locations || typeof locations !== 'object') return text('0');
+	await set_theme_mod(wp, 'nav_menu_locations', Object.fromEntries(Object.entries(locations as Data).map(([k, v]) => [k, Math.abs(Math.trunc(Number(str(v)))) || 0])));
+	return text('1');
+};
+
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
 const ACTIONS: Record<string, Handler> = {
 	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
@@ -574,6 +605,7 @@ const ACTIONS: Record<string, Handler> = {
 	'crop-image': crop_image, 'date_format': format_preview, 'time_format': format_preview,
 	'destroy-sessions': destroy_sessions, 'send-password-reset': send_password_reset, 'save-user-color-scheme': save_user_color_scheme,
 	'rest-nonce': rest_nonce, 'customize_save': customize_save_action, 'customize_dismiss_autosave_or_lock': customize_dismiss_action,
+	'add-menu-item': add_menu_item_action, 'menu-get-metabox': menu_get_metabox_action, 'menu-quick-search': menu_quick_search, 'menu-locations-save': menu_locations_save,
 };
 const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 

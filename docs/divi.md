@@ -216,3 +216,24 @@ What Divi (and being a classic theme) changes on every admin screen, now matched
 Not in 10d1: the Projects list and project taxonomy screens (custom post types in `edit.php`, with the Divi
 Library in 10g), the post editor with Divi (10h), the Design screen for a classic theme (site-editor.php),
 the old Custom Background screen.
+
+## Menus (10d2, 10d3)
+
+- **Write API** (`src/wp-includes/nav-menu.ts`): `wp_update_nav_menu_object`, `wp_update_nav_menu_item`,
+  `wp_delete_nav_menu`, `wp_setup_nav_menu_item` for menu items, posts, terms and the screen's stand-ins (Home,
+  post type archives), item types with post states in wp-admin, `wp_get_nav_menu_items` with `post_status`.
+  Upkeep runs on hooks WordPress also uses, now fired by our code: `delete_post` (menu items of a deleted post go),
+  `delete_term`, `transition_post_status` (auto-add new top-level pages). nav_menu term counts count published items.
+- **The screen** (`src/wp-admin/nav-menus.ts`, `includes/nav-menu.ts`, the two walkers): every action of
+  `nav-menus.php` (add, update through `nav-menu-data` JSON, delete, delete item, move up/down without JS,
+  locations; bulk delete is not ported), the first-visit box and column defaults, Screen Options, help. Ajax:
+  `add-menu-item`, `menu-get-metabox`, `menu-quick-search`, `menu-locations-save`. `nav-menu.js` is served as is.
+- Byte-identical to the reference inside `.wrap` for the empty, populated and Manage Locations screens; the ajax
+  answers are identical too. The page's quick search orders by `menu_order DESC, post_title DESC` (the page type's
+  default query sets an orderby but no order). Lists over 50 items (paging) and the no-JS search are "not ported yet".
+- **Divi's et-cache:** a theme mod set from the Menus screen clears nothing on the reference, so `theme_mods_Divi`
+  left the stamp; the Customizer's save clears everything (`customize_save_after`). The empty
+  `et-critical-inline-css` style of singular pages now prints only from a page's second view (an empty
+  `et-core-unified-<id>.min.css` marker in R2, keyed to the post's last save), as Divi does.
+- `tests/nav-menus.spec.ts`: 8 states 0.00–0.01% (empty, created, items added by ajax, sub-item, locations,
+  removed, Divi's header and phone menu). `KEEP_MENUS=1` keeps the menu for `tools/htmldiff.ts`.
