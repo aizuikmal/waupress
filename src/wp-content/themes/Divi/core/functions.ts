@@ -3,6 +3,7 @@
 import { admin_url, type WP } from '../../../../wp-settings';
 import { WP_VERSION } from '../../../../wp-admin/admin-header';
 import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../wp-includes/class-wp-scripts';
+import { sanitize_text_field } from '../../../../wp-includes/formatting';
 import { get_option } from '../../../../wp-includes/option';
 import { add_action } from '../../../../wp-includes/plugin';
 import { et_get_option } from '../epanel/custom_functions';
@@ -48,4 +49,48 @@ export const et_core_get_main_fonts = (wp: WP) =>
 export function et_core_load_main_fonts(wp: WP) {
 	wp_register_style(wp, 'et-core-main-fonts', et_core_get_main_fonts(wp), [], null);
 	wp_enqueue_style(wp, 'et-core-main-fonts');
+}
+
+// ---- Fonts ----
+
+export type EtFont = { styles: string; character_set: string; type: string; add_ms_version?: boolean; standard?: boolean };
+// ksort() on font names (no numeric ones): byte order.
+export const ksort = <T>(o: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_parse_google_fonts_json 4.27.6
+export function et_core_parse_google_fonts_json(fonts_json: unknown): Record<string, EtFont> {
+	if (!fonts_json || typeof fonts_json !== 'string') return {};
+	let decoded: { items?: Record<string, unknown>[] } | null = null;
+	try { decoded = JSON.parse(fonts_json); } catch { return {}; }
+	if (!decoded || !decoded.items?.length) return {};
+	const fonts: Record<string, EtFont> = {};
+	for (const item of decoded.items) {
+		const { family, variants, subsets, category } = item as { family?: string; variants?: string[]; subsets?: string[]; category?: string };
+		if (family == null || variants == null || subsets == null || category == null) continue;
+		fonts[sanitize_text_field(family)] = { styles: sanitize_text_field(variants.join(',')), character_set: sanitize_text_field(subsets.join(',')), type: sanitize_text_field(category) };
+	}
+	return ksort(fonts);
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_get_saved_google_fonts 4.27.6 (the theme's json-data/google-fonts.json,
+// read through the assets; static: once per isolate)
+let saved_google_fonts: Promise<Record<string, EtFont>> | undefined;
+export function et_core_get_saved_google_fonts(wp: WP): Promise<Record<string, EtFont>> {
+	saved_google_fonts ??= wp.env.ASSETS.fetch(new Request(`${ET_CORE_URL(wp)}json-data/google-fonts.json`))
+		.then(async res => (res.ok ? et_core_parse_google_fonts_json(await res.text()) : {}));
+	return saved_google_fonts;
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_get_websafe_fonts 4.27.6
+export function et_core_get_websafe_fonts(): Record<string, EtFont> {
+	const styles = '300italic,400italic,600italic,700italic,800italic,400,300,600,700,800';
+	const fonts: Record<string, EtFont> = {
+		Georgia: { styles, character_set: 'cyrillic,greek,latin', type: 'serif' },
+		'Times New Roman': { styles, character_set: 'arabic,cyrillic,greek,hebrew,latin', type: 'serif' },
+		Arial: { styles, character_set: 'arabic,cyrillic,greek,hebrew,latin', type: 'sans-serif' },
+		Trebuchet: { styles, character_set: 'cyrillic,latin', type: 'sans-serif', add_ms_version: true },
+		Verdana: { styles, character_set: 'cyrillic,latin', type: 'sans-serif' },
+	};
+	for (const name of Object.keys(fonts)) fonts[name].standard = true;
+	return ksort(fonts);
 }

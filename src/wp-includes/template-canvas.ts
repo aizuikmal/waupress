@@ -9,7 +9,7 @@ import { nocache_headers } from '../wp-settings';
 import { wp_main } from './class-wp';
 import { get_queried_object, type WP_Query } from './class-wp-query';
 import { wp_admin_bar_render } from './admin-bar';
-import { wp_get_custom_css } from './class-wp-customize-manager';
+import { wp_custom_css_cb, wp_get_custom_css } from './class-wp-customize-manager';
 import {
 	customize_preview_enqueue, customize_preview_enqueue_scripts, customize_preview_footer_early, customize_preview_footer_late, customize_preview_head,
 	customize_preview_headers, customize_preview_setup, is_customize_preview,
@@ -26,8 +26,8 @@ import {
 } from './general-template';
 import { wp_style_engine_get_stylesheet_from_context } from './style-engine';
 import { template_loader } from './template';
-import { add_action, apply_filters, did_action, do_action, has_action } from './plugin';
-import { current_theme_supports } from './theme';
+import { add_action, add_late_action, apply_filters, did_action, do_action, has_action } from './plugin';
+import { _custom_background_cb, current_theme_supports } from './theme';
 import { theme_template, wp_is_block_theme } from '../wp-content/themes';
 import '../wp-content/themes/Divi/functions';
 import '../wp-content/themes/Divi/includes/builder/framework'; // after functions.php, as Divi loads it
@@ -95,8 +95,8 @@ function theme_enqueue_styles(wp: WP) {
 // The wp_enqueue_scripts callbacks of a block theme page, in their order.
 add_action('wp_enqueue_scripts', 'wp_common_block_scripts_and_styles', async wp => { if (block(wp)) await block_theme_enqueue_scripts(wp); else classic_theme_enqueue_scripts(wp); }, 10);
 // A classic theme in the Customizer's preview: what the widgets and the preview's components queue (WordPress's own
-// handles; the theme's customize_preview_init scripts come with 10e2).
-add_action('wp_enqueue_scripts', 'WP_Customize_Widgets::customize_preview_enqueue', wp => { if (!block(wp) && is_customize_preview(wp)) customize_preview_enqueue_scripts(wp, true); }, 11);
+// handles; the theme queues its own in its customize_preview_init and wp_enqueue_scripts callbacks).
+add_late_action('wp_enqueue_scripts', 'WP_Customize_Widgets::customize_preview_enqueue', wp => { if (!block(wp) && is_customize_preview(wp)) customize_preview_enqueue_scripts(wp, true); });
 async function block_theme_enqueue_scripts(wp: WP) {
 	wp_enqueue_style(wp, 'block-style-variation-styles');   // wp_enqueue_block_style_variation_styles (priority 1)
 	wp_enqueue_style(wp, 'wp-emoji-styles');                // wp_enqueue_emoji_styles
@@ -255,7 +255,8 @@ add_action('wp_head', 'feed_links', wp => feed_links(wp), 2);
 add_action('wp_head', 'print_emoji_detection_script', wp => { wp.globals.emoji_detection = true; }, 7);
 add_action('wp_head', 'feed_links_extra', wp => feed_links_extra(wp, query_of(wp)), 3);
 add_action('wp_head', 'wp_oembed_add_discovery_links', wp => wp_oembed_add_discovery_links(wp, query_of(wp)), 4);
-add_action('wp_head', 'wp_print_styles', wp => print_admin_styles(wp), 8);
+// @ports wp-includes/functions.wp-styles.php wp_print_styles 7.2 (do_action( 'wp_print_styles' ), then the queue)
+add_action('wp_head', 'wp_print_styles', async wp => await do_action(wp, 'wp_print_styles') + print_admin_styles(wp), 8);
 // @ports wp-includes/script-loader.php wp_print_head_scripts 7.2 (wp_print_scripts fires first: themes move scripts there)
 add_action('wp_head', 'wp_print_head_scripts', async wp => (did_action(wp, 'wp_print_scripts') ? '' : await do_action(wp, 'wp_print_scripts')) + print_head_scripts(wp), 9);
 add_action('wp_head', 'rest_output_link_wp_head', wp => rest_output_link_wp_head(wp, query_of(wp)), 10);
@@ -264,9 +265,18 @@ add_action('wp_head', 'wp_generator', () => wp_generator(), 10);
 add_action('wp_head', 'rel_canonical', wp => rel_canonical_and_shortlink(wp, query_of(wp)), 10);
 // WP_Script_Modules::add_hooks: a block theme prints its script modules in the head, a classic one in the footer.
 add_action('wp_head', 'WP_Script_Modules::print_import_map', wp => (block(wp) ? print_import_map(wp) + print_enqueued_script_modules(wp, 'head') + print_script_module_preloads(wp) : ''), 10);
-add_action('wp_head', 'WP_Customize_Manager::customize_preview_head', wp => (is_customize_preview(wp) ? customize_preview_head(wp) : ''), 10);
+// @ports wp-includes/theme.php _custom_header_background_just_in_time 7.2 (wp_loaded: a theme with custom-background
+// gets its wp_head callback)
+add_late_action('wp_head', '_custom_background_cb', wp => (current_theme_supports(wp, 'custom-background') ? _custom_background_cb(wp) : ''));
+add_late_action('wp_head', 'WP_Customize_Manager::customize_preview_head', wp => (is_customize_preview(wp) ? customize_preview_head(wp) : ''));
 add_action('wp_head', 'wp_print_font_faces', wp => wp_print_font_faces(get_fonts_from_theme_json(wp_get_global_settings(wp), `${wp.siteurl}/wp-content/themes/${wp.theme_json.src.slug}`)), 50);
 add_action('wp_head', 'wp_site_icon', wp => wp_site_icon(wp, is_customize_preview(wp)), 99);
+// (a block theme has it unhooked: wp_enqueue_global_styles prints the Additional CSS)
+add_action('wp_head', 'wp_custom_css_cb', wp => (block(wp) ? '' : wp_custom_css_cb(wp, is_customize_preview(wp))), 101);
+// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::print_preview_css 7.2 (customize_preview_init,
+// a theme with widgets)
+add_late_action('wp_print_styles', 'WP_Customize_Widgets::print_preview_css', wp => (is_customize_preview(wp) && current_theme_supports(wp, 'widgets')
+	? '\t\t<style>\n\t\t.widget-customizer-highlighted-widget {\n\t\t\toutline: none;\n\t\t\t-webkit-box-shadow: 0 0 2px rgba(30, 140, 190, 0.8);\n\t\t\tbox-shadow: 0 0 2px rgba(30, 140, 190, 0.8);\n\t\t\tposition: relative;\n\t\t\tz-index: 1;\n\t\t}\n\t\t</style>\n\t\t' : ''), 1);
 
 // @ports wp-includes/admin-bar.php wp_admin_bar_render 7.2 (wp_body_open at priority 0, on a classic theme's page; a block
 // theme's template prints it itself)
@@ -275,7 +285,7 @@ add_action('wp_body_open', 'wp_admin_bar_render', async wp => (!block(wp) && wp.
 
 // The wp_footer callbacks, by priority.
 add_action('wp_footer', 'wp_enqueue_global_styles', async wp => { if (!block(wp)) await classic_theme_footer_styles(wp); }, 1);
-add_action('wp_footer', 'WP_Customize_Nav_Menus::export_preview_data', wp => (is_customize_preview(wp) ? customize_preview_footer_early(wp) : ''), 1);
+add_late_action('wp_footer', 'WP_Customize_Nav_Menus::export_preview_data', wp => (is_customize_preview(wp) ? customize_preview_footer_early(wp) : ''), 1);
 // @ports wp-includes/speculative-loading.php wp_print_speculation_rules 7.2 (visitors only: wp_get_speculation_rules_configuration)
 // The rules leave out the theme's folder: the dumped theme's, swapped for the active one's.
 add_action('wp_footer', 'wp_print_speculation_rules', wp => {
@@ -290,7 +300,7 @@ add_action('wp_footer', 'wp_print_footer_scripts', async wp => {
 }, 20);
 // @ports wp-includes/script-loader.php _wp_footer_scripts 7.2 (the late styles are all moved to the head)
 add_action('wp_print_footer_scripts', '_wp_footer_scripts', wp => print_footer_scripts(wp), 10);
-add_action('wp_footer', 'WP_Customize_Manager::customize_preview_settings', wp => (is_customize_preview(wp) ? customize_preview_footer_late(wp) : ''), 20);
+add_late_action('wp_footer', 'WP_Customize_Manager::customize_preview_settings', wp => (is_customize_preview(wp) ? customize_preview_footer_late(wp) : ''), 20);
 
 // @ports wp-includes/general-template.php wp_head 7.2
 export const wp_head = (wp: WP) => do_action(wp, 'wp_head');
@@ -311,7 +321,7 @@ export async function template_canvas(wp: WP): Promise<Response> {
 	wp.globals.admin_bar = await is_admin_bar_showing(wp);
 	// @ports wp-includes/admin-bar.php _wp_admin_bar_init 7.2 (template_redirect: the toolbar's script and style come first)
 	if (wp.globals.admin_bar) { wp_enqueue_script(wp, 'admin-bar'); wp_enqueue_style(wp, 'admin-bar'); }
-	if (is_customize_preview(wp)) customize_preview_enqueue(wp);
+	if (is_customize_preview(wp)) await customize_preview_enqueue(wp);
 	await template_loader(wp, query);
 	const headers = new Headers({ 'Content-Type': 'text/html; charset=UTF-8', Link: `<${wp.siteurl}/wp-json/>; rel="https://api.w.org/"` });
 	if (wp.user || is_customize_preview(wp)) for (const [k, v] of Object.entries(nocache_headers)) headers.set(k, v);

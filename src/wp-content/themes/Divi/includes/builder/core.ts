@@ -1,11 +1,14 @@
 // ← wp-content/themes/Divi/includes/builder/core.php: the builder's helpers the theme's pages ask (is this post built
 // with the builder, are its styles wrapped for a custom post type).
+import type { PhpValue } from '../../../../../php';
 import type { WP } from '../../../../../wp-settings';
 import { get_option } from '../../../../../wp-includes/option';
-import { add_filter } from '../../../../../wp-includes/plugin';
+import { add_action, add_filter } from '../../../../../wp-includes/plugin';
+import { et_update_option } from '../../epanel/custom_functions';
 import { get_post, get_post_meta, register_post_type } from '../../../../../wp-includes/post';
 import { register_taxonomy } from '../../../../../wp-includes/taxonomy';
 import { get_user_role } from '../../../../../wp-includes/user';
+import { et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et_core_parse_google_fonts_json, et_core_use_google_fonts, type EtFont } from '../../core/functions';
 import { THEME } from '../../theme';
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_is_pagebuilder_used 4.27.6
@@ -85,3 +88,47 @@ export async function et_builder_should_load_framework(wp: WP): Promise<boolean>
 	const is_edit_layout_category_page = pagenow === 'edit-tags.php' && ['layout_category', 'layout_tag', 'layout_pack'].includes(q.get('taxonomy') ?? '');
 	return is_edit_library_page || is_role_editor_page || is_edit_layout_category_page || is_import_page || is_edit_page_not_bfb || is_extra_builder || is_theme_builder_page;
 }
+
+// ---- Fonts ----
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_websafe_fonts 4.27.6
+export const et_builder_get_websafe_fonts = () => et_core_get_websafe_fonts();
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_font_weight_list 4.27.6
+export const et_builder_get_font_weight_list = (): Record<string, string> => ({
+	100: 'Thin', 200: 'Ultra Light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semi Bold', 700: 'Bold', 800: 'Ultra Bold', 900: 'Heavy',
+});
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_custom_fonts 4.27.6
+export async function et_builder_get_custom_fonts(wp: WP): Promise<PhpValue> {
+	const fonts = await get_option(wp, 'et_uploaded_fonts', []);
+	return fonts && typeof fonts === 'object' ? fonts : [];
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_google_fonts 4.27.6 (et_builder_google_fonts_sync
+// fetches the list only with a Google API key, which these sites don't have: the saved cache, else the theme's list)
+export async function et_builder_get_google_fonts(wp: WP): Promise<Record<string, EtFont>> {
+	if (!(await et_core_use_google_fonts(wp))) return {};
+	const cached = await get_option(wp, 'et_google_fonts_cache', []);
+	const cache = cached && typeof cached === 'object' ? cached as Record<string, EtFont> : et_core_parse_google_fonts_json(cached);
+	if (Object.keys(cache).length) return cache;
+	return et_core_get_saved_google_fonts(wp);
+}
+
+// ---- Post types ----
+
+// @ports wp-content/themes/Divi/includes/builder/feature/theme-builder/theme-builder.php et_theme_builder_is_layout_post_type 4.27.6
+const et_theme_builder_is_layout_post_type = (type: string) => ['et_header_layout', 'et_body_layout', 'et_footer_layout'].includes(type);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_is_post_type_custom 4.27.6
+const et_builder_is_post_type_custom = (type: string | undefined) => !!type && (!DEFAULT_POST_TYPES.includes(type) || et_theme_builder_is_layout_post_type(type));
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_post_is_of_custom_post_type 4.27.6
+export async function et_builder_post_is_of_custom_post_type(wp: WP, post_id = 0): Promise<boolean> {
+	if (post_id === 0) return !!wp.globals.wp_query?.is_singular && !DEFAULT_POST_TYPES.includes(wp.globals.post?.post_type ?? '');
+	return et_builder_is_post_type_custom((await get_post(wp, post_id))?.post_type);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_force_regenerate_templates 4.27.6 (et_fb_delete_builder_assets:
+// no builder assets in et-cache yet, 10h; the term hooks it is also on are not fired here yet)
+add_action('customize_save_after', 'et_pb_force_regenerate_templates', async (wp: WP) => { await et_update_option(wp, 'et_pb_clear_templates_cache', true); }, 10, THEME);

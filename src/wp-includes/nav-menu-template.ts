@@ -11,6 +11,8 @@ import { get_permalink } from './link-template';
 import { get_nav_menu_locations, wp_get_nav_menu_items, wp_get_nav_menu_object, wp_get_nav_menus, type MenuItem } from './nav-menu';
 import { get_post } from './post';
 import { apply_the_title } from './post-template';
+import { apply_filters } from './plugin';
+import type { PhpValue } from '../php';
 import type { FullTerm, Term } from './taxonomy';
 
 // wp_nav_menu()'s arguments (its defaults below).
@@ -19,6 +21,8 @@ export type NavMenuArgs = {
 	menu_class: string; menu_id: string; echo: boolean; fallback_cb: ((wp: WP, args: NavMenuArgs) => Promise<string | false>) | '' | false;
 	before: string; after: string; link_before: string; link_after: string; items_wrap: string; item_spacing: 'preserve' | 'discard';
 	depth: number; walker: string; theme_location: string;
+	// the Customizer's preview (WP_Customize_Nav_Menus::filter_wp_nav_menu_args)
+	can_partial_refresh?: boolean; customize_preview_nav_menus_args?: Record<string, PhpValue>;
 };
 const DEFAULTS: NavMenuArgs = {
 	menu: '', container: 'div', container_class: '', container_id: '', container_aria_label: '', menu_class: 'menu', menu_id: '', echo: true,
@@ -33,8 +37,9 @@ const used_item_ids = new WeakMap<WP, Set<number>>();
 // @ports wp-includes/nav-menu-template.php wp_nav_menu 7.2 (the menu as a string: echo is the caller's; no
 // pre_wp_nav_menu, and the default fallback is none, as when fallback_cb is not wp_page_menu)
 export async function wp_nav_menu(wp: WP, given: Partial<NavMenuArgs> = {}): Promise<string | false> {
-	const args: NavMenuArgs = { ...DEFAULTS, fallback_cb: false, ...given };
+	let args: NavMenuArgs = { ...DEFAULTS, fallback_cb: false, ...given };
 	if (!['preserve', 'discard'].includes(args.item_spacing)) args.item_spacing = DEFAULTS.item_spacing;
+	args = await apply_filters(wp, 'wp_nav_menu_args', args);
 	// Get the nav menu based on the requested menu, then on the theme location.
 	let menu = await wp_get_nav_menu_object(wp, args.menu);
 	const locations = await get_nav_menu_locations(wp);
@@ -87,7 +92,7 @@ export async function wp_nav_menu(wp: WP, given: Partial<NavMenuArgs> = {}): Pro
 	if (!walked) return false; // no markup without items
 	nav_menu += args.items_wrap.replace('%1$s', esc_attr(wrap_id)).replace('%2$s', esc_attr(args.menu_class)).replace('%3$s', walked);
 	if (show_container) nav_menu += `</${args.container}>`;
-	return nav_menu;
+	return apply_filters(wp, 'wp_nav_menu', nav_menu, args);
 }
 
 // @ports wp-includes/nav-menu-template.php walk_nav_menu_tree 7.2 (Walker_Nav_Menu)

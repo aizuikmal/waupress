@@ -306,3 +306,37 @@ the old Custom Background screen.
   preview (its `customize_preview_init` scripts, partial markers, nav menu args) is 10e2.
 - `tests/divi-customizer.spec.ts`: the pane, Divi's six panels, Menus, Widgets, four Divi sections and the Sidebar's
   block editor: 14 states at 0.00%. `customize.php` is HTML-identical (the changeset uuid aside).
+
+## Customizer preview and save (10e2)
+
+- **Hook order:** WordPress adds some callbacks after the theme's `functions.php` (at `wp_loaded`, or in
+  `customize_preview_init`): `add_late_action` runs them after the theme's at the same priority. The preview's head
+  (loading style, frameless redirect), `_custom_background_cb` (new: an empty `custom-background-css` style in the
+  preview), the widgets' highlight style (`wp_print_styles`, now fired by `wp_print_styles`), the menus' and settings'
+  footer data. `wp_custom_css_cb` is hooked on a classic theme (block themes keep it unhooked).
+- **Divi's preview:** `customize_preview_init` is fired; Divi queues `divi-customizer` with `et_main_customizer_data`
+  (websafe + Google Fonts, read from the theme's `core/json-data/google-fonts.json` through the assets, sorted as PHP's
+  `ksort`), `et_theme_builder_customizer_data`, `divi-customizer-styles`, the hidden social icons and
+  `et-customizer-preview-load`. Dynamic assets' late request adds motion effects and sticky elements (no dynamic JS
+  in the preview). A classic theme's own handles no longer come from the preview dump.
+- **Option previews:** an `et_divi[key]` setting previews into the `et_divi` option: the posted value (sanitized), or
+  the setting's default where the option has no such key. So in the preview `get_option('et_divi')` holds every
+  setting (Divi's preview CSS then prints more rules, and `et_pb_custom.accent_color` is `#2ea3f2`).
+- **Save:** a publish writes only the changeset's keys into the saved option, in the settings' order (checked on the
+  reference: no defaults are added). Each setting is sanitized by its `sanitize_callback`, now in the dump (5th
+  element): WordPress's (`absint`, `wp_validate_boolean`, `sanitize_hex_color[_no_hash]`, `sanitize_email`) and
+  Divi's `sanitization.php` with its choices. Not ported: `et_sanitize_font_icon`, `et_sanitize_html_input_text`
+  (throw when those settings change). `customize_save_after`: et-cache cleared, `et_pb_clear_templates_cache` set.
+- **Per-request parts:** widget partial markers (`<!--dynamic_sidebar_before/after-->`, `data-customize-partial-*`),
+  menus' instance args (`wp_nav_menu_args` / `wp_nav_menu` filters, `args_hmac` = `wp_hash` of the serialized args),
+  the registered widgets' numbers (from the site's instances), the widgets' settings, sections and controls last
+  (registered at `wp` on the front end). A page with cached builder styles links both et-cache files in the preview
+  (Critical CSS is off there); linked files print before inline styles.
+- **The pane's first load writes:** a widget type whose option is empty (`a:0:{}`) is converted to
+  `{1: [], _multiwidget: 1}` (the preview of `widget_text[1]` makes it old-format; `get_settings` saves it in
+  wp-admin), and a missing one is saved as `{_multiwidget: 1}`. The template widgets' numbers are -1 before that, 1
+  after. The dump loads the pane once first, so both users see the same state.
+- `tests/divi-customizer.spec.ts` (second test): header background and body font size changed, previewed, published,
+  the home page and a post: 4 screens at 0.00%, both pages' HTML identical, Divi's Customizer CSS file identical.
+  The preview page is HTML-identical on 5 page types; `htmldiff` now normalises the preview nonces, menu arg hashes,
+  et-cache `?ver=` and random password-box ids.

@@ -32,6 +32,8 @@ async function call(base: string, session: Session, method: string, path: string
 	try { json = JSON.parse(raw); text = JSON.stringify(json, null, 1); } catch { /* not JSON */ }
 	const host = base.replace(/^https?:\/\//, '');
 	text = `${res.status}\n${head}\n${text}`.replaceAll(base, 'SITE').replaceAll(host, 'HOST');
+	// An embedded page's latest revision: the sites' revision ids drift with what earlier specs saved (not tested here).
+	text = text.replace(/("predecessor-version": \[\s*\{\s*"id": )\d+/g, '$1REV').replace(/(\/revisions\/)\d+/g, '$1REV');
 	return { status: res.status, text, json };
 }
 

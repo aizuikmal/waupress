@@ -6,7 +6,7 @@ import { apply_filters } from '../wp-includes/plugin';
 import { wp_resource_hints } from './admin-header';
 import { current_user_can } from '../wp-includes/capabilities';
 import {
-	customize_dump, customize_manager, customize_nonce_actions, latest_auto_draft, setting_value, type CustomizeDump, type Customizer,
+	customize_dump, customize_manager, customize_nonce_actions, latest_auto_draft, setting_js_values, type CustomizeDump, type Customizer,
 } from '../wp-includes/class-wp-customize-manager';
 import {
 	print_admin_styles, print_footer_scripts, print_head_scripts, print_late_styles, print_queue, wp_add_inline_script, wp_enqueue_script, wp_enqueue_style, wp_override_extra, wp_register, type Entry,
@@ -20,6 +20,7 @@ import { wp_create_nonce } from '../wp-includes/pluggable';
 import { wp_dropdown_pages } from '../wp-includes/post-template';
 import { wp_check_post_lock, wp_set_post_lock } from '../wp-includes/post';
 import { get_user_meta } from '../wp-includes/user';
+import { customize_convert_widget_settings, registered_widget_numbers } from '../wp-includes/widgets';
 import { current_theme_supports, wp_get_theme } from '../wp-includes/theme';
 import type { PhpValue } from '../php';
 import { admin_url, home_url, type WP } from '../wp-settings';
@@ -110,12 +111,8 @@ async function customize_pane_settings(wp: WP, d: CustomizeDump, m: Customizer, 
 		l10n: { confirmDeleteTheme: 'Are you sure you want to delete this theme?', themeSearchResults: '%d themes found', announceThemeCount: 'Displaying %d themes', announceThemeDetails: 'Theme details: %s' },
 	};
 	let s = '(function ( s ){\n';
-	const values: Record<string, PhpValue> = {};
-	// Divi's colour alpha controls print their setting lower-cased (customize_sanitize_js_{id}).
-	const lower = new Set(d.controls.filter(([, c]) => c.type === 'et_coloralpha').map(([, c]) => String(c.settings?.default)));
-	for (const [id, js, , fallback] of d.settings) {
-		values[id] = await setting_value(wp, m, id, js, fallback);
-		if (lower.has(id) && typeof values[id] === 'string') values[id] = (values[id] as string).toLowerCase();
+	const values = await setting_js_values(wp, m, d);
+	for (const [id, js] of d.settings) {
 		s += `s[${json(id)}] = ${json({ value: values[id], transport: js.transport, dirty: id in m.post_values, type: js.type })};\n`;
 	}
 	s += '})( _wpCustomizeSettings.settings );\n(function ( c ){\n';
@@ -155,12 +152,24 @@ export async function customize_php(wp: WP): Promise<Response> {
 	const autofocus: Record<string, string> = {};
 	for (const [k, v] of q) { const f = /^autofocus\[(\w+)\]$/.exec(k); if (f) autofocus[f[1]] = v; }
 
+	// The registered widgets' numbers as this request registered them, then the write the pane's first load makes.
+	const widgets = current_theme_supports(wp, 'widgets');
+	const widget_numbers = widgets ? await registered_widget_numbers(wp) : new Map<string, number>();
+	if (widgets) await customize_convert_widget_settings(wp);
+	const numbered = (text: string) => {
+		for (const [id, n] of widget_numbers) {
+			text = text.replace(new RegExp(`("id":"${id}","params":\\[\\{"number":)-?\\d+`, 'g'), `$1${n}`)
+				.replace(new RegExp(`(id="widget-tpl-${id}"[^]*?name="widget_number" class="widget_number" value=")-?\\d+`), `$1${n}`);
+		}
+		return text;
+	};
+
 	// What customize_register and the controls change in the registered scripts and styles; then the queue.
 	for (const kind of ['scripts', 'styles'] as const) {
 		for (const [handle, entry] of Object.entries(d.registered[kind])) wp_register(wp, kind, handle, entry as Entry);
 		for (const [handle, fields] of Object.entries(fill(wp, d.extra[kind] ?? {}) as Record<string, Record<string, unknown>>)) {
 			if (kind === 'scripts' && ['wp-plupload', 'media-views', 'mce-view'].includes(handle)) continue; // wp_enqueue_media() and the script loader print these
-			wp_override_extra(wp, kind, handle, fields);
+			wp_override_extra(wp, kind, handle, handle === 'customize-widgets' && typeof fields.data === 'string' ? { ...fields, data: numbered(fields.data) } : fields);
 		}
 	}
 	// @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::add_customize_screen_to_heartbeat_settings 7.2
@@ -281,7 +290,7 @@ ${head}</head>
 					</div>
 	</form>
 	<div id="customize-preview" class="wp-full-overlay-main"></div>
-	${fill_text(wp, d.footer).replace(/<!--WAU:FOOTER_SCRIPTS(?::([^>]*))?-->/g, (_m, list?: string) => print_late_styles(wp) + (list === undefined ? print_footer_scripts(wp) : print_queue(wp, 'scripts', 1, list.split(',').filter(Boolean)))).replace('<!--WAU:MEDIA_TEMPLATES-->', () => wp_print_media_templates(wp))}${await customize_pane_settings(wp, d, m, preview_url, return_url, autofocus)}</div>
+	${numbered(fill_text(wp, d.footer)).replace(/<!--WAU:FOOTER_SCRIPTS(?::([^>]*))?-->/g, (_m, list?: string) => print_late_styles(wp) + (list === undefined ? print_footer_scripts(wp) : print_queue(wp, 'scripts', 1, list.split(',').filter(Boolean)))).replace('<!--WAU:MEDIA_TEMPLATES-->', () => wp_print_media_templates(wp))}${await customize_pane_settings(wp, d, m, preview_url, return_url, autofocus)}</div>
 </body>
 </html>
 `;

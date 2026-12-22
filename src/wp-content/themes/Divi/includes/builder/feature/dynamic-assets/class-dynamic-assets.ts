@@ -7,7 +7,7 @@
 // (_et_dynamic_cached_shortcodes / _attributes) are not kept: nothing is detected late without builder modules.
 import type { WP } from '../../../../../../../wp-settings';
 import {
-	wp_add_inline_style, wp_enqueue_script, wp_enqueue_style, wp_register_script, wp_register_style,
+	wp_add_inline_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
 } from '../../../../../../../wp-includes/class-wp-scripts';
 import { add_action, add_filter } from '../../../../../../../wp-includes/plugin';
 import { get_post_meta } from '../../../../../../../wp-includes/post';
@@ -77,6 +77,32 @@ async function enqueue_dynamic_scripts(wp: WP, shortcodes: string[]) {
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::enqueue_dynamic_scripts_early 4.27.6
 add_action('wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_early', async (wp: WP) => {
 	await enqueue_dynamic_scripts(wp, (await state(wp)).early_shortcodes);
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::check_if_attribute_exits 4.27.6
+// (no presets here)
+const check_if_attribute_exits = (attribute: string, content: string) => new RegExp(`${attribute}=".+"`).test(content);
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::enqueue_dynamic_scripts_late 4.27.6
+// The late request (wp_footer): motion effects and sticky elements, with what the modules collected (ET_Builder_Element's
+// $_scroll_effects_fields and $sticky_elements: none until the modules render, 10f). The early scripts the late request
+// would add for missed shortcodes are queued already.
+add_action('wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_late', async (wp: WP) => {
+	const s = await state(wp);
+	const disable_js = await et_disable_js_on_demand(wp);
+	const js = (file: string) => `${et_get_dynamic_assets_path(wp)}/js/${file}`;
+	const motion = ['scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable', 'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable']
+		.some(dep => check_if_attribute_exits(dep, s.all_content));
+	if (motion || disable_js) {
+		wp_register_script(wp, 'et-builder-modules-script-motion', js('motion-effects.js'), ['jquery'], ET_CORE_VERSION, true);
+		wp_enqueue_script(wp, 'et-builder-modules-script-motion');
+		wp_localize_script(wp, 'et-builder-modules-script-motion', 'et_pb_motion_elements', { desktop: [], tablet: [], phone: [] });
+	}
+	if (check_if_attribute_exits('sticky_position', s.all_content) || disable_js) {
+		wp_register_script(wp, 'et-builder-modules-script-sticky', js('sticky-elements.js'), ['jquery'], ET_CORE_VERSION, true);
+		wp_enqueue_script(wp, 'et-builder-modules-script-sticky');
+		wp_localize_script(wp, 'et-builder-modules-script-sticky', 'et_pb_sticky_elements', []);
+	}
 }, 10, THEME);
 
 // ---- The CSS ----

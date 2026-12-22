@@ -5,7 +5,7 @@
 import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
 import { do_action } from './plugin';
-import { sanitize_title } from './formatting';
+import { sanitize_email, sanitize_title } from './formatting';
 import { get_option, update_option } from './option';
 import type { Post } from './class-wp-query';
 import { current_user_can } from './capabilities';
@@ -20,7 +20,7 @@ export type CustomizeDump = {
 	registered: Record<'scripts' | 'styles', Record<string, unknown>>; extra: Record<'scripts' | 'styles', Record<string, Record<string, unknown>>>;
 	queue: Record<'scripts' | 'styles', string[]>;
 	panels: Record<string, Record<string, unknown>>; sections: Record<string, Record<string, unknown>>;
-	settings: [id: string, json: { value?: PhpValue; transport: string; dirty: boolean; type: string }, cls: string, fallback?: PhpValue][];
+	settings: [id: string, json: { value?: PhpValue; transport: string; dirty: boolean; type: string }, cls: string, fallback?: PhpValue, sanitize?: string][];
 	controls: [id: string, json: Record<string, any>][];
 };
 const THEMES = (dump as unknown as { themes: Record<string, CustomizeDump> }).themes;
@@ -154,6 +154,102 @@ export async function setting_value(wp: WP, m: Customizer, id: string, json: Cus
 	if (id in m.post_values) return m.post_values[id];
 	return 'value' in json ? json.value! : saved_value(wp, id, json.type, fallback);
 }
+// ---- Sanitizing (customize_sanitize_{id}: each setting's sanitize_callback, by name in the dump) ----
+
+type SanitizeCallback = (wp: WP, value: PhpValue) => PhpValue | Promise<PhpValue>;
+const sanitize_callbacks = new Map<string, SanitizeCallback>();
+// The functions settings name as their sanitize_callback: WordPress's below, a theme's from its own files.
+export const register_sanitize_callback = (name: string, fn: SanitizeCallback) => { sanitize_callbacks.set(name, fn); };
+
+// PHP's (int) and (float) of a value.
+export const php_intval = (v: PhpValue): number => (typeof v === 'number' ? Math.trunc(v) : typeof v === 'boolean' ? Number(v)
+	: typeof v === 'string' ? (/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? Math.trunc(Number(v)) : parseInt(/^\s*[+-]?\d+/.exec(v)?.[0] ?? '0', 10)) : 0);
+export const php_floatval = (v: PhpValue): number => (typeof v === 'number' ? v : typeof v === 'boolean' ? Number(v)
+	: typeof v === 'string' ? Number(/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(v)?.[0] ?? 0) : 0);
+
+// @ports wp-includes/functions.php absint 7.2
+register_sanitize_callback('absint', (_wp, v) => Math.abs(php_intval(v)));
+// @ports wp-includes/functions.php wp_validate_boolean 7.2
+register_sanitize_callback('wp_validate_boolean', (_wp, v) => (typeof v === 'boolean' ? v : typeof v === 'string' && v.toLowerCase() === 'false' ? false
+	: !(v === null || v === 0 || v === '' || v === '0' || (Array.isArray(v) && !v.length))));
+// @ports wp-includes/formatting.php sanitize_hex_color 7.2
+export const sanitize_hex_color = (color: string): string | null => (color === '' ? '' : /^#([A-Fa-f0-9]{3}){1,2}$/.test(color) ? color : null);
+register_sanitize_callback('sanitize_hex_color', (_wp, v) => sanitize_hex_color(String(v ?? '')));
+// @ports wp-includes/formatting.php sanitize_hex_color_no_hash 7.2
+register_sanitize_callback('sanitize_hex_color_no_hash', (_wp, v) => {
+	const color = String(v ?? '').replace(/^#+/, '');
+	return color === '' ? '' : sanitize_hex_color(`#${color}`) ? color : null;
+});
+// @ports wp-includes/formatting.php sanitize_email 7.2
+register_sanitize_callback('sanitize_email', (_wp, v) => sanitize_email(String(v ?? '')));
+
+// @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::sanitize 7.2 (null: invalid)
+export async function sanitize_setting(wp: WP, setting: CustomizeDump['settings'][number], value: PhpValue): Promise<PhpValue> {
+	const name = setting[4];
+	if (!name) return value;
+	const fn = sanitize_callbacks.get(name);
+	if (!fn) throw new Error(`The Customizer's ${name} (${setting[0]}) is not ported yet.`);
+	return fn(wp, value);
+}
+
+// @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::post_value 7.2 (validate, then sanitize: the default when
+// the value is not there or sanitizes to null)
+export async function setting_post_value(wp: WP, setting: CustomizeDump['settings'][number], values: Record<string, PhpValue>, fallback: PhpValue = null): Promise<PhpValue> {
+	if (!(setting[0] in values)) return fallback;
+	return (await sanitize_setting(wp, setting, values[setting[0]])) ?? fallback;
+}
+
+// The widgets' settings (widget_text[1], sidebars_widgets[sidebar-1]): previewed and saved by WP_Customize_Widgets (10e4).
+export const is_widget_setting = (id: string) => id.startsWith('widget_') || id.startsWith('sidebars_widgets[');
+
+// @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::preview 7.2 (an option's key: is_multidimensional_aggregated)
+// @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::_multidimensional_preview_filter 7.2
+// The options whose keys are settings (`et_divi[accent_color]`), as the settings preview them: the saved value, with each
+// setting's value where one is given, else its default where the saved value has no such key. `defaults: false`: as a
+// publish saves them, the given values only (WP_Customize_Setting::update on the saved root).
+export async function previewed_option_roots(wp: WP, d: CustomizeDump, values: Record<string, PhpValue>, defaults = true): Promise<Map<string, PhpValue>> {
+	const roots = new Map<string, PhpValue>();
+	for (const setting of d.settings) {
+		const [id, js, , fallback] = setting;
+		const md = /^([^[\]]+)((?:\[[^\]]*\])+)$/.exec(id);
+		if (js.type !== 'option' || !md || is_widget_setting(id)) continue;
+		if (!roots.has(md[1])) roots.set(md[1], await get_option(wp, md[1], [])); // get_root_value( array() )
+		let root = roots.get(md[1])!;
+		const keys = [...md[2].matchAll(/\[([^\]]*)\]/g)].map(k => k[1]);
+		const given = id in values;
+		if (!given && !defaults) continue;
+		// needs_preview: a given value, or no saved one (isset)
+		if (!given && multidimensional_get(root, keys) !== undefined) continue;
+		const value = await setting_post_value(wp, setting, values, fallback ?? null);
+		if (value === null) continue; // multidimensional_replace: nothing to set
+		if (!root || typeof root !== 'object' || (Array.isArray(root) && !root.length)) root = {}; // multidimensional( …, $create )
+		let node = root as Record<string, PhpValue>;
+		for (const key of keys.slice(0, -1)) node = (node[key] && typeof node[key] === 'object' ? node[key] : (node[key] = {})) as Record<string, PhpValue>;
+		node[keys[keys.length - 1]] = value;
+		roots.set(md[1], root);
+	}
+	return roots;
+}
+// @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::multidimensional_get 7.2 (undefined where the path is
+// missing: isset)
+function multidimensional_get(root: PhpValue, keys: string[]): PhpValue | undefined {
+	let v: PhpValue | undefined = root;
+	for (const key of keys) v = v && typeof v === 'object' ? (v as Record<string, PhpValue>)[key] ?? undefined : undefined;
+	return v ?? undefined;
+}
+
+// @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::js_value 7.2
+// Every setting's value as the pane and the preview print it. Divi's colour alpha controls print their setting
+// lower-cased (customize_sanitize_js_{id}).
+export async function setting_js_values(wp: WP, m: Customizer, d: CustomizeDump): Promise<Record<string, PhpValue>> {
+	const lower = new Set(d.controls.filter(([, c]) => c.type === 'et_coloralpha').map(([, c]) => String(c.settings?.default)));
+	const values: Record<string, PhpValue> = {};
+	for (const [id, js, , fallback] of d.settings) {
+		values[id] = await setting_value(wp, m, id, js, fallback);
+		if (lower.has(id) && typeof values[id] === 'string') values[id] = (values[id] as string).toLowerCase();
+	}
+	return values;
+}
 
 // @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::get_nonces 7.2
 export const customize_nonce_actions = (stylesheet: string, widgets = false): Record<string, string> => ({
@@ -270,11 +366,21 @@ export async function customize_save(wp: WP, post: Record<string, PhpValue>): Pr
 // @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::update 7.2 (an option, a theme mod)
 // @ports wp-includes/customize/class-wp-customize-custom-css-setting.php WP_Customize_Custom_CSS_Setting::update 7.2
 async function _publish_changeset_values(wp: WP, data: Record<string, Record<string, PhpValue>>, stylesheet: string) {
+	const d = customize_dump(wp)!;
+	const settings = new Map(d.settings.map(s => [s[0], s]));
+	const values: Record<string, PhpValue> = {};
+	for (const [key, params] of Object.entries(data)) if (!key.includes('::') || key.startsWith(`${stylesheet}::`)) values[key.replace(/^[^:]*::/, '')] = params.value;
+	// An option's keys: the saved option with the changeset's values, in the settings' order, saved once.
+	const roots = await previewed_option_roots(wp, d, values, false);
 	for (const [key, params] of Object.entries(data)) {
 		const [theme, id] = key.includes('::') ? key.split('::', 2) : ['', key];
 		if (theme && theme !== stylesheet) continue;
 		const value = params.value;
-		if (params.type === 'option') {
+		if (params.type === 'option' && is_widget_setting(id)) throw new Error("The Customizer's widget settings are not saved yet (10e4).");
+		if (params.type === 'option' && /\[/.test(id)) {
+			const base = id.replace(/\[.*$/, '');
+			if (roots.has(base) && settings.has(id)) { await update_option(wp, base, roots.get(base)!); roots.delete(base); }
+		} else if (params.type === 'option') {
 			const saved = String(await get_option(wp, id, ''));
 			await update_option(wp, id, sanitize_option(id, value === null ? null : String(value), () => saved, () => {}));
 		} else if (params.type === 'theme_mod') await set_theme_mod(wp, id, value ?? null);

@@ -105,3 +105,38 @@ export function add_theme_support(theme: string, feature: string, ...args: unkno
 export const current_theme_supports = (wp: WP, feature: string) => theme_features.get(wp.options.get('template') ?? '')?.has(feature) ?? false;
 // @ports wp-includes/theme.php get_theme_support 7.2
 export const get_theme_support = (wp: WP, feature: string) => theme_features.get(wp.options.get('template') ?? '')?.get(feature) ?? false;
+
+// add_theme_support( 'custom-background' )'s defaults, for get_theme_support( 'custom-background', $key ) (a theme here
+// adds none of its own).
+const CUSTOM_BACKGROUND_DEFAULTS: Record<string, string> = {
+	'default-image': '', 'default-preset': 'default', 'default-position-x': 'left', 'default-position-y': 'top', 'default-size': 'auto',
+	'default-repeat': 'repeat', 'default-attachment': 'scroll', 'default-color': '',
+};
+
+// @ports wp-includes/theme.php _custom_background_cb 7.2
+export async function _custom_background_cb(wp: WP): Promise<string> {
+	const { get_theme_mod } = await import('./class-wp-customize-manager');
+	const { sanitize_url } = await import('./formatting');
+	const { is_customize_preview } = await import('./customize-preview');
+	const mod = async (name: string, key: string) => String(await get_theme_mod(wp, name, CUSTOM_BACKGROUND_DEFAULTS[key]));
+	// get_background_image(), get_background_color()
+	const background = await mod('background_image', 'default-image');
+	let color: string | false = await mod('background_color', 'default-color');
+	if (color === CUSTOM_BACKGROUND_DEFAULTS['default-color']) color = false;
+	if (!background && !color) return is_customize_preview(wp) ? '<style id="custom-background-css"></style>' : '';
+	// maybe_hash_hex_color()
+	let style = color ? `background-color: ${/^([A-Fa-f0-9]{3}){1,2}$/.test(color) ? `#${color}` : color};` : '';
+	if (background) {
+		let x = await mod('background_position_x', 'default-position-x'), y = await mod('background_position_y', 'default-position-y');
+		if (!['left', 'center', 'right'].includes(x)) x = 'left';
+		if (!['top', 'center', 'bottom'].includes(y)) y = 'top';
+		let size = await mod('background_size', 'default-size');
+		if (!['auto', 'contain', 'cover'].includes(size)) size = 'auto';
+		let repeat = await mod('background_repeat', 'default-repeat');
+		if (!['repeat-x', 'repeat-y', 'repeat', 'no-repeat'].includes(repeat)) repeat = 'repeat';
+		const attachment = (await mod('background_attachment', 'default-attachment')) === 'fixed' ? 'fixed' : 'scroll';
+		style += ` background-image: url("${sanitize_url(background)}"); background-position: ${x} ${y}; background-size: ${size}; background-repeat: ${repeat}; background-attachment: ${attachment};`;
+	}
+	// WP_HTML_Tag_Processor::set_modifiable_text: the style's text as given (no "</style" in it here).
+	return `<style id="custom-background-css">\nbody.custom-background { ${style.trim()} }\n</style>\n`;
+}

@@ -42,21 +42,26 @@ export async function et_cache_file(wp: WP, key: string, contents: string): Prom
 add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP) => {
 	const q = wp.globals.wp_query!;
 	const post = wp.globals.post;
-	const is_preview = q.is_preview || wp.url.searchParams.has('et_pb_preview_nonce') || is_customize_preview(wp);
+	const post_preview = q.is_preview || wp.url.searchParams.has('et_pb_preview_nonce');
+	const is_preview = post_preview || is_customize_preview(wp);
 	const is_singular = q.is_singular;
 	const disabled_global = (await et_get_option(wp, 'et_pb_static_css_file', 'on')) === 'off';
 	const disabled_post = disabled_global || (is_singular && !!post && strval(await get_post_meta(wp, post.ID, '_et_pb_static_css_file')) === 'off');
-	const forced_inline = is_preview || disabled_global || disabled_post || (!!post && post_password_required(wp, post));
+	const protected_post = !!post && post_password_required(wp, post);
+	const forced_inline = is_preview || disabled_global || disabled_post || protected_post;
+	// ET_Builder_Element::setup_advanced_styles_manager: the builder's styles, forced inline by a post preview only.
+	const builder_inline = post_preview || disabled_global || disabled_post || protected_post;
 	const builder_in_footer = (await et_get_option(wp, 'et_pb_css_in_footer', 'off')) === 'on';
-	if (is_singular && !forced_inline && !builder_in_footer && post && await et_pb_is_pagebuilder_used(wp, post.ID)) {
+	if (is_singular && !builder_inline && !builder_in_footer && post && await et_pb_is_pagebuilder_used(wp, post.ID)) {
 		throw new Error("Divi's unified styles for builder pages (et-core-unified) are not ported yet.");
 	}
 	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}-global`; // et-{owner}-{slug}-{post_id}
 	const slug = `${filename}-cached-inline-styles`;
 	const data = await customizer_css_resource_data(wp);
-	let out = '';
+	// _maybe_enqueue_static_resources, then _maybe_output_inline_resources: the linked files first.
+	let out = '', inline = '';
 	// Nothing to write or print when there is no CSS (it would move on to the footer, empty there too).
-	if (data && forced_inline) out += `<style id="${esc_attr(slug)}">${data.replace(/<[^>]*>/g, '')}</style>`;
+	if (data && forced_inline) inline += `<style id="${esc_attr(slug)}">${data.replace(/<[^>]*>/g, '')}</style>`;
 	else if (data) {
 		const key = `wp-content/et-cache/global/${filename}.min.css`;
 		const version = await et_cache_file(wp, key, data);
@@ -68,17 +73,26 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	// A singular page's builder styles (et-core-unified-<id>, priority 40), with Critical CSS on: the above-the-fold
 	// part printed inline, the deferred part (empty) left out. Divi prints them once their et-cache files exist,
 	// from a page's second view on; without builder modules both are empty.
-	if (is_singular && post && !forced_inline && !builder_in_footer && await et_builder_is_critical_enabled(wp)) {
-		// The page's unified style file in et-cache: made (empty) on the first view, printed from the next one on, and
-		// gone when Divi clears the page's files: everything (switch_theme, customize_save_after), or the post's own
-		// when it is saved (save_post_cb: another post_modified_gmt).
-		const key = `wp-content/et-cache/${post.ID}/et-core-unified-${post.ID}.min.css`;
+	if (is_singular && post && !builder_inline && !builder_in_footer && await et_builder_is_critical_enabled(wp)) {
+		// The page's unified style files in et-cache (the styles and their deferred part): made (empty) on the first view,
+		// printed from the next one on, and gone when Divi clears the page's files: everything (switch_theme,
+		// customize_save_after), or the post's own when it is saved (save_post_cb: another post_modified_gmt).
+		const keys = [`et-core-unified-${post.ID}`, `et-core-unified-deferred-${post.ID}`].map(f => [f, `wp-content/et-cache/${post.ID}/${f}.min.css`]);
 		const stamp = post.post_modified_gmt;
-		const file = await wp.env.UPLOADS.head(key);
-		if (file?.customMetadata?.stamp === stamp) out += '<style id="et-critical-inline-css"></style>\n';
-		else await wp.env.UPLOADS.put(key, '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
+		const file = await wp.env.UPLOADS.head(keys[0][1]);
+		if (file?.customMetadata?.stamp !== stamp) {
+			for (const [, key] of keys) await wp.env.UPLOADS.put(key, '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
+		} else if (!is_customize_preview(wp)) out += '<style id="et-critical-inline-css"></style>\n';
+		else {
+			// ET_Builder_Critical_CSS::enable_builder: no dynamic assets in the preview, so Critical CSS is off and both files
+			// link (?ver=: when the file was written).
+			for (const [f, key] of keys) {
+				const at = (await wp.env.UPLOADS.head(key))?.uploaded ?? file.uploaded;
+				out += `<link rel="stylesheet" id="${f}-cached-inline-styles" href="${esc_attr(`${wp.siteurl}/${key}?ver=${Math.floor(at.getTime() / 1000)}`)}" />`;
+			}
+		}
 	}
-	return out;
+	return out + inline;
 }, 103, THEME);
 
 // @ports wp-content/themes/Divi/core/components/init.php et_core_page_resource_auto_clear 4.27.6

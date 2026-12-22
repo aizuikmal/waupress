@@ -1,14 +1,14 @@
 // ← wp-content/themes/Divi/functions.php: what Divi sets up when it is the active theme (et_setup_theme, its widget
 // areas, its menus) and the templates that print its pages. Divi itself is the user's own zip (vendor/Divi.zip); this
 // is the port of its PHP.
-import { register_theme_templates } from '..';
+import { get_template_part, register_theme_templates } from '..';
 import type { WP } from '../../../wp-settings';
 import { esc_attr, esc_html } from '../../../html';
 import type { WP_Admin_Bar } from '../../../wp-includes/admin-bar';
 import { current_user_can } from '../../../wp-includes/capabilities';
 import { is_customize_preview } from '../../../wp-includes/customize-preview';
 import { register_nav_menus } from '../../../wp-includes/nav-menu';
-import { add_action, add_filter, remove_action } from '../../../wp-includes/plugin';
+import { add_action, add_filter, do_action, remove_action } from '../../../wp-includes/plugin';
 import { esc_url } from '../../../wp-includes/formatting';
 import { get_post_meta } from '../../../wp-includes/post';
 import { wp_nav_menu } from '../../../wp-includes/nav-menu-template';
@@ -22,11 +22,15 @@ import { sanitize_text_field } from '../../../wp-includes/formatting';
 import {
 	wp_add_inline_style, wp_dequeue, wp_deregister_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
 } from '../../../wp-includes/class-wp-scripts';
-import { et_core_use_google_fonts } from './core/functions';
-import { et_builder_should_wrap_styles, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './includes/builder/core';
+import { et_core_use_google_fonts, ksort } from './core/functions';
+import {
+	et_builder_get_custom_fonts, et_builder_get_font_weight_list, et_builder_get_google_fonts, et_builder_get_websafe_fonts, et_builder_post_is_of_custom_post_type,
+	et_builder_should_wrap_styles, et_pb_is_allowed, et_pb_is_pagebuilder_used,
+} from './includes/builder/core';
 import { google_fonts_feature } from './includes/builder/class-et-builder-google-fonts-feature';
 import { et_use_dynamic_css } from './includes/builder/feature/dynamic-assets/dynamic-assets';
 import './includes/functions/sidebars';
+import './includes/functions/sanitization';
 import { footer_php } from './footer';
 import { header_php } from './header';
 import { navigation_php, no_results_php } from './includes/navigation';
@@ -190,8 +194,11 @@ export async function et_divi_footer_active_sidebars(wp: WP): Promise<number[] |
 }
 
 // @ports wp-content/themes/Divi/functions.php et_get_footer_credits 4.27.6 (with et_get_safe_localization's allowed tags)
+// @ports wp-content/themes/Divi/functions.php et_get_original_footer_credits 4.27.6
+const et_get_original_footer_credits = () => 'Designed by <a href="https://www.elegantthemes.com" title="Premium WordPress Themes">Elegant Themes</a> | Powered by <a href="https://www.wordpress.org">WordPress</a>';
+
 export async function et_get_footer_credits(wp: WP): Promise<string> {
-	const original = 'Designed by <a href="https://www.elegantthemes.com" title="Premium WordPress Themes">Elegant Themes</a> | Powered by <a href="https://www.wordpress.org">WordPress</a>';
+	const original = et_get_original_footer_credits();
 	if (!php_empty(await et_get_option(wp, 'disable_custom_footer_credits', false))) return '';
 	const custom = strval(await et_get_option(wp, 'custom_footer_credits', ''));
 	return custom.trim() === '' ? `<p id="footer-info">${original}</p>` : `<div id="footer-info">${custom}</div>`;
@@ -375,6 +382,49 @@ add_action('admin_menu', 'et_add_divi_menu', async (wp: WP) => {
 	await add_submenu_page(wp, 'et_divi_options', 'Role Editor', 'Role Editor', 'manage_options', 'et_divi_role_editor', not_ported('Role Editor'));
 	if (await et_pb_is_allowed(wp, 'divi_library') && await current_user_can(wp, 'export')) await add_submenu_page(wp, 'et_divi_options', 'Divi Library', 'Divi Library', 'edit_theme_options', 'edit.php?post_type=et_pb_layout');
 	await add_admin_submenu_item(wp);
+}, 10, THEME);
+
+// ---- The Customizer's preview ----
+
+// @ports wp-content/themes/Divi/functions.php et_divi_customize_preview_js 4.27.6
+add_action('customize_preview_init', 'et_divi_customize_preview_js', async (wp: WP) => {
+	const custom_user_fonts = await et_builder_get_custom_fonts(wp);
+	const websafe_fonts = et_builder_get_websafe_fonts();
+	let google_fonts = websafe_fonts;
+	if (await et_core_use_google_fonts(wp)) google_fonts = ksort({ ...websafe_fonts, ...(await et_builder_get_google_fonts(wp)) });
+	wp_register_script(wp, 'divi-customizer', `${template_directory_uri(wp)}/js/theme-customizer.js`, ['customize-preview'], et_get_theme_version(), true);
+	wp_enqueue_script(wp, 'divi-customizer');
+	wp_localize_script(wp, 'divi-customizer', 'et_main_customizer_data', {
+		original_footer_credits: et_get_original_footer_credits(), google_fonts: { Default: [], ...google_fonts }, custom_fonts: custom_user_fonts,
+		supported_options: et_builder_get_font_weight_list(),
+	});
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_divi_customize_preview_js_context 4.27.6 (et_theme_builder_get_template_layouts:
+// no Theme Builder templates yet, 10h)
+add_action('wp_enqueue_scripts', 'et_divi_customize_preview_js_context', (wp: WP) => {
+	if (!is_customize_preview(wp)) return; // divi-customizer is only registered in the preview
+	wp_localize_script(wp, 'divi-customizer', 'et_theme_builder_customizer_data', { hasHeaderLayout: false, hasFooterLayout: false });
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_divi_customizer_styles 4.27.6
+add_action('wp_enqueue_scripts', 'et_divi_customizer_styles', (wp: WP) => {
+	if (!is_customize_preview(wp)) return;
+	wp_register_style(wp, 'divi-customizer-styles', `${template_directory_uri(wp)}/css/theme-customizer-styles.css`, [], et_get_theme_version());
+	wp_enqueue_style(wp, 'divi-customizer-styles');
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_customizer_preview_footer_action 4.27.6
+add_action('wp_footer', 'et_customizer_preview_footer_action', (wp: WP) => (is_customize_preview(wp) ? do_action(wp, 'et_customizer_footer_preview') : ''), 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_load_social_icons 4.27.6 (ET_BUILDER_CSS_PREFIX: .et-db #et-boc .et-l)
+add_action('et_customizer_footer_preview', 'et_load_social_icons', async (wp: WP) => {
+	const post_id = wp.globals.wp_query?.is_singular ? wp.globals.post?.ID ?? 0 : 0;
+	const is_custom_post_type = await et_builder_post_is_of_custom_post_type(wp, post_id);
+	return `<div class="et_customizer_social_icons" style="display:none;">${await get_template_part(wp, 'includes/social_icons', 'header')}</div>`
+		+ `\t<script type="text/javascript">\n\t\t(function($) {\n\t\t\tvar isCustomPostType = ${JSON.stringify(is_custom_post_type)};\n\n\t\t\t$(function() {\n`
+		+ `\t\t\t\t$(document).trigger('et-customizer-preview-load', {\n\t\t\t\t\tisCustomPostType: isCustomPostType,\n\t\t\t\t\tselectorWrapper: ".et-db #et-boc .et-l"\t\t\t\t});\n`
+		+ `\t\t\t});\n\t\t}(jQuery));\n\t</script>\n\t`;
 }, 10, THEME);
 
 // What et_setup_theme (after_setup_theme), the builder (et_setup_builder, init at the lowest priority) and

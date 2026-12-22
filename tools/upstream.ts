@@ -663,6 +663,10 @@ function site_editor() {
 	const post_blocks = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/block-editor.json'), 'utf8')).blocks as Record<string, unknown>;
 	const out: Record<string, unknown> = {};
 	for (const slug of Object.keys(manifest.themes)) {
+		// The pane's first load writes: a widget type whose option is empty gets its option converted (the preview of
+		// widget_text[1] makes it an old-format value, WP_Widget::get_settings saves it in wp-admin). Our pane does the same
+		// write (src/wp-admin/customize.ts); the dump is taken as every later load sees it.
+		refPhpTheme(slug, `$V = [];` + CUSTOMIZE_PHP, 'admin', 'admin', CUSTOMIZE_PANE_PRE);
 		const [a, b] = [['admin', '[]'], ['resetme', "['other' => true]"]].map(([user, v]) => {
 			let text = refPhpTheme(slug, `$V = ${v};` + SITE_EDITOR_PHP, 'admin', user);
 			const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
@@ -855,7 +859,7 @@ $sections = []; $panels = [];
 foreach ($wp_customize->sections() as $id => $s) if ($s->check_capabilities()) $sections[$id] = $s->json();
 foreach ($wp_customize->panels() as $pid => $p) if ($p->check_capabilities()) { $panels[$pid] = $p->json(); foreach ($p->sections as $sid => $s) if ($s->check_capabilities()) $sections[$sid] = $s->json(); }
 $out['panels'] = (object) $panels; $out['sections'] = (object) $sections;
-$out['settings'] = []; foreach ($wp_customize->settings() as $s) if ($s->check_capabilities()) $out['settings'][] = [$s->id, $s->json(), get_class($s), $s->default];
+$out['settings'] = []; foreach ($wp_customize->settings() as $s) if ($s->check_capabilities()) $out['settings'][] = [$s->id, $s->json(), get_class($s), $s->default, is_string($s->sanitize_callback) ? $s->sanitize_callback : ''];
 $out['controls'] = []; foreach ($wp_customize->controls() as $c) if ($c->check_capabilities()) $out['controls'][] = [$c->id, $c->json()];
 ob_start(); $wp_customize->customize_pane_settings(); $out['pane'] = ob_get_clean();
 $out['nonces'] = ['save-customize_' . get_stylesheet() => wp_create_nonce('save-customize_' . get_stylesheet()), 'preview-customize_' . get_stylesheet() => wp_create_nonce('preview-customize_' . get_stylesheet()),
@@ -897,6 +901,10 @@ function customize() {
 	const out: Record<string, unknown> = {};
 	mkdirSync(join(ROOT, 'tests/fixtures/customize'), { recursive: true });
 	for (const slug of Object.keys(manifest.themes)) {
+		// The pane's first load writes: a widget type whose option is empty gets its option converted (the preview of
+		// widget_text[1] makes it an old-format value, WP_Widget::get_settings saves it in wp-admin). Our pane does the same
+		// write (src/wp-admin/customize.ts); the dump is taken as every later load sees it.
+		refPhpTheme(slug, `$V = [];` + CUSTOMIZE_PHP, 'admin', 'admin', CUSTOMIZE_PANE_PRE);
 		const [a, b] = [['admin', '[]'], ['resetme', "['other' => true]"]].map(([user, v]) => {
 			let text = refPhpTheme(slug, `$V = ${v};` + CUSTOMIZE_PHP, 'admin', user, CUSTOMIZE_PANE_PRE + (user === 'admin' ? '' : CUSTOMIZE_PRE_OTHER));
 			const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };

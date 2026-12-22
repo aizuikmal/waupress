@@ -13,11 +13,11 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
  7    Pages, categories, tags          [x]     [x]     [x]     42 screens 0.00-0.10%, HTML identical
  8    Users, Settings                  [x]     [x]     [x]     54 screens 0.00-0.19%, HTML identical
  9    Site Editor, Themes, Customizer  [x]     [x]     [x]     32 screens 0.00-0.05%, theme.json engine byte-identical, HTML identical
- 10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1 | 10d5 REST menus: menus, menu-items, menu-locations read+write, 33 calls identical | 10e1 Customizer pane with Divi: 14 states 0.00%, HTML identical
+ 10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1 | 10d5 REST menus: menus, menu-items, menu-locations read+write, 33 calls identical | 10e1 Customizer pane with Divi: 14 states 0.00%, HTML identical | 10e2 Customizer preview + publish with Divi: preview HTML identical, publish 4 screens 0.00%, site HTML + Customizer CSS identical
 
- NOW   10e2 Divi Customizer preview + save (10e1 pushed) | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
- NEXT  10e2 preview+save | 10e3 menus panel | 10e4 widgets panel | 10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
- LATER Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
+ NOW   10e3 Divi Customizer Menus panel (10e2 pushed) | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
+ NEXT  10e3 menus panel | 10e4 widgets panel | 10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
+ LATER Revisions: 3 the reference saves and ours doesn't in a full run (see decisions) | Divi: its one-time migrations (Library, presets, email providers; they write et_divi) | Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)
  RUN   ours http://localhost:8084 (npm run dev) | ref http://localhost:8081 (npm run ref:up)
@@ -43,6 +43,25 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
                   (the same intermittent reference behaviour as admin-email.spec; cause not found yet).
  2026-12-22 10e1  Full suite 140/153: the Welcome Guide picture cascade again (12 editor tests), and rest-menus.spec
                   met page 2's revision ids drifted by it (_embed predecessor-version); failed-only rerun: 13/13 pass.
+
+ 2026-12-22 10e2  A publish saves only the changeset's keys into et_divi (checked on the reference; the preview, by
+                  contrast, fills every setting's default in). My first try saved all defaults on ours; corrected ours'
+                  et_divi by hand to what the fixed publish saves (test data, no deletion).
+ 2026-12-22 10e2  The Customizer pane's first load converts empty widget options as WordPress does (a write); the dump
+                  loads the pane once first so both users see the same state.
+ 2026-12-22 10e2  Divi's et_sanitize_font_icon and et_sanitize_html_input_text are not ported: changing those two
+                  settings throws "not ported yet": the buttons' icon, the phone number and the custom footer credits.
+
+ 2026-12-22 10e2  Divi's one-time migrations (the Library's et_pb_layouts_updated, library_removed_legacy_layouts,
+                  presets, email providers) are not ported. On the reference they run on the first wp-admin page that
+                  loads the builder and rewrite et_divi via get_option(): if that page is the Customizer, every setting's
+                  default is saved too. divi-customizer.spec opens themes.php?activated=true first (where WordPress
+                  lands after activating), so the specs don't depend on which test runs first. Port: queued in LATER.
+
+ 2026-12-22 10e2  Full suite 152/154: divi-customizer's HTML check met a post id made by another spec (now checks
+                  pages that list none), rest-menus met page 2's revision id (now normalised). Found while checking:
+                  the reference saves 3 revisions ours doesn't during the earlier specs (posts 46 ~14:44, 44 and 25
+                  ~15:10-15:12 in that run) - to investigate (LATER).
 
  QUEUED FOR AIZU (deletions are never done in loop mode)
  (none)

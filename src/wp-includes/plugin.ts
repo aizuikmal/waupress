@@ -8,20 +8,25 @@ import type { WP } from '../wp-settings';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Callback = (wp: WP, ...args: any[]) => unknown;
-type Entry = { name: string; fn: Callback; priority: number; theme: string; order: number };
+type Entry = { name: string; fn: Callback; priority: number; theme: string; order: number; late?: boolean };
 
 const hooks = new Map<string, Entry[]>();
 let added = 0;
 
 // @ports wp-includes/plugin.php add_filter 7.2 (`name`: the PHP callback's name, for remove_filter and has_filter;
 // `theme`: the theme that adds it, '' for WordPress itself)
-export function add_filter(hook: string, name: string, fn: Callback, priority = 10, theme = '') {
+export function add_filter(hook: string, name: string, fn: Callback, priority = 10, theme = '', late = false) {
 	const list = (hooks.get(hook) ?? []).filter(e => !(e.name === name && e.theme === theme && e.priority === priority));
-	list.push({ name, fn, priority, theme, order: added++ });
-	// WordPress's own callbacks (default-filters.php) are added before any theme's functions.php loads.
-	list.sort((a, b) => a.priority - b.priority || Number(!!a.theme) - Number(!!b.theme) || a.order - b.order);
+	list.push({ name, fn, priority, theme, order: added++, late });
+	// WordPress's own callbacks (default-filters.php) are added before any theme's functions.php loads, the late ones
+	// after it.
+	const when = (e: Entry) => (e.late ? 2 : e.theme ? 1 : 0);
+	list.sort((a, b) => a.priority - b.priority || when(a) - when(b) || a.order - b.order);
 	hooks.set(hook, list);
 }
+// WordPress's callbacks added after the theme's functions.php has loaded: at wp_loaded (_custom_header_background_just_in_time)
+// or by customize_preview_init. At the same priority they run after the theme's.
+export const add_late_action = (hook: string, name: string, fn: Callback, priority = 10) => add_filter(hook, name, fn, priority, '', true);
 // @ports wp-includes/plugin.php add_action 7.2
 export const add_action = add_filter;
 

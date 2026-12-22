@@ -1,7 +1,8 @@
 // ← wp-includes/widgets.php, class-wp-widget.php and widgets/class-wp-widget-block.php: sidebars (widget areas) and
 // the widgets in them. A theme registers its sidebars (its functions.php); sidebars_widgets says which widgets each
 // holds ("block-2", …), and each widget type keeps its instances in an option (widget_block[2] = { content }).
-import { add_theme_support } from './theme';
+import { add_theme_support, current_theme_supports } from './theme';
+import { esc_attr, esc_html } from '../html';
 import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
 import { parse_blocks } from './class-wp-block-parser';
@@ -131,9 +132,11 @@ export async function dynamic_sidebar(wp: WP, index: number | string = 1): Promi
 	const id = sidebar_index(wp, index);
 	const sidebar = registered_sidebars(wp).find(s => s.id === id);
 	const ids = (await wp_get_sidebars_widgets(wp))[id];
+	const partials = selective_refresh_widgets(wp);
 	tally_sidebar(wp, id); // dynamic_sidebar_has_widgets
-	if (!sidebar || !ids?.length) return { html: '', had_widgets: false };
-	let html = sidebar.before_sidebar ? sidebar.before_sidebar.replace('%1$s', sidebar.id).replace('%2$s', sidebar.class) : '';
+	if (!sidebar || !ids?.length) return { html: partials ? start_dynamic_sidebar(wp, id) + end_dynamic_sidebar(wp, id) : '', had_widgets: false };
+	let html = partials ? start_dynamic_sidebar(wp, id) : '';
+	html += sidebar.before_sidebar ? sidebar.before_sidebar.replace('%1$s', sidebar.id).replace('%2$s', sidebar.class) : '';
 	let did_one = false;
 	for (const widget_id of ids) {
 		const w = await registered_widget(wp, widget_id);
@@ -142,13 +145,45 @@ export async function dynamic_sidebar(wp: WP, index: number | string = 1): Promi
 			...sidebar, widget_id, widget_name: w.type.name,
 			before_widget: sidebar.before_widget.replace('%1$s', widget_id.replace(/\\/g, '_')).replace('%2$s', w.type.classname),
 		};
+		if (partials) args.before_widget = filter_dynamic_sidebar_params(wp, args.before_widget, id, widget_id);
 		// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::tally_rendered_widgets 7.2 (the dynamic_sidebar action)
 		if (wp.customize) { const t = (wp.globals.customize_rendered ??= { sidebars: [], widgets: [] }); if (!t.widgets.includes(widget_id)) t.widgets.push(widget_id); }
 		html += await call_widget(wp, w.type, args, w.instance);
 		did_one = true;
 	}
 	if (sidebar.after_sidebar) html += sidebar.after_sidebar;
+	if (partials) html += end_dynamic_sidebar(wp, id);
 	return { html, had_widgets: did_one };
+}
+
+// WP_Customize_Widgets::selective_refresh_init: in the Customizer's preview, with the theme's support, each widget is a
+// partial (data-customize-partial-* on its wrapper) and each sidebar is marked with comments.
+const selective_refresh_widgets = (wp: WP) => !!wp.customize && current_theme_supports(wp, 'customize-selective-refresh-widgets');
+type SidebarTally = { stack: string[]; count: Record<string, number> };
+const sidebar_tally = (wp: WP): SidebarTally => ((wp.globals as { customize_sidebar_tally?: SidebarTally }).customize_sidebar_tally ??= { stack: [], count: {} });
+
+// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::start_dynamic_sidebar 7.2
+function start_dynamic_sidebar(wp: WP, index: string): string {
+	const t = sidebar_tally(wp);
+	t.stack.unshift(index);
+	t.count[index] = (t.count[index] ?? 0) + 1;
+	return `\n<!--dynamic_sidebar_before:${esc_html(index)}:${t.count[index]}-->\n`;
+}
+// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::end_dynamic_sidebar 7.2
+function end_dynamic_sidebar(wp: WP, index: string): string {
+	const t = sidebar_tally(wp);
+	t.stack.shift();
+	return `\n<!--dynamic_sidebar_after:${esc_html(index)}:${t.count[index]}-->\n`;
+}
+// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::filter_dynamic_sidebar_params 7.2
+function filter_dynamic_sidebar_params(wp: WP, before_widget: string, sidebar_id: string, widget_id: string): string {
+	const t = sidebar_tally(wp);
+	if (!registered_sidebars(wp).some(s => s.id === sidebar_id) || t.stack[0] !== sidebar_id || !/^<\w+/.test(before_widget)) return before_widget;
+	const context: Record<string, string | number> = { sidebar_id };
+	if (t.count[sidebar_id] !== undefined) context.sidebar_instance_number = t.count[sidebar_id];
+	const attributes = ` data-customize-partial-id="${esc_attr(`widget[${widget_id}]`)}" data-customize-partial-type="widget"`
+		+ ` data-customize-partial-placement-context="${esc_attr(JSON.stringify(context))}" data-customize-widget-id="${esc_attr(widget_id)}"`;
+	return before_widget.replace(/^(<\w+)/, `$1 ${attributes}`);
 }
 
 // The class a block widget's wrapper gets from its first block.
@@ -361,3 +396,29 @@ export async function widget_delete_instance(wp: WP, type: WidgetType, number: n
 }
 
 export { get_widget_object, get_settings as widget_settings };
+
+// The widget numbers the Customizer's pane prints for each registered widget: a saved instance's own number, -1 for a
+// type with none (WP_Widget::_register_one's template). Taken before customize_convert_widget_settings writes.
+export async function registered_widget_numbers(wp: WP): Promise<Map<string, number>> {
+	const out = new Map<string, number>();
+	for (const [id, { type, number }] of await registered_widgets(wp)) out.set(id, String(number) in (await get_settings(wp, type)) ? number : -1);
+	return out;
+}
+
+// @ports wp-includes/widgets.php wp_convert_widget_settings 7.2
+// @ports wp-includes/class-wp-widget.php WP_Widget::get_settings 7.2 (in the Customizer's pane)
+// The pane previews each widget's setting (widget_text[1]) with its default where the option has no such instance, so a
+// type whose option is empty reads back as {1: []}, an old-format value: get_settings converts it, and in wp-admin saves
+// it ({1: [], _multiwidget: 1}).
+export async function customize_convert_widget_settings(wp: WP) {
+	const widgets = await registered_widgets(wp);
+	for (const type of widget_factory(wp)) {
+		const raw = await get_option(wp, `widget_${type.id_base}`, false);
+		// A missing option: get_settings saves an empty one when the widgets register ({_multiwidget: 1}), so none to convert.
+		if (raw === false) { await save_settings(wp, type, {}); continue; }
+		const root: Record<string, PhpValue> = raw && typeof raw === 'object' ? { ...(raw as Record<string, PhpValue>) } : {};
+		for (const [, w] of widgets) if (w.type === type && !(String(w.number) in root)) root[w.number] = [];
+		if (!Object.keys(root).length || '_multiwidget' in root) continue;
+		await update_option(wp, `widget_${type.id_base}`, { ...root, _multiwidget: 1 });
+	}
+}
