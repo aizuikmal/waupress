@@ -27,6 +27,7 @@ async function page(base: string): Promise<string> {
 	return text.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
 		.replace(/(name="(?:_wp_unfiltered_html_comment_disabled|_ajax_linking_nonce)" value=")[0-9a-f]{10}/g, '$1NONCE')
+		.replace(/(name="_wpnonce-et-pb-contact-form-submitted-\d+" value=")[0-9a-f]{10}/g, '$1NONCE') // Divi's contact forms
 		.replace(/("(?:sendToEditor|setAttachmentThumbnail|update|delete|edit|import|export|cancel|presets|save|preview|switch_themes|dismiss_autosave_or_lock|override_lock|trash|update-widget|customize-menus)":")[0-9a-f]{10}"/g, '$1NONCE"')
 		.replace(/(createNonceMiddleware\( ")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/("(?:hash|instance_hash_key)":")[0-9a-f]{32}"/g, '$1HASH"') // a widget instance's wp_hash: each site's own salt

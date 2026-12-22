@@ -7,7 +7,7 @@ import { current_user_can } from '../wp-includes/capabilities';
 import { set_theme_mod } from '../wp-includes/class-wp-customize-manager';
 import { wp_localize_script } from '../wp-includes/class-wp-scripts';
 import { esc_url } from '../wp-includes/formatting';
-import { add_query_arg, remove_query_arg, wp_die, wp_get_admin_notice, wp_nonce_ays, wp_nonce_url, wp_removable_query_args } from '../wp-includes/functions';
+import { add_query_arg, remove_query_arg, wp_die, wp_get_admin_notice, wp_nonce_ays, wp_nonce_field, wp_nonce_url, wp_removable_query_args } from '../wp-includes/functions';
 import {
 	get_nav_menu_locations, get_registered_nav_menus, is_nav_menu, is_nav_menu_item, is_wp_error, wp_delete_nav_menu, wp_get_nav_menu_items, wp_get_nav_menu_object,
 	wp_get_nav_menus, wp_setup_nav_menu_item, wp_update_nav_menu_object, _wp_reset_invalid_menu_item_parent,
@@ -31,9 +31,6 @@ const notice = (message: string, cls: 'updated' | 'error') => wp_get_admin_notic
 // @ports wp-includes/general-template.php wp_is_mobile 7.2
 const wp_is_mobile = (wp: WP) => /Mobile|Android|Silk\/|Kindle|BlackBerry|Opera Mini|Opera Mobi/.test(wp.req.headers.get('user-agent') ?? '');
 
-// @ports wp-includes/functions.php wp_nonce_field 7.2 (the referer field: this request, as esc_url prints it)
-const wp_nonce_field = (wp: WP, action: string, name: string, referer = true) => `<input type="hidden" id="${name}" name="${name}" value="${wp_create_nonce(wp, action)}" />`
-	+ (referer ? `<input type="hidden" name="_wp_http_referer" value="${esc_url(remove_query_arg(['_wp_http_referer'], wp.url.pathname + wp.url.search))}" />` : '');
 
 // The help tabs (Edit Menus, or Manage Locations).
 const HELP_EDIT = (wp: WP) => [

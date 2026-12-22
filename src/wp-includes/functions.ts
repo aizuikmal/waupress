@@ -6,6 +6,7 @@ import { nocache_headers, type WP } from '../wp-settings';
 import { blake2b } from '@noble/hashes/blake2b';
 import { createHash } from 'node:crypto';
 import { wp_check_password, wp_create_nonce } from './pluggable';
+import { esc_url } from './formatting';
 import media_data from './media.json' with { type: 'json' };
 
 // The stylesheet of WordPress's default error page, copied from _default_wp_die_handler.
@@ -448,3 +449,8 @@ export function wp_timezone_override_offset(options: Map<string, string>) {
 	const zone = options.get('timezone_string');
 	if (zone && timezone_identifiers().includes(zone)) options.set('gmt_offset', String(timezone_offset(zone)));
 }
+
+// @ports wp-includes/functions.php wp_nonce_field 7.2 (returned, not echoed)
+// @ports wp-includes/functions.php wp_referer_field 7.2 (this request, as esc_url prints it)
+export const wp_nonce_field = (wp: WP, action: string, name = '_wpnonce', referer = true) => `<input type="hidden" id="${name}" name="${name}" value="${wp_create_nonce(wp, action)}" />`
+	+ (referer ? `<input type="hidden" name="_wp_http_referer" value="${esc_url(remove_query_arg(['_wp_http_referer'], wp.url.pathname + wp.url.search))}" />` : '');

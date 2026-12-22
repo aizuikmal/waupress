@@ -1,0 +1,49 @@
+// ← wp-content/themes/Divi/includes/builder/module/SocialMediaFollow.php: ET_Builder_Module_Social_Media_Follow, the Social
+// Media Follow module; its networks (et_pb_social_media_follow_network) render inside it (SocialMediaFollowItem.ts) and
+// read its link target and follow button. Ported with its default settings and its main attributes (url_new_window,
+// follow_button): no icon colors or sizes, no custom follow button, one value for every device.
+import type { WP } from '../../../../../../wp-settings';
+import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { THEME } from '../../../theme';
+import {
+	_render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, get_text_orientation_classname,
+	module_classname, module_id, video_background, type Element,
+} from '../class-et-builder-element';
+import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
+import { et_pb_multi_view_options, get_value, has_value } from './helpers/MultiViewOptions';
+
+// global $et_pb_social_media_follow_link (set by the module's before_render, read by its networks).
+export const social_media_follow_globals = (wp: WP) => builder_state(wp).globals as { et_pb_social_media_follow_link?: { url_new_window: string; follow_button: string } };
+
+// @ports wp-content/themes/Divi/includes/builder/module/SocialMediaFollow.php ET_Builder_Module_Social_Media_Follow::before_render 4.27.6
+// (the follow button's value: one for every device; not a sticky module)
+function before_render(wp: WP, el: Element) {
+	social_media_follow_globals(wp).et_pb_social_media_follow_link = { url_new_window: el.props.url_new_window, follow_button: get_value(et_pb_multi_view_options(el), 'follow_button') };
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/SocialMediaFollow.php ET_Builder_Module_Social_Media_Follow::render 4.27.6
+// (default settings and the main attributes: see the top of this file)
+async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
+	const multi_view = et_pb_multi_view_options(el);
+	const video = video_background(el);
+	const parallax_image_background = get_parallax_image_background(el);
+	// Icon Color (no value with default settings); Icon Size: use_icon_font_size is not ported yet (off).
+	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '%%order_class%% li.et_pb_social_icon a.icon:before', css_property: 'color', render_slug, type: 'color' });
+	// Module classnames
+	add_classname(el, ['clearfix', get_text_orientation_classname(el)]);
+	// Background layout class names.
+	add_classname(el, get_background_layout_class(el.props));
+	if (has_value(multi_view, 'follow_button', 'on')) add_classname(el, 'has_follow_button');
+	const data_background_layout = get_background_layout_attrs(el.props);
+	const muti_view_data_attr = ''; // render_attrs( classes ): one view
+	return `<ul${module_id(el)} class="${module_classname(el)}"${data_background_layout}${muti_view_data_attr}>\n\t\t\t\t${parallax_image_background}\n\t\t\t\t${video}\n`
+		+ `\t\t\t\t${background_pattern(el)}\n\t\t\t\t${background_mask(el)}\n\t\t\t\t${el.content}\n\t\t\t</ul>`;
+}
+
+// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
+add_shortcode('et_pb_social_media_follow', (wp, atts, content) => _render(wp, 'et_pb_social_media_follow', atts, content ?? '', render, {
+	is_structure_element: false,
+	allowed: { url_new_window: ['on', 'off'], follow_button: ['on', 'off'] },
+	defaults: { url_new_window: 'on', follow_button: 'off', icon_color: '', use_icon_font_size: 'off', text_orientation: '', background_layout: 'light', module_id: '' },
+	before_render,
+}), THEME);

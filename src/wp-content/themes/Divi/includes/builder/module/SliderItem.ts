@@ -1,0 +1,150 @@
+// ← wp-content/themes/Divi/includes/builder/module/SliderItem.php: ET_Builder_Module_Slider_Item, a Slider module's slide
+// (et_pb_slide). Ported with its default settings (the accent color background, light text, media centered) and its main
+// attributes (heading, button_text, button_link, url_new_window, an image outside the media library and its alt,
+// alignment, background_color, background_layout, the content): no video, overlays, custom button or navigation colors.
+import type { WP } from '../../../../../../wp-settings';
+import { esc_attr, esc_html } from '../../../../../../html';
+import { esc_url } from '../../../../../../wp-includes/formatting';
+import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { THEME } from '../../../theme';
+import {
+	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_css_filters, generate_styles, get_module_order_class, get_parallax_image_background,
+	module_classname, remove_classname, render_button, set_style, video_background, type Element,
+} from '../class-et-builder-element';
+import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
+import { process_advanced_background_options } from './helpers/Background';
+import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
+import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { get_image_attachment_class } from './Image';
+import { slider_globals } from './Slider';
+
+// ET_Builder_Element::HIDE_ON_MOBILE
+const HIDE_ON_MOBILE = 'et-hide-mobile';
+
+// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::maybe_inherit_values 4.27.6
+// (on the front end; what the Slider passes with default settings: its background color and its toggle)
+async function maybe_inherit_values(wp: WP, el: Element) {
+	const et_pb_slider = slider_globals(wp).et_pb_slider;
+	if (!et_pb_slider || !Object.keys(et_pb_slider).length) return;
+	const defaults: Record<string, string> = { background_color: await et_builder_accent_color(wp) };
+	for (const [slider_attr, slider_attr_value] of Object.entries(et_pb_slider)) {
+		// Do not inherit the background color off from the parent slider
+		if (slider_attr === 'background_enable_color') {
+			el.props[slider_attr] = el.props[slider_attr] === 'off' ? 'off' : 'on';
+			continue;
+		}
+		const default_value = defaults[slider_attr] ?? '';
+		// Slide item isn't empty nor default; slider value is equal to empty or slide item's default
+		if (!['', default_value].includes(el.props[slider_attr] ?? '')) continue;
+		if (['', default_value].includes(slider_attr_value)) continue;
+		// Overwrite slider item's empty / default value
+		el.props[slider_attr] = slider_attr_value;
+	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::multi_view_filter_value 4.27.6
+// (no video)
+function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): string {
+	const name = args.name ?? '';
+	if (name === 'heading') return _esc_attr(mv.el, name, 'full');
+	if (name === 'button_text' && args.context === 'content') return _esc_attr(mv.el, name, 'limited');
+	return raw_value;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::get_slider_item_background_color 4.27.6
+function get_slider_item_background_color(el: Element): string {
+	const background_color = el.props.background_color;
+	if (background_color.startsWith('gcid-')) throw new Error("BINA's global colors (gcid-) are not ported yet.");
+	return background_color;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::render 4.27.6 (default
+// settings and the main attributes: see the top of this file)
+async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
+	const multi_view = et_pb_multi_view_options(el, filter_value);
+	const { alignment, button_link, url_new_window, image_alt, use_bg_overlay, use_text_overlay, header_level } = el.props;
+	const button_text = _esc_attr(el, 'button_text', 'limited');
+	const video = video_background(el);
+	const parallax_image_background = get_parallax_image_background(el);
+	const pattern_background = background_pattern(el), mask_background = background_mask(el);
+	const background_color = get_slider_item_background_color(el);
+	const g = slider_globals(wp);
+	g.et_pb_slider_item_num = (g.et_pb_slider_item_num ?? 0) + 1;
+	const show_mobile = g.et_pb_slider_show_mobile ?? { show_content_on_mobile: '', show_cta_on_mobile: '' };
+	const is_text_overlay_applied = use_text_overlay === 'on';
+	// The slide's custom icon: custom_button is not ported yet (off), so the Slider's (none).
+	const custom_slide_icon = g.et_pb_slider_custom_icon ?? '';
+	// Overwrite button rel with pricin tables' button_rel if needed
+	let button_rel = el.props.button_rel;
+	if (['', 'off|off|off|off|off'].includes(button_rel) && (g.et_pb_slider_button_rel ?? '') !== '') button_rel = g.et_pb_slider_button_rel!;
+	// render button
+	const button_classname = ['et_pb_more_button'];
+	if (show_mobile.show_cta_on_mobile !== 'on') button_classname.push(HIDE_ON_MOBILE);
+	const button = render_button({
+		button_classname, button_custom: custom_slide_icon !== '' ? 'on' : 'off', button_rel, button_text, button_text_escaped: true, button_url: button_link,
+		url_new_window, custom_icon: custom_slide_icon, display_button: true, multi_view_data: '', // render_attrs(): one view
+	});
+	// Background Overlay Color: use_bg_overlay is not ported yet (off).
+	if (background_color !== '' && el.props.background_enable_color !== 'off') {
+		set_style(wp, render_slug, { selector: '%%order_class%%', declaration: `background-color: ${esc_html(background_color)};` });
+	}
+	// Text Overlay Color: use_text_overlay is not ported yet (off). Text Border Radius: no value with default settings.
+	await generate_styles(wp, el, { hover: false, base_attr_name: 'text_border_radius', selector: '%%order_class%%.et_pb_slide .et_pb_text_overlay_wrapper', css_property: 'border-radius', render_slug, type: 'range' });
+	let image = '';
+	if (has_value(multi_view, 'image')) {
+		const image_attrs: Record<string, string> = { src: '{{image}}', alt: esc_attr(image_alt) };
+		const image_attachment_class = await get_image_attachment_class(wp, el.props, 'image');
+		if (image_attachment_class) image_attrs.class = esc_attr(image_attachment_class);
+		const image_html = await render_element(wp, multi_view, { tag: 'img', attrs: image_attrs, required: 'image' });
+		image = await render_element(wp, multi_view, { tag: 'div', content: image_html, attrs: { class: 'et_pb_slide_image' }, required: 'image' });
+	}
+	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
+	add_classname(el, generate_css_filters(render_slug));
+	// Background layout class names.
+	add_classname(el, get_background_layout_class(el.props));
+	// Module classnames
+	if (has_value(multi_view, 'image')) add_classname(el, 'et_pb_slide_with_image');
+	if (alignment !== 'bottom') add_classname(el, `et_pb_media_alignment_${alignment}`);
+	if (use_bg_overlay === 'on') add_classname(el, 'et_pb_slider_with_overlay');
+	if (use_text_overlay === 'on') add_classname(el, 'et_pb_slider_with_text_overlay');
+	if (g.et_pb_slider_item_num === 1) add_classname(el, 'et-pb-active-slide');
+	// The arrows' and dots' colors: no values with default settings.
+	// Remove automatically added classnames
+	remove_classname(el, ['et_pb_module']);
+	let heading = has_value(multi_view, 'heading') ? '{{heading}}' : '';
+	if (heading) {
+		if (button_link && button_link !== '#') heading = await render_element(wp, multi_view, { tag: 'a', content: heading, attrs: { href: esc_url(button_link) } });
+		heading = await render_element(wp, multi_view, { tag: et_pb_process_header_level(header_level, 'h2'), content: heading, attrs: { class: 'et_pb_slide_title' } });
+	}
+	const slide_content_class = ['et_pb_slide_content'];
+	if (show_mobile.show_content_on_mobile !== 'on') slide_content_class.push(HIDE_ON_MOBILE);
+	const content = await render_element(wp, multi_view, { tag: 'div', content: '{{content}}', attrs: { class: slide_content_class.join(' ') } });
+	let slide_content = `${heading}${content}`;
+	// apply text overlay wrapper
+	if (is_text_overlay_applied) slide_content = `<div class="et_pb_text_overlay_wrapper">\n\t\t\t\t\t${slide_content}\n\t\t\t\t</div>`;
+	const data_background_layout = get_background_layout_attrs(el.props);
+	const multi_view_classes = ''; // render_attrs( classes ): one view
+	return `<div class="${module_classname(el)}"${''}${''}${data_background_layout} data-slide-id="${get_module_order_class(wp, render_slug) || ''}"${multi_view_classes}>\n`
+		+ `\t\t\t\t${parallax_image_background}\n\t\t\t\t${use_bg_overlay === 'on' ? '<div class="et_pb_slide_overlay_container"></div>' : ''}\n`
+		+ `\t\t\t\t<div class="et_pb_container clearfix">\n\t\t\t\t\t<div class="et_pb_slider_container_inner">\n\t\t\t\t\t\t${image}\n`
+		+ `\t\t\t\t\t\t<div class="et_pb_slide_description">\n\t\t\t\t\t\t\t${slide_content}\n\t\t\t\t\t\t\t${button}\n\t\t\t\t\t\t</div>\n\t\t\t\t\t</div>\n\t\t\t\t</div>\n`
+		+ `\t\t\t\t${video}\n\t\t\t\t${pattern_background}\n\t\t\t\t${mask_background}\n\t\t\t</div>\n\t\t\t`;
+}
+
+// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders (the background color's default is the
+// accent color, read per request; a child module keeps it: default_on_child).
+add_shortcode('et_pb_slide', async (wp, atts, content) => _render(wp, 'et_pb_slide', atts, content ?? '', render, {
+	is_structure_element: false, child: true,
+	allowed: {
+		heading: null, button_text: null, button_link: null, url_new_window: ['on', 'off'], image: null, image_alt: null, alignment: ['center', 'bottom'],
+		background_color: null, background_layout: ['light', 'dark'],
+	},
+	defaults: {
+		heading: '', button_text: '', button_link: '#', url_new_window: 'off', image: '', image_alt: '', alignment: 'center', video_url: '', button_rel: '',
+		custom_button: 'off', use_bg_overlay: '', use_text_overlay: '', header_level: 'h2', text_border_radius: '', background_color: await et_builder_accent_color(wp),
+		use_background_color: 'on', background_enable_color: 'on', background_layout: 'dark', module_id: '',
+	},
+	before_render: maybe_inherit_values,
+	// process_advanced_background_options(): the background color, on the background's css.main.
+	process_additional_options: (wp, el, render_slug) => process_advanced_background_options(wp, el, render_slug, '.et_pb_slider %%order_class%%'),
+}), THEME);

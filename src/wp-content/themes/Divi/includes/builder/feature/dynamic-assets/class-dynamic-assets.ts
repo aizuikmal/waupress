@@ -24,6 +24,7 @@ import { ET_CORE_VERSION } from '../../../../core/functions';
 import { et_pb_is_pagebuilder_used } from '../../core';
 import { et_builder_is_critical_enabled } from '../../framework';
 import { extract, type FoldContent } from '../CriticalCSS';
+import { et_pb_get_social_net_fa_icons } from '../../module/SocialMediaFollowItem';
 import {
 	et_disable_js_on_demand, et_get_dynamic_assets_path, et_is_media_embedded_in_content, et_should_generate_dynamic_assets, et_use_dynamic_css,
 } from './dynamic-assets';
@@ -81,9 +82,15 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Asse
 		et_pb_button: css('button', 'buttons'),
 		et_pb_code: css('code'),
 		// Divi lists buttons.css under the key 0, not 'css': read (and so not read again for this part) but not printed.
+		// forms.css twice: the second is forms{specialty suffix}.css, the same file without specialty sections (they throw).
+		et_pb_contact_form: css('contact_form', 'forms', 'forms', 'fields', 'buttons'),
 		et_pb_cta: { ...css('cta'), other: [file('buttons')] },
 		et_pb_divider: css('divider'),
+		et_pb_fullwidth_header: { ...css('fullwidth_header'), other: [file('buttons')] }, // buttons.css under the key 0, as the CTA's
 		et_pb_image: css('image', 'overlay'),
+		et_pb_menu: css('menus', 'menu', 'header_animations', 'header_shared'),
+		et_pb_slider: css('slider', 'slider_modules', 'slider_base', 'slider_controls', 'buttons'),
+		et_pb_social_media_follow: css('social_media_follow'),
 		et_pb_tabs: css('tabs'),
 		et_pb_testimonial: css('testimonial'),
 		et_pb_text: css('text'),
@@ -188,6 +195,9 @@ const FONT_ICON_FIELDS = ['font_icon', 'button_icon', 'hover_icon', 'scroll_down
 const contains_divi_font_icon = (content: string) => /="([^"]*)\|\|(divi)\|\|(400|900)"/mi.test(content) || /="%%([^"]*)%%"/mi.test(content)
 	|| new RegExp(`(${FONT_ICON_FIELDS})="[\\s\\S]"`, 'miu').test(content);
 
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_check_if_post_contains_network_with_fa_icon 4.27.6
+const et_pb_check_if_post_contains_network_with_fa_icon = (content: string) => new RegExp(`social_network="(${et_pb_get_social_net_fa_icons().join('|')})"`, 'mi').test(content);
+
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/dynamic-assets.php et_get_active_block_widgets 4.27.6
 async function active_block_widgets(wp: WP): Promise<string[]> {
 	const settings = await get_option(wp, 'widget_block', {});
@@ -223,8 +233,16 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 	const css = (...files: string[]) => ({ css: files.map(f => `${prefix}/css/${f}.css`) });
 	const dynamic_icons = strval(await et_get_option(wp, 'divi_dynamic_icons', 'on')); // et_use_dynamic_icons()
 	const use_divi_icons = dynamic_icons !== 'on' || contains_divi_font_icon(content) || /class=".*et-pb-icon/.test(content);
-	list.set(use_divi_icons ? 'et_icons_all' : 'et_icons_base', css(use_divi_icons ? 'icons_all' : 'icons_base'));
-	const page_builder_used = (await state(wp)).page_builder_used;
+	// The social icons and Font Awesome icons: Divi keeps them once found (its first call looks at the whole page), so the
+	// page's shortcodes and content decide.
+	const s = await state(wp);
+	const use_social_icons = ['et_pb_social_media_follow', 'et_pb_team_member'].some(d => s.early_shortcodes.includes(d));
+	const use_fa_icons = use_social_icons && et_pb_check_if_post_contains_network_with_fa_icon(s.all_content);
+	if (use_divi_icons) list.set('et_icons_all', css('icons_all'));
+	else if (use_social_icons) list.set('et_icons_social', css('icons_base_social'));
+	else list.set('et_icons_base', css('icons_base'));
+	if (use_fa_icons) list.set('et_icons_fa', css('icons_fa_all'));
+	const page_builder_used = s.page_builder_used;
 	if ((q.is_single && !page_builder_used) || (q.is_home && !q.is_front_page) || !q.is_singular) {
 		list.set('et_post_formats', css('post_formats', 'slider_base', 'slider_controls', 'overlay', 'audio_player', 'video_player', 'wp_gallery'));
 	}

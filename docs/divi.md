@@ -423,3 +423,30 @@ the old Custom Background screen.
   `core/functions.ts` (a media library image throws). Dynamic assets: the modules' CSS files (the CTA's `buttons.css` is
   read under Divi's key 0, printed after the CSS group); more than one image above the fold throws (loading threshold).
 - `tests/bina-modules.spec.ts`: one or two cases per module.
+
+## BINA modules, batch 2 (10f3)
+
+- `module/{SocialMediaFollow,SocialMediaFollowItem,FullwidthHeader,Slider,SliderItem,ContactForm,ContactFormItem,Menu}.ts` with their
+  default settings and main content attributes (the allowed lists are in each shortcode); fullwidth sections
+  (`fullwidth="on"`: `et_pb_fullwidth_section`).
+- Defaults that print: a social network's color (its `background_color`, saved by the Visual Builder, on `a.icon` with
+  `!important`), the Fullwidth Header's accent background, the Slider's `overflow-x/-y: hidden` (its overflow default
+  differs from the overflow fields' own), a slide's accent background twice (`.et_pb_slider %%order_class%%` from its
+  background fields, `%%order_class%%` from its render; a child module keeps it: `default_on_child`), the Menu's white
+  background (module, dropdowns, mobile menu), its logo area's sizes (`width: auto; max-width: 100%`, `height: auto;
+  max-height: none`) and the three icons' accent color. Range values now go through `et_builder_process_range_value`.
+- A child module's advanced-field defaults are cleared (`default_on_child` keeps one): a contact field has no background
+  toggle on, so no `has-background`.
+- Slides inherit the Slider's settings (`maybe_inherit_values`: with default settings, the background color toggle).
+- Contact Form: the page viewed (a submitted form throws); the nonce field (`wp_nonce_field`, now in
+  `wp-includes/functions.ts`) and the captcha's numbers are made per request (`tools/htmldiff.ts` normalises the nonce;
+  the spec's cases turn the captcha off); the spam-protection base render writes its `et_pb_contact_form_<md5>` option
+  as Divi does; a form without fields gets Divi's default ones, which carry no builder version (settings migrations:
+  throws).
+- Menu: a menu that is not found (the site has none) prints Divi's fallback (`show_page_menu`, `show_categories_menu`);
+  a real menu throws (the module's `wp_setup_nav_menu_item` filter is not ported yet).
+- Not ported (each throws with what it needs): Blog (its post loop, thumbnails, meta, excerpts, pagination and the
+  wp-mediaelement assets), Gallery (Divi's gallery image sizes for media library attachments), Video (oEmbed).
+- Dynamic assets: the modules' CSS files, the social icons (`icons_base_social`) and Font Awesome (`icons_fa_all`, a
+  network with an FA icon); the Slider's scripts (jquery-mobile, fitvids) were already listed.
+- `tests/bina-modules.spec.ts`: two cases each for Social Media Follow, Fullwidth Header, Slider, Contact Form and Menu.

@@ -122,6 +122,31 @@ export function et_sanitize_input_unit(value: string): string {
 	return `${floatval_string(value)}px`;
 }
 
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_acceptable_css_string_values 4.27.6 (no filters)
+const ACCEPTABLE_CSS_STRING_VALUES: Record<string, string[]> = {
+	width: ['auto', 'inherit', 'initial', 'unset', ''], 'max-width': ['none', 'inherit', 'initial', 'unset'], margin: ['auto', 'inherit', 'initial', 'unset'],
+	padding: ['inherit', 'initial', 'unset'], height: ['auto', 'inherit', 'initial', 'unset', ''], 'min-height': ['auto', 'inherit', 'initial', 'unset'],
+	'max-height': ['none', 'inherit', 'initial', 'unset'], 'z-index': ['auto'], 'line-height': [''],
+	'font-size': ['%', 'em', 'rem', 'px', 'cm', 'mm', 'in', 'pt', 'pc', 'ex', 'vh', 'vw'], 'background-size': ['auto', ''],
+};
+
+// A PHP float as a string (strval( floatval() )): whole numbers without a decimal point.
+const php_float_string = (n: number) => (Number.isFinite(n) ? String(n) : '0');
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_process_range_value 4.27.6 (no
+// et_builder_processed_range_value filters)
+// @ports wp-content/themes/Divi/core/components/data/Utils.php ET_Core_Data_Utils::to_css_decimal 4.27.6
+export function et_builder_process_range_value(range: string, option_type = ''): string {
+	range = range.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+	// floatval(): the number the value starts with (0 without one).
+	const range_digit = range !== 'none' ? php_float_string(Number.parseFloat(range) || 0) : '';
+	// str_replace() with an empty search changes nothing.
+	let range_string = range_digit === '' ? range : range.replaceAll(range_digit, '');
+	if (option_type !== '' && (ACCEPTABLE_CSS_STRING_VALUES[option_type] ?? []).includes(range)) return range;
+	if (range_string === '') range_string = option_type === 'line_height' && Number(range_digit) <= 3 ? 'em' : 'px';
+	return range_digit + range_string;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_builder_shortcodes 4.27.6 (no Theme Builder layouts)
 add_filter('the_content', 'et_pb_fix_builder_shortcodes', async (wp: WP, content: string) => {
 	if (is_admin(wp)) return content;

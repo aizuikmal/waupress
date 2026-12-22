@@ -4,6 +4,7 @@
 import type { WP } from '../../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../../html';
 import { get_media_query, set_style } from '../../class-et-builder-element';
+import { et_builder_process_range_value } from '../../functions';
 
 export type DeviceValues = Partial<Record<'desktop' | 'tablet' | 'phone' | 'desktop_only', string | Record<string, string>>>;
 
@@ -26,7 +27,7 @@ export function get_property_values(attrs: Record<string, string>, name: string,
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::generate_responsive_css 4.27.6
-// (no range values: the ported settings that print are colors, borders and alignments)
+// (range values processed by et_builder_process_range_value)
 export function generate_responsive_css(wp: WP, values_array: DeviceValues, css_selector: string | Partial<Record<string, string>>, css_property: string | string[],
 	function_name: string, additional_css = '', type = 'range', priority: number | string = '') {
 	for (const [device, current_value] of Object.entries(values_array)) {
@@ -35,20 +36,17 @@ export function generate_responsive_css(wp: WP, values_array: DeviceValues, css_
 		const selector = typeof css_selector === 'object' ? (css_selector[device] ?? '') : css_selector;
 		if (!selector) continue;
 		const end = additional_css !== '' ? additional_css : ';';
-		const valid = (value: string) => {
-			if (type === 'range') throw new Error(`BINA's range values (${function_name}: ${value}) are not ported yet.`); // et_builder_process_range_value()
-			return esc_html(value);
-		};
+		const valid = (value: string, property: string) => esc_html(type === 'range' ? et_builder_process_range_value(value, property) : value);
 		let declaration = '';
 		if (typeof current_value === 'object') {
 			for (const [property, value] of Object.entries(current_value)) {
 				if (!property || property === '0' || value === '') continue;
-				declaration += `${property}: ${valid(value)}${end}`;
+				declaration += `${property}: ${valid(value, property)}${end}`;
 			}
 		} else if (Array.isArray(css_property)) {
-			for (const property of css_property) if (property) declaration += `${property}: ${valid(current_value)}${end}`;
+			for (const property of css_property) if (property) declaration += `${property}: ${valid(current_value, property)}${end}`;
 		} else if (css_property) {
-			declaration = `${css_property}: ${valid(current_value)}${end}`;
+			declaration = `${css_property}: ${valid(current_value, css_property)}${end}`;
 		}
 		if (declaration === '') continue;
 		const media_query = device === 'desktop_only' ? get_media_query('min_width_981') : device !== 'desktop' ? get_media_query(device === 'tablet' ? 'max_width_980' : 'max_width_767') : undefined;

@@ -12,6 +12,8 @@ test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
 
 const LOGO = '/wp-content/themes/Divi/images/logo.png';
 const V = '_builder_version="4.27.6" _module_preset="default"';
+// A fullwidth module goes straight into a fullwidth section.
+const wrap_fullwidth = (module: string) => `[et_pb_section fb_built="1" fullwidth="on" ${V}]${module}[/et_pb_section]`;
 const wrap = (module: string) => `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}]${module}[/et_pb_column][/et_pb_row][/et_pb_section]`;
 // slug -> content
 const CASES: Record<string, string> = {
@@ -34,6 +36,20 @@ const CASES: Record<string, string> = {
 	'bina-case-tabs-1': wrap(`[et_pb_tabs ${V}][et_pb_tab title="Tab one" ${V}]<p>One.</p>[/et_pb_tab][et_pb_tab title="Tab two" ${V}]<p>Two.</p>[/et_pb_tab][et_pb_tab ${V}]<p>Untitled.</p>[/et_pb_tab][/et_pb_tabs]`),
 	'bina-case-testimonial-1': wrap(`[et_pb_testimonial author="Jane Doe" job_title="Editor" company_name="Example Inc" url="https://example.com/" portrait_url="${LOGO}" ${V}]<p>A builder that renders the same.</p>[/et_pb_testimonial]`),
 	'bina-case-testimonial-2': wrap(`[et_pb_testimonial author="John Roe" url="https://example.com/" url_new_window="on" ${V}]<p>Only an author, linked.</p>[/et_pb_testimonial]`),
+	// Batch 2 (10f3). A network as the Visual Builder saves it: its color as background_color, the module's link target and
+	// follow button repeated on it.
+	'bina-case-social-1': wrap(`[et_pb_social_media_follow ${V}][et_pb_social_media_follow_network social_network="facebook" url="https://www.facebook.com/" background_color="#3b5998" follow_button="off" url_new_window="on" ${V}]facebook[/et_pb_social_media_follow_network][et_pb_social_media_follow_network social_network="twitter" url="https://x.com/" background_color="#000000" follow_button="off" url_new_window="on" ${V}]twitter[/et_pb_social_media_follow_network][et_pb_social_media_follow_network social_network="github" url="https://github.com/" background_color="#333333" follow_button="off" url_new_window="on" ${V}]github[/et_pb_social_media_follow_network][/et_pb_social_media_follow]`),
+	'bina-case-social-2': wrap(`[et_pb_social_media_follow url_new_window="off" follow_button="on" ${V}][et_pb_social_media_follow_network social_network="linkedin" url="https://www.linkedin.com/" background_color="#007bb6" follow_button="on" url_new_window="off" ${V}]linkedin[/et_pb_social_media_follow_network][et_pb_social_media_follow_network social_network="youtube" background_color="#a82400" follow_button="on" url_new_window="off" ${V}]youtube[/et_pb_social_media_follow_network][/et_pb_social_media_follow]`),
+	'bina-case-fullwidth-header-1': wrap_fullwidth(`[et_pb_fullwidth_header title="Welcome to BINA" subhead="Fullwidth, from the edge" button_one_text="Start" button_one_url="https://example.com/" button_two_text="Learn more" button_two_url="#more" ${V}]<p>The header's own words.</p>[/et_pb_fullwidth_header]`),
+	'bina-case-fullwidth-header-2': wrap_fullwidth(`[et_pb_fullwidth_header title="Centered" text_orientation="center" content_orientation="bottom" logo_image_url="${LOGO}" logo_alt_text="Divi logo" background_color="#0b1f3a" ${V}][/et_pb_fullwidth_header]`) + wrap(`[et_pb_text ${V}]<p>A regular section below.</p>[/et_pb_text]`),
+	'bina-case-slider-1': wrap(`[et_pb_slider ${V}][et_pb_slide heading="First slide" button_text="Read more" button_link="https://example.com/" ${V}]<p>The first slide's words.</p>[/et_pb_slide][et_pb_slide heading="Second slide" background_color="#0b1f3a" ${V}]<p>A darker one.</p>[/et_pb_slide][/et_pb_slider]`),
+	'bina-case-slider-2': wrap(`[et_pb_slider show_arrows="off" auto="on" auto_speed="5000" ${V}][et_pb_slide heading="With an image" image="${LOGO}" image_alt="Divi logo" alignment="bottom" background_layout="light" background_color="#f5c542" url_new_window="on" button_text="Go" button_link="https://example.com/" ${V}]<p>Light text on a light slide.</p>[/et_pb_slide][/et_pb_slider]`),
+	// A contact form without its captcha (random numbers on each view); its nonce differs on each site (tools/htmldiff.ts).
+	'bina-case-contact-form-1': wrap(`[et_pb_contact_form title="Write to us" email="admin@example.com" captcha="off" _unique_id="2c0a6f1e-6f1c-4b8e-9a51-0d3c2f1b7e10" ${V}][et_pb_contact_field field_id="Name" field_title="Name" ${V}][/et_pb_contact_field][et_pb_contact_field field_id="Email" field_title="Email Address" field_type="email" ${V}][/et_pb_contact_field][et_pb_contact_field field_id="Message" field_title="Message" field_type="text" fullwidth_field="on" ${V}][/et_pb_contact_field][/et_pb_contact_form]`),
+	'bina-case-contact-form-2': wrap(`[et_pb_contact_form captcha="off" submit_button_text="Send it" ${V}][et_pb_contact_field field_id="Phone" field_title="Phone" allowed_symbols="numbers" min_length="7" max_length="15" required_mark="off" fullwidth_field="on" ${V}][/et_pb_contact_field][/et_pb_contact_form][et_pb_contact_form captcha="off" ${V}][et_pb_contact_field ${V}][/et_pb_contact_field][/et_pb_contact_form]`),
+	// The site has no menus: the module shows Divi's fallback (the pages and categories), as the header does.
+	'bina-case-menu-1': wrap(`[et_pb_menu ${V}][/et_pb_menu]`),
+	'bina-case-menu-2': wrap(`[et_pb_menu menu_id="999" menu_style="centered" submenu_direction="upwards" ${V}][/et_pb_menu]`),
 };
 
 type Session = { cookie: string; nonce: string };
@@ -59,12 +75,13 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 	expect(lines('+', OURS), out).toEqual(lines('-', REF));
 }
 
-test('BINA pages: the structure elements and the batch-1 modules', async ({ browser }) => {
+test('BINA pages: the structure elements and the batch-1 and batch-2 modules', async ({ browser }) => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 	const made: Record<string, Record<string, number>> = {};
 	try {
-		for (const [slug, content] of Object.entries(CASES)) {
+		// BINA_CASES=<regex>: only the cases whose slug matches (while working on a module).
+		for (const [slug, content] of Object.entries(CASES).filter(([slug]) => new RegExp(process.env.BINA_CASES ?? '').test(slug))) {
 			made[slug] = {};
 			for (const base of [REF, OURS]) {
 				const s = sessions[base];

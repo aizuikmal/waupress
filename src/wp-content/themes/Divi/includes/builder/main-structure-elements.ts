@@ -1,6 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/main-structure-elements.php: the builder's structure elements. Sections, rows
-// and columns are ported with their default settings (a regular section, a row, a column of a given type); specialty and
-// fullwidth sections, inner rows and columns, backgrounds, spacing, dividers and the other design options throw "not
+// and columns are ported with their default settings (a regular or fullwidth section, a row, a column of a given type);
+// specialty sections, inner rows and columns, backgrounds, spacing, dividers and the other design options throw "not
 // ported yet" (class-et-builder-element.ts checks the attributes).
 import type { WP } from '../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../html';
@@ -17,11 +17,12 @@ const STRUCTURE = { is_structure_element: true };
 const contains_menu = (content: string) => content.includes('[et_pb_menu') || content.includes('[et_pb_fullwidth_menu');
 
 // @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::render 4.27.6 (a regular
-// section with default settings: no background, video, parallax, inner shadow, divider or positioning)
+// or fullwidth section with default settings: no background, video, parallax, inner shadow, divider or positioning)
 async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: string, function_name: string): Promise<string> {
 	const specialty = el.props.specialty;
 	// CSS Filters.
 	add_classname(el, generate_css_filters(function_name));
+	if (el.props.fullwidth === 'on') add_classname(el, 'et_pb_fullwidth_section');
 	add_classname(el, specialty === 'on' ? 'et_section_specialty' : 'et_section_regular');
 	// Remove automatically added classnames.
 	remove_classname(el, 'et_pb_module');
@@ -121,9 +122,9 @@ async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content:
 }
 
 // The shortcodes (ET_Builder_Element::__construct registers each element's _render), with the attributes BINA renders.
-const VB = { fb_built: ['1'] };
+const VB = { fb_built: ['1'], fullwidth: ['on', 'off'] };
 add_shortcode('et_pb_section', (wp, atts, content) => _render(wp, 'et_pb_section', atts, content ?? '', section_render,
-	{ ...STRUCTURE, allowed: VB, defaults: { specialty: 'off', module_id: '' } }), THEME);
+	{ ...STRUCTURE, allowed: VB, defaults: { fullwidth: 'off', specialty: 'off', module_id: '' } }), THEME);
 add_shortcode('et_pb_row', (wp, atts, content) => _render(wp, 'et_pb_row', atts, content ?? '', row_render,
 	// column_structure: the Visual Builder's layout picker; render() does not read it.
 	{ ...STRUCTURE, allowed: { column_structure: null }, defaults: { column_padding_mobile: '', module_id: '' } }), THEME);
