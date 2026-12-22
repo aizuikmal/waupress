@@ -11,7 +11,7 @@ import {
 import {
 	print_admin_styles, print_footer_scripts, print_head_scripts, print_late_styles, print_queue, wp_add_inline_script, wp_enqueue_script, wp_enqueue_style, wp_override_extra, wp_register, type Entry,
 } from '../wp-includes/class-wp-scripts';
-import { esc_url } from '../wp-includes/formatting';
+import { esc_url, wp_html_excerpt } from '../wp-includes/formatting';
 import { current_time_mysql, wp_die, wp_get_referer } from '../wp-includes/functions';
 import { wp_site_icon } from '../wp-includes/general-template';
 import { wp_enqueue_media, wp_is_client_side_media_processing_enabled, wp_is_document_isolation_policy_supported, wp_print_media_templates } from '../wp-includes/media';
@@ -21,6 +21,8 @@ import { wp_dropdown_pages } from '../wp-includes/post-template';
 import { wp_check_post_lock, wp_set_post_lock } from '../wp-includes/post';
 import { get_user_meta } from '../wp-includes/user';
 import { customize_convert_widget_settings, registered_widget_numbers } from '../wp-includes/widgets';
+import { customize_register_nav_menus } from '../wp-includes/class-wp-customize-nav-menus';
+import { wp_get_nav_menus } from '../wp-includes/nav-menu';
 import { current_theme_supports, wp_get_theme } from '../wp-includes/theme';
 import type { PhpValue } from '../php';
 import { admin_url, home_url, type WP } from '../wp-settings';
@@ -51,6 +53,14 @@ async function control_content(wp: WP, c: Record<string, any>, value: PhpValue):
 			.replace(/\{\{checked:([^}]*)\}\}/g, (_m, choice: string) => (styles.includes(choice) ? " checked='checked'" : ''))
 			.replaceAll('{{checked_truthy}}', v === '1' ? " checked='checked'" : '') // checked( $value ): the same as true
 			.replace(/\{\{style_class:([^}]*)\}\}/g, (_m, choice: string) => (styles.includes(choice) ? ' et_font_style_checked' : ''));
+	}
+	// @ports wp-includes/customize/class-wp-customize-nav-menu-location-control.php WP_Customize_Nav_Menu_Location_Control::render_content 7.2
+	if (c.type === 'nav_menu_location') {
+		const choices: [string, string][] = [['0', '&mdash; Select &mdash;'], ...(await wp_get_nav_menus(wp)).map(m => [String(m.term_id), wp_html_excerpt(m.name, 40, '&hellip;')] as [string, string])];
+		const options = choices.map(([v, label]) => `<option value="${esc_attr(v)}"${String(value ?? '') === v ? " selected='selected'" : ''}>${esc_html(label)}</option>`).join('');
+		const set = !!Number(value);
+		return content.replace(/(<select data-customize-setting-link="[^"]*">\n\t\t\t\t)[^]*?(\t\t\t<\/select>)/, (_m, a: string, b: string) => a + options + b)
+			.replace(/(class="button-link create-menu)( hidden)?"/, `$1${set ? ' hidden' : ''}"`).replace(/(class="button-link edit-menu)( hidden)?"/, `$1${set ? '' : ' hidden'}"`);
 	}
 	if (c.type === 'dropdown-pages') {
 		const id = String(c.settings.default), name = `_customize-dropdown-pages-${id}`;
@@ -138,10 +148,11 @@ export async function customize_php(wp: WP): Promise<Response> {
 	if (!(await current_user_can(wp, 'customize'))) {
 		return wp_die(h`<h1>You need a higher level of permission.</h1><p>Sorry, you are not allowed to customize this site.</p>`, '', 403);
 	}
-	const d = customize_dump(wp);
-	if (!d) return wp_die(h`The active theme cannot be customized here yet.`);
+	const dumped = customize_dump(wp);
+	if (!dumped) return wp_die(h`The active theme cannot be customized here yet.`);
 	const q = wp.url.searchParams;
 	const m = await customize_manager(wp, q.get('changeset_uuid'));
+	const d = await customize_register_nav_menus(wp, dumped, Object.keys(m.post_values));
 	if (m.changeset && ['publish', 'trash'].includes(m.changeset.post_status)) {
 		return wp_die(h`<h1>An error occurred while saving your changeset.</h1><p>Please try again or start a new changeset. This changeset cannot be further modified.</p><p><a href="${esc_url(wp.url.pathname)}">Customize New Changes</a></p>`, '', 403);
 	}

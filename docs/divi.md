@@ -350,3 +350,23 @@ the old Custom Background screen.
   when the Customizer is loaded), else `0` with 400.
 - Search order ties (same date) come back in ID order, as MySQL's table scan returns them: now in our post searches too.
 - `tests/customize-menus.spec.ts`: 20 calls compared whole.
+
+## Customizer menus: menus made, previewed and saved (10e3b)
+
+- **Save** (`src/wp-includes/customize/class-wp-customize-nav-menu-setting.ts`): `nav_menu[<id>]` and `nav_menu_item[<id>]`
+  are recognised in `customize_save` (a negative id: made in the panel), sanitized, stored in the changeset with their
+  type, and published: the menu first when an item needs it (`wp_update_nav_menu_object`, "Name (2)" on a clash,
+  `auto_add`), the item (`wp_update_nav_menu_item`), a location given the placeholder id re-saved with the new one. The
+  response carries `nav_menu_updates`, `widget_nav_menu_updates` and `nav_menu_item_updates` (placeholder → real id). A
+  key of a theme mod (`nav_menu_locations[primary-menu]`) is saved into its theme mod.
+- **Pane** (`customize_register_nav_menus`): each existing menu gets its section (before "New Menu"), its setting, its
+  items' settings and controls; the location selects list the menus; the panel's `allMenus` and the Navigation Menu
+  widget's form list them; what is registered after is renumbered (`instanceNumber`, the control templates' too).
+  Menus and items the request posts are registered first, before the locations (`add_dynamic_settings`).
+- **Preview:** `wp_get_nav_menus`, `wp_get_nav_menu_object` and `wp_get_nav_menu_items` are filtered with the posted
+  menus and items (a new menu as a term with its placeholder id); theme mods preview (the menu locations among them).
+  A posted item prints sanitized, with its type label and original title.
+- The Customizer's preview no longer writes Divi's page style files (no dynamic assets there).
+- `tests/customize-menus.spec.ts` (second test): "Main" made in the panel, put in Primary, given the Sample Page,
+  previewed, published, the pane again with it, Divi's home on desktop and with the phone menu open: 5 screens at
+  0.00%; the menus REST routes and the sample page's HTML identical.

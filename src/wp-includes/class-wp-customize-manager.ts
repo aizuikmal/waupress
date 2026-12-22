@@ -12,6 +12,7 @@ import { current_user_can } from './capabilities';
 import { sanitize_option } from './formatting';
 import { current_time_mysql } from './functions';
 import { wp_verify_nonce } from './pluggable';
+import { nav_menu_item_update, nav_menu_update, new_nav_menus_save, sanitize_nav_menu, sanitize_nav_menu_item } from './customize/class-wp-customize-nav-menu-setting';
 import { add_post_meta, get_post, update_post_meta, wp_check_post_lock, wp_insert_post, wp_save_post_revision, wp_set_post_lock, wp_update_post } from './post';
 import dump from '../wp-admin/customize.json' with { type: 'json' };
 
@@ -151,6 +152,10 @@ export async function saved_value(wp: WP, id: string, type: string, fallback?: P
 }
 // @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::js_value 7.2 (the value the Customizer shows: the changeset's, else the saved one)
 export async function setting_value(wp: WP, m: Customizer, id: string, json: CustomizeDump['settings'][number][1], fallback?: PhpValue): Promise<PhpValue> {
+	if (id in m.post_values && (json.type === 'nav_menu' || json.type === 'nav_menu_item')) {
+		const { posted_nav_menu_value } = await import('./class-wp-customize-nav-menus');
+		return posted_nav_menu_value(wp, json.type, m.post_values[id]);
+	}
 	if (id in m.post_values) return m.post_values[id];
 	return 'value' in json ? json.value! : saved_value(wp, id, json.type, fallback);
 }
@@ -313,6 +318,11 @@ export async function customize_save(wp: WP, post: Record<string, PhpValue>): Pr
 	}
 	if (autosave && status) return fail({ message: '', code: 'illegal_autosave_with_status', data: null });
 	const settings = new Map(d.settings.map(([id, js]) => [id, js]));
+	// WP_Customize_Nav_Menus::filter_dynamic_setting_args: the menus and menu items the panel sends (a negative id: new).
+	for (const id of [...Object.keys(input), ...Object.keys(m.request_values)]) {
+		const type = /^nav_menu\[-?\d+\]$/.test(id) ? 'nav_menu' : /^nav_menu_item\[-?\d+\]$/.test(id) ? 'nav_menu_item' : null;
+		if (type && !settings.has(id)) settings.set(id, { type, transport: 'postMessage', dirty: false });
+	}
 	const post_values: Record<string, PhpValue> = { ...m.request_values };
 	for (const [id, params] of Object.entries(input)) if (params && 'value' in params) post_values[id] = params.value!;
 	// @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::validate_setting_values 7.2 (existence: every setting here is the user's to change)
@@ -351,27 +361,42 @@ export async function customize_save(wp: WP, post: Record<string, PhpValue>): Pr
 		for (const o of others) await update_post_meta(wp, o.ID, '_customize_restore_dismissed', true);
 	}
 	let changeset_status = status ?? (await get_post(wp, id))?.post_status ?? 'auto-draft';
+	let updates: Record<string, unknown> = {};
 	if (is_publish) {
-		await _publish_changeset_values(wp, data, stylesheet);
+		updates = await _publish_changeset_values(wp, data, stylesheet);
 		// _wp_customize_publish_changeset: no revisions for changesets, so the published one goes to the trash.
 		await trash_changeset_post(wp, id);
 		changeset_status = 'publish';
 	} else await wp_set_post_lock(wp, id);
 	const response: Record<string, unknown> = { setting_validities: validities, changeset_status };
 	if (is_publish) response.next_changeset_uuid = wp_generate_uuid4();
-	return { success: true, data: response };
+	return { success: true, data: { ...response, ...updates } }; // customize_save_response
 }
 
 // @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::_publish_changeset_values 7.2
 // @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::update 7.2 (an option, a theme mod)
 // @ports wp-includes/customize/class-wp-customize-custom-css-setting.php WP_Customize_Custom_CSS_Setting::update 7.2
-async function _publish_changeset_values(wp: WP, data: Record<string, Record<string, PhpValue>>, stylesheet: string) {
+async function _publish_changeset_values(wp: WP, data: Record<string, Record<string, PhpValue>>, stylesheet: string): Promise<Record<string, unknown>> {
 	const d = customize_dump(wp)!;
 	const settings = new Map(d.settings.map(s => [s[0], s]));
 	const values: Record<string, PhpValue> = {};
 	for (const [key, params] of Object.entries(data)) if (!key.includes('::') || key.startsWith(`${stylesheet}::`)) values[key.replace(/^[^:]*::/, '')] = params.value;
 	// An option's keys: the saved option with the changeset's values, in the settings' order, saved once.
 	const roots = await previewed_option_roots(wp, d, values, false);
+	// A theme mod's key (`nav_menu_locations[primary-menu]`): WP_Customize_Setting::update on the theme mod's root.
+	const set_theme_mod_key = async (id: string, value: PhpValue) => {
+		const md = /^([^[\]]+)\[([^\]]*)\]$/.exec(id);
+		if (!md) return set_theme_mod(wp, id, value);
+		const root = await get_theme_mod(wp, md[1], []);
+		const next = root && typeof root === 'object' && !Array.isArray(root) ? { ...(root as Record<string, PhpValue>) } : {};
+		next[md[2]] = value;
+		await set_theme_mod(wp, md[1], next);
+	};
+	// The Menus panel's settings: a menu item saves its new menu first; locations given a new menu's placeholder get its id
+	// (WP_Customize_Nav_Menus::intval_base10).
+	const location = (id: string, v: PhpValue) => (id.startsWith('nav_menu_locations[') ? Math.trunc(Number(v)) || 0 : v);
+	const menus = new_nav_menus_save(Object.fromEntries(Object.entries(values).map(([id, v]) => [id, location(id, v)])));
+	menus.set_location = (id, term_id) => set_theme_mod_key(id, term_id);
 	for (const [key, params] of Object.entries(data)) {
 		const [theme, id] = key.includes('::') ? key.split('::', 2) : ['', key];
 		if (theme && theme !== stylesheet) continue;
@@ -383,10 +408,22 @@ async function _publish_changeset_values(wp: WP, data: Record<string, Record<str
 		} else if (params.type === 'option') {
 			const saved = String(await get_option(wp, id, ''));
 			await update_option(wp, id, sanitize_option(id, value === null ? null : String(value), () => saved, () => {}));
-		} else if (params.type === 'theme_mod') await set_theme_mod(wp, id, value ?? null);
+		} else if (params.type === 'theme_mod') await set_theme_mod_key(id, location(id, value ?? null));
+		else if (params.type === 'nav_menu') {
+			const sanitized = sanitize_nav_menu(value ?? null);
+			if (sanitized !== null) await nav_menu_update(wp, menus, Number(/-?\d+/.exec(id)![0]), sanitized);
+		} else if (params.type === 'nav_menu_item') {
+			const sanitized = sanitize_nav_menu_item(value ?? null);
+			if (sanitized !== null) await nav_menu_item_update(wp, menus, Number(/-?\d+/.exec(id)![0]), sanitized);
+		}
 		else if (params.type === 'custom_css') await wp_update_custom_css_post(wp, String(value ?? ''), /^custom_css\[(.+)\]$/.exec(id)?.[1] ?? stylesheet);
 	}
 	await do_action(wp, 'customize_save_after');
+	// WP_Customize_Nav_Menu_Setting / _Item_Setting::amend_customize_save_response
+	const out: Record<string, unknown> = {};
+	if (menus.menus.size) { out.nav_menu_updates = [...menus.menus.values()]; out.widget_nav_menu_updates = []; }
+	if (menus.items.size) out.nav_menu_item_updates = [...menus.items.values()];
+	return out;
 }
 
 // @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::trash_changeset_post 7.2 (the status only: the slug stays the UUID)

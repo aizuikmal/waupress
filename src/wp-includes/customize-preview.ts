@@ -6,7 +6,7 @@ import { esc_attr, html as h } from '../html';
 import { home_url, type WP } from '../wp-settings';
 import { current_user_can } from './capabilities';
 import {
-	customize_dump, customize_manager, customize_nonce_actions, is_widget_setting, previewed_option_roots, setting_js_values, wp_is_uuid,
+	customize_dump, customize_manager, customize_nonce_actions, get_theme_mods, is_widget_setting, previewed_option_roots, setting_js_values, setting_post_value, wp_is_uuid,
 } from './class-wp-customize-manager';
 import { wp_enqueue_script, wp_enqueue_style, wp_register, type Entry } from './class-wp-scripts';
 import { sanitize_option } from './formatting';
@@ -18,6 +18,7 @@ import { maybe_serialize, serialize, type PhpValue } from '../php';
 import { current_theme_supports } from './theme';
 import { wp_is_block_theme } from '../wp-content/themes';
 import { registered_widgets, widget_settings } from './widgets';
+import { customize_register_nav_menus } from './class-wp-customize-nav-menus';
 
 type Preview = {
 	queue: Record<'scripts' | 'styles', string[]>; scripts: Record<string, Entry>; styles: Record<string, Entry>;
@@ -67,6 +68,22 @@ export async function customize_preview_setup(wp: WP): Promise<Response | null> 
 	// An option's keys (`et_divi[accent_color]`): the option as its settings preview it, for this request only.
 	// (The widgets' settings preview at `wp`, WP_Customize_Widgets::customize_register, after the widgets registered.)
 	const roots = await previewed_option_roots(wp, d, m.post_values);
+	// @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::_preview_filter 7.2 (a theme mod, or a key of one:
+	// `nav_menu_locations[primary-menu]`, WP_Customize_Nav_Menus::intval_base10)
+	const theme_mods = d.settings.filter(([id, js]) => js.type === 'theme_mod' && id in m.post_values);
+	if (theme_mods.length) {
+		const mods = await get_theme_mods(wp);
+		for (const setting of theme_mods) {
+			const id = setting[0];
+			const value = id.startsWith('nav_menu_locations[') ? Math.trunc(Number(m.post_values[id])) || 0 : await setting_post_value(wp, setting, m.post_values);
+			if (value === null) continue;
+			const md = /^([^[\]]+)\[([^\]]*)\]$/.exec(id);
+			if (!md) { mods[id] = value; continue; }
+			const root = mods[md[1]];
+			mods[md[1]] = { ...(root && typeof root === 'object' && !Array.isArray(root) ? root as Record<string, PhpValue> : {}), [md[2]]: value };
+		}
+		wp.options.set(`theme_mods_${stylesheet}`, maybe_serialize(mods));
+	}
 	for (const [base, root] of roots) wp.options.set(base, maybe_serialize(root));
 	return null;
 }
@@ -167,7 +184,7 @@ add_filter('wp_nav_menu', 'WP_Customize_Nav_Menus::filter_wp_nav_menu', (wp: WP,
 // @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::customize_preview_settings 7.2 (wp_footer, 20)
 // …then the selective refresh's data (wp_footer, 1000).
 export async function customize_preview_footer_late(wp: WP): Promise<string> {
-	const m = wp.customize!, d = customize_dump(wp)!;
+	const m = wp.customize!, d = await customize_register_nav_menus(wp, customize_dump(wp)!, Object.keys(wp.customize!.post_values));
 	const host = new URL(home_url(wp, '/')).host;
 	const self = remove_query_arg(['customize_theme', 'customize_changeset_uuid', 'customize_messenger_channel'], wp.url.pathname + wp.url.search);
 	const active: Record<'panels' | 'sections' | 'controls', Record<string, boolean>> = { panels: {}, sections: {}, controls: {} };

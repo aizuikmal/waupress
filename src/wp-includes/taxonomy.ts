@@ -55,6 +55,10 @@ export async function wp_terms_checklist(wp: WP): Promise<string> {
 
 // @ports wp-includes/taxonomy.php get_term_link 7.2 (categories with their parents' slugs, tags)
 export async function get_term_link(wp: WP, term: Term): Promise<string> {
+	// A taxonomy with no rewrite and no query var: ?taxonomy=…&term=… (home_url)
+	if (['nav_menu', 'link_category', 'wp_theme', 'wp_template_part_area', 'wp_pattern_category'].includes(term.taxonomy)) {
+		return `${(wp.options.get('home') ?? wp.siteurl).replace(/\/$/, '')}/?taxonomy=${term.taxonomy}&term=${term.slug}`;
+	}
 	const base = ['category', 'post_tag', 'post_format'].includes(term.taxonomy) ? term_base(wp, term.taxonomy) : term.taxonomy;
 	if (!wp.options.get('permalink_structure')) return `${wp.siteurl}/?${term.taxonomy === 'category' ? `cat=${term.term_id}` : `tag=${term.slug}`}`;
 	let path = term.slug;

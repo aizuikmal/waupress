@@ -11,7 +11,7 @@ import { get_theme_mod, set_theme_mod } from './class-wp-customize-manager';
 import { sanitize_url } from './formatting';
 import { get_permalink } from './link-template';
 import { get_option } from './option';
-import { add_action, do_action } from './plugin';
+import { add_action, apply_filters, do_action } from './plugin';
 import { delete_post_meta, get_post, get_post_meta, theme_post_types, update_post_meta, wp_delete_post, wp_insert_post, wp_update_post } from './post';
 import { wp_trim_words } from './post-template';
 import { get_term, get_term_link, theme_taxonomies, wp_delete_term, wp_insert_term, wp_update_term, type FullTerm } from './taxonomy';
@@ -61,13 +61,14 @@ export async function wp_get_nav_menu_object(wp: WP, menu: unknown): Promise<Ful
 		found = (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count, tt.description, t.term_group
 			FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = 'nav_menu' AND t.${field} = ? LIMIT 1`).bind(String(menu)).first<FullTerm>()) ?? null;
 	}
-	return found;
+	return apply_filters(wp, 'wp_get_nav_menu_object', found, menu);
 }
 
 // @ports wp-includes/nav-menu.php wp_get_nav_menus 7.2 (every menu, by name)
 export async function wp_get_nav_menus(wp: WP): Promise<FullTerm[]> {
-	return (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count, tt.description, t.term_group
+	const menus = (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count, tt.description, t.term_group
 		FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = 'nav_menu' ORDER BY t.name ASC`).all<FullTerm>()).results;
+	return apply_filters(wp, 'wp_get_nav_menus', menus, { orderby: 'name' });
 }
 
 // The singular names WordPress's own types and taxonomies have (their labels->singular_name), and the theme's.
@@ -197,7 +198,7 @@ export async function wp_get_nav_menu_items(wp: WP, menu: unknown, opts: { post_
 	for (const p of posts) items.push(await wp_setup_nav_menu_item(wp, p));
 	if (!is_admin(wp)) items = items.filter(_is_valid_nav_menu_item);
 	items.forEach((item, i) => { item.menu_order = i + 1; });
-	return items;
+	return apply_filters(wp, 'wp_get_nav_menu_items', items, term);
 }
 
 // @ports wp-includes/nav-menu.php is_nav_menu 7.2

@@ -81,7 +81,8 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 		const stamp = post.post_modified_gmt;
 		const file = await wp.env.UPLOADS.head(keys[0][1]);
 		if (file?.customMetadata?.stamp !== stamp) {
-			for (const [, key] of keys) await wp.env.UPLOADS.put(key, '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
+			// (not written by the Customizer's preview: no dynamic assets there)
+			if (!is_customize_preview(wp)) for (const [, key] of keys) await wp.env.UPLOADS.put(key, '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
 		} else if (!is_customize_preview(wp)) out += '<style id="et-critical-inline-css"></style>\n';
 		else {
 			// ET_Builder_Critical_CSS::enable_builder: no dynamic assets in the preview, so Critical CSS is off and both files

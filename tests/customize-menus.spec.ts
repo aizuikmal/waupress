@@ -1,11 +1,12 @@
 // Feature 10e3a: the Customizer's Menus panel asks the server for the items it can add (pages, posts, terms, paged) and
 // searches them, with Divi active: the same admin-ajax calls on both sites, each answer (status and JSON) compared.
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { OURS, REF } from './compare';
+import { compare, OURS, REF } from './compare';
 
-test.setTimeout(300_000);
+test.setTimeout(900_000);
+test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
 type Session = { cookie: string; nonce: string };
 
 // The reference sends the first request after Divi's activation to Divi's onboarding (once): log in again then.
@@ -59,6 +60,100 @@ test('Customizer menus: the items to add and the search, as admin-ajax answers t
 			expect(b, `${name} (diff: ${out}/${name}.*.txt)`).toBe(a);
 		}
 	} finally {
+		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+	}
+});
+
+// Feature 10e3b: a menu made in the Menus panel (named, put in the Primary location, given a page), previewed, published,
+// then the pane again with it, Divi's header with it (desktop, and the phone menu open) and the menus REST routes.
+// Cleanup: the menu goes again over REST (this test's own data, as rest-menus.spec does).
+async function login(page: Page, base: string) {
+	for (let i = 0; i < 2; i++) {
+		await page.goto(`${base}/wp-login.php`);
+		await page.fill('#user_login', 'admin');
+		await page.fill('#user_pass', 'admin');
+		await page.click('#wp-submit');
+		if (await page.waitForURL(/wp-admin/, { timeout: 20_000 }).then(() => true, () => false)) return;
+	}
+	throw new Error(`${base}: the login did not go through`);
+}
+async function customizer(page: Page, base: string) {
+	await login(page, base);
+	await page.goto(`${base}/wp-admin/themes.php?activated=true`);
+	await page.goto(`${base}/wp-admin/customize.php`);
+	await page.locator('#accordion-panel-nav_menus').waitFor({ timeout: 60_000 });
+	await page.waitForFunction("wp.customize.previewer.preview && wp.customize.previewer.preview.deferred.active.state() === 'resolved'", null, { timeout: 60_000 }).catch(() => {});
+	await page.evaluate('document.fonts.ready');
+	await page.waitForTimeout(1500);
+}
+async function new_menu(page: Page) {
+	await page.click('#accordion-panel-nav_menus > .accordion-section-title');
+	await page.waitForTimeout(900);
+	await page.click('.customize-add-menu-button');
+	await page.waitForTimeout(900);
+	await page.fill('#customize-control-add_menu-name input', 'Main');
+	await page.check('#customize-control-add_menu-locations input[data-location-id="primary-menu"]');
+	await page.click('#customize-new-menu-submit');
+	await page.waitForTimeout(1500);
+	await page.click('.add-new-menu-item');
+	await page.waitForTimeout(1500);
+	await page.click('#menu-item-tpl-post-2 .menu-item-handle, [data-menu-item-id="post-2"]');
+	await page.waitForTimeout(3000); // the preview refreshes
+}
+async function publish(page: Page) {
+	await page.click('#save');
+	await page.waitForFunction("wp.customize.state('saved').get() && !wp.customize.state('processing').get()", null, { timeout: 60_000 });
+	// The preview reloads with the next changeset: wait for it to be shown again.
+	await page.waitForTimeout(1000);
+	await page.waitForFunction(`(() => { const b = [...document.querySelectorAll('#customize-preview iframe')].pop()?.contentDocument?.body;
+		return !!b && !b.classList.contains('wp-customizer-unloading') && document.querySelectorAll('#customize-preview iframe').length === 1; })()`, null, { timeout: 60_000 });
+	await page.waitForTimeout(2000);
+}
+const mask = ['#wp-admin-bar-wp-logo'];
+
+test('Customizer menus: a new menu in Primary, previewed, published, on the site', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	try {
+		await compare(browser, 'customize-menus-new', async (page, base) => { await customizer(page, base); await new_menu(page); }, { mask });
+		await compare(browser, 'customize-menus-published', async (page, base) => { await customizer(page, base); await new_menu(page); await publish(page); }, { mask });
+		await compare(browser, 'customize-menus-pane', async (page, base) => {
+			await customizer(page, base);
+			await page.click('#accordion-panel-nav_menus > .accordion-section-title');
+			await page.waitForTimeout(900);
+			const section = await page.evaluate("Object.keys(wp.customize.settings.sections).find(id => id.startsWith('nav_menu['))") as string;
+			await page.click(`[id="accordion-section-${section}"] > .accordion-section-title`);
+			await page.waitForTimeout(1200);
+		}, { mask });
+		await compare(browser, 'customize-menus-site', async (page, base) => { await page.goto(`${base}/`); await page.waitForLoadState('load'); });
+		await compare(browser, 'customize-menus-site-phone', async (page, base) => {
+			await page.goto(`${base}/`);
+			await page.waitForLoadState('load');
+			await page.click('.mobile_menu_bar_toggle');
+			await page.waitForTimeout(1000);
+		}, { width: 375 });
+		// The menus REST routes on both sites, with the ids this test made (the menu, its item: they drift between the sites
+		// with what earlier specs made) numbered in order.
+		const rest: string[] = [];
+		for (const base of [REF, OURS]) {
+			const s = await session(base);
+			const headers = { cookie: s.cookie, 'X-WP-Nonce': await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie: s.cookie } })).text() };
+			let text = '';
+			for (const path of ['/wp/v2/menus', '/wp/v2/menu-items', '/wp/v2/menu-locations']) text += `${path}\n${JSON.stringify(await (await fetch(`${base}/wp-json${path}`, { headers })).json(), null, 1)}\n`;
+			const made = [...new Set([...text.matchAll(/"id": (\d+)/g)].map(m => Number(m[1])))].filter(id => id > 2);
+			made.forEach((id, i) => { text = text.replace(new RegExp(`(?<![\\d.])${id}(?!\\d)`, 'g'), `#${i + 1}`); });
+			rest.push(text.replaceAll(base, 'SITE'));
+		}
+		expect(rest[1]).toBe(rest[0]);
+		const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', '/sample-page/'], { encoding: 'utf8' });
+		expect(out, out).toMatch(/^identical:/);
+	} finally {
+		for (const base of [REF, OURS]) {
+			const s = await session(base);
+			const nonce = await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie: s.cookie } })).text();
+			const headers = { cookie: s.cookie, 'X-WP-Nonce': nonce };
+			const menus = await (await fetch(`${base}/wp-json/wp/v2/menus?context=edit`, { headers })).json() as { id: number; name: string }[];
+			for (const menu of menus.filter(m => m.name === 'Main')) await fetch(`${base}/wp-json/wp/v2/menus/${menu.id}?force=true`, { method: 'DELETE', headers });
+		}
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
 	}
 });

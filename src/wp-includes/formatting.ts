@@ -356,3 +356,12 @@ export function sanitize_option(option: string, value: string | null, current: (
 	}
 	return out;
 }
+
+// @ports wp-includes/formatting.php wp_html_excerpt 7.2 (wp_strip_all_tags( $str, true ): tags out, breaks as one space)
+export function wp_html_excerpt(str: string, count: number, more = ''): string {
+	str = str.replace(/<(script|style)[^>]*?>.*?<\/\1>/gis, '').replace(/<[^>]*>/g, '').replace(/[\r\n\t ]+/g, ' ').trim();
+	let excerpt = [...str].slice(0, count).join(''); // mb_substr
+	excerpt = excerpt.replace(/&[^;\s]{0,6}$/, ''); // part of an HTML entity at the end
+	if (str !== excerpt) excerpt = excerpt.trim() + more;
+	return excerpt;
+}
