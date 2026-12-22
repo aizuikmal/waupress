@@ -13,6 +13,8 @@ import { routes as autosaves } from './endpoints/class-wp-rest-autosaves-control
 import { routes as comments } from './endpoints/class-wp-rest-comments-controller';
 import { routes as global_styles } from './endpoints/class-wp-rest-global-styles-controller';
 import { routes as menus } from './endpoints/class-wp-rest-menus-controller';
+import { routes as menu_items } from './endpoints/class-wp-rest-menu-items-controller';
+import { routes as menu_locations } from './endpoints/class-wp-rest-menu-locations-controller';
 import { routes as icons } from './endpoints/class-wp-rest-icons-controller';
 import { routes as block_renderer } from './endpoints/class-wp-rest-block-renderer-controller';
 import { routes as navigation_fallback } from './endpoints/class-wp-rest-navigation-fallback-controller';
@@ -55,9 +57,9 @@ function wp_get_registered_image_subsizes(wp: WP) {
 
 // Most specific first: the first route whose pattern matches answers.
 const ROUTES: Route[] = [route('/', { methods: READABLE, callback: get_index }), route('/batch/v1', { methods: CREATABLE, callback: serve_batch_request_v1 }),
-	...autosaves, ...revisions, ...attachments, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates, ...menus, ...navigation_fallback, ...icons, ...block_renderer, ...sidebars, ...widgets, ...widget_types];
+	...autosaves, ...revisions, ...attachments, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates, ...menus, ...menu_items, ...menu_locations, ...navigation_fallback, ...icons, ...block_renderer, ...sidebars, ...widgets, ...widget_types];
 // The routes whose controllers allow batch requests (allow_batch v1).
-const BATCH = new Set<Route>([...posts, ...users, ...terms, ...widgets]);
+const BATCH = new Set<Route>([...posts, ...users, ...terms, ...widgets, ...menus, ...menu_items]);
 
 // @ports wp-includes/rest-api/class-wp-rest-server.php WP_REST_Server::serve_batch_request_v1 7.2 (no argument validation:
 // each request goes to its handler, which answers for itself)
@@ -174,7 +176,13 @@ export async function response_to_data(wp: WP, res: WP_REST_Response): Promise<u
 		const data = r.data as Record<string, unknown>;
 		return r.links && data && typeof data === 'object' ? { ...data, _links: await compact_links(wp, r.links) } : data;
 	};
-	if (Array.isArray(res.data)) return Promise.all(res.data.map(d => (d && typeof d === 'object' && 'status' in d && 'data' in d ? item(d as WP_REST_Response) : d)));
+	const is_response = (d: unknown): d is WP_REST_Response => !!d && typeof d === 'object' && 'status' in d && 'data' in d;
+	if (Array.isArray(res.data)) return Promise.all(res.data.map(d => (is_response(d) ? item(d) : d)));
+	// A collection keyed by name (menu-locations): each value an item response.
+	const values = res.data && typeof res.data === 'object' && !res.links ? Object.values(res.data) : [];
+	if (values.length && values.every(is_response)) {
+		return Object.fromEntries(await Promise.all(Object.entries(res.data as Record<string, WP_REST_Response>).map(async ([k, r]) => [k, await item(r)])));
+	}
 	return item(res);
 }
 

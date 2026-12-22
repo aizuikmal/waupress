@@ -11,7 +11,7 @@ import {
 } from '../../rest-api';
 import { get_term_link, type Term } from '../../taxonomy';
 
-type TermRow = Term & { description: string };
+export type TermRow = Term & { description: string };
 const TAXONOMIES: Record<string, { taxonomy: string; hierarchical: boolean }> = {
 	categories: { taxonomy: 'category', hierarchical: true },
 	tags: { taxonomy: 'post_tag', hierarchical: false },
@@ -51,9 +51,10 @@ async function get_items_permissions_check(wp: WP, req: WP_REST_Request) {
 }
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-terms-controller.php WP_REST_Terms_Controller::get_items 7.2 (include, exclude, search, post, parent, slug, orderby, hide_empty, paging)
-async function get_items(wp: WP, req: WP_REST_Request) {
-	const p = req.params, base = str(p.base);
-	const where = ['tt.taxonomy = ?'], args: (string | number)[] = [TAXONOMIES[base].taxonomy];
+// The query and its paging headers, shared with the menus controller (nav_menu terms).
+export async function query_terms(wp: WP, req: WP_REST_Request, taxonomy: string, base: string): Promise<{ rows: TermRow[]; headers: Record<string, string | number> }> {
+	const p = req.params;
+	const where = ['tt.taxonomy = ?'], args: (string | number)[] = [taxonomy];
 	const include = wp_parse_id_list(p.include), exclude = wp_parse_id_list(p.exclude);
 	if (include.length) { where.push(`t.term_id IN (${include.map(() => '?').join(',')})`); args.push(...include); }
 	if (exclude.length) { where.push(`t.term_id NOT IN (${exclude.map(() => '?').join(',')})`); args.push(...exclude); }
@@ -71,6 +72,12 @@ async function get_items(wp: WP, req: WP_REST_Request) {
 	const headers: Record<string, string | number> = { 'X-WP-Total': total, 'X-WP-TotalPages': pages };
 	const link = collection_links(wp, `wp/v2/${base}`, req.query, page, pages);
 	if (link) headers.Link = link;
+	return { rows, headers };
+}
+
+async function get_items(wp: WP, req: WP_REST_Request) {
+	const base = str(req.params.base);
+	const { rows, headers } = await query_terms(wp, req, TAXONOMIES[base].taxonomy, base);
 	return rest_ensure_response(await Promise.all(rows.map(t => prepare_item_for_response(wp, base, t, ctx(req)))), headers);
 }
 

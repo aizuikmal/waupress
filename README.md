@@ -31,7 +31,7 @@ Early, and built one feature at a time. Tracking WordPress **7.2**.
 | ✅ | Pages (the page tree, Quick and Bulk Edit of parent, order and template, the editor's parent), Categories and Tags (add without reload, Quick Edit, Edit Category/Tag, delete, bulk delete) | 42 screens at 0.00–0.10% |
 | ✅ | Users (list, roles, delete with reassign, Add User, Profile, Edit User, email change confirmation) and Settings (General, Writing, Reading, Discussion, Media, Permalinks, Privacy, All Settings, Site Icon), with their effects on the site | 54 screens at 0.00–0.19% |
 | ✅ | Site Editor, Themes, Customizer | Themes, theme.json engine, Site Editor, Customizer (block theme): 32 screens 0.00–0.05% |
-| 🔄 | Divi → BINA: Divi's public site (blog, posts and comments, pages, archives, search, 404, protected posts, toolbar), its fonts, CSS on demand, critical and Customizer CSS; wp-admin with Divi, Appearance → Menus and Widgets (the block widgets editor and its REST API) | 37 page types HTML-identical, logged out and in; 28 admin screens at 0.00–0.02% |
+| 🔄 | Divi → BINA: Divi's public site (blog, posts and comments, pages, archives, search, 404, protected posts, toolbar), its fonts, CSS on demand, critical and Customizer CSS; wp-admin with Divi, Appearance → Menus and Widgets (the block widgets editor and its REST API), the menus REST API | 37 page types HTML-identical, logged out and in; 28 admin screens at 0.00–0.02% |
 
 The full checklist (every WordPress page, interaction and function, ticked as they land):
 **https://886f39xfhu.publish.my**. Live notes: [PROGRESS.md](PROGRESS.md).

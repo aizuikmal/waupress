@@ -54,10 +54,11 @@ export const is_rest_error = (r: unknown): r is WP_REST_Response =>
 export const not_yet = async (): Promise<WP_REST_Response> => rest_error('waupress_not_implemented', 'Not implemented yet.', 501);
 
 // The prev/next Link header of a collection page (WP_REST_Response::link_header in each get_items).
-// `query` is the request's URL query, in its own order.
-export function collection_links(wp: WP, route: string, query: string, page: number, pages: number): string | undefined {
+// `query` is the request's URL query, in its own order; `arrays` names the params the route's args make arrays (sanitized in
+// place, so they come back as name[0]=…).
+export function collection_links(wp: WP, route: string, query: string, page: number, pages: number, arrays: string[] = []): string | undefined {
 	const at = (n: number) => {
-		const q = new URLSearchParams(query);
+		const q = new URLSearchParams([...new URLSearchParams(query)].flatMap(([k, v]): [string, string][] => (arrays.includes(k) ? wp_parse_list(v).map((x, i) => [`${k}[${i}]`, x]) : [[k, v]])));
 		q.set('page', String(n));
 		return `<${rest_url(wp, route)}?${q.toString().replace(/%2C/gi, ',')}>`;
 	};
@@ -103,7 +104,7 @@ export function wp_parse_list(v: PhpValue | undefined): string[] {
 export const wp_parse_id_list = (v: PhpValue | undefined) => [...new Set(wp_parse_list(v).map(x => Math.abs(parseInt(x, 10) || 0)))];
 
 // The schema WordPress publishes for a route (from its OPTIONS response), used to filter by context.
-type Schema = { type?: string | string[]; context?: string[]; properties?: Record<string, Schema> };
+type Schema = { type?: string | string[]; context?: string[]; default?: unknown; properties?: Record<string, Schema> };
 const REGISTERED = registered as unknown as Record<string, { body: { schema?: Schema }; headers: Record<string, string | number> }>;
 export const get_item_schema = (collection: string): Schema | undefined => REGISTERED[`OPTIONS ${collection}`]?.body.schema;
 
@@ -185,3 +186,6 @@ export function registered_response(wp: WP, method: string, route: string, query
 	return hit ? { status: 200, data: fill(wp, hit.body), headers: { ...hit.headers } } : null;
 }
 export const ACTIVE_THEME = (registered as { theme: string }).theme;
+// A route's schema with the active theme's additions when it has some (Divi registers post meta for every post type).
+export const get_theme_item_schema = (wp: WP, collection: string): Schema | undefined =>
+	(BY_THEME.get(wp.theme_json.src.slug)?.get(`OPTIONS ${collection}`)?.body as { schema?: Schema } | undefined)?.schema ?? get_item_schema(collection);

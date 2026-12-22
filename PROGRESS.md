@@ -13,12 +13,30 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
  7    Pages, categories, tags          [x]     [x]     [x]     42 screens 0.00-0.10%, HTML identical
  8    Users, Settings                  [x]     [x]     [x]     54 screens 0.00-0.19%, HTML identical
  9    Site Editor, Themes, Customizer  [x]     [x]     [x]     32 screens 0.00-0.05%, theme.json engine byte-identical, HTML identical
- 10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1
+ 10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1 | 10d5 REST menus: menus, menu-items, menu-locations read+write, 33 calls identical
 
- NOW   10d4 Widgets screen done and pushed (full suite 151/151); next: /loop next -> 10d5 REST menus (rules: LOOP.md) | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
- NEXT  10d5 REST menus | 10e Customizer | 10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
+ NOW   10d5 REST menus done and pushed (full suite 138/152, the 14 failures rerun: 13 pass, admin-email flaky, see below); next: 10e1 Divi Customizer pane | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
+ NEXT  10e Customizer | 10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
  LATER Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)
  RUN   ours http://localhost:8084 (npm run dev) | ref http://localhost:8081 (npm run ref:up)
  ONLINE https://waupress-dev.aizu-ikmal.workers.dev (npx wrangler deploy --env dev; pinned to Singapore by the database: 2.7-3.7 s a page)
+
+ DECISIONS MADE IN LOOP (low-risk, took the recommended option)
+ 2026-12-22 10d5  The check is REST-level (tests/rest-menus.spec.ts, 33 calls compared whole): no screen in reach
+                  uses these routes yet (the Navigation block's classic-menu import is in the block editor, 10h).
+ 2026-12-22 10d5  Items in the spec get distinct menu_order: the reference returns ties in MySQL's own order.
+ 2026-12-22 10d5  Divi's one-time redirect to its onboarding after activation is not ported (onboarding is outside
+                  Feature 10); the spec logs in again when it meets it.
+ 2026-12-22 10d5  themes.json: only the new OPTIONS /wp/v2/menu-items (Divi) was merged in, because a full
+                  `npm run upstream theme-rest` also reorders the block patterns the reference lists (it varies).
+
+ 2026-12-22 10d5  Full suite 138/152: the block editor's Welcome Guide picture (from wordpress.org) differed 4.33%
+                  once, the guide stayed open and blocked 11 later editor tests; rerun: all pass. rest-menus.spec
+                  then met drifted ids, so it now compares the ids it made as #1, #2, …
+ 2026-12-22 10d5  admin-email.spec "admin email check screen" failed twice as the first test after a site reset,
+                  then passed 5 runs in a row (also right after a reset). Not touched by 10d5; logged as flaky.
+
+ QUEUED FOR AIZU (deletions are never done in loop mode)
+ (none)

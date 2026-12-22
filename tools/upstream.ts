@@ -565,7 +565,8 @@ function theme_json() {
 
 // The REST responses that change with the active theme (its supports, template types, patterns), per theme, as a
 // REST request makes them (no admin includes loaded) -> themes.json (rest). The user's global styles id is a placeholder.
-const THEME_REST_PATHS = ['/wp/v2/themes?context=edit&status=active', '/wp/v2/themes?status=active', '/wp/v2/block-patterns/patterns', '/wp/v2/block-patterns/categories', ['/wp/v2/media', 'OPTIONS']];
+const THEME_REST_PATHS = ['/wp/v2/themes?context=edit&status=active', '/wp/v2/themes?status=active', '/wp/v2/block-patterns/patterns', '/wp/v2/block-patterns/categories', ['/wp/v2/media', 'OPTIONS'],
+	['/wp/v2/menus', 'OPTIONS'], ['/wp/v2/menu-items', 'OPTIONS'], ['/wp/v2/menu-locations', 'OPTIONS']];
 function theme_rest() {
 	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
 	for (const slug of Object.keys(manifest.themes)) {

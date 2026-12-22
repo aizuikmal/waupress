@@ -15,6 +15,16 @@ Read this file at the start of every round.
 5. Update PROGRESS.md, README, docs, `tools/todo-list.txt`; `npm run todo:publish` (https://886f39xfhu.publish.my/).
 6. Commit and push (green tests only), with the session's attribution lines.
 
+## No idle time while the full suite runs
+
+The full suite takes ~50 min. Meanwhile, start the next step:
+- size it from the source files (WordPress, Divi, our port) and write its sub-plan into the plan file;
+- draft its code in a separate git worktree (`git worktree add ../waupress-next`), never in the main tree: the dev
+  server serves the main tree's `src` to the running tests;
+- don't touch either site (no theme switches, dumps or REST writes): the suite owns them.
+
+When the suite is green, commit and push the finished step, then bring the draft over and carry on.
+
 ## Decisions
 
 - Low-risk choices: take the recommended option, log it in PROGRESS.md under "Decisions made in loop".

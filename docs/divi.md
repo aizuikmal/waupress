@@ -264,3 +264,21 @@ the old Custom Background screen.
   (`OPTIONS /wp/v2/media` with Divi's post meta) is a per-theme REST response in `themes.json`.
 - `tests/widgets.spec.ts`: the Welcome Guide, the editor, a Paragraph and a Search block added and saved, the reload,
   Divi's Sidebar on a post. `KEEP_WIDGETS=1` keeps the new widgets.
+
+## REST menus (10d5)
+
+- **Endpoints** (`src/wp-includes/rest-api/endpoints/`): `/wp/v2/menus` (the nav_menu terms: list, item, create,
+  update, delete with `force`; `locations` and `auto_add` read and written), `/wp/v2/menu-items` (the nav_menu_item
+  posts as `wp_setup_nav_menu_item` reads them, saved through `wp_update_nav_menu_item`; delete with `force`) and
+  `/wp/v2/menu-locations` (list keyed by location, item). Menus and menu items allow `/batch/v1`.
+- **As WordPress does:** a new item gets the schema's defaults (`type` custom, `status` publish, `menu_order` 1), so
+  items made without a `menu_order` all share 1; updating a menu without `description` empties it
+  (`wp_update_nav_menu_object`); `menu_exists` carries the other menu's id twice (`additional_data`); paging links
+  write array params as `menus[0]=…` (`collection_links(…, arrays)`); with Divi active a menu item's `meta` has
+  Divi's three post meta (the per-theme `OPTIONS /wp/v2/menu-items` in `themes.json`, read by
+  `get_theme_item_schema`).
+- `tests/rest-menus.spec.ts`: 33 calls on both sites with Divi active (make a menu in a location, add a page, a
+  custom link, a category, a sub-item, list in each context and embedded, change, the 501s and 400s, delete), each
+  answer compared whole. Items get distinct `menu_order`s: MySQL returns ties in no fixed order.
+- **Known gap:** the reference sends the first request after Divi's activation to Divi's onboarding
+  (`page=et_onboarding`, once); onboarding is outside Feature 10, so ours does not. The spec logs in again.
