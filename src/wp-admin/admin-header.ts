@@ -9,9 +9,10 @@ import { current_user_can } from '../wp-includes/capabilities';
 import { wp_register, print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
 import { get_option, get_user_setting } from '../wp-includes/option';
 import { remove_query_arg, wp_removable_query_args } from '../wp-includes/functions';
+import { add_action, apply_filters, do_action } from '../wp-includes/plugin';
 import { admin_url, nocache_headers, site_url, type WP } from '../wp-settings';
 import { render_screen_meta, type ScreenMeta } from './includes/screen';
-import { adminmenu } from './menu';
+import { adminmenu, command_palette_settings, menu_items, type MenuState } from './menu';
 import type { PostRow } from '../wp-includes/link-template';
 import { get_user_meta } from '../wp-includes/user';
 import { PREFERENCES_KEY } from '../wp-includes/rest-api/endpoints/class-wp-rest-users-controller';
@@ -20,9 +21,10 @@ import { wp_is_client_side_media_processing_enabled, wp_is_document_isolation_po
 
 export const WP_VERSION = '7.2'; // the WordPress version we match (upstream.lock)
 
-// @ports wp-includes/fonts.php wp_print_font_faces 7.2 (the theme's fonts, as resolved by WordPress: block-editor.json)
+// @ports wp-includes/fonts.php wp_print_font_faces 7.2 (the theme's fonts, as resolved by WordPress: block-editor.json,
+// dumped for the block theme; a classic theme here declares no font faces: Divi's theme.json has none)
 // @ports wp-includes/fonts.php wp_print_font_faces_from_style_variations 7.2
-const wp_print_font_faces = (wp: WP) => editor_data.fonts.replaceAll('{{siteurl}}', wp.siteurl);
+const wp_print_font_faces = (wp: WP, block_theme: boolean) => (block_theme ? editor_data.fonts.replaceAll('{{siteurl}}', wp.siteurl) : '');
 
 export type AdminPage = {
 	title: string;            // "Dashboard"
@@ -78,6 +80,22 @@ async function counts(wp: WP) {
 	return { pending, updates: 0, critical, isBlockTheme: await wp_is_block_theme(wp) };
 }
 
+// $menu and $submenu for this request (wp-admin/menu.php runs before the page), for a page that reads them.
+export const admin_menu_globals = async (wp: WP, c?: MenuState) => wp.globals.admin_menu ?? menu_items(wp, c ?? await counts(wp));
+
+// @ports wp-includes/pluggable.php wp_auth_check_load 7.2 (admin_enqueue_scripts: the session-expired dialog)
+add_action('admin_enqueue_scripts', 'wp_auth_check_load', (wp: WP) => {
+	wp_enqueue_style(wp, 'wp-auth-check');
+	wp_enqueue_script(wp, 'wp-auth-check');
+});
+// @ports wp-includes/script-loader.php wp_enqueue_command_palette_assets 7.2 (admin_enqueue_scripts)
+add_action('admin_enqueue_scripts', 'wp_enqueue_command_palette_assets', async (wp: WP) => {
+	wp_enqueue_script(wp, 'wp-commands');
+	wp_enqueue_style(wp, 'wp-commands');
+	wp_enqueue_script(wp, 'wp-core-commands');
+	wp_add_inline_script(wp, 'wp-core-commands', `wp.coreCommands.initializeCommandPalette( ${await command_palette_settings(wp)} );`);
+});
+
 // @ports wp-includes/theme.php wp_is_block_theme 7.2 (a theme with templates/index.html)
 const wp_is_block_theme = async (wp: WP) =>
 	(await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-content/themes/${wp.options.get('template')}/templates/index.html`))).ok;
@@ -96,8 +114,8 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	const adminpage = page.hook_suffix.replace(/[^a-z0-9_-]+/gi, '-');
 
 	// Everything every admin page loads (admin-header.php, admin_enqueue_scripts defaults).
-	wp_enqueue_style(wp, 'admin-bar', ...(page.styles ?? []), 'colors', 'wp-view-transitions-admin', 'wp-auth-check', 'wp-commands', 'wp-emoji-styles');
-	wp_enqueue_script(wp, 'common', 'admin-bar', ...(page.scripts ?? []), 'utils', 'svg-painter', 'wp-auth-check', 'wp-commands', 'wp-core-commands');
+	wp_enqueue_style(wp, 'admin-bar', ...(page.styles ?? []), 'colors', 'wp-view-transitions-admin');
+	wp_enqueue_script(wp, 'common', 'admin-bar', ...(page.scripts ?? []), 'utils', 'svg-painter');
 	wp_add_inline_style(wp, 'admin-bar', '@media print { #wpadminbar { display:none; } }');
 	wp_register(wp, 'styles', 'wp-emoji-styles', [false, [], false, 'all', {}]); // wp_enqueue_emoji_styles registers it on the fly
 	wp_add_inline_style(wp, 'wp-emoji-styles', EMOJI_CSS);
@@ -106,9 +124,15 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 		wp_add_inline_script(wp, 'wp-block-editor', 'window.__clientSideMediaProcessing = true;', 'before');
 		if (wp_is_document_isolation_policy_supported(wp)) wp_add_inline_script(wp, 'wp-block-editor', 'window.__documentIsolationPolicy = true;', 'before');
 	}
-	wp_add_inline_script(wp, 'wp-core-commands', `wp.coreCommands.initializeCommandPalette( ${JSON.stringify(await menu_commands(wp))} );`);
+	await admin_menu_globals(wp, c); // wp-admin/menu.php and admin_menu ran before the page
+	await do_action(wp, 'admin_enqueue_scripts', page.hook_suffix, page.typenow ?? ''); // and $typenow, a global in PHP
+	// admin-filters.php hooks wp_enqueue_emoji_styles after the theme's functions.php has added its callbacks.
+	wp_enqueue_style(wp, 'wp-emoji-styles');
 
-	let body_class = page.body_class ? `${page.body_class} ${adminpage}` : adminpage;
+	// The admin_body_class filter: the theme's classes, then the page's own.
+	const own = page.body_class ? (page.body_class.startsWith(' ') ? page.body_class : ` ${page.body_class}`) : '';
+	const filtered = `${await apply_filters(wp, 'admin_body_class', '')}${own}`;
+	let body_class = `${filtered} ${adminpage}`.replace(/^\s+/, '');
 	if ((await get_user_setting(wp, 'mfold')) === 'f') body_class += ' folded';
 	if (!(await get_user_setting(wp, 'unfold'))) body_class += ' auto-fold';
 	body_class += ' admin-bar';
@@ -148,7 +172,7 @@ function addLoadEvent( func ) {
 <script>
 Object.assign( window, ${JSON.stringify({ ajaxurl: '/wp-admin/admin-ajax.php', pagenow: page.screen_id, typenow: page.typenow ?? '', adminpage, thousandsSeparator: ',', decimalPoint: '.', isRtl: 0 })} );
 </script>
-${print_admin_styles(wp)}${wp_print_font_faces(wp)}${page.head ?? ''}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
+${print_admin_styles(wp)}${wp_print_font_faces(wp, c.isBlockTheme)}${await do_action(wp, `admin_print_scripts-${page.hook_suffix}`, page.typenow || 'post')}${page.head ?? ''}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
 <script>var _wpColorScheme = ${JSON.stringify({ icons: SCHEME_ICONS[wp.admin_color] ?? SCHEME_ICONS.modern })};</script>
 	<link id="wp-admin-canonical" rel="canonical" href="${esc_url(canonical)}" />
 	<script>
@@ -183,7 +207,7 @@ ${page.body}
 		Version ${WP_VERSION}	</p>
 	<div class="clear"></div>
 </div>
-${page.admin_footer ?? ''}${page.late ? await page.late() : ''}${wp_auth_check_html(wp)}	`;
+${await do_action(wp, 'admin_footer', '')}${page.admin_footer ?? ''}${page.late ? await page.late() : ''}${wp_auth_check_html(wp)}	`;
 	// Footer scripts last, so everything the page enqueued above is in.
 	wp_enqueue_script(wp, ...(page.late_scripts ?? []));
 	emojiLoader ||= await (await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-includes/js/wp-emoji-loader.min.js`))).text();
@@ -243,6 +267,3 @@ export const CUSTOMIZE_SUPPORT = `<script>
 </script>`;
 
 // @ports wp-includes/script-loader.php wp_enqueue_command_palette_assets 7.2 (the admin menu as palette commands)
-async function menu_commands(wp: WP) {
-	return { is_network_admin: false, menu_commands: [] as { label: string; url: string; name: string }[] };
-}

@@ -21,6 +21,7 @@ services:
       WORDPRESS_DB_PASSWORD: wordpress
       WORDPRESS_DB_NAME: wordpress
     volumes: [wp:/var/www/html, ./mailpit.php:/var/www/html/wp-content/mu-plugins/mailpit.php:ro, ./queue-dump.php:/var/www/html/wp-content/mu-plugins/queue-dump.php:ro,
+      ./no-calls-home.php:/var/www/html/wp-content/mu-plugins/no-calls-home.php:ro,
       ../vendor/themes/Divi:/var/www/html/wp-content/themes/Divi:ro] # the user's Divi (npm run upstream theme vendor/Divi.zip)
   # Catches every email from both sites (UI + API on :8025). Nothing leaves this machine.
   mailpit:

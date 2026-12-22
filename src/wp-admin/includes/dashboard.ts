@@ -13,6 +13,7 @@ import { wp_create_nonce } from '../../wp-includes/pluggable';
 import { get_user_meta, update_user_meta } from '../../wp-includes/user';
 import { get_default_post_to_edit } from './post';
 import { WP_VERSION } from '../admin-header';
+import { wp_is_block_theme } from '../../wp-content/themes';
 import { postbox, wp_comment_reply } from './template';
 import { NEWS_CACHE_KEY } from '../admin-ajax';
 
@@ -302,6 +303,8 @@ async function wp_dashboard_events_news(wp: WP): Promise<string> {
 // @ports wp-admin/includes/dashboard.php wp_welcome_panel 7.2
 async function wp_welcome_panel(wp: WP): Promise<string> {
 	const background = await (await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-admin/images/dashboard-background.svg`))).text();
+	const can_customize = await current_user_can(wp, 'customize');
+	const block_theme = wp_is_block_theme(wp);
 	return `	<div class="welcome-panel-content">
 	<div class="welcome-panel-header-wrap">
 		<div class="welcome-panel-header">
@@ -332,10 +335,13 @@ async function wp_welcome_panel(wp: WP): Promise<string> {
 				<path fill-rule="evenodd" clip-rule="evenodd" d="M18 16h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H18a2 2 0 0 1-2-2V18a2 2 0 0 1 2-2zm12 1.5H18a.5.5 0 0 0-.5.5v3h13v-3a.5.5 0 0 0-.5-.5zm.5 5H22v8h8a.5.5 0 0 0 .5-.5v-7.5zm-10 0h-3V30a.5.5 0 0 0 .5.5h2.5v-8z" fill="#fff"/>
 			</svg>
 			<div class="welcome-panel-column-content">
-							<h3>Customize your entire site with block themes</h3>
+			${block_theme ? `				<h3>Customize your entire site with block themes</h3>
 				<p>Design everything on your site &#8212; from the header down to the footer, all using blocks and patterns.</p>
 				<a href="${admin_url(wp, 'site-editor.php')}">Open site editor</a>
-						</div>
+			` : `				<h3>Start Customizing</h3>
+				<p>Configure your site&#8217;s logo, header, menus, and more in the Customizer.</p>
+				${can_customize ? `					<a class="load-customize hide-if-no-customize" href="${admin_url(wp, 'customize.php')}">Open the Customizer</a>
+				` : ''}			`}			</div>
 		</div>
 		<div class="welcome-panel-column">
 			<svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -343,10 +349,13 @@ async function wp_welcome_panel(wp: WP): Promise<string> {
 				<path fill-rule="evenodd" clip-rule="evenodd" d="M31 24a7 7 0 0 1-7 7V17a7 7 0 0 1 7 7zm-7-8a8 8 0 1 1 0 16 8 8 0 0 1 0-16z" fill="#fff"/>
 			</svg>
 			<div class="welcome-panel-column-content">
-							<h3>Switch up your site&#8217;s look & feel with Styles</h3>
+			${block_theme ? `				<h3>Switch up your site&#8217;s look & feel with Styles</h3>
 				<p>Tweak your site, or give it a whole new look! Get creative &#8212; how about a new color palette or font?</p>
 				<a href="${admin_url(wp, 'site-editor.php?p=%2Fstyles')}">Edit styles</a>
-						</div>
+			` : `				<h3>Discover a new way to build your site.</h3>
+				<p>There is a new kind of WordPress theme, called a block theme, that lets you build the site you&#8217;ve always wanted &#8212; with blocks and styles.</p>
+				<a href="https://wordpress.org/documentation/article/block-themes/">Learn about block themes</a>
+			`}			</div>
 		</div>
 	</div>
 	</div>

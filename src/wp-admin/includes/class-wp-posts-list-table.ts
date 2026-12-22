@@ -9,6 +9,8 @@ import { mysql2date } from '../../wp-includes/functions';
 import { get_edit_post_link, get_permalink } from '../../wp-includes/link-template';
 import { get_option, get_user_setting, set_user_setting } from '../../wp-includes/option';
 import { wp_create_nonce } from '../../wp-includes/pluggable';
+import { current_theme_supports, get_theme_support } from '../../wp-includes/theme';
+import { apply_filters } from '../../wp-includes/plugin';
 import { get_the_terms, wp_dropdown_categories, wp_terms_checklist, type Term } from '../../wp-includes/taxonomy';
 import { get_user_meta } from '../../wp-includes/user';
 import { esc_url } from '../../wp-includes/formatting';
@@ -23,8 +25,8 @@ const STATUS_LABELS: Record<string, [string, string]> = {
 
 type Author = { ID: number; display_name: string; user_login: string };
 
-// @ports wp-admin/includes/template.php _draft_or_post_title 7.2
-const draft_or_post_title = (post: Post) => esc_html(post.post_title.trim() || '(no title)');
+// @ports wp-admin/includes/template.php _draft_or_post_title 7.2 (get_the_title adds no Private:/Protected: in wp-admin)
+export const draft_or_post_title = (post: Post) => esc_html(post.post_title.trim() || '(no title)');
 
 // @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table 7.2
 export class WP_Posts_List_Table extends WP_List_Table<Post> {
@@ -44,6 +46,8 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	private pending = new Map<number, number>();
 	private templates = new Map<number, string>();
 	private rights = new Map<number, { edit: boolean; delete: boolean }>();
+	private actions = new Map<number, Record<string, string>>(); // each row's actions, through post_row_actions / page_row_actions
+	private states = new Map<number, string[]>();                 // each row's post states, through display_post_states
 	private can = { edit_posts: false, edit_others_posts: false, delete_posts: false, publish_posts: false };
 	private filters = '';
 	private hierarchical_display = false;
@@ -135,6 +139,10 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			for (const r of thumbs.results) this.thumbnails.add(r.id);
 		}
 		for (const p of posts) this.rights.set(p.ID, { edit: await can_post(wp, p, 'edit'), delete: await can_post(wp, p, 'delete') });
+		for (const p of posts) {
+			this.actions.set(p.ID, await apply_filters(wp, p.post_type === 'page' ? 'page_row_actions' : 'post_row_actions', this.base_row_actions(p, this.can_edit(p)), p));
+			this.states.set(p.ID, await apply_filters(wp, 'display_post_states', this.base_post_states(p), p));
+		}
 		// Parents of every row, whatever their status (the level-N class, "Child of …").
 		for (const p of posts) {
 			for (let parent = p.post_parent, n = 0; parent && n < 100; n++) {
@@ -307,8 +315,14 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	private can_edit(post: Post) { return this.rights.get(post.ID)?.edit ?? false; }
 	private can_delete(post: Post) { return this.rights.get(post.ID)?.delete ?? false; }
 
-	// @ports wp-admin/includes/template.php get_post_states 7.2
+	// @ports wp-admin/includes/template.php _post_states 7.2
 	private post_states(post: Post): string {
+		const states = this.states.get(post.ID) ?? [];
+		return states.length ? ' &mdash; ' + states.map((s, i) => `<span class='post-state'>${s}${i < states.length - 1 ? ', ' : ''}</span>`).join('') : '';
+	}
+
+	// @ports wp-admin/includes/template.php get_post_states 7.2 (before display_post_states)
+	private base_post_states(post: Post): string[] {
 		const view = this.wp.url.searchParams.get('post_status') ?? '';
 		const states: string[] = [];
 		if (post.post_password) states.push('Password protected');
@@ -322,7 +336,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 			if (Number(this.wp.options.get('page_for_posts')) === post.ID) states.push('Posts Page');
 		}
 		if (Number(this.wp.options.get('wp_page_for_privacy_policy')) === post.ID) states.push('Privacy Policy Page');
-		return states.length ? ' &mdash; ' + states.map((s, i) => `<span class='post-state'>${s}${i < states.length - 1 ? ', ' : ''}</span>`).join('') : '';
+		return states;
 	}
 
 	// @ports wp-admin/includes/template.php get_inline_data 7.2
@@ -387,7 +401,12 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 	}
 
 	// @ports wp-admin/includes/class-wp-posts-list-table.php WP_Posts_List_Table::handle_row_actions 7.2
-	private row_actions_for(post: Post, can_edit: boolean): string {
+	private row_actions_for(post: Post): string {
+		return this.row_actions(this.actions.get(post.ID) ?? {}, this.mode === 'excerpt');
+	}
+
+	// The row actions handle_row_actions builds, before the row-actions filter.
+	private base_row_actions(post: Post, can_edit: boolean): Record<string, string> {
 		const title = draft_or_post_title(post);
 		const actions: Record<string, string> = {};
 		const link = (action: string) => `${admin_url(this.wp, `post.php?post=${post.ID}&amp;action=${action}`)}&amp;_wpnonce=${wp_create_nonce(this.wp, `${action}-post_${post.ID}`)}`;
@@ -408,7 +427,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 		} else if (post.post_status !== 'trash') {
 			actions.view = `<a href="${get_permalink(this.wp, post)}" rel="bookmark" aria-label="View &#8220;${title}&#8221;">View</a>`;
 		}
-		return this.row_actions(actions, this.mode === 'excerpt');
+		return actions;
 	}
 
 	// @ports wp-includes/post-template.php get_post_class 7.2 (admin)
@@ -443,7 +462,7 @@ export class WP_Posts_List_Table extends WP_List_Table<Post> {
 				&#8220;${title}&#8221; is locked				</span>
 			</div>
 			` : ''}</td>`;
-				case 'title': return `<th scope="row" class="${classes} page-title" ${data} aria-label="${esc_attr(post.post_title || 'no title')}">${this.column_title(post, can_edit)}${this.row_actions_for(post, can_edit)}</th>`;
+				case 'title': return `<th scope="row" class="${classes} page-title" ${data} aria-label="${esc_attr(post.post_title || 'no title')}">${this.column_title(post, can_edit)}${this.row_actions_for(post)}</th>`;
 				case 'author': {
 					const a = this.authors.get(post.post_author);
 					return `<td class='${classes}' ${data}>${a ? `<a href="${esc_url(add_query_arg({ post_type: post.post_type, author: a.ID }, 'edit.php'))}">${esc_html(a.display_name)}</a>` : '<span aria-hidden="true">&#8212;</span><span class="screen-reader-text">(no author)</span>'}</td>`;
@@ -517,6 +536,8 @@ ${templates.map(([slug, title]) => `\t<option value='${slug}' >${title}</option>
 			colspan, month_options, jj: d('d'), aa: d('Y'), hh: d('H'), mn: d('i'), ss: d('s'), checklist,
 			authors: authors(false), bulk_authors: authors(true), template: template_select(false), bulk_template: template_select(true),
 			status: statusOptions(false), bulk_status: statusOptions(true), sticky: this.post_type === 'post' && can_publish && await current_user_can(wp, 'edit_others_posts'),
+			// Bulk Edit's Format, when the theme supports post formats (only posts here do).
+			formats: current_theme_supports(wp, 'post-formats') && this.post_type === 'post' ? ((get_theme_support(wp, 'post-formats') as unknown[])[0] as string[]) : null,
 			nonce: wp_create_nonce(wp, 'inlineeditnonce'), mode: this.mode, screen: this.args.screen,
 		});
 	}
@@ -542,8 +563,11 @@ async function page_templates(wp: WP, post_type: string): Promise<[string, strin
 type InlineEditParts = {
 	colspan: number; month_options: string; jj: string; aa: string; hh: string; mn: string; ss: string; checklist: string;
 	authors: string; bulk_authors: string; template: string; bulk_template: string; status: string; bulk_status: string;
-	sticky: boolean; nonce: string; mode: string; screen: string;
+	sticky: boolean; formats: string[] | null; nonce: string; mode: string; screen: string;
 };
+
+// @ports wp-includes/post-formats.php get_post_format_strings 7.2
+const POST_FORMAT_STRINGS: Record<string, string> = { standard: 'Standard', aside: 'Aside', chat: 'Chat', gallery: 'Gallery', link: 'Link', image: 'Image', quote: 'Quote', status: 'Status', video: 'Video', audio: 'Audio' };
 
 const INLINE_EDIT = (p: InlineEditParts) => `
 		<form method="get">
@@ -780,7 +804,17 @@ ${p.month_options}</select></label> <label><span class="screen-reader-text">Day<
 						` : ''}
 					</div>
 
+${p.formats ? `				
+					<label class="alignleft">
+						<span class="title">Format</span>
+						<select name="post_format">
+							<option value="-1">&mdash; No Change &mdash;</option>
+							<option value="0">Standard</option>
+																								${p.formats.map(f => `<option value="${esc_attr(f)}">${esc_html(POST_FORMAT_STRINGS[f] ?? f)}</option>
+																								`).join('')}													</select>
+					</label>
 
+` : ''}
 				</div>
 			</fieldset>
 

@@ -9,7 +9,7 @@ import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { get_option } from '../wp-includes/option';
 import { switch_theme, theme_author_and_uri, theme_tags, wp_get_theme, wp_get_themes } from '../wp-includes/theme';
 import { admin_url, home_url, type WP } from '../wp-settings';
-import { admin_page } from './admin-header';
+import { admin_menu_globals, admin_page } from './admin-header';
 import { THEMES_HELP, THEME_TEMPLATES } from './includes/themes-templates';
 import { wp_redirect } from './post';
 
@@ -33,7 +33,7 @@ export async function wp_prepare_themes_for_js(wp: WP): Promise<PreparedTheme[]>
 		// A block theme opens the Site Editor (a preview of it when not active); a classic one the Customizer (wp_customize_url).
 		const customize = (theme.block_theme
 			? admin_url(wp, `site-editor.php${slug === active ? '' : `?wp_theme_preview=${slug}`}`)
-			: admin_url(wp, `customize.php${slug === active ? '' : `?theme=${slug}`}`)) + `${slug === active ? '?' : '&#038;'}return=${back}`;
+			: admin_url(wp, `customize.php?theme=${slug}`)) + `${theme.block_theme && slug === active ? '?' : '&#038;'}return=${back}`;
 		return {
 			id: slug, name: theme.headers.Name,
 			screenshot: theme.screenshot ? [`${wp.siteurl}/wp-content/themes/${slug}/${theme.screenshot}`] : [],
@@ -63,6 +63,29 @@ async function wp_get_auto_update_message(wp: WP): Promise<string> {
 	if (!next) return 'Automatic update not scheduled. There may be a problem with WP-Cron.';
 	const diff = human_time_diff(next);
 	return Math.floor(Date.now() / 1000) - next > 0 ? `Automatic update overdue by ${diff}. There may be a problem with WP-Cron.` : `Automatic update scheduled in ${diff}.`;
+}
+
+// @ports wp-admin/themes.php 7.2 ($current_theme_actions: the Appearance screens, as buttons on the active theme's details)
+async function current_theme_actions(wp: WP): Promise<string> {
+	const { submenu } = await admin_menu_globals(wp);
+	const items = submenu['themes.php'];
+	if (!items) return '';
+	const forbidden = ['themes.php', 'theme-editor.php', 'site-editor.php', 'edit.php?post_type=wp_navigation'];
+	const actions: string[] = [];
+	for (const k of [...items.keys()].sort((a, b) => a - b)) {
+		const item = items.get(k)!;
+		if (forbidden.includes(item[2]) || item[2].startsWith('customize.php')) continue;
+		const cls = item[2] === 'themes.php' ? ' current' : ''; // $parent_file is themes.php
+		if (submenu[item[2]]?.size) throw new Error('An Appearance item with its own submenu is not ported yet.');
+		if (!item[2] || !(await current_user_can(wp, item[1]))) continue;
+		if (await current_user_can(wp, 'customize')) {
+			if (item[2] === 'custom-header') actions.push(`<a class='button button-compact hide-if-no-customize${cls}' href='customize.php?autofocus[control]=header_image'>${item[0]}</a>`);
+			else if (item[2] === 'custom-background') actions.push(`<a class='button button-compact hide-if-no-customize${cls}' href='customize.php?autofocus[control]=background_image'>${item[0]}</a>`);
+		}
+		// WordPress's own screens are files in wp-admin; a page added with add_theme_page goes through themes.php?page=.
+		actions.push(/\.php$/.test(item[2].split('?')[0]) ? `<a class='button button-compact${cls}' href='${item[2]}'>${item[0]}</a>` : `<a class='button button-compact${cls}' href='themes.php?page=${item[2]}'>${item[0]}</a>`);
+	}
+	return actions.join(' ');
 }
 
 // @ports wp-admin/themes.php 7.2 (activate; no delete, resume or auto-update actions)
@@ -146,7 +169,7 @@ ${grid}	</div>
 
 </div><!-- .wrap -->
 
-${THEME_TEMPLATES.replaceAll('{{siteurl}}', wp.siteurl).replace('{{auto_update_message}}', await wp_get_auto_update_message(wp))}`;
+${THEME_TEMPLATES.replaceAll('{{siteurl}}', wp.siteurl).replace('{{auto_update_message}}', await wp_get_auto_update_message(wp)).replace('{{current_theme_actions}}', await current_theme_actions(wp))}`;
 	return admin_page(wp, {
 		title: 'Themes', hook_suffix: 'themes.php', screen_id: 'themes', parent_file: 'themes.php', submenu_file: 'themes.php',
 		scripts: ['thickbox', 'theme', 'updates'], styles: ['thickbox'], // add_thickbox()

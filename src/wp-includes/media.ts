@@ -46,12 +46,22 @@ export function wp_constrain_dimensions(current_width: number, current_height: n
 	return [w, h];
 }
 
-// @ports wp-includes/media.php image_constrain_size_for_editor 7.2 (context 'edit'; a block theme has no $content_width)
+// The theme's $content_width (set by its functions.php; a block theme has none).
+const content_widths = new Map<string, number>();
+export const set_content_width = (theme: string, width: number) => { content_widths.set(theme, width); };
+export const content_width = (wp: WP) => content_widths.get(wp.options.get('template') ?? '') ?? 0;
+
+// @ports wp-includes/media.php image_constrain_size_for_editor 7.2 (context: 'edit' in wp-admin, else 'display')
 export function image_constrain_size_for_editor(wp: WP, width: number, height: number, size: string): [number, number] {
 	const sizes = wp_get_registered_image_subsizes(wp);
 	const max = size === 'thumb' || size === 'thumbnail' ? sizes.thumbnail : size === 'medium' ? sizes.medium : size === 'medium_large' ? sizes.medium_large
 		: size === 'large' ? sizes.large : sizes[size];
-	return max ? wp_constrain_dimensions(width, height, max.width, max.height) : [width, height];
+	if (!max) return [width, height];
+	let max_width = max.width;
+	const cw = content_width(wp);
+	const builtin = ['thumb', 'thumbnail', 'medium'].includes(size);
+	if (cw > 0 && !builtin && (size === 'medium_large' || size === 'large' || wp.url.pathname.startsWith('/wp-admin/'))) max_width = Math.min(cw, max_width);
+	return wp_constrain_dimensions(width, height, max_width, max.height);
 }
 
 export type SizeArg = string | [number, number];
@@ -345,7 +355,7 @@ export async function wp_enqueue_media(wp: WP, args: { post?: Post; is_block_edi
 		nonce: { sendToEditor: wp_create_nonce(wp, 'media-send-to-editor'), setAttachmentThumbnail: wp_create_nonce(wp, 'set-attachment-thumbnail') },
 		post: { id: 0 } as Record<string, unknown>,
 		defaultProps: { link: wp.options.get('image_default_link_type') ?? '', align: wp.options.get('image_default_align') ?? '', size: wp.options.get('image_default_size') ?? '' },
-		attachmentCounts: s.attachmentCounts, oEmbedProxyUrl: fill(s.oEmbedProxyUrl), embedExts: s.embedExts, embedMimes: s.embedMimes, contentWidth: s.contentWidth,
+		attachmentCounts: s.attachmentCounts, oEmbedProxyUrl: fill(s.oEmbedProxyUrl), embedExts: s.embedExts, embedMimes: s.embedMimes, contentWidth: content_width(wp) || null,
 		months: await months_with_files(wp), mediaTrash: s.mediaTrash,
 		infiniteScrolling: (await get_user_option(wp, 'infinite_scrolling')) === 'false' ? 0 : 1,
 	};

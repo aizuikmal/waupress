@@ -7,7 +7,9 @@ import themes from './themes.json' with { type: 'json' };
 import type { WP } from '../wp-settings';
 import { wp_create_nonce } from './pluggable';
 import { esc_attr } from '../html';
+import { esc_url } from './formatting';
 import { apply_filters_sync } from './plugin';
+import { theme_shortcode_tags } from './shortcodes';
 
 export type Entry = [src: string | boolean, deps: string[], ver: string | false | null, args: unknown, extra: Extra];
 type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; fetchpriority?: string; dynamic?: string[]; module_dependencies?: { id: string }[]; path?: string; inlined_src?: string };
@@ -129,11 +131,12 @@ const fill = (wp: WP, s: string) => s.replaceAll('{{siteurl}}', wp.siteurl)
 
 // Inline code that depends on the user, as WordPress prints it (the registry marks these "dynamic").
 const uid = (wp: WP) => wp.user?.ID ?? 0;
-const SHORTCODES = ['wp_caption', 'caption', 'gallery', 'playlist', 'audio', 'video', 'embed']; // the registered shortcodes
+// The registered shortcodes: WordPress's own, then the active theme's.
+const SHORTCODES = (wp: WP) => ['wp_caption', 'caption', 'gallery', 'playlist', 'audio', 'video', 'embed', ...theme_shortcode_tags(wp)];
 const DYNAMIC: Record<string, { data?: (wp: WP) => string; after?: (wp: WP) => string }> = {
 	// @ports wp-includes/script-loader.php wp_just_in_time_script_localization 7.2 (mce-view: the registered shortcodes)
-	'mce-view': { data: () => `var mceViewL10n = ${JSON.stringify({ shortcodes: SHORTCODES })};` },
-	'word-count': { data: () => `var wordCountL10n = ${JSON.stringify({ type: 'words', shortcodes: SHORTCODES })};` },
+	'mce-view': { data: wp => `var mceViewL10n = ${JSON.stringify({ shortcodes: SHORTCODES(wp) })};` },
+	'word-count': { data: wp => `var wordCountL10n = ${JSON.stringify({ type: 'words', shortcodes: SHORTCODES(wp) })};` },
 	// @ports wp-includes/script-loader.php wp_default_scripts 7.2 (userSettings, userProfileL10n, persistence)
 	'utils': { data: wp => `var userSettings = ${JSON.stringify({ url: '/', uid: String(uid(wp)), time: String(Math.floor(Date.now() / 1000)), secure: '' })};` },
 	'user-profile': { data: wp => { const id = parseInt(wp.url.searchParams.get('user_id') ?? '', 10) || 0; return `var userProfileL10n = ${JSON.stringify({ user_id: String(id), nonce: wp_create_nonce(wp, `reset-password-for-${id}`) })};`; } },
@@ -182,7 +185,7 @@ function style_tag(wp: WP, h: string): string {
 	const media = typeof args === 'string' ? args : 'all';
 	let out = '';
 	if (typeof href === 'string' && href) {
-		const full = url(wp, href, ver);
+		const full = esc_url(url(wp, href, ver)); // _css_href: esc_url
 		out = apply_filters_sync(wp, 'style_loader_tag', `<link rel='stylesheet' id='${h}-css' href='${full}' media='${media}' />\n`, h, full, media);
 	}
 	const after = [...(extra.after ?? []).filter(Boolean) as string[], ...(wp.assets.style_after.get(h) ?? [])].map(c => fill(wp, c));

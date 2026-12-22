@@ -435,12 +435,20 @@ export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 
 // A theme's post types (register_post_type), with what the screens built so far read. WordPress's own types are not
 // in it: the screens handle them by name.
-export type PostTypeObject = { name: string; labels: { name: string; singular_name: string; name_admin_bar?: string }; public: boolean; show_in_admin_bar?: boolean; capability_type: string };
+export type PostTypeObject = {
+	name: string; public: boolean; capability_type: string; hierarchical?: boolean; has_archive?: boolean;
+	labels: { name: string; singular_name: string; name_admin_bar?: string; menu_name?: string; all_items?: string; add_new_item?: string; archives?: string; search_items?: string };
+	show_ui?: boolean; show_in_menu?: boolean; show_in_admin_bar?: boolean; show_in_nav_menus?: boolean; menu_position?: number | null; menu_icon?: string | null;
+};
 const post_types_by_theme = new Map<string, PostTypeObject[]>();
 // @ports wp-includes/post.php register_post_type 7.2 (a theme's; show_in_admin_bar defaults to show_in_menu, which
-// defaults to show_ui, which defaults to public)
+// defaults to show_ui, which defaults to public, as does show_in_nav_menus)
 export function register_post_type(theme: string, type: PostTypeObject) {
-	post_types_by_theme.set(theme, [...(post_types_by_theme.get(theme) ?? []).filter(t => t.name !== type.name), { show_in_admin_bar: type.public, ...type }]);
+	const show_ui = type.show_ui ?? type.public;
+	const show_in_menu = type.show_in_menu ?? show_ui;
+	const labels = { menu_name: type.labels.name, all_items: type.labels.name, ...type.labels };
+	post_types_by_theme.set(theme, [...(post_types_by_theme.get(theme) ?? []).filter(t => t.name !== type.name),
+		{ show_in_admin_bar: show_in_menu, show_in_nav_menus: type.public, menu_position: null, menu_icon: null, ...type, labels, show_ui, show_in_menu }]);
 }
 // The active theme's post types, in the order they were registered.
 export const theme_post_types = (wp: WP) => post_types_by_theme.get(wp.options.get('template') ?? '') ?? [];

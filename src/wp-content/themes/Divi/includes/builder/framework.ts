@@ -13,6 +13,9 @@ import './functions';
 import './feature/dynamic-assets/class-dynamic-assets';
 import './feature/JQueryBody';
 import './module/field/BoxShadow';
+import './feature/BlockEditorIntegration';
+import './feature/Library';
+import '../../core/components/Portability';
 import '../../core/components/PageResource'; // core's components (loaded by Divi's core in PHP)
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_is_critical_enabled 4.27.6

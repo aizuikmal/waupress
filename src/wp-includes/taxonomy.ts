@@ -98,6 +98,25 @@ export const TAXONOMY_LABELS: Record<string, Record<string, string>> = {
 	},
 };
 
+// A theme's taxonomy (register_taxonomy in its functions.php), counted only while that theme is active.
+export type TaxonomyObject = {
+	name: string; object_type: string[]; hierarchical: boolean; public?: boolean;
+	labels: { name: string; singular_name: string; menu_name?: string; all_items?: string; search_items?: string; most_used?: string };
+	show_ui?: boolean; show_in_menu?: boolean; show_in_nav_menus?: boolean;
+};
+const taxonomies_by_theme = new Map<string, TaxonomyObject[]>();
+// @ports wp-includes/taxonomy.php register_taxonomy 7.2 (`theme`: the theme that registers it; show_ui, show_in_nav_menus
+// default to public, show_in_menu to show_ui, menu_name to name)
+export function register_taxonomy(theme: string, tax: TaxonomyObject) {
+	const pub = tax.public ?? true;
+	const show_ui = tax.show_ui ?? pub;
+	const labels = { menu_name: tax.labels.name, all_items: tax.labels.name, ...tax.labels };
+	taxonomies_by_theme.set(theme, [...(taxonomies_by_theme.get(theme) ?? []).filter(t => t.name !== tax.name),
+		{ show_in_nav_menus: pub, ...tax, public: pub, labels, show_ui, show_in_menu: tax.show_in_menu ?? show_ui }]);
+}
+// The active theme's taxonomies, in the order they were registered.
+export const theme_taxonomies = (wp: WP) => taxonomies_by_theme.get(wp.options.get('template') ?? '') ?? [];
+
 type TermQuery = {
 	taxonomy: string; search?: string; orderby?: string; order?: string; number?: number; offset?: number;
 	include?: number[]; exclude_tree?: number; name?: string; parent?: number; slug?: string;

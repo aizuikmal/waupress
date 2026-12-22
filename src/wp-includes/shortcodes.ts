@@ -22,6 +22,8 @@ export function add_shortcode(tag: string, callback: ShortcodeCallback, theme = 
 	if (tag.trim() === '' || /[<>&/[\]\x00-\x20=]/.test(tag)) return; // _doing_it_wrong: an invalid name
 	registry.set(tag, { callback, theme });
 }
+// The names of the shortcodes registered by the active theme ($shortcode_tags beyond WordPress's own).
+export const theme_shortcode_tags = (wp: WP) => [...registry].filter(([, r]) => r.theme && r.theme === (wp.options.get('stylesheet') ?? '')).map(([tag]) => tag);
 // @ports wp-includes/shortcodes.php shortcode_exists 7.2
 export const shortcode_exists = (wp: WP, tag: string) => shortcode_tags(wp).has(tag);
 

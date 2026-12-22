@@ -37,9 +37,10 @@ export type Globals = {
 	classic_template: string;                           // a classic theme's template for this page (template_loader: 'page.php', …)
 	loop_index: number;                                 // the classic loop's position in the main query (the_post)
 	emoji_detection: boolean;                           // print_emoji_detection_script ran in wp_head: the loader prints in the footer
-	late_styles: LateStyles | null;
+	late_styles: LateStyles | null;                     // a classic theme's styles printed late, for the head (wp_hoist_late_printed_styles)
 	before_loop: boolean;                               // $wp_query->before_loop: the main loop has not started
-	comments?: import('./wp-includes/class-walker-comment').CommentsState; // the comments comments_template() loaded ($wp_query->comments)                     // a classic theme's styles printed late, for the head (wp_hoist_late_printed_styles)
+	comments?: import('./wp-includes/class-walker-comment').CommentsState; // the comments comments_template() loaded ($wp_query->comments)
+	admin_menu?: import('./wp-admin/includes/plugin').AdminMenu; // $menu, $submenu and the admin page hooks (wp-admin/menu.php)
 };
 export type LateStyles = { placeholder: string; core: string; other: string; global: string; late: string };
 

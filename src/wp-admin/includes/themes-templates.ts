@@ -188,7 +188,7 @@ export const THEME_TEMPLATES = `<script id="tmpl-theme" type="text/template">
 				<a class="button button-compact button-primary customize load-customize hide-if-no-customize"
 					href="{{{ data.actions.customize }}}"
 				>Customize</a>
-				<a class='button button-compact' href='theme-install.php'>Add Theme</a> <a class='button button-compact' href='font-library.php'>Fonts</a>			</div>
+				{{current_theme_actions}}			</div>
 
 			<div class="inactive-theme">
 				<# if ( data.compatibleWP && data.compatiblePHP ) { #>

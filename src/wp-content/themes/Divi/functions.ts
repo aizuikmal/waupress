@@ -14,6 +14,7 @@ import { get_post_meta } from '../../../wp-includes/post';
 import { wp_nav_menu } from '../../../wp-includes/nav-menu-template';
 import { post_password_required } from '../../../wp-includes/post-template';
 import { add_theme_support } from '../../../wp-includes/theme';
+import { set_content_width } from '../../../wp-includes/media';
 import { is_active_sidebar } from '../../../wp-includes/widgets';
 import { et_get_option, php_empty, strval } from './epanel/custom_functions';
 import { comments_open } from '../../../wp-includes/comment-template';
@@ -22,7 +23,7 @@ import {
 	wp_add_inline_style, wp_dequeue, wp_deregister_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
 } from '../../../wp-includes/class-wp-scripts';
 import { et_core_use_google_fonts } from './core/functions';
-import { et_builder_should_wrap_styles, et_pb_is_pagebuilder_used } from './includes/builder/core';
+import { et_builder_should_wrap_styles, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './includes/builder/core';
 import { google_fonts_feature } from './includes/builder/class-et-builder-google-fonts-feature';
 import { et_use_dynamic_css } from './includes/builder/feature/dynamic-assets/dynamic-assets';
 import './includes/functions/sidebars';
@@ -37,10 +38,19 @@ import { _404_php } from './404';
 import { comments_php } from './comments';
 import { sidebar_footer_php, sidebar_php } from './sidebar';
 
-import { THEME } from './theme';
+import { not_ported, THEME } from './theme';
+import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
+import { et_divi_version_rollback_enable } from './core/components/VersionRollback';
+import { et_add_divi_support_center } from './core/components/SupportCenter';
+import { add_admin_submenu_item } from './onboarding/onboarding';
+import { et_theme_builder_add_admin_page } from './includes/builder/frontend-builder/theme-builder/admin';
+import { et_pb_admin_hooks } from './includes/builder/functions';
+import './epanel/shortcodes/shortcodes';
 export { THEME };
 
 // @ports wp-content/themes/Divi/functions.php et_setup_theme 4.27.6 (menus and theme supports)
+// @ports wp-content/themes/Divi/functions.php $content_width 4.27.6
+set_content_width(THEME, 1080);
 register_nav_menus(THEME, { 'primary-menu': 'Primary Menu', 'secondary-menu': 'Secondary Menu', 'footer-menu': 'Footer Menu' });
 add_theme_support(THEME, 'title-tag');
 // epanel/custom_functions.php adds these when it loads.
@@ -334,3 +344,23 @@ add_action('admin_bar_menu', 'add_divi_customizer_admin_menu', async (wp: WP, ba
 	bar.add_menu({ parent: 'appearance', id: 'customize-divi-theme', title: esc_html('Theme Customizer'), href: `${customize_url}&#038;et_customizer_option_set=theme`, meta: { class: 'hide-if-no-customize' } });
 	bar.remove_menu('customize');
 }, 999, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_add_wp_version 4.27.6 (admin_body_class: WordPress is after 3.8)
+add_filter('admin_body_class', 'et_add_wp_version', (_wp: WP, classes: string) => `${classes} et-wp-after-3_8`.replace(/^\s+/, ''), 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_add_divi_menu 4.27.6 (the pages themselves come with Divi's admin screens)
+add_action('admin_menu', 'et_add_divi_menu', async (wp: WP) => {
+	await add_menu_page(wp, 'Divi', 'Divi', 'edit_theme_options', 'et_divi_options', not_ported('Theme Options'));
+	if (await et_pb_is_allowed(wp, 'edit_theme_options')) await add_submenu_page(wp, 'et_divi_options', 'Theme Options', 'Theme Options', 'edit_theme_options', 'et_divi_options');
+	await et_theme_builder_add_admin_page(wp, 'et_divi_options');
+	if (await et_pb_is_allowed(wp, 'theme_customizer')) await add_submenu_page(wp, 'et_divi_options', 'Theme Customizer', 'Theme Customizer', 'edit_theme_options', 'customize.php?et_customizer_option_set=theme');
+	await add_submenu_page(wp, 'et_divi_options', 'Role Editor', 'Role Editor', 'manage_options', 'et_divi_role_editor', not_ported('Role Editor'));
+	if (await et_pb_is_allowed(wp, 'divi_library') && await current_user_can(wp, 'export')) await add_submenu_page(wp, 'et_divi_options', 'Divi Library', 'Divi Library', 'edit_theme_options', 'edit.php?post_type=et_pb_layout');
+	await add_admin_submenu_item(wp);
+}, 10, THEME);
+
+// What et_setup_theme (after_setup_theme), the builder (et_setup_builder, init at the lowest priority) and
+// et_add_divi_support_center (init) add, in that order.
+et_divi_version_rollback_enable();
+et_pb_admin_hooks();
+et_add_divi_support_center();

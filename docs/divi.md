@@ -177,3 +177,42 @@ What prints where, and the port that prints it:
 - `<!--nextpage-->`.
 - Trackbacks and pingbacks.
 - Unlisted: the Visual Builder link points at a builder that comes in 10h.
+
+## wp-admin with Divi active (10d1)
+
+What Divi (and being a classic theme) changes on every admin screen, now matched:
+
+- **Menus.** Appearance gets the classic-theme items: Design (Divi has a `theme.json`), Customize with
+  `return=<this page>`, Widgets, Menus, Background twice (the Customizer link and the old
+  `themes.php?page=custom-background` screen), Theme File Editor last. Projects (Divi's `project` post type) sits
+  after Comments with its two taxonomies. Divi's own menu (`add_menu_page` in `admin_menu`) comes after Settings:
+  Dashboard (with an "1" badge: no Elegant Themes account), Theme Options, Theme Builder, Theme Customizer,
+  Role Editor, Divi Library, Support Center. Its pages answer "not ported yet" (10g, 10h); `admin.php?page=…`
+  dispatches to the page callback like `wp-admin/admin.php`.
+- **The admin menu API** (`src/wp-admin/includes/plugin.ts`): `add_menu_page`, `add_submenu_page`,
+  `add_theme_page`, page hook names, `menu_page_url`. `menu.ts` builds `$menu`/`$submenu` into
+  `wp.globals.admin_menu`, runs `admin_menu`, and renders page links as `menu-header.php` does. The command palette
+  (`wp_enqueue_command_palette_assets`) is built from it too.
+- **Assets, every screen.** `et-core-admin` (registered twice: `etCore` is printed twice, as on the reference),
+  `et-core-version-rollback`, `library-menu-styles`, `et-core-common`, `et-support-center`. Hook order matters:
+  core's file-level hook, then VersionRollback (after_setup_theme), the builder (init, lowest priority), the
+  Support Center (init); `functions.ts` calls them in that order. `wp_enqueue_emoji_styles` runs after the theme's
+  callbacks (admin-filters.php loads after the theme), `wp_auth_check_load` and the command palette before.
+- **Builder pages** (`et_builder_should_load_framework`: themes.php, options-permalink.php, post editors, …): the
+  Library's Open Sans and notification styles, the failure-notice script, and the layout import/export dialog
+  (`ET_Core_Portability`, et_builder) with its assets. `postMaxSize` / `uploadMaxSize` are the reference PHP's 8 / 2.
+- **Body classes** `et-wp-after-3_8 et-admin-page`, before the page's own (`admin_body_class`).
+- **Posts lists:** the "Edit With Divi" row action (`post_row_actions` / `page_row_actions`, now real filters),
+  the Divi entry of the Add New menu (`admin_print_scripts-edit.php`), `display_post_states`; Bulk Edit's Format
+  select (Divi supports post formats).
+- **Dashboard:** the classic theme's welcome panel columns. **Themes:** the active theme's buttons
+  (`$current_theme_actions`) and the Customize link with `?theme=Divi`.
+- `$content_width` = 1080 (media settings, `image_constrain_size_for_editor`).
+- ePanel's old shortcodes (`[box]`, `[tabs]`, …) are registered by name (they show in `mceViewL10n`); using one
+  throws "not ported yet".
+- The reference's Divi now asks Elegant Themes for updates and gets 4.27.9: `reference/no-calls-home.php` drops
+  that answer, since WauPress never calls home.
+
+Not in 10d1: the Projects list and project taxonomy screens (custom post types in `edit.php`, with the Divi
+Library in 10g), the post editor with Divi (10h), the Design screen for a classic theme (site-editor.php),
+the old Custom Background screen.

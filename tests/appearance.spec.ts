@@ -18,7 +18,12 @@ async function login(page: Page, base: string) {
 }
 async function settle(page: Page) {
 	await page.mouse.move(0, 790);
-	await page.waitForFunction('[...document.images].every(i => i.complete)', null, { timeout: 5_000 }).catch(() => {});
+	// Lazy images below the fold load only once asked: load them all, then wait for every one.
+	await page.evaluate(`document.querySelectorAll('img[loading="lazy"]').forEach(i => { i.loading = 'eager'; })`);
+	await page.waitForFunction('[...document.images].every(i => i.complete && (i.naturalWidth > 0 || !i.currentSrc))', null, { timeout: 10_000 }).catch(() => {});
+	// The full-page shot resizes the viewport, and a decoding="async" image may paint after it: decode them in step.
+	await page.evaluate(`document.querySelectorAll('img').forEach(i => { i.decoding = 'sync'; })`);
+	await page.evaluate('Promise.all([...document.images].map(i => i.decode().catch(() => {})))');
 	await page.waitForTimeout(500);
 }
 async function open(page: Page, base: string, screen: string) {
