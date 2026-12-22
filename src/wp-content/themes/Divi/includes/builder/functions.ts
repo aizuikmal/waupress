@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/functions.php: the builder's front-end helpers.
 import type { WP } from '../../../../../wp-settings';
-import { wp_enqueue_style, wp_register_style } from '../../../../../wp-includes/class-wp-scripts';
-import { add_action } from '../../../../../wp-includes/plugin';
+import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../../wp-includes/class-wp-scripts';
+import { admin_url } from '../../../../../wp-settings';
+import { add_action, apply_filters } from '../../../../../wp-includes/plugin';
 import { esc_html } from '../../../../../html';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
@@ -33,14 +34,28 @@ add_action('admin_bar_menu', 'et_fb_add_admin_bar_link', async (wp: WP, bar: WP_
 	bar.add_menu({ id: 'et-use-visual-builder', title: esc_html('Enable Visual Builder'), href: esc_url(url) });
 }, 999, THEME);
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_admin_scripts_styles 4.27.6 (the Divi menu's stylesheet;
-// the widgets screen's and the backend builder's assets come with those screens). Added when the builder loads
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_admin_scripts_styles 4.27.6 (the Divi menu's stylesheet,
+// the widgets screen's widget area maker; no backend builder: the block editor is on). Added when the builder loads
 // (et_setup_builder on init), so after the theme's after_setup_theme hooks.
 export function et_pb_admin_hooks() {
-	add_action('admin_enqueue_scripts', 'et_pb_admin_scripts_styles', (wp: WP, hook: string) => {
+	add_action('admin_enqueue_scripts', 'et_pb_admin_scripts_styles', async (wp: WP, hook: string) => {
 		wp_register_style(wp, 'library-menu-styles', `${wp.siteurl}/wp-content/themes/Divi/includes/builder/styles/library_menu.css`, [], ET_CORE_VERSION); // ET_BUILDER_VERSION
 		wp_enqueue_style(wp, 'library-menu-styles');
-		if (hook === 'widgets.php') throw new Error("Divi's widgets screen assets are not ported yet.");
+		if (hook === 'widgets.php') {
+			const uri = `${wp.siteurl}/wp-content/themes/Divi/includes/builder`; // ET_BUILDER_URI
+			wp_register_script(wp, 'et_pb_widgets_js', `${uri}/scripts/ext/widgets.js`, ['jquery'], ET_CORE_VERSION, true);
+			wp_enqueue_script(wp, 'et_pb_widgets_js');
+			const options = {
+				ajaxurl: admin_url(wp, 'admin-ajax.php'),
+				et_admin_load_nonce: wp_create_nonce(wp, 'et_admin_load_nonce'),
+				widget_info: `<div id="et_pb_widget_area_create"><p>${esc_html('Here you can create new widget areas for use in the Sidebar module')}.</p><p>${esc_html('Note: Naming your widget area "sidebar 1", "sidebar 2", "sidebar 3", "sidebar 4" or "sidebar 5" will cause conflicts with this theme')}.</p><p><label>${esc_html('Widget Name')} <input id="et_pb_new_widget_area_name" value="" /></label><button class="button button-primary et_pb_create_widget_area">${esc_html('Create')}</button></p><p class="et_pb_widget_area_result"></p></div>`,
+				delete_string: esc_html('Delete'),
+			};
+			wp_localize_script(wp, 'et_pb_widgets_js', 'et_pb_options', await apply_filters(wp, 'et_pb_options_admin', options));
+			wp_register_style(wp, 'et_pb_widgets_css', `${uri}/styles/widgets.css`, [], ET_CORE_VERSION);
+			wp_enqueue_style(wp, 'et_pb_widgets_css');
+			return;
+		}
 		// The block editor is on (et_core_is_gutenberg_enabled): no backend builder assets.
 	}, 10, THEME);
 }

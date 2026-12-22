@@ -6,7 +6,7 @@ import { home_url, type WP } from '../../../../wp-settings';
 import { wp_list_categories, get_categories } from '../../../../wp-includes/category-template';
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
-import { get_option } from '../../../../wp-includes/option';
+import { get_option, update_option } from '../../../../wp-includes/option';
 import { add_action, apply_filters } from '../../../../wp-includes/plugin';
 import { THEME } from '../theme';
 import { get_post, get_post_meta } from '../../../../wp-includes/post';
@@ -34,6 +34,17 @@ export async function et_get_option(wp: WP, name: string, default_value: PhpValu
 	let value: PhpValue = isset ? (options as Record<string, PhpValue>)[name] : false;
 	if (!isset && (!php_empty(default_value) || force_default)) value = default_value;
 	return apply_filters(wp, `et_get_option_et_divi_${name}`, value, `et_divi_${name}`);
+}
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_update_option 4.27.6 (options in one row; no global or product settings)
+export async function et_update_option(wp: WP, name: string, value: PhpValue): Promise<void> {
+	if (!theme_options.has(wp) || is_customize_preview(wp)) {
+		const v = await get_option(wp, 'et_divi', false);
+		theme_options.set(wp, v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, PhpValue> : false);
+	}
+	const options = { ...(theme_options.get(wp) || {}), [name]: value }; // false becomes an array, as PHP makes it
+	theme_options.set(wp, options);
+	await update_option(wp, 'et_divi', options);
 }
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php show_page_menu 4.27.6 (the list, as a string)

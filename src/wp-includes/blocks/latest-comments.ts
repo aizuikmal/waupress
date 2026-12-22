@@ -32,7 +32,7 @@ export async function render_block_core_latest_comments(wp: WP, attributes: Bloc
 		const author = await get_comment_author(wp, comment);
 		const author_markup = author_url ? `<a class="wp-block-latest-comments__comment-author" href="${esc_url(author_url)}">${author}</a>` : `<span class="wp-block-latest-comments__comment-author">${author}</span>`;
 		const post = await get_post(wp, comment.comment_post_ID);
-		const title = (post ? get_the_title(post) : '') || '(no title)'; // wp_latest_comments_draft_or_post_title
+		const title = (post ? get_the_title(post, wp) : '') || '(no title)'; // wp_latest_comments_draft_or_post_title
 		items += `${author_markup} on <a class="wp-block-latest-comments__comment-link" href="${esc_url(await get_comment_link(wp, comment))}">${title}</a>`;
 		if (attributes.displayDate) items += `<time datetime="${esc_attr(mysql2date('c', comment.comment_date))}" class="wp-block-latest-comments__comment-date">${mysql2date(wp.options.get('date_format') ?? 'F j, Y', comment.comment_date)}</time>`;
 		items += '</footer>';

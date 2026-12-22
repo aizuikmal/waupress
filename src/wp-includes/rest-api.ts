@@ -169,7 +169,11 @@ for (const [k, v] of Object.entries(REGISTERED)) {
 const fill = (wp: WP, v: unknown) => JSON.parse(JSON.stringify(v).replaceAll('{{siteurl}}', wp.siteurl));
 // The responses that follow the active theme (its supports, template types, patterns): themes.json, per theme.
 const BY_THEME = new Map(Object.entries((themes as unknown as { themes: Record<string, { rest?: Record<string, { body: unknown; headers: Record<string, string | number> }> }> }).themes)
-	.map(([slug, t]) => [slug, new Map(Object.entries(t.rest ?? {}).map(([k, v]) => { const u = new URL(k, 'http://x'); return [key(u.pathname, u.searchParams), v]; }))]));
+	.map(([slug, t]) => [slug, new Map(Object.entries(t.rest ?? {}).map(([k, v]) => {
+		if (k.startsWith('OPTIONS ')) return [k, v];
+		const u = new URL(k, 'http://x');
+		return [key(u.pathname, u.searchParams), v];
+	}))]));
 export function registered_response(wp: WP, method: string, route: string, query: URLSearchParams): WP_REST_Response | null {
 	const k = method === 'OPTIONS' ? `OPTIONS ${route.replace(/\/$/, '').replace(/\/\d+(?=\/|$)/g, '/{id}')}` : key(route, query);
 	const theme = BY_THEME.get(wp.theme_json.src.slug);

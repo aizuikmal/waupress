@@ -15,7 +15,7 @@ export async function render_block_core_read_more(wp: WP, attributes: BlockAttrs
 	if (block.context.postId === undefined) return '';
 	const id = Number(block.context.postId);
 	const post = await get_post(wp, id);
-	let title = post ? get_the_title(post) : '';
+	let title = post ? get_the_title(post, wp) : '';
 	if (title === '') title = `untitled post ${id}`;
 	const justify = attributes.justifyContent ? `is-justified-${attributes.justifyContent}` : '';
 	const more = attributes.content ? attributes.content : 'Read more';

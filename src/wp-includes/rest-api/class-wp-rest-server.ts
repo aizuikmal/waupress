@@ -6,7 +6,7 @@ import { parse_str, type PhpValue } from '../../php';
 import { nocache_headers, type WP } from '../../wp-settings';
 import { current_user_can } from '../capabilities';
 import { wp_create_nonce, wp_verify_nonce } from '../pluggable';
-import { READABLE, registered_response, rest_ensure_response, rest_error, route, rest_filter_response_fields, rest_url, wp_parse_list, type Link, type Route, type WP_REST_Request, type WP_REST_Response } from '../rest-api';
+import { CREATABLE, READABLE, registered_response, rest_ensure_response, rest_error, route, rest_filter_response_fields, rest_url, wp_parse_list, type Link, type Route, type WP_REST_Request, type WP_REST_Response } from '../rest-api';
 import { get_user_global_styles_post_id } from '../class-wp-theme-json-resolver';
 import { routes as attachments } from './endpoints/class-wp-rest-attachments-controller';
 import { routes as autosaves } from './endpoints/class-wp-rest-autosaves-controller';
@@ -23,6 +23,9 @@ import { routes as settings } from './endpoints/class-wp-rest-settings-controlle
 import { routes as templates } from './endpoints/class-wp-rest-templates-controller';
 import { routes as terms } from './endpoints/class-wp-rest-terms-controller';
 import { routes as users } from './endpoints/class-wp-rest-users-controller';
+import { routes as sidebars } from './endpoints/class-wp-rest-sidebars-controller';
+import { routes as widgets } from './endpoints/class-wp-rest-widgets-controller';
+import { routes as widget_types } from './endpoints/class-wp-rest-widget-types-controller';
 
 // @ports wp-includes/rest-api/class-wp-rest-server.php WP_REST_Server::get_index 7.2 (the site fields; namespaces and routes are not listed)
 // @ports wp-includes/media.php _wp_get_client_side_media_image_settings 7.2 (in the index for users who can upload)
@@ -51,7 +54,35 @@ function wp_get_registered_image_subsizes(wp: WP) {
 }
 
 // Most specific first: the first route whose pattern matches answers.
-const ROUTES: Route[] = [route('/', { methods: READABLE, callback: get_index }), ...autosaves, ...revisions, ...attachments, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates, ...menus, ...navigation_fallback, ...icons, ...block_renderer];
+const ROUTES: Route[] = [route('/', { methods: READABLE, callback: get_index }), route('/batch/v1', { methods: CREATABLE, callback: serve_batch_request_v1 }),
+	...autosaves, ...revisions, ...attachments, ...posts, ...users, ...terms, ...settings, ...comments, ...search, ...global_styles, ...templates, ...menus, ...navigation_fallback, ...icons, ...block_renderer, ...sidebars, ...widgets, ...widget_types];
+// The routes whose controllers allow batch requests (allow_batch v1).
+const BATCH = new Set<Route>([...posts, ...users, ...terms, ...widgets]);
+
+// @ports wp-includes/rest-api/class-wp-rest-server.php WP_REST_Server::serve_batch_request_v1 7.2 (no argument validation:
+// each request goes to its handler, which answers for itself)
+async function serve_batch_request_v1(wp: WP, batch: WP_REST_Request): Promise<WP_REST_Response> {
+	const items = (Object.values((batch.params.requests ?? {}) as Record<string, Record<string, PhpValue>>));
+	if (items.length > 25) return rest_error('rest_invalid_param', 'Invalid parameter(s): requests', 400, { params: { requests: 'requests must contain at most 25 items.' } });
+	const requests = items.map(args => {
+		const req = request(String(args.method ?? 'POST'), String(args.path ?? ''), (args.body && typeof args.body === 'object' ? args.body : {}) as Record<string, PhpValue>);
+		return req;
+	});
+	const errors = requests.map(req => {
+		const found = match(req.route);
+		if (!found) return rest_error('rest_no_route', 'No route was found matching the URL and request method.', 404);
+		if (!BATCH.has(found.r)) return rest_error('rest_batch_not_allowed', 'The requested route does not support batch requests.', 400);
+		return null;
+	});
+	// @ports wp-includes/rest-api/class-wp-rest-server.php WP_REST_Server::envelope_response 7.2
+	const envelope = async (res: WP_REST_Response) => ({ body: await response_to_data(wp, res), status: res.status, headers: Object.keys(res.headers).length ? res.headers : [] });
+	if (errors.some(Boolean) && batch.params.validation === 'require-all-validate') {
+		return { status: 207, headers: {}, data: { failed: 'validation', responses: await Promise.all(errors.map(e => (e ? envelope(e) : null))) } };
+	}
+	const responses: unknown[] = [];
+	for (const [i, req] of requests.entries()) responses.push(await envelope(errors[i] ?? await dispatch(wp, req)));
+	return { status: 207, headers: {}, data: { responses } };
+}
 
 // @ports wp-includes/rest-api/class-wp-rest-request.php WP_REST_Request::from_url 7.2
 function request(method: string, path: string, body: Record<string, PhpValue> = {}): WP_REST_Request {

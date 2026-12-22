@@ -26,9 +26,10 @@ async function page(base: string): Promise<string> {
 	const host = base.replace(/^https?:\/\//, '');
 	return text.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
-		.replace(/(name="_wp_unfiltered_html_comment_disabled" value=")[0-9a-f]{10}/g, '$1NONCE')
-		.replace(/("(?:sendToEditor|setAttachmentThumbnail|update|delete|edit)":")[0-9a-f]{10}"/g, '$1NONCE"')
+		.replace(/(name="(?:_wp_unfiltered_html_comment_disabled|_ajax_linking_nonce)" value=")[0-9a-f]{10}/g, '$1NONCE')
+		.replace(/("(?:sendToEditor|setAttachmentThumbnail|update|delete|edit|import|export|cancel|presets)":")[0-9a-f]{10}"/g, '$1NONCE"')
 		.replace(/(createNonceMiddleware\( ")[0-9a-f]{10}/g, '$1NONCE')
+		.replace(/("hash":")[0-9a-f]{32}"/g, '$1HASH"') // a widget instance's wp_hash: each site's own salt
 		.replace(/>\s*</g, '>\n<');
 }
 

@@ -6,7 +6,7 @@ import type { Term } from './taxonomy';
 import { wpautop, wptexturize } from './formatting';
 import { do_shortcode, shortcode_unautop } from './shortcodes';
 import { apply_filters } from './plugin';
-import type { WP } from '../wp-settings';
+import { is_admin, type WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { do_blocks, render_block } from './blocks';
 import { has_blocks, parse_blocks, type ParsedBlock } from './class-wp-block-parser';
@@ -57,10 +57,12 @@ export const block_version = (content: string) => (content.includes('<!-- wp:') 
 // apply_filters( 'the_title', … ): wptexturize, convert_chars, trim.
 export const apply_the_title = (title: string) => wptexturize(title).replace(/&(?![a-zA-Z#][a-zA-Z0-9]*;)/g, '&#038;').trim();
 
-// @ports wp-includes/post-template.php get_the_title 7.2 (and the the_title filters)
-export function get_the_title(post: Post): string {
+// @ports wp-includes/post-template.php get_the_title 7.2 (and the the_title filters; `wp` given in code that also runs in wp-admin,
+// where the Protected:/Private: prefixes are left off)
+export function get_the_title(post: Post, wp?: WP): string {
 	let title = post.post_title ?? '';
-	if (post.post_password) title = `Protected: ${title}`;
+	if (wp && is_admin(wp)) { /* no prefix */ }
+	else if (post.post_password) title = `Protected: ${title}`;
 	else if (post.post_status === 'private') title = `Private: ${title}`;
 	return apply_the_title(title);
 }

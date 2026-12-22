@@ -19,11 +19,11 @@ x | 7   | Categories and tags         | taxonomy screens, term edit, assign to p
 x | 8   | Settings                    | general, writing, reading, discussion, media, permalinks, privacy
 x | 10  | Menus                       | classic nav menus, locations (with Divi, a classic theme); bulk delete and lists over 50 items later
 x | 9   | Customizer                  | customize.php, live preview, site identity (block theme: reduced; full with Divi)
-~ | 10  | Divi (BINA)                 | run the Divi theme and builder (10a: Divi installed from the user's zip on both sites; 10c: its public site, logged out and in; 10d1: wp-admin with Divi active)
+~ | 10  | Divi (BINA)                 | run the Divi theme and builder (10a: Divi installed from the user's zip on both sites; 10c: its public site, logged out and in; 10d1: wp-admin with Divi active; 10d2-3: Menus; 10d4: Widgets)
 - | -   | Comments                    | moderation, edit, reply, front-end comment form
 ~ | 9   | Themes                      | browse, activate, theme details (done); install, delete later
 x | 9   | Site editor                 | block themes: templates, parts, patterns, styles, navigation
-- | -   | Widgets                     | block widgets screen, legacy widgets
+~ | 10  | Widgets                     | block widgets screen (done, with Divi); legacy widget forms, classic screen later
 - | -   | Plugins                     | list, activate/deactivate, install, upload, auto-updates
 - | -   | Tools                       | import, export, site health, personal data export/erase
 - | -   | Updates                     | core, plugin, theme, translation updates
@@ -101,7 +101,7 @@ x | Site editor      | /wp-admin/site-editor.php?p=/template           | Templat
 x | Site editor      | /wp-admin/site-editor.php?p=/pattern            | Patterns
 - | Font library     | /wp-admin/font-library.php                      | Fonts
 x | Customizer       | /wp-admin/customize.php                         | Customizer
-- | Widgets          | /wp-admin/widgets.php                           | Widgets (block widgets editor)
+x | Widgets          | /wp-admin/widgets.php                           | Widgets (block widgets editor)
 - | Widgets          | /wp-admin/widgets.php?classic                   | legacy widgets screen
 x | Menus            | /wp-admin/nav-menus.php                         | Menus
 x | Menus            | /wp-admin/nav-menus.php?action=locations        | Manage Locations
@@ -325,7 +325,7 @@ x | Site editor      | site-editor.php     | edit templates and template parts, 
 ~ | Site editor      | site-editor.php     | global styles: colors, typography, layout, revisions (saved and shown; revisions listed)
 - | Site editor      | site-editor.php     | patterns: create, sync, categories
 x | Site editor      | site-editor.php     | navigation menus (wp_navigation posts)
-- | Widgets          | widgets.php         | block widgets editor: add, move, save per area
+x | Widgets          | widgets.php         | block widgets editor: add, move, save per area
 - | Plugins          | plugins.php         | activate, deactivate, delete, bulk actions
 - | Plugins          | plugins.php         | filter views, search installed plugins
 - | Plugins          | plugin-install.php  | search directory, install now, upload zip
@@ -412,3 +412,19 @@ x | rest | GET /wp/v2/global-styles/themes/(?P<stylesheet>[^\/:<>\*\?"\|]+(?:\/[
 x | rest | GET /wp/v2/view-config |
 x | rest | GET /wp/v2/entity-actions |
 x | rest | GET /wp/v2/entity-fields |
+x | rest | GET /wp/v2/sidebars |
+x | rest | GET /wp/v2/sidebars/(?P<id>[\w-]+) |
+x | rest | POST /wp/v2/sidebars/(?P<id>[\w-]+) |
+x | rest | PUT /wp/v2/sidebars/(?P<id>[\w-]+) |
+x | rest | PATCH /wp/v2/sidebars/(?P<id>[\w-]+) |
+x | rest | GET /wp/v2/widgets |
+x | rest | POST /wp/v2/widgets |
+x | rest | GET /wp/v2/widgets/(?P<id>[\w\-]+) |
+x | rest | POST /wp/v2/widgets/(?P<id>[\w\-]+) |
+x | rest | PUT /wp/v2/widgets/(?P<id>[\w\-]+) |
+x | rest | PATCH /wp/v2/widgets/(?P<id>[\w\-]+) |
+x | rest | DELETE /wp/v2/widgets/(?P<id>[\w\-]+) |
+x | rest | GET /wp/v2/widget-types |
+x | rest | GET /wp/v2/widget-types/(?P<id>[a-zA-Z0-9_-]+) |
+~ | rest | POST /wp/v2/widget-types/(?P<id>[a-zA-Z0-9_-]+)/encode |
+x | rest | POST /batch/v1 |

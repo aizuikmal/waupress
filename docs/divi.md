@@ -237,3 +237,30 @@ the old Custom Background screen.
   `et-core-unified-<id>.min.css` marker in R2, keyed to the post's last save), as Divi does.
 - `tests/nav-menus.spec.ts`: 8 states 0.00–0.01% (empty, created, items added by ajax, sub-item, locations,
   removed, Divi's header and phone menu). `KEEP_MENUS=1` keeps the menu for `tools/htmldiff.ts`.
+
+## Widgets (10d4)
+
+- **The screen** (`src/wp-admin/widgets.ts`): `widgets.php` with the block widgets editor (`widgets-form-blocks.php`).
+  What WordPress builds in PHP for the theme is dumped by `npm run upstream widgets` into `src/wp-admin/widgets.json`:
+  the editor settings, the block definitions that differ from the post editor's (`divi/layout`, …) and their
+  registration order, the categories, what the page and `enqueue_block_editor_assets` queue, what the classic widgets
+  (media, text, custom HTML) queue on `admin_print_scripts-widgets.php`, their templates (`admin_footer-widgets.php`)
+  and the Custom HTML help tab. The REST preload is made per request. HTML identical to the reference (branding aside).
+- **Found on the way:** `admin_notices` now fires on every admin page (Divi's one-time "Welcome to Divi" notice,
+  `et_theme_epanel_reminder`, which writes `et_divi`); core's `wp_common_block_scripts_and_styles` runs on block editor
+  screens (`wp-block-library-theme`, `enqueue_block_assets`: Divi's `divi-block-editor-style`); admin `wp_resource_hints`
+  (`dns-prefetch` for other hosts, here Google Fonts); `[et_pb_split_track]` and the builder's module shortcode names
+  (`et_pb_*`, fail-loud until 10f) are registered, so `mceViewL10n` lists them; `get_the_title` leaves off
+  "Protected:"/"Private:" in wp-admin; the JSON in the page escapes non-ASCII as WordPress does.
+- **Widgets API** (`src/wp-includes/widgets.ts`): the widget types from `src/wp-includes/widget-types.json` (WordPress's
+  and Divi's, in registration order), `$wp_registered_widgets` (one per saved instance, or `<type>-1`),
+  `retrieve_widgets` saving as WordPress does, `wp_set_sidebars_widgets`, `wp_assign_widget_to_sidebar`,
+  `wp_find_widgets_sidebar`, `wp_render_widget`, `wp_render_widget_control`, `next_widget_id_number`; the block
+  widget's `form` and `update`. Other types' `widget`/`form`/`update` throw "not ported yet".
+- **REST:** `/wp/v2/sidebars` (list, item, update), `/wp/v2/widgets` (list, item, create, update, delete with
+  `force`), `/wp/v2/widget-types` (list, item, `encode`; `render` is not ported), and `/batch/v1` (what the editor
+  saves through; posts, terms, users and widgets allow it). Identical to the reference; `instance.hash` is each
+  site's own `wp_hash`, normalised by `tools/restdiff.ts` / `tools/htmldiff.ts`. The theme's media schema
+  (`OPTIONS /wp/v2/media` with Divi's post meta) is a per-theme REST response in `themes.json`.
+- `tests/widgets.spec.ts`: the Welcome Guide, the editor, a Paragraph and a Search block added and saved, the reload,
+  Divi's Sidebar on a post. `KEEP_WIDGETS=1` keeps the new widgets.

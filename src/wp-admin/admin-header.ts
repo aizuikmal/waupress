@@ -6,10 +6,11 @@ import { esc_attr } from '../html';
 import { esc_url } from '../wp-includes/formatting';
 import { wp_admin_bar_render } from '../wp-includes/admin-bar';
 import { current_user_can } from '../wp-includes/capabilities';
-import { wp_register, print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
+import { wp_dependencies_unique_hosts, wp_register, print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
 import { get_option, get_user_setting } from '../wp-includes/option';
 import { remove_query_arg, wp_removable_query_args } from '../wp-includes/functions';
 import { add_action, apply_filters, do_action } from '../wp-includes/plugin';
+import { current_theme_supports } from '../wp-includes/theme';
 import { admin_url, nocache_headers, site_url, type WP } from '../wp-settings';
 import { render_screen_meta, type ScreenMeta } from './includes/screen';
 import { adminmenu, command_palette_settings, menu_items, type MenuState } from './menu';
@@ -88,6 +89,15 @@ add_action('admin_enqueue_scripts', 'wp_auth_check_load', (wp: WP) => {
 	wp_enqueue_style(wp, 'wp-auth-check');
 	wp_enqueue_script(wp, 'wp-auth-check');
 });
+// @ports wp-includes/script-loader.php wp_common_block_scripts_and_styles 7.2 (admin_enqueue_scripts: block editor screens)
+// @ports wp-includes/script-loader.php wp_should_load_separate_core_block_assets 7.2 (a block theme's: on)
+add_action('admin_enqueue_scripts', 'wp_common_block_scripts_and_styles', async (wp: WP) => {
+	const screen = wp.globals.block_editor_screen;
+	if (!screen) return; // wp_should_load_block_editor_scripts_and_styles()
+	wp_enqueue_style(wp, 'wp-block-library');
+	if (current_theme_supports(wp, 'wp-block-styles') && !screen.block_theme) wp_enqueue_style(wp, 'wp-block-library-theme');
+	await do_action(wp, 'enqueue_block_assets');
+});
 // @ports wp-includes/script-loader.php wp_enqueue_command_palette_assets 7.2 (admin_enqueue_scripts)
 add_action('admin_enqueue_scripts', 'wp_enqueue_command_palette_assets', async (wp: WP) => {
 	wp_enqueue_script(wp, 'wp-commands');
@@ -99,6 +109,9 @@ add_action('admin_enqueue_scripts', 'wp_enqueue_command_palette_assets', async (
 // @ports wp-includes/theme.php wp_is_block_theme 7.2 (a theme with templates/index.html)
 const wp_is_block_theme = async (wp: WP) =>
 	(await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-content/themes/${wp.options.get('template')}/templates/index.html`))).ok;
+
+// @ports wp-includes/general-template.php wp_resource_hints 7.2 (admin_print_styles at 1: the other hosts the page loads from)
+const wp_resource_hints = (wp: WP) => wp_dependencies_unique_hosts(wp).map(host => `<link rel='dns-prefetch' href='//${host}' />\n`).join('');
 
 let emojiLoader = '';
 
@@ -125,6 +138,7 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 		if (wp_is_document_isolation_policy_supported(wp)) wp_add_inline_script(wp, 'wp-block-editor', 'window.__documentIsolationPolicy = true;', 'before');
 	}
 	await admin_menu_globals(wp, c); // wp-admin/menu.php and admin_menu ran before the page
+	if (page.is_block_editor) wp.globals.block_editor_screen = { block_theme: c.isBlockTheme };
 	await do_action(wp, 'admin_enqueue_scripts', page.hook_suffix, page.typenow ?? ''); // and $typenow, a global in PHP
 	// admin-filters.php hooks wp_enqueue_emoji_styles after the theme's functions.php has added its callbacks.
 	wp_enqueue_style(wp, 'wp-emoji-styles');
@@ -172,7 +186,7 @@ function addLoadEvent( func ) {
 <script>
 Object.assign( window, ${JSON.stringify({ ajaxurl: '/wp-admin/admin-ajax.php', pagenow: page.screen_id, typenow: page.typenow ?? '', adminpage, thousandsSeparator: ',', decimalPoint: '.', isRtl: 0 })} );
 </script>
-${print_admin_styles(wp)}${wp_print_font_faces(wp, c.isBlockTheme)}${await do_action(wp, `admin_print_scripts-${page.hook_suffix}`, page.typenow || 'post')}${page.head ?? ''}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
+${wp_resource_hints(wp)}${print_admin_styles(wp)}${wp_print_font_faces(wp, c.isBlockTheme)}${await do_action(wp, `admin_print_scripts-${page.hook_suffix}`, page.typenow || 'post')}${page.head ?? ''}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
 <script>var _wpColorScheme = ${JSON.stringify({ icons: SCHEME_ICONS[wp.admin_color] ?? SCHEME_ICONS.modern })};</script>
 	<link id="wp-admin-canonical" rel="canonical" href="${esc_url(canonical)}" />
 	<script>
@@ -194,7 +208,7 @@ ${menu}<div id="wpcontent">
 <div id="wpbody" role="main">
 
 <div id="wpbody-content">
-${render_screen_meta(page.screen)}
+${render_screen_meta(page.screen)}${await do_action(wp, 'admin_notices')}${await do_action(wp, 'all_admin_notices')}
 ${page.body}
 <div class="clear"></div></div><!-- wpbody-content -->
 <div class="clear"></div></div><!-- wpbody -->

@@ -4,7 +4,7 @@
 import { add_theme_support } from './theme';
 import type { PhpValue } from '../php';
 import { esc_html } from '../html';
-import { home_url, type WP } from '../wp-settings';
+import { home_url, is_admin, type WP } from '../wp-settings';
 import { get_post_states } from '../wp-admin/includes/template';
 import type { Post } from './class-wp-query';
 import { get_theme_mod, set_theme_mod } from './class-wp-customize-manager';
@@ -76,7 +76,6 @@ const TAXONOMY_SINGULAR: Record<string, string> = { category: 'Category', post_t
 const post_type_label = (wp: WP, type: string) => POST_TYPE_LABELS[type] ?? theme_post_types(wp).find(t => t.name === type)?.labels.singular_name;
 const taxonomy_label = (wp: WP, tax: string) => TAXONOMY_SINGULAR[tax] ?? theme_taxonomies(wp).find(t => t.name === tax)?.labels.singular_name;
 const str = (v: PhpValue) => (v === null || v === false ? '' : String(v));
-const is_admin = (wp: WP) => wp.url.pathname.startsWith('/wp-admin/');
 
 // @ports wp-includes/link-template.php get_post_type_archive_link 7.2 (a theme's post type with has_archive and its
 // rewrite slug, the type's name)

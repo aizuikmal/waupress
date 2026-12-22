@@ -56,7 +56,7 @@ export async function render_block_core_post_featured_image(wp: WP, attributes: 
 	const attr = border_attributes(wp, attributes);
 	const overlay_markup = overlay(wp, attributes);
 	if (is_link) {
-		const title = get_the_title(post);
+		const title = get_the_title(post, wp);
 		attr.alt = title ? title.replace(/<[^>]*>/g, '').trim() : `Untitled post ${post_id}`;
 	}
 	let extra = '';

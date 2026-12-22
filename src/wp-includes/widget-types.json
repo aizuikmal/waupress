@@ -1,0 +1,173 @@
+{
+ "version": "7.2",
+ "widget_types": [
+  {
+   "id_base": "pages",
+   "name": "Pages",
+   "description": "A list of your site&#8217;s Pages.",
+   "classname": "widget_pages",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "calendar",
+   "name": "Calendar",
+   "description": "A calendar of your site’s posts.",
+   "classname": "widget_calendar",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "archives",
+   "name": "Archives",
+   "description": "A monthly archive of your site&#8217;s Posts.",
+   "classname": "widget_archive",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "media_audio",
+   "name": "Audio",
+   "description": "Displays an audio player.",
+   "classname": "widget_media_audio",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "media_image",
+   "name": "Image",
+   "description": "Displays an image.",
+   "classname": "widget_media_image",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "media_gallery",
+   "name": "Gallery",
+   "description": "Displays an image gallery.",
+   "classname": "widget_media_gallery",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "media_video",
+   "name": "Video",
+   "description": "Displays a video from the media library or from YouTube, Vimeo, or another provider.",
+   "classname": "widget_media_video",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "meta",
+   "name": "Meta",
+   "description": "Login, RSS, &amp; WordPress.org links.",
+   "classname": "widget_meta",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "search",
+   "name": "Search",
+   "description": "A search form for your site.",
+   "classname": "widget_search",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "text",
+   "name": "Text",
+   "description": "Arbitrary text.",
+   "classname": "widget_text",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "categories",
+   "name": "Categories",
+   "description": "A list or dropdown of categories.",
+   "classname": "widget_categories",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "recent-posts",
+   "name": "Recent Posts",
+   "description": "Your site&#8217;s most recent Posts.",
+   "classname": "widget_recent_entries",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "recent-comments",
+   "name": "Recent Comments",
+   "description": "Your site&#8217;s most recent comments.",
+   "classname": "widget_recent_comments",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "rss",
+   "name": "RSS",
+   "description": "Entries from any RSS or Atom feed.",
+   "classname": "widget_rss",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "tag_cloud",
+   "name": "Tag Cloud",
+   "description": "A cloud of your most used tags.",
+   "classname": "widget_tag_cloud",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "nav_menu",
+   "name": "Navigation Menu",
+   "description": "Add a navigation menu to your sidebar.",
+   "classname": "widget_nav_menu",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "custom_html",
+   "name": "Custom HTML",
+   "description": "Arbitrary HTML code.",
+   "classname": "widget_custom_html",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "block",
+   "name": "Block",
+   "description": "A widget containing a block.",
+   "classname": "widget_block",
+   "show_instance_in_rest": true,
+   "theme": ""
+  },
+  {
+   "id_base": "aboutmewidget",
+   "name": "ET About Me Widget",
+   "description": "Displays About Me Information",
+   "classname": "widget_aboutmewidget",
+   "show_instance_in_rest": false,
+   "theme": "Divi"
+  },
+  {
+   "id_base": "adsensewidget",
+   "name": "ET Adsense Widget",
+   "description": "Displays Adsense Ads",
+   "classname": "widget_adsensewidget",
+   "show_instance_in_rest": false,
+   "theme": "Divi"
+  },
+  {
+   "id_base": "advwidget",
+   "name": "ET Advertisement",
+   "description": "Displays Advertisements",
+   "classname": "widget_advwidget",
+   "show_instance_in_rest": false,
+   "theme": "Divi"
+  }
+ ]
+}

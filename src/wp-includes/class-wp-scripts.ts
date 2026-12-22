@@ -45,6 +45,19 @@ export const extra_of = (wp: WP, kind: Kind, h: string): Extra => ({ ...reg(wp, 
 // @ports wp-includes/functions.wp-scripts.php wp_register_script 7.2 (a handle the registry does not have)
 export const wp_register = (wp: WP, kind: Kind, handle: string, entry: Entry) => { wp.assets.registered[kind].set(handle, entry); };
 
+// @ports wp-includes/general-template.php wp_dependencies_unique_hosts 7.2 (the queued handles' other hosts)
+export function wp_dependencies_unique_hosts(wp: WP): string[] {
+	const hosts: string[] = [];
+	for (const kind of ['scripts', 'styles'] as const) {
+		for (const h of wp.assets[kind].queue) {
+			const src = reg(wp, kind, h)?.[0];
+			const host = typeof src === 'string' && /^(https?:)?\/\//.test(src) ? new URL(src, 'http://x').hostname : '';
+			if (host && !hosts.includes(host) && host !== wp.url.hostname) hosts.push(host);
+		}
+	}
+	return hosts;
+}
+
 // @ports wp-includes/functions.wp-scripts.php wp_register_script 7.2 (in the footer: group 1; a handle registered already stays)
 export function wp_register_script(wp: WP, handle: string, src: string | false, deps: string[] = [], ver: string | false | null = false, in_footer = false) {
 	if (!reg(wp, 'scripts', handle)) wp_register(wp, 'scripts', handle, [src, deps, ver, null, in_footer ? { group: 1 } : {}]);

@@ -26,7 +26,7 @@ export async function render_block_core_latest_posts(wp: WP, attributes: BlockAt
 	let items = '';
 	for (const post of posts) {
 		const link = esc_url(get_permalink(wp, post));
-		const title = get_the_title(post) || '(no title)';
+		const title = get_the_title(post, wp) || '(no title)';
 		items += '<li>';
 		if (attributes.displayFeaturedImage) {
 			let image = await get_the_post_thumbnail(wp, post, attributes.featuredImageSizeSlug ?? 'thumbnail', {

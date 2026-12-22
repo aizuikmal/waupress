@@ -10,6 +10,8 @@
 //                                       into schema/defaults.json, for tools/install.ts (needs ref:up)
 //   npm run upstream editor             dump the block editor's settings, block types and registry-made
 //                                       REST responses for the active theme (needs ref:up)
+//   npm run upstream widgets            dump the Widgets screen's settings, scripts and templates for the
+//                                       active theme (needs ref:up)
 //   npm run upstream frontend           dump the public site's theme-made styles, block assets and
 //                                       global settings for the active theme (needs ref:up)
 //
@@ -294,7 +296,7 @@ $paths = [
 	'/wp/v2/view-config?kind=postType&name=post&_fields=form', '/wp/v2/view-config?kind=postType&name=page&_fields=form',
 	'/wp/v2/entity-actions?kind=postType&name=post', '/wp/v2/entity-fields?kind=postType&name=post',
 	'/wp/v2/entity-actions?kind=postType&name=page', '/wp/v2/entity-fields?kind=postType&name=page',
-	['/wp/v2/users', 'OPTIONS'], ['/wp/v2/categories', 'OPTIONS'], ['/wp/v2/tags', 'OPTIONS'], ['/wp/v2/comments', 'OPTIONS'],
+	['/batch/v1', 'OPTIONS'], ['/wp/v2/users', 'OPTIONS'], ['/wp/v2/categories', 'OPTIONS'], ['/wp/v2/tags', 'OPTIONS'], ['/wp/v2/comments', 'OPTIONS'],
 	['/wp/v2/wp_pattern_category', 'OPTIONS'], ['/wp/v2/search', 'OPTIONS'], ['/wp/v2/posts/1/autosaves', 'OPTIONS'], ['/wp/v2/posts/1/revisions', 'OPTIONS'],
 	// The Site Editor's (site-editor.php): its post types and the schemas of what it edits.
 	['/wp/v2/navigation', 'OPTIONS'], ['/wp/v2/template-parts', 'OPTIONS'], ['/wp/v2/menus', 'OPTIONS'], ['/wp/v2/menu-items', 'OPTIONS'], ['/wp/v2/menu-locations', 'OPTIONS'],
@@ -563,14 +565,17 @@ function theme_json() {
 
 // The REST responses that change with the active theme (its supports, template types, patterns), per theme, as a
 // REST request makes them (no admin includes loaded) -> themes.json (rest). The user's global styles id is a placeholder.
-const THEME_REST_PATHS = ['/wp/v2/themes?context=edit&status=active', '/wp/v2/themes?status=active', '/wp/v2/block-patterns/patterns', '/wp/v2/block-patterns/categories'];
+const THEME_REST_PATHS = ['/wp/v2/themes?context=edit&status=active', '/wp/v2/themes?status=active', '/wp/v2/block-patterns/patterns', '/wp/v2/block-patterns/categories', ['/wp/v2/media', 'OPTIONS']];
 function theme_rest() {
 	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
 	for (const slug of Object.keys(manifest.themes)) {
 		let text = refPhpTheme(slug, `$gs = WP_Theme_JSON_Resolver::get_user_global_styles_post_id();
 			$dir = get_stylesheet_directory(); $folders = get_block_theme_folders();
 			$files = []; foreach ($folders as $type => $folder) $files[$type] = array_map(fn($p) => substr($p, strlen("$dir/$folder/"), -5), _get_block_templates_paths("$dir/$folder"));
-			echo wp_json_encode(['gs' => $gs, 'files' => $files, 'rest' => array_reduce(${JSON.stringify(THEME_REST_PATHS).replaceAll('"', "'")}, 'rest_preload_api_request', [])]);`, 'cli');
+			$rest = array_reduce(${JSON.stringify(THEME_REST_PATHS).replaceAll('"', "'")}, 'rest_preload_api_request', []);
+			foreach ($rest['OPTIONS'] ?? [] as $p => $r) $rest["OPTIONS $p"] = $r;
+			unset($rest['OPTIONS']);
+			echo wp_json_encode(['gs' => $gs, 'files' => $files, 'rest' => $rest]);`, 'cli');
 		const gs = /"gs":(\d+)/.exec(text)![1];
 		text = text.replaceAll(`global-styles\\/${gs}"`, 'global-styles\\/{{global_styles_id}}"').replaceAll('http:\\/\\/localhost:8081', '{{siteurl}}').replaceAll('http://localhost:8081', '{{siteurl}}');
 		const { rest, files } = JSON.parse(text);
@@ -585,6 +590,9 @@ function theme_rest() {
 				if (item.tags && 'rendered' in item.tags) item.tags.rendered = tags.join(', ');
 			}
 		}
+		// A schema the theme changes (Divi's post meta in the media schema); the others are in registered.json.
+		const registered = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/rest-api/registered.json'), 'utf8'));
+		for (const path of Object.keys(rest)) if (path.startsWith('OPTIONS ') && JSON.stringify(rest[path]) === JSON.stringify(registered[path])) delete rest[path];
 		manifest.themes[slug].rest = rest;
 		console.log(`${slug}: ${Object.keys(manifest.themes[slug].rest).length} REST responses`);
 	}
@@ -675,6 +683,93 @@ function site_editor() {
 		console.log(`${slug}: settings ${JSON.stringify(a.settings).length} bytes, ${Object.keys(a.blocks as object).length} block definitions of its own`);
 	}
 	writeFileSync(join(ROOT, 'src/wp-admin/site-editor.json'), JSON.stringify({ version: readLock().wordpress, themes: out }) + '\n');
+}
+
+// widgets.php with the active theme (Divi): what widgets-form-blocks.php sets up before the header (editor settings, block
+// definitions where they differ from the post editor's, categories, what it and enqueue_block_editor_assets queue and change),
+// then what admin_print_scripts-widgets.php queues and changes (the media, text and custom HTML widgets' scripts), the
+// help tab admin_head-widgets.php adds and what admin_footer-widgets.php prints (their templates).
+// admin_enqueue_scripts runs in between and is ours (core's and the theme's callbacks), so it is not in the dump.
+const WIDGETS_PHP = `
+if (!empty($V['other'])) {
+	add_filter('nonce_life', fn() => 3 * DAY_IN_SECONDS);
+	$caps = get_role('administrator')->capabilities;
+	add_filter('user_has_cap', fn($c) => array_merge($c, $caps));
+}
+global $hook_suffix, $pagenow, $title, $parent_file;
+$hook_suffix = $pagenow = 'widgets.php'; $title = 'Widgets'; $parent_file = 'themes.php';
+require_once ABSPATH . 'wp-admin/includes/widgets.php';
+set_current_screen('widgets');
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = $r->extra;
+	return $o;
+};
+$queue = fn() => ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+$delta = function ($before, $q0) use ($snap, $queue) {
+	$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+	foreach ($snap() as $k => $hs) foreach ($hs as $h => $e) {
+		if (!isset($before[$k][$h])) { $r = ($k === 'scripts' ? wp_scripts() : wp_styles())->registered[$h]; $registered[$k]->$h = [$r->src, $r->deps, $r->ver, $r->args, (object) []]; }
+		foreach ($e as $f => $v) if (($before[$k][$h][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+	}
+	$q = $queue();
+	return ['registered' => $registered, 'extra' => (object) $extra, 'queue' => ['scripts' => array_values(array_diff($q['scripts'], $q0['scripts'])), 'styles' => array_values(array_diff($q['styles'], $q0['styles']))]];
+};
+$before = $snap(); $q0 = $queue();
+// widgets-form-blocks.php, less the REST preload (made per request).
+get_current_screen()->is_block_editor(true);
+$ctx = new WP_Block_Editor_Context(['name' => 'core/edit-widgets']);
+$out = ['theme' => get_stylesheet()];
+$out['settings'] = get_block_editor_settings(array_merge(get_legacy_widget_block_editor_settings(), ['styles' => get_block_editor_theme_styles()]), $ctx);
+remove_action('enqueue_block_editor_assets', 'wp_enqueue_editor_block_directory_assets');
+$out['blocks'] = get_block_editor_server_block_settings();
+$out['bindings'] = array_values(array_map(fn($s) => ['name' => $s->name, 'label' => $s->label, 'usesContext' => $s->uses_context], get_all_registered_block_bindings_sources()));
+$out['categories'] = get_block_categories($ctx);
+wp_enqueue_script('wp-edit-widgets'); wp_enqueue_script('admin-widgets'); wp_enqueue_style('wp-edit-widgets');
+do_action('enqueue_block_editor_assets');
+do_action('sidebar_admin_setup');
+$out['page'] = $delta($before, $q0);
+ob_start(); do_action('admin_enqueue_scripts', 'widgets.php'); ob_end_clean();
+$before = $snap(); $q0 = $queue();
+ob_start(); do_action('admin_print_scripts-widgets.php'); $printed = ob_get_clean();
+$out['print_scripts'] = $delta($before, $q0) + ['printed' => $printed];
+ob_start(); do_action('admin_head-widgets.php'); $out['admin_head'] = ob_get_clean();
+$out['help_tabs'] = array_values(get_current_screen()->get_help_tabs());
+ob_start(); do_action('admin_footer-widgets.php'); $out['footer'] = ob_get_clean();
+// The widget types (WP_Widget subclasses) in registration order; those from the theme's files are the theme's.
+$out['widget_types'] = [];
+foreach ($GLOBALS['wp_widget_factory']->widgets as $w) $out['widget_types'][] = ['id_base' => $w->id_base, 'name' => $w->name,
+	'description' => $w->widget_options['description'] ?? '', 'classname' => $w->widget_options['classname'], 'show_instance_in_rest' => !empty($w->widget_options['show_instance_in_rest']),
+	'theme' => str_contains((new ReflectionClass($w))->getFileName(), '/themes/') ? get_stylesheet() : ''];
+$out['nonces'] = ['media-form' => wp_create_nonce('media-form'), 'media-send-to-editor' => wp_create_nonce('media-send-to-editor'),
+	'set-attachment-thumbnail' => wp_create_nonce('set-attachment-thumbnail'), 'install-plugin_classic-widgets' => wp_create_nonce('install-plugin_classic-widgets')];
+echo wp_json_encode($out);`;
+function widgets() {
+	const site = 'http://localhost:8081';
+	const post_blocks = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/block-editor.json'), 'utf8')).blocks as Record<string, unknown>;
+	const [a, b] = [['admin', '[]'], ['resetme', "['other' => true]"]].map(([user, v]) => {
+		let text = refPhpTheme('Divi', `$V = ${v};` + WIDGETS_PHP, 'admin', user); // the classic theme with widgets
+		const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
+		for (const [action, nonce] of Object.entries(nonces)) text = text.replaceAll(nonce, `{{nonce:${action}}}`);
+		const o = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+		delete o.nonces;
+		return o;
+	});
+	const diffs: string[] = [];
+	const walk = (x: unknown, y: unknown, p: string) => {
+		if (x && y && typeof x === 'object' && typeof y === 'object') { for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], `${p}/${k}`); }
+		else if (JSON.stringify(x) !== JSON.stringify(y)) diffs.push(p);
+	};
+	walk(a, b, '');
+	if (diffs.length) throw new Error(`per-user values in the widgets dump: ${diffs.join(', ')}`);
+	const blocks = a.blocks as Record<string, unknown>;
+	a.blocks = Object.fromEntries(Object.entries(blocks).filter(([name, def]) => JSON.stringify(def) !== JSON.stringify(post_blocks[name])));
+	a.removed_blocks = Object.keys(post_blocks).filter(name => !(name in blocks));
+	a.block_order = Object.keys(blocks); // registration order: the theme's blocks are in it
+	const { widget_types, ...page } = a;
+	writeFileSync(join(ROOT, 'src/wp-admin/widgets.json'), JSON.stringify({ version: readLock().wordpress, ...page }) + '\n');
+	writeFileSync(join(ROOT, 'src/wp-includes/widget-types.json'), JSON.stringify({ version: readLock().wordpress, widget_types }, null, 1) + '\n');
+	console.log(`widgets.json (theme ${a.theme}): settings ${JSON.stringify(a.settings).length} bytes, ${Object.keys(a.blocks as object).length} block definitions of its own, ${(a.removed_blocks as string[]).length} missing`);
 }
 
 // customize.php for each theme: what WP_Customize_Manager registers (panels, sections, controls, settings), the
@@ -893,7 +988,8 @@ else if (cmd === 'theme-json') theme_json();
 else if (cmd === 'theme-rest') theme_rest();
 else if (cmd === 'site-editor') site_editor();
 else if (cmd === 'customize') customize();
+else if (cmd === 'widgets') widgets();
 else if (cmd === 'theme' && x) theme(x);
 else if (cmd === 'shortcodes') shortcodes();
 else if (cmd === 'divi-customizer-css') divi_customizer_css();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | theme <zip> | shortcodes | divi-customizer-css');
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css');

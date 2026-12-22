@@ -25,6 +25,23 @@ export function setOption(base: string, name: string, value: string): void {
 	else d1(`UPDATE wp_options SET option_value = '${value}' WHERE option_name = '${name}'`);
 }
 
+// An option's stored value as it is (serialized), to put back later with putRawOption; null when there is none.
+export function getRawOption(base: string, name: string): string | null {
+	if (base === REF) {
+		const out = wpcli('eval', `global $wpdb; $v = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM $wpdb->options WHERE option_name = %s", '${name}')); echo json_encode($v);`);
+		return JSON.parse(out) as string | null;
+	}
+	const row = d1(`SELECT option_value FROM wp_options WHERE option_name = '${name}'`)[0];
+	return row ? String(row.option_value) : null;
+}
+export function putRawOption(base: string, name: string, raw: string): void {
+	if (base === REF) {
+		wpcli('eval', `global $wpdb; $wpdb->update($wpdb->options, ['option_value' => base64_decode('${Buffer.from(raw).toString('base64')}')], ['option_name' => '${name}']); wp_cache_flush();`);
+		return;
+	}
+	d1(`UPDATE wp_options SET option_value = '${raw.replace(/'/g, "''")}' WHERE option_name = '${name}'`);
+}
+
 export function getOption(base: string, name: string): string {
 	if (base === REF) return wpcli('option', 'get', name);
 	return String(d1(`SELECT option_value FROM wp_options WHERE option_name = '${name}'`)[0]?.option_value ?? '');

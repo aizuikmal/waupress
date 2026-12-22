@@ -16,7 +16,7 @@ import { post_password_required } from '../../../wp-includes/post-template';
 import { add_theme_support } from '../../../wp-includes/theme';
 import { set_content_width } from '../../../wp-includes/media';
 import { is_active_sidebar } from '../../../wp-includes/widgets';
-import { et_get_option, php_empty, strval } from './epanel/custom_functions';
+import { et_get_option, et_update_option, php_empty, strval } from './epanel/custom_functions';
 import { comments_open } from '../../../wp-includes/comment-template';
 import { sanitize_text_field } from '../../../wp-includes/formatting';
 import {
@@ -45,7 +45,9 @@ import { et_add_divi_support_center } from './core/components/SupportCenter';
 import { add_admin_submenu_item } from './onboarding/onboarding';
 import { et_theme_builder_add_admin_page } from './includes/builder/frontend-builder/theme-builder/admin';
 import { et_pb_admin_hooks } from './includes/builder/functions';
+import './includes/builder/ab-testing'; // the builder loads before the theme's init (et_divi_activate_features)
 import './epanel/shortcodes/shortcodes';
+import './includes/builder/main-modules'; // on init, after the theme's shortcodes
 export { THEME };
 
 // @ports wp-content/themes/Divi/functions.php et_setup_theme 4.27.6 (menus and theme supports)
@@ -63,6 +65,22 @@ register_theme_templates(THEME, {
 	'index.php': index_php, 'page.php': page_php, 'single.php': single_php, '404.php': _404_php, 'comments.php': comments_php, 'header.php': header_php, 'footer.php': footer_php, 'sidebar.php': sidebar_php, 'sidebar-footer.php': sidebar_footer_php,
 	'includes/navigation.php': navigation_php, 'includes/no-results.php': no_results_php, 'includes/social_icons.php': social_icons_php,
 });
+
+// @ports wp-content/themes/Divi/includes/block-editor-integration.php et_divi_block_editor_styles 4.27.6 (in wp-admin)
+add_action('enqueue_block_assets', 'et_divi_block_editor_styles', (wp: WP) => {
+	wp_register_style(wp, 'divi-block-editor-style', `${wp.siteurl}/wp-content/themes/Divi/css/editor-blocks.css`, [], '4.27.6'); // et_get_theme_version()
+	wp_enqueue_style(wp, 'divi-block-editor-style');
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_theme_epanel_reminder 4.27.6 (once, until a logo is set; the message as
+// et_get_safe_localization's kses leaves it)
+add_action('admin_notices', 'et_theme_epanel_reminder', async (wp: WP) => {
+	if ((await et_get_option(wp, 'divi_logo')) !== false || (await et_get_option(wp, 'divi_2_4_documentation_message')) !== false) return '';
+	await et_update_option(wp, 'divi_2_4_documentation_message', 'triggered');
+	return `<div class="notice is-dismissible" style="background-color: #6C2EB9; color: #fff; border-left: none;">
+				<p>Welcome to Divi! Before diving in to your new theme, please visit the <a href="http://www.elegantthemes.com/gallery/divi/readme.html" style="color: #fff;font-weight: bold" target="_blank">Divi Documentation</a> page for access to dozens of in-depth tutorials.</p>
+			</div>`;
+}, 10, THEME);
 
 // ---- The front end's fonts, scripts and stylesheet (wp_enqueue_scripts) ----
 

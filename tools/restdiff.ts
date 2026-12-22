@@ -1,7 +1,7 @@
 // Dev aid: the same REST request on the reference and on ours, as the logged-in admin; shows where the JSON differs.
 //   npx tsx tools/restdiff.ts '/wp/v2/templates?context=edit&per_page=-1' [--all] [--method=OPTIONS] [--visitor]
 //   npx tsx tools/restdiff.ts '/wp/v2/template-parts/ipsum//footer' --method=POST --data='{"content":"…"}'  (a write on both sites)
-// Hosts and nonces are normalised; the JSON is printed one value per line, in the order WordPress sends it.
+// Hosts, nonces and widget instance hashes are normalised; the JSON is printed one value per line, in the order WordPress sends it.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +33,7 @@ async function get(base: string): Promise<string> {
 	const host = base.replace(/^https?:\/\//, '');
 	return `${res.status}\n${head}\n${text}`.replaceAll(base, 'SITE').replaceAll(base.replaceAll('/', '\\/'), 'SITE').replaceAll(host, 'HOST')
 		.replace(/("?(?:nonce|_wpnonce)"?[:=]\s*"?)[0-9a-f]{10}/gi, '$1NONCE')
+		.replace(/("hash":\s*")[0-9a-f]{32}"/g, '$1HASH"') // a widget instance's wp_hash: each site's own salt
 		.replace(/"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)"/g, data || method !== 'GET' ? '"DATE"' : '"$1"');
 }
 

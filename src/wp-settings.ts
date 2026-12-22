@@ -41,6 +41,7 @@ export type Globals = {
 	before_loop: boolean;                               // $wp_query->before_loop: the main loop has not started
 	comments?: import('./wp-includes/class-walker-comment').CommentsState; // the comments comments_template() loaded ($wp_query->comments)
 	admin_menu?: import('./wp-admin/includes/plugin').AdminMenu; // $menu, $submenu and the admin page hooks (wp-admin/menu.php)
+	block_editor_screen?: { block_theme: boolean };      // get_current_screen()->is_block_editor() on an admin page
 };
 export type LateStyles = { placeholder: string; core: string; other: string; global: string; late: string };
 
@@ -92,6 +93,8 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 // @ports wp-includes/link-template.php site_url 7.2
 export const site_url = (wp: WP, path = '') => wp.siteurl + (path ? '/' + path.replace(/^\//, '') : '');
 // @ports wp-includes/link-template.php admin_url 7.2
+// @ports wp-includes/load.php is_admin 7.2 (a wp-admin request: WP_ADMIN)
+export const is_admin = (wp: WP) => wp.url.pathname.startsWith('/wp-admin/');
 export const admin_url = (wp: WP, path = '') => site_url(wp, 'wp-admin/' + path.replace(/^\//, ''));
 // @ports wp-includes/link-template.php home_url 7.2
 export const home_url = (wp: WP, path = '') => (wp.options.get('home') ?? wp.siteurl).replace(/\/$/, '') + '/' + path.replace(/^\//, '');

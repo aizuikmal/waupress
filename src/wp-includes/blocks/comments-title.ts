@@ -13,7 +13,7 @@ export function render_block_core_comments_title(wp: WP, attributes: BlockAttrs)
 	const align = attributes.textAlign ? `has-text-align-${attributes.textAlign}` : '';
 	const show_title = !!attributes.showPostTitle, show_count = !!attributes.showCommentsCount;
 	const wrapper = get_block_wrapper_attributes(wp, { class: align });
-	const count = get_comments_number(post), title = get_the_title(post);
+	const count = get_comments_number(post), title = get_the_title(post, wp);
 	const tag = attributes.level !== undefined ? `h${attributes.level}` : 'h2';
 	if (count === 0) return '';
 	const n = count.toLocaleString('en-US');

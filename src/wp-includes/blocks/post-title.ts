@@ -14,7 +14,7 @@ import { get_the_title } from '../post-template';
 export async function render_block_core_post_title(wp: WP, attributes: BlockAttrs, _content: string, block: WP_Block): Promise<string> {
 	if (block.context.postId === undefined) return '';
 	const post = wp.globals.post;
-	let title = post ? get_the_title(post) : '';
+	let title = post ? get_the_title(post, wp) : '';
 	if (!title) return '';
 	const tag = attributes.level !== undefined ? (attributes.level === 0 ? 'p' : `h${parseInt(attributes.level, 10)}`) : 'h2';
 	if (attributes.isLink) {
