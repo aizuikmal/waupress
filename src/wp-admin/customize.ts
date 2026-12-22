@@ -2,28 +2,32 @@
 // WordPress registers for the theme are in customize.json (npm run upstream customize); the settings' values, the
 // controls that show them, the changeset and the nonces are made here (WP_Customize_Manager::customize_pane_settings).
 import { esc_attr, esc_html, html as h } from '../html';
+import { apply_filters } from '../wp-includes/plugin';
+import { wp_resource_hints } from './admin-header';
 import { current_user_can } from '../wp-includes/capabilities';
 import {
 	customize_dump, customize_manager, customize_nonce_actions, latest_auto_draft, setting_value, type CustomizeDump, type Customizer,
 } from '../wp-includes/class-wp-customize-manager';
 import {
-	print_admin_styles, print_footer_scripts, print_head_scripts, print_late_styles, wp_enqueue_script, wp_enqueue_style, wp_override_extra, wp_register, type Entry,
+	print_admin_styles, print_footer_scripts, print_head_scripts, print_late_styles, print_queue, wp_add_inline_script, wp_enqueue_script, wp_enqueue_style, wp_override_extra, wp_register, type Entry,
 } from '../wp-includes/class-wp-scripts';
 import { esc_url } from '../wp-includes/formatting';
 import { current_time_mysql, wp_die, wp_get_referer } from '../wp-includes/functions';
 import { wp_site_icon } from '../wp-includes/general-template';
-import { wp_enqueue_media, wp_print_media_templates } from '../wp-includes/media';
+import { wp_enqueue_media, wp_is_client_side_media_processing_enabled, wp_is_document_isolation_policy_supported, wp_print_media_templates } from '../wp-includes/media';
+import { PREFERENCES_KEY } from '../wp-includes/rest-api/endpoints/class-wp-rest-users-controller';
 import { wp_create_nonce } from '../wp-includes/pluggable';
 import { wp_dropdown_pages } from '../wp-includes/post-template';
 import { wp_check_post_lock, wp_set_post_lock } from '../wp-includes/post';
 import { get_user_meta } from '../wp-includes/user';
-import { wp_get_theme } from '../wp-includes/theme';
+import { current_theme_supports, wp_get_theme } from '../wp-includes/theme';
 import type { PhpValue } from '../php';
 import { admin_url, home_url, type WP } from '../wp-settings';
 
 // wp_json_encode( …, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ): non-ASCII as \uXXXX, < and > hex.
 const json = (v: unknown) => JSON.stringify(v).replace(/[<>\u007f-￿]/g, c => `\\u${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
 	.replace(/\\u([0-9A-F]{4})/g, (m, hex: string) => (/[<>]/.test(String.fromCharCode(parseInt(hex, 16))) ? m : m.toLowerCase()));
+const fill_text = (wp: WP, t: string) => t.replaceAll('{{siteurl}}', wp.siteurl).replace(/\{\{nonce:([^}]+)\}\}/g, (_m, a: string) => wp_create_nonce(wp, a));
 const fill = (wp: WP, v: unknown) => JSON.parse(JSON.stringify(v).replaceAll('{{siteurl}}', wp.siteurl).replace(/\{\{nonce:([^}]+)\}\}/g, (_m, a: string) => wp_create_nonce(wp, a)));
 
 // @ports wp-includes/vars.php wp_is_mobile 7.2
@@ -35,6 +39,18 @@ async function control_content(wp: WP, c: Record<string, any>, value: PhpValue):
 	const content = String(c.content);
 	if (c.type === 'text') return content.replace('{{value}}', esc_attr(String(value ?? '')));
 	if (c.type === 'radio') return content.replace(/\{\{checked:([^}]*)\}\}/g, (_m, choice: string) => (String(value) === choice ? " checked='checked'" : ''));
+	// Divi's controls (ET_Divi_*_Option::render_content): range and icon picker inputs, selects, font styles (a value like
+	// "bold|italic"), WordPress's checkbox.
+	if (['range', 'icon_picker', 'select', 'font_style', 'checkbox'].includes(c.type)) {
+		const v = value === false || value === null || value === undefined ? '' : value === true ? '1' : String(value); // as PHP prints it
+		const styles = v.split('|');
+		return content
+			.replaceAll('{{value}}', esc_attr(v))
+			.replace(/\{\{selected:([^}]*)\}\}/g, (_m, choice: string) => (v === choice ? " selected='selected'" : ''))
+			.replace(/\{\{checked:([^}]*)\}\}/g, (_m, choice: string) => (styles.includes(choice) ? " checked='checked'" : ''))
+			.replaceAll('{{checked_truthy}}', v === '1' ? " checked='checked'" : '') // checked( $value ): the same as true
+			.replace(/\{\{style_class:([^}]*)\}\}/g, (_m, choice: string) => (styles.includes(choice) ? ' et_font_style_checked' : ''));
+	}
 	if (c.type === 'dropdown-pages') {
 		const id = String(c.settings.default), name = `_customize-dropdown-pages-${id}`;
 		let dropdown = await wp_dropdown_pages(wp, { name, sort_column: 'post_title', show_option_none: '&mdash; Select &mdash;', option_none_value: '0', selected: Number(value) });
@@ -70,7 +86,7 @@ async function customize_pane_settings(wp: WP, d: CustomizeDump, m: Customizer, 
 		lock_user = { id: lock, name: u?.display_name ?? '', avatar: `https://secure.gravatar.com/avatar/?s=128&d=mm&r=g` };
 	}
 	const can_publish = await current_user_can(wp, 'customize');
-	const nonces = Object.fromEntries(Object.entries(customize_nonce_actions(m.stylesheet)).map(([k, action]) => [k, wp_create_nonce(wp, action)]));
+	const nonces = Object.fromEntries(Object.entries(customize_nonce_actions(m.stylesheet, current_theme_supports(wp, 'widgets'))).map(([k, action]) => [k, wp_create_nonce(wp, action)]));
 	const initial = m.changeset && m.changeset.post_date > now ? m.changeset.post_date : now;
 	const settings = {
 		changeset: {
@@ -95,8 +111,11 @@ async function customize_pane_settings(wp: WP, d: CustomizeDump, m: Customizer, 
 	};
 	let s = '(function ( s ){\n';
 	const values: Record<string, PhpValue> = {};
-	for (const [id, js] of d.settings) {
-		values[id] = await setting_value(wp, m, id, js);
+	// Divi's colour alpha controls print their setting lower-cased (customize_sanitize_js_{id}).
+	const lower = new Set(d.controls.filter(([, c]) => c.type === 'et_coloralpha').map(([, c]) => String(c.settings?.default)));
+	for (const [id, js, , fallback] of d.settings) {
+		values[id] = await setting_value(wp, m, id, js, fallback);
+		if (lower.has(id) && typeof values[id] === 'string') values[id] = (values[id] as string).toLowerCase();
 		s += `s[${json(id)}] = ${json({ value: values[id], transport: js.transport, dirty: id in m.post_values, type: js.type })};\n`;
 	}
 	s += '})( _wpCustomizeSettings.settings );\n(function ( c ){\n';
@@ -149,16 +168,33 @@ export async function customize_php(wp: WP): Promise<Response> {
 	wp_enqueue_script(wp, ...d.queue.scripts);
 	wp_enqueue_style(wp, ...d.queue.styles.filter(s => s !== 'admin-bar'));
 	await wp_enqueue_media(wp, {}); // the media controls (Site Icon): queued above in WordPress's order, its data here
+	// What every admin request adds (the widgets panel's block editor prints them): the editor preferences, and
+	// @ports wp-includes/media.php wp_set_client_side_media_processing_flag 7.2
+	wp.persisted_preferences = await get_user_meta(wp.db, wp.user!.ID, PREFERENCES_KEY);
+	if (wp_is_client_side_media_processing_enabled(wp)) {
+		wp_add_inline_script(wp, 'wp-block-editor', 'window.__clientSideMediaProcessing = true;', 'before');
+		if (wp_is_document_isolation_policy_supported(wp)) wp_add_inline_script(wp, 'wp-block-editor', 'window.__documentIsolationPolicy = true;', 'before');
+	}
 
 	const admin_color = String((await get_user_meta(wp.db, wp.user!.ID, 'admin_color')) || 'modern');
 	let body_class = 'wp-core-ui wp-customizer js';
 	if (wp_is_mobile(wp)) body_class += ' mobile';
 	if (wp_is_mobile(wp) && /iPad|iPod|iPhone/.test(wp.req.headers.get('user-agent') ?? '')) body_class += ' ios';
 	body_class += ` locale-en-us admin-color-${admin_color.replace(/[^a-z0-9_-]/gi, '') || 'modern'} wp-embed-responsive`;
-	const [before_styles, after_styles] = d.head.split('<!--WAU:STYLES-->');
-	const [before_icon, after_icon] = after_styles.split('<!--WAU:SITE_ICON-->');
-	const [before_scripts, after_scripts] = after_icon.split('<!--WAU:HEAD_SCRIPTS-->');
-	const head = before_styles + print_admin_styles(wp) + before_icon + await wp_site_icon(wp, true) + before_scripts + print_head_scripts(wp) + after_scripts;
+	const additional = await apply_filters(wp, 'admin_body_class', '');
+	if (typeof additional === 'string' && additional !== '') body_class += ` ${additional}`;
+	// The queue prints where WordPress printed it: with widgets support, first in admin_print_styles/_scripts (fired by
+	// WP_Customize_Widgets), so the later markers print nothing more.
+	// A marker with a list prints the queue as it was then (`<!--WAU:STYLES:a,b-->`).
+	let head = '';
+	for (const part of fill_text(wp, d.head).split(/(<!--WAU:[A-Z_]+(?::[^>]*)?-->)/)) {
+		const [, name, list] = /^<!--WAU:([A-Z_]+)(?::([^>]*))?-->$/.exec(part) ?? [];
+		if (name === 'STYLES') head += list === undefined ? print_admin_styles(wp) : print_queue(wp, 'styles', 0, list.split(',').filter(Boolean));
+		else if (name === 'HEAD_SCRIPTS') head += list === undefined ? print_head_scripts(wp) : print_queue(wp, 'scripts', 0, list.split(',').filter(Boolean));
+		else if (name === 'SITE_ICON') head += await wp_site_icon(wp, true);
+		else if (name === 'RESOURCE_HINTS') head += wp_resource_hints(wp);
+		else head += part;
+	}
 	const blogname = esc_html(wp.options.get('blogname') ?? '');
 	const theme = wp_get_theme(wp);
 	const page = `<!DOCTYPE html>
@@ -245,7 +281,7 @@ ${head}</head>
 					</div>
 	</form>
 	<div id="customize-preview" class="wp-full-overlay-main"></div>
-	${fill(wp, d.footer).replace('<!--WAU:FOOTER_SCRIPTS-->', print_late_styles(wp) + print_footer_scripts(wp)).replace('<!--WAU:MEDIA_TEMPLATES-->', wp_print_media_templates(wp))}${await customize_pane_settings(wp, d, m, preview_url, return_url, autofocus)}</div>
+	${fill_text(wp, d.footer).replace(/<!--WAU:FOOTER_SCRIPTS(?::([^>]*))?-->/g, (_m, list?: string) => print_late_styles(wp) + (list === undefined ? print_footer_scripts(wp) : print_queue(wp, 'scripts', 1, list.split(',').filter(Boolean)))).replace('<!--WAU:MEDIA_TEMPLATES-->', () => wp_print_media_templates(wp))}${await customize_pane_settings(wp, d, m, preview_url, return_url, autofocus)}</div>
 </body>
 </html>
 `;

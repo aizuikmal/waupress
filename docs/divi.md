@@ -282,3 +282,27 @@ the old Custom Background screen.
   answer compared whole. Items get distinct `menu_order`s: MySQL returns ties in no fixed order.
 - **Known gap:** the reference sends the first request after Divi's activation to Divi's onboarding
   (`page=et_onboarding`, once); onboarding is outside Feature 10, so ours does not. The spec logs in again.
+
+## Customizer pane (10e1)
+
+- **The dump** (`npm run upstream customize`) now covers Divi: 9 panels, 35 sections, 167 controls, 201 settings. It
+  runs as customize.php really runs: `IFRAME_REQUEST`, `PHP_SELF` = customize.php so `_wp_customize_include()` makes
+  the manager at `plugins_loaded` (before the theme, so Divi's `customize_register` finds core's settings and its
+  `admin_init` code sees `is_customize_preview()`), `WP_Customize_Control` loaded before the theme (Divi declares its
+  controls only if it exists), the themes templates hooked before `admin_init`. The other user is an administrator
+  from the start (Divi's permissions follow the role). The registry is kept as the difference from
+  `script-loader.json`; update counts as after a site reset.
+- **Where the queue prints:** with widgets support, `WP_Customize_Widgets` fires `admin_print_styles` /
+  `admin_print_scripts` / `admin_print_footer_scripts`, so the queue prints there; each marker carries the queue as it
+  was then (`<!--WAU:STYLES:a,b-->`, `print_queue`), what is queued later prints at the next. The resource hints are
+  made per request.
+- **Settings:** `et_divi[...]` and other multidimensional ids read their key path, with the setting's default from the
+  dump; Divi's colour-alpha settings print lower-cased. Divi's controls (range, select, font style, checkbox, icon
+  picker) have their values filled into the dumped markup. The page adds `admin_body_class` (Divi's), the
+  `update-widget` nonce, the editor preferences and the client-side media flag.
+- **Preview:** WordPress's own preview scripts are queued on a classic theme; the widget areas and widgets the page
+  renders are tallied (`is_active_sidebar`, `dynamic_sidebar`) for `_wpWidgetCustomizerPreviewSettings` and the
+  sidebar sections' active state, so the Widgets panel lists them. `isBlockTheme` follows the theme. Divi's own
+  preview (its `customize_preview_init` scripts, partial markers, nav menu args) is 10e2.
+- `tests/divi-customizer.spec.ts`: the pane, Divi's six panels, Menus, Widgets, four Divi sections and the Sidebar's
+  block editor: 14 states at 0.00%. `customize.php` is HTML-identical (the changeset uuid aside).

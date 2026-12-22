@@ -20,7 +20,7 @@ export type CustomizeDump = {
 	registered: Record<'scripts' | 'styles', Record<string, unknown>>; extra: Record<'scripts' | 'styles', Record<string, Record<string, unknown>>>;
 	queue: Record<'scripts' | 'styles', string[]>;
 	panels: Record<string, Record<string, unknown>>; sections: Record<string, Record<string, unknown>>;
-	settings: [id: string, json: { value?: PhpValue; transport: string; dirty: boolean; type: string }, cls: string][];
+	settings: [id: string, json: { value?: PhpValue; transport: string; dirty: boolean; type: string }, cls: string, fallback?: PhpValue][];
 	controls: [id: string, json: Record<string, any>][];
 };
 const THEMES = (dump as unknown as { themes: Record<string, CustomizeDump> }).themes;
@@ -131,7 +131,18 @@ export async function customize_manager(wp: WP, requested?: string | null, opts:
 export const latest_auto_draft = (wp: WP) => get_changeset_posts(wp, { statuses: ['auto-draft'], exclude_restore_dismissed: true });
 
 // @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::value 7.2 (what is saved, before any preview)
+// A multidimensional id (`et_divi[header_style]`, `nav_menu_locations[primary]`) reads its key path in the root value
+// (WP_Customize_Setting::multidimensional_get), the default when the path is missing.
 export async function saved_value(wp: WP, id: string, type: string, fallback?: PhpValue): Promise<PhpValue> {
+	const m = /^([^[\]]+)((?:\[[^\]]*\])+)$/.exec(id);
+	if (m && (type === 'option' || type === 'theme_mod')) {
+		let v: PhpValue = type === 'option' ? await get_option(wp, m[1], {}) : await get_theme_mod(wp, m[1], {});
+		for (const key of [...m[2].matchAll(/\[([^\]]*)\]/g)].map(k => k[1])) {
+			if (!v || typeof v !== 'object' || !(key in v)) return fallback ?? null;
+			v = (v as Record<string, PhpValue>)[key];
+		}
+		return v;
+	}
 	if (type === 'option') return get_option(wp, id, fallback ?? '');
 	// @ports wp-includes/customize/class-wp-customize-custom-css-setting.php WP_Customize_Custom_CSS_Setting::value 7.2
 	if (type === 'custom_css') return (await wp_get_custom_css_post(wp, /^custom_css\[(.+)\]$/.exec(id)?.[1] ?? ''))?.post_content ?? '';
@@ -139,15 +150,16 @@ export async function saved_value(wp: WP, id: string, type: string, fallback?: P
 	return fallback ?? '';
 }
 // @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::js_value 7.2 (the value the Customizer shows: the changeset's, else the saved one)
-export async function setting_value(wp: WP, m: Customizer, id: string, json: CustomizeDump['settings'][number][1]): Promise<PhpValue> {
+export async function setting_value(wp: WP, m: Customizer, id: string, json: CustomizeDump['settings'][number][1], fallback?: PhpValue): Promise<PhpValue> {
 	if (id in m.post_values) return m.post_values[id];
-	return 'value' in json ? json.value! : saved_value(wp, id, json.type);
+	return 'value' in json ? json.value! : saved_value(wp, id, json.type, fallback);
 }
 
 // @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::get_nonces 7.2
-export const customize_nonce_actions = (stylesheet: string): Record<string, string> => ({
+export const customize_nonce_actions = (stylesheet: string, widgets = false): Record<string, string> => ({
 	save: `save-customize_${stylesheet}`, preview: `preview-customize_${stylesheet}`, switch_themes: 'switch_themes',
 	dismiss_autosave_or_lock: 'customize_dismiss_autosave_or_lock', override_lock: 'customize_override_changeset_lock', trash: 'trash_customize_changeset',
+	...(widgets ? { 'update-widget': 'update-widget' } : {}), // WP_Customize_Widgets::refresh_nonces (a theme with widgets)
 	'customize-menus': 'customize-menus', // WP_Customize_Nav_Menus::filter_nonces
 });
 

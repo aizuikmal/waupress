@@ -11,6 +11,8 @@ import { wp_enqueue_script, wp_enqueue_style, wp_register, type Entry } from './
 import { sanitize_option } from './formatting';
 import { remove_query_arg, wp_die } from './functions';
 import { wp_create_nonce, wp_verify_nonce } from './pluggable';
+import { current_theme_supports } from './theme';
+import { wp_is_block_theme } from '../wp-content/themes';
 
 type Preview = {
 	queue: Record<'scripts' | 'styles', string[]>; scripts: Record<string, Entry>; styles: Record<string, Entry>;
@@ -70,10 +72,12 @@ export function customize_preview_enqueue(wp: WP) {
 	wp_enqueue_style(wp, 'customize-preview');
 }
 // What the widgets and the preview's components queue in wp_enqueue_scripts, after the page's own.
-export function customize_preview_enqueue_scripts(wp: WP) {
+// `core_only`: leave out the theme's own handles (a classic theme queues those itself).
+export function customize_preview_enqueue_scripts(wp: WP, core_only = false) {
 	const d = preview_dump(wp);
-	wp_enqueue_script(wp, ...(d?.queue.scripts ?? []));
-	wp_enqueue_style(wp, ...(d?.queue.styles ?? []).filter(s => !wp.assets.styles.queue.includes(s)));
+	const mine = (kind: 'scripts' | 'styles', h: string) => core_only && !!d?.[kind]?.[h];
+	wp_enqueue_script(wp, ...Object.values(d?.queue.scripts ?? []).filter(h => !mine('scripts', h)));
+	wp_enqueue_style(wp, ...Object.values(d?.queue.styles ?? []).filter(s => !wp.assets.styles.queue.includes(s) && !mine('styles', s)));
 }
 
 // The wp_head callbacks the preview adds (the loading style, the frameless-preview redirect), at priority 10.
@@ -94,24 +98,35 @@ export async function customize_preview_footer_late(wp: WP): Promise<string> {
 		for (const [sid, section] of Object.entries(d.sections)) if (section.panel === pid) active.sections[sid] = !!section.active;
 	}
 	for (const [sid, section] of Object.entries(d.sections)) active.sections[sid] = !!section.active;
+	// @ports wp-includes/customize/class-wp-customize-sidebar-section.php WP_Customize_Sidebar_Section::active_callback 7.2
+	// (a widget area's section is active when this page rendered it: WP_Customize_Widgets::is_sidebar_rendered)
+	for (const sid of Object.keys(active.sections)) {
+		const area = /^sidebar-widgets-(.+)$/.exec(sid)?.[1];
+		if (area) active.sections[sid] = !!wp.globals.customize_rendered?.sidebars.includes(area);
+	}
 	for (const [cid, control] of d.controls) active.controls[cid] = !!control.active;
 	const can = await current_user_can(wp, 'customize');
 	const settings = {
 		changeset: { uuid: m.uuid, autosaved: m.autosaved },
 		timeouts: { selectiveRefresh: 250, keepAliveSend: 1000 },
-		theme: { stylesheet: m.stylesheet, active: true, isBlockTheme: true },
+		theme: { stylesheet: m.stylesheet, active: true, isBlockTheme: wp_is_block_theme(wp) },
 		url: { self, allowed: [home_url(wp, '/')], allowedHosts: [host], isCrossDomain: false },
 		channel: m.channel || null,
 		activePanels: active.panels, activeSections: active.sections, activeControls: active.controls,
 		settingValidities: Object.keys(m.request_values).length ? Object.fromEntries(Object.keys(m.request_values).map(id => [id, true])) : [],
-		nonce: can ? Object.fromEntries(Object.entries(customize_nonce_actions(m.stylesheet)).map(([k, action]) => [k, wp_create_nonce(wp, action)])) : [],
+		nonce: can ? Object.fromEntries(Object.entries(customize_nonce_actions(m.stylesheet, current_theme_supports(wp, 'widgets'))).map(([k, action]) => [k, wp_create_nonce(wp, action)])) : [],
 		l10n: { shiftClickToEdit: 'Shift-click to edit this element.', linkUnpreviewable: 'This link is not live-previewable.', formUnpreviewable: 'This form is not live-previewable.' },
 		_dirty: Object.keys(m.request_values),
 	};
 	const json = (v: unknown) => JSON.stringify(v).replace(/[<>\u007f-￿]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).replace(/\\u003c/g, '\\u003C').replace(/\\u003e/g, '\\u003E');
 	let values = '';
 	for (const [id, js] of d.settings) values += `v[${json(id)}] = ${json(await setting_value(wp, m, id, js) as PhpValue)};\n`;
-	const later = (preview_dump(wp)?.wp_footer ?? []).filter(([p]) => p > 20).map(([, , out]) => fill(wp, out)).join('');
+	// WP_Customize_Widgets::export_preview_data: what this page rendered (an empty list is [], else id => true).
+	const rendered = wp.globals.customize_rendered;
+	const tally = (ids: string[] | undefined) => (ids?.length ? JSON.stringify(Object.fromEntries(ids.map(id => [id, true]))) : '[]');
+	// (the callbacks after the settings: at 20 after them, the widgets' data; at 1000, the selective refresh's)
+	const later = (preview_dump(wp)?.wp_footer ?? []).filter(([p, cb]) => p > 20 || (p === 20 && cb !== 'WP_Customize_Manager::customize_preview_settings')).map(([, , out]) => fill(wp, out))
+		.map(out => out.replace('"renderedSidebars":[],"renderedWidgets":[]', `"renderedSidebars":${tally(rendered?.sidebars)},"renderedWidgets":${tally(rendered?.widgets)}`)).join('');
 	return `<script>
 			var _wpCustomizeSettings = ${json(settings)};
 			_wpCustomizeSettings.values = {};

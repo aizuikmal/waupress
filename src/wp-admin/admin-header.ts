@@ -111,7 +111,7 @@ const wp_is_block_theme = async (wp: WP) =>
 	(await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-content/themes/${wp.options.get('template')}/templates/index.html`))).ok;
 
 // @ports wp-includes/general-template.php wp_resource_hints 7.2 (admin_print_styles at 1: the other hosts the page loads from)
-const wp_resource_hints = (wp: WP) => wp_dependencies_unique_hosts(wp).map(host => `<link rel='dns-prefetch' href='//${host}' />\n`).join('');
+export const wp_resource_hints = (wp: WP) => wp_dependencies_unique_hosts(wp).map(host => `<link rel='dns-prefetch' href='//${host}' />\n`).join('');
 
 let emojiLoader = '';
 

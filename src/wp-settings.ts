@@ -42,6 +42,7 @@ export type Globals = {
 	comments?: import('./wp-includes/class-walker-comment').CommentsState; // the comments comments_template() loaded ($wp_query->comments)
 	admin_menu?: import('./wp-admin/includes/plugin').AdminMenu; // $menu, $submenu and the admin page hooks (wp-admin/menu.php)
 	block_editor_screen?: { block_theme: boolean };      // get_current_screen()->is_block_editor() on an admin page
+	customize_rendered?: { sidebars: string[]; widgets: string[] }; // WP_Customize_Widgets' tally of what the preview printed
 };
 export type LateStyles = { placeholder: string; core: string; other: string; global: string; late: string };
 

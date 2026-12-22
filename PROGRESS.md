@@ -13,10 +13,10 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
  7    Pages, categories, tags          [x]     [x]     [x]     42 screens 0.00-0.10%, HTML identical
  8    Users, Settings                  [x]     [x]     [x]     54 screens 0.00-0.19%, HTML identical
  9    Site Editor, Themes, Customizer  [x]     [x]     [x]     32 screens 0.00-0.05%, theme.json engine byte-identical, HTML identical
- 10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1 | 10d5 REST menus: menus, menu-items, menu-locations read+write, 33 calls identical
+ 10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1 | 10d5 REST menus: menus, menu-items, menu-locations read+write, 33 calls identical | 10e1 Customizer pane with Divi: 14 states 0.00%, HTML identical
 
- NOW   10d5 REST menus done and pushed (full suite 138/152, the 14 failures rerun: 13 pass, admin-email flaky, see below); next: 10e1 Divi Customizer pane | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
- NEXT  10e Customizer | 10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
+ NOW   10e2 Divi Customizer preview + save (10e1 pushed) | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
+ NEXT  10e2 preview+save | 10e3 menus panel | 10e4 widgets panel | 10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
  LATER Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
  TEST  npx playwright test resets both local sites first (SKIP_RESET=1 to skip)
@@ -37,6 +37,12 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
                   then met drifted ids, so it now compares the ids it made as #1, #2, …
  2026-12-22 10d5  admin-email.spec "admin email check screen" failed twice as the first test after a site reset,
                   then passed 5 runs in a row (also right after a reset). Not touched by 10d5; logged as flaky.
+ 2026-12-22 10e1  The Customizer dump now runs customize.php's real order (manager at plugins_loaded) instead of
+                  re-ordering hooks by hand; block themes' dumps unchanged apart from setting defaults.
+ 2026-12-22 10e1  divi-customizer.spec logs in a second time when the reference's login form comes back empty
+                  (the same intermittent reference behaviour as admin-email.spec; cause not found yet).
+ 2026-12-22 10e1  Full suite 140/153: the Welcome Guide picture cascade again (12 editor tests), and rest-menus.spec
+                  met page 2's revision ids drifted by it (_embed predecessor-version); failed-only rerun: 13/13 pass.
 
  QUEUED FOR AIZU (deletions are never done in loop mode)
  (none)

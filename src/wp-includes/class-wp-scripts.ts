@@ -252,6 +252,8 @@ function do_items(wp: WP, kind: Kind, group: number, queue = wp.assets[kind].que
 	return out;
 }
 
+// Print these handles (and what they need) if not printed yet: the queue as it was at some earlier moment.
+export const print_queue = (wp: WP, kind: Kind, group: number, queue: string[]) => do_items(wp, kind, group, queue);
 // @ports wp-includes/script-loader.php print_admin_styles 7.2
 export const print_admin_styles = (wp: WP) => do_items(wp, 'styles', 0);
 // @ports wp-includes/script-loader.php print_head_scripts 7.2

@@ -74,7 +74,17 @@ function sidebar_index(wp: WP, index: number | string): string {
 // @ports wp-includes/widgets.php is_active_sidebar 7.2
 export async function is_active_sidebar(wp: WP, index: number | string): Promise<boolean> {
 	const id = typeof index === 'number' ? `sidebar-${index}` : sanitize_title(index);
+	tally_sidebar(wp, id); // the is_active_sidebar filter
 	return ((await wp_get_sidebars_widgets(wp))[id] ?? []).length > 0;
+}
+
+// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::tally_sidebars_via_is_active_sidebar_calls 7.2
+// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::tally_sidebars_via_dynamic_sidebar_calls 7.2
+// In the Customizer's preview: the widget areas the page asked about or printed, so the Widgets panel shows their sections.
+function tally_sidebar(wp: WP, id: string) {
+	if (!wp.customize || !registered_sidebars(wp).some(s => s.id === id)) return;
+	const t = (wp.globals.customize_rendered ??= { sidebars: [], widgets: [] });
+	if (!t.sidebars.includes(id)) t.sidebars.push(id);
 }
 
 // @ports wp-includes/class-wp-widget.php WP_Widget::get_settings 7.2 (multi-widgets: number -> instance, no "__i__")
@@ -121,6 +131,7 @@ export async function dynamic_sidebar(wp: WP, index: number | string = 1): Promi
 	const id = sidebar_index(wp, index);
 	const sidebar = registered_sidebars(wp).find(s => s.id === id);
 	const ids = (await wp_get_sidebars_widgets(wp))[id];
+	tally_sidebar(wp, id); // dynamic_sidebar_has_widgets
 	if (!sidebar || !ids?.length) return { html: '', had_widgets: false };
 	let html = sidebar.before_sidebar ? sidebar.before_sidebar.replace('%1$s', sidebar.id).replace('%2$s', sidebar.class) : '';
 	let did_one = false;
@@ -131,6 +142,8 @@ export async function dynamic_sidebar(wp: WP, index: number | string = 1): Promi
 			...sidebar, widget_id, widget_name: w.type.name,
 			before_widget: sidebar.before_widget.replace('%1$s', widget_id.replace(/\\/g, '_')).replace('%2$s', w.type.classname),
 		};
+		// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::tally_rendered_widgets 7.2 (the dynamic_sidebar action)
+		if (wp.customize) { const t = (wp.globals.customize_rendered ??= { sidebars: [], widgets: [] }); if (!t.widgets.includes(widget_id)) t.widgets.push(widget_id); }
 		html += await call_widget(wp, w.type, args, w.instance);
 		did_one = true;
 	}

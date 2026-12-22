@@ -94,6 +94,9 @@ function theme_enqueue_styles(wp: WP) {
 
 // The wp_enqueue_scripts callbacks of a block theme page, in their order.
 add_action('wp_enqueue_scripts', 'wp_common_block_scripts_and_styles', async wp => { if (block(wp)) await block_theme_enqueue_scripts(wp); else classic_theme_enqueue_scripts(wp); }, 10);
+// A classic theme in the Customizer's preview: what the widgets and the preview's components queue (WordPress's own
+// handles; the theme's customize_preview_init scripts come with 10e2).
+add_action('wp_enqueue_scripts', 'WP_Customize_Widgets::customize_preview_enqueue', wp => { if (!block(wp) && is_customize_preview(wp)) customize_preview_enqueue_scripts(wp, true); }, 11);
 async function block_theme_enqueue_scripts(wp: WP) {
 	wp_enqueue_style(wp, 'block-style-variation-styles');   // wp_enqueue_block_style_variation_styles (priority 1)
 	wp_enqueue_style(wp, 'wp-emoji-styles');                // wp_enqueue_emoji_styles
