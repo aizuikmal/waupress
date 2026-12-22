@@ -22,6 +22,7 @@ import { wp_check_post_lock, wp_set_post_lock } from '../wp-includes/post';
 import { get_user_meta } from '../wp-includes/user';
 import { customize_convert_widget_settings, registered_widget_numbers } from '../wp-includes/widgets';
 import { customize_register_nav_menus } from '../wp-includes/class-wp-customize-nav-menus';
+import { customize_register_widgets, customize_widgets_data, customize_widgets_footer } from '../wp-includes/class-wp-customize-widgets';
 import { wp_get_nav_menus } from '../wp-includes/nav-menu';
 import { current_theme_supports, wp_get_theme } from '../wp-includes/theme';
 import type { PhpValue } from '../php';
@@ -152,7 +153,7 @@ export async function customize_php(wp: WP): Promise<Response> {
 	if (!dumped) return wp_die(h`The active theme cannot be customized here yet.`);
 	const q = wp.url.searchParams;
 	const m = await customize_manager(wp, q.get('changeset_uuid'));
-	const d = await customize_register_nav_menus(wp, dumped, Object.keys(m.post_values));
+	const d = await customize_register_widgets(wp, await customize_register_nav_menus(wp, dumped, Object.keys(m.post_values)), m.post_values);
 	if (m.changeset && ['publish', 'trash'].includes(m.changeset.post_status)) {
 		return wp_die(h`<h1>An error occurred while saving your changeset.</h1><p>Please try again or start a new changeset. This changeset cannot be further modified.</p><p><a href="${esc_url(wp.url.pathname)}">Customize New Changes</a></p>`, '', 403);
 	}
@@ -180,7 +181,7 @@ export async function customize_php(wp: WP): Promise<Response> {
 		for (const [handle, entry] of Object.entries(d.registered[kind])) wp_register(wp, kind, handle, entry as Entry);
 		for (const [handle, fields] of Object.entries(fill(wp, d.extra[kind] ?? {}) as Record<string, Record<string, unknown>>)) {
 			if (kind === 'scripts' && ['wp-plupload', 'media-views', 'mce-view'].includes(handle)) continue; // wp_enqueue_media() and the script loader print these
-			wp_override_extra(wp, kind, handle, handle === 'customize-widgets' && typeof fields.data === 'string' ? { ...fields, data: numbered(fields.data) } : fields);
+			wp_override_extra(wp, kind, handle, handle === 'customize-widgets' && typeof fields.data === 'string' ? { ...fields, data: await customize_widgets_data(wp, numbered(fields.data), widget_numbers) } : fields);
 		}
 	}
 	// @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::add_customize_screen_to_heartbeat_settings 7.2
@@ -301,7 +302,7 @@ ${head}</head>
 					</div>
 	</form>
 	<div id="customize-preview" class="wp-full-overlay-main"></div>
-	${numbered(fill_text(wp, d.footer)).replace(/<!--WAU:FOOTER_SCRIPTS(?::([^>]*))?-->/g, (_m, list?: string) => print_late_styles(wp) + (list === undefined ? print_footer_scripts(wp) : print_queue(wp, 'scripts', 1, list.split(',').filter(Boolean)))).replace('<!--WAU:MEDIA_TEMPLATES-->', () => wp_print_media_templates(wp))}${await customize_pane_settings(wp, d, m, preview_url, return_url, autofocus)}</div>
+	${(await customize_widgets_footer(wp, numbered(fill_text(wp, d.footer)))).replace(/<!--WAU:FOOTER_SCRIPTS(?::([^>]*))?-->/g, (_m, list?: string) => print_late_styles(wp) + (list === undefined ? print_footer_scripts(wp) : print_queue(wp, 'scripts', 1, list.split(',').filter(Boolean)))).replace('<!--WAU:MEDIA_TEMPLATES-->', () => wp_print_media_templates(wp))}${await customize_pane_settings(wp, d, m, preview_url, return_url, autofocus)}</div>
 </body>
 </html>
 `;

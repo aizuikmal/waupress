@@ -29,7 +29,7 @@ async function page(base: string): Promise<string> {
 		.replace(/(name="(?:_wp_unfiltered_html_comment_disabled|_ajax_linking_nonce)" value=")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/("(?:sendToEditor|setAttachmentThumbnail|update|delete|edit|import|export|cancel|presets|save|preview|switch_themes|dismiss_autosave_or_lock|override_lock|trash|update-widget|customize-menus)":")[0-9a-f]{10}"/g, '$1NONCE"')
 		.replace(/(createNonceMiddleware\( ")[0-9a-f]{10}/g, '$1NONCE')
-		.replace(/("hash":")[0-9a-f]{32}"/g, '$1HASH"') // a widget instance's wp_hash: each site's own salt
+		.replace(/("(?:hash|instance_hash_key)":")[0-9a-f]{32}"/g, '$1HASH"') // a widget instance's wp_hash: each site's own salt
 		.replace(/"([0-9a-f]{32})":\{/g, "\"HASH\":{").replace(/("args_hmac":"|nav_menu_instance\[)[0-9a-f]{32}/g, "$1HASH") // a menu's preview args: wp_hash too
 		.replace(/pwbox-\d{6,}/g, 'pwbox-RAND') // a password form for a post with no ID: wp_rand()
 		.replace(/(\/et-cache\/[^"'?]+\.css\?ver=)\d+/g, '$1TIME') // Divi's cache files: when each site wrote them

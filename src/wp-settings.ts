@@ -62,7 +62,8 @@ export type WP = {
 	user_settings?: string;          // admin UI settings after wp_user_settings() ran ("mfold=f&posts_list_mode=list")
 	pages: Map<number, { name: string; parent: number }>; // every page's slug and parent, for get_page_uri
 	theme_json: ResolvedThemeJson;  // the active theme's theme.json with the user's styles (WP_Theme_JSON_Resolver)
-	customize?: Customizer & { channel: string }; // the Customizer's preview of the site (is_customize_preview())
+	customize?: Customizer & { channel: string; partials?: string | null }; // the Customizer's preview of the site (is_customize_preview());
+	// `partials`: a render-partials request's posted partials
 	loaded_theme?: string;                       // the theme whose code this request runs, when not the active one (plugin.ts)
 	hooks_removed?: Map<string, Set<string>>;     // remove_action / remove_filter on this request (plugin.ts)
 	actions_done?: Map<string, number>;          // did_action()

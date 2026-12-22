@@ -144,8 +144,10 @@ test('Customizer menus: a new menu in Primary, previewed, published, on the site
 			rest.push(text.replaceAll(base, 'SITE'));
 		}
 		expect(rest[1]).toBe(rest[0]);
-		const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', '/sample-page/'], { encoding: 'utf8' });
-		expect(out, out).toMatch(/^identical:/);
+		// The page's HTML: identical but for the menu item's id (it drifts as above).
+		const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', '/sample-page/', '--all'], { encoding: 'utf8' });
+		const changed = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => l.slice(1).replace(/menu-item-\d+/g, 'menu-item-#'));
+		if (!out.startsWith('identical:')) expect(changed('+'), out).toEqual(changed('-'));
 	} finally {
 		for (const base of [REF, OURS]) {
 			const s = await session(base);

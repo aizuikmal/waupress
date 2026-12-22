@@ -17,8 +17,10 @@ import type { NavMenuArgs } from './nav-menu-template';
 import { maybe_serialize, serialize, type PhpValue } from '../php';
 import { current_theme_supports } from './theme';
 import { wp_is_block_theme } from '../wp-content/themes';
-import { registered_widgets, widget_settings } from './widgets';
+import { registered_widgets, render_widget_partial, sanitize_sidebar_widgets, start_render_partials, sanitize_widget_instance, widget_instance_setting, widget_settings } from './widgets';
+import { get_option } from './option';
 import { customize_register_nav_menus } from './class-wp-customize-nav-menus';
+import { customize_register_widgets } from './class-wp-customize-widgets';
 
 type Preview = {
 	queue: Record<'scripts' | 'styles', string[]>; scripts: Record<string, Entry>; styles: Record<string, Entry>;
@@ -55,7 +57,8 @@ export async function customize_preview_setup(wp: WP): Promise<Response | null> 
 	if (!can && !m.changeset) return wp_die(h`Non-existent changeset UUID.`);
 	// @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::customize_preview_init 7.2
 	if (channel && !can) return wp_die(h`Unauthorized. You may remove the customize_messenger_channel param to preview as frontend.`);
-	wp.customize = { ...m, channel };
+	// WP_Customize_Selective_Refresh::is_render_partials_request: the posted partials
+	wp.customize = { ...m, channel, partials: form?.get('wp_customize_render_partials') ? form.get('partials') : null };
 	// @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::preview 7.2 (an option: pre_option_{id} returns the value being edited)
 	// @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::sanitize 7.2 (…sanitized as update_option() would save it)
 	const d = customize_dump(wp)!;
@@ -64,6 +67,20 @@ export async function customize_preview_setup(wp: WP): Promise<Response | null> 
 		if (js.type !== 'option' || /\[/.test(id) || !(id in m.post_values) || m.post_values[id] === null) continue;
 		const saved = wp.options.get(id) ?? '';
 		wp.options.set(id, sanitize_option(id, String(m.post_values[id]), () => saved, () => {}));
+	}
+	// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::register_settings 7.2 (widgets_init, before the
+	// widgets register: posted instances, so a new one registers too)
+	// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::preview_sidebars_widgets 7.2 (the posted areas)
+	for (const [id, v] of Object.entries(m.post_values)) {
+		if (!is_widget_setting(id)) continue;
+		const md = /^([^[]+)\[([^\]]*)\]$/.exec(id);
+		if (!md) continue;
+		const id_base = widget_instance_setting(wp, id);
+		if (!id_base && md[1] !== 'sidebars_widgets') continue;
+		const value = id_base ? await sanitize_widget_instance(wp, v, id_base) : sanitize_sidebar_widgets(v);
+		if (value === null) continue;
+		const root = await get_option(wp, md[1], []);
+		wp.options.set(md[1], maybe_serialize({ ...(root && typeof root === 'object' ? root as Record<string, PhpValue> : {}), [md[2]]: value }));
 	}
 	// An option's keys (`et_divi[accent_color]`): the option as its settings preview it, for this request only.
 	// (The widgets' settings preview at `wp`, WP_Customize_Widgets::customize_register, after the widgets registered.)
@@ -184,7 +201,7 @@ add_filter('wp_nav_menu', 'WP_Customize_Nav_Menus::filter_wp_nav_menu', (wp: WP,
 // @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::customize_preview_settings 7.2 (wp_footer, 20)
 // …then the selective refresh's data (wp_footer, 1000).
 export async function customize_preview_footer_late(wp: WP): Promise<string> {
-	const m = wp.customize!, d = await customize_register_nav_menus(wp, customize_dump(wp)!, Object.keys(wp.customize!.post_values));
+	const m = wp.customize!, d = await customize_register_widgets(wp, await customize_register_nav_menus(wp, customize_dump(wp)!, Object.keys(wp.customize!.post_values)), wp.customize!.post_values);
 	const host = new URL(home_url(wp, '/')).host;
 	const self = remove_query_arg(['customize_theme', 'customize_changeset_uuid', 'customize_messenger_channel'], wp.url.pathname + wp.url.search);
 	const active: Record<'panels' | 'sections' | 'controls', Record<string, boolean>> = { panels: {}, sections: {}, controls: {} };
@@ -219,7 +236,9 @@ export async function customize_preview_footer_late(wp: WP): Promise<string> {
 	// The widgets' settings last: on the front end WP_Customize_Widgets::schedule_customize_register registers them at `wp`.
 	const ids = d.settings.map(([id]) => id), js_values = await setting_js_values(wp, m, d);
 	let values = '';
-	for (const id of [...ids.filter(id => !is_widget_setting(id)), ...ids.filter(is_widget_setting)]) values += `v[${json(id)}] = ${json(js_values[id])};\n`;
+	// (…but the posted ones, registered first at widgets_init: WP_Customize_Widgets::register_settings)
+	const last = (id: string) => is_widget_setting(id) && !(id in m.post_values);
+	for (const id of [...ids.filter(id => !last(id)), ...ids.filter(last)]) values += `v[${json(id)}] = ${json(js_values[id])};\n`;
 	// (the callbacks after the settings: at 20 after them, the widgets' data; at 1000, the selective refresh's)
 	let later = '';
 	for (const [p, cb, out] of preview_dump(wp)?.wp_footer ?? []) {
@@ -235,4 +254,28 @@ export async function customize_preview_footer_late(wp: WP): Promise<string> {
 //# sourceURL=WP_Customize_Manager%3A%3Acustomize_preview_settings
 </script>
 ${later}`;
+}
+
+// @ports wp-includes/customize/class-wp-customize-selective-refresh.php WP_Customize_Selective_Refresh::handle_render_partials_request 7.2
+// (template_redirect: each partial rendered in each of its places; the widgets' partials only, the menus' answer no
+// instances: Divi's menus are not refreshable; errors: none caught)
+export async function customize_render_partials(wp: WP): Promise<Response> {
+	const send = (body: unknown, status = 200) => new Response(JSON.stringify(body).replace(/\//g, '\\/').replace(/[\u0080-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`), { status, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
+	const posted = wp.customize?.partials;
+	if (posted === null || posted === undefined) return send({ success: false, data: 'missing_partials' }, 400);
+	let partials: unknown;
+	try { partials = JSON.parse(posted); } catch { partials = null; }
+	if (!partials || typeof partials !== 'object' || Array.isArray(partials)) return send({ success: false, data: 'malformed_partials' });
+	start_render_partials(wp);
+	const contents: Record<string, (string | false)[] | null> = {};
+	for (const [partial_id, container_contexts] of Object.entries(partials as Record<string, unknown>)) {
+		if (!Array.isArray(container_contexts)) return send({ success: false, data: 'malformed_container_contexts' });
+		// WP_Customize_Widgets::customize_dynamic_partial_args: widget[<id>] partials; others are unknown here.
+		if (!/^widget\[.+\]$/.test(partial_id)) { contents[partial_id] = null; continue; }
+		contents[partial_id] = [];
+		for (const context of container_contexts.length ? container_contexts : [[]]) contents[partial_id]!.push(await render_widget_partial(wp, partial_id, context));
+	}
+	// validate_setting_values( unsanitized_post_values() ): every posted setting known here is valid.
+	const validities = Object.fromEntries(Object.keys(wp.customize!.post_values).map(id => [id, true]));
+	return send({ success: true, data: { contents, errors: [], setting_validities: Object.keys(validities).length ? validities : [], nav_menu_instance_args: [] } });
 }

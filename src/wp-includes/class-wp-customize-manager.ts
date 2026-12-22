@@ -12,6 +12,7 @@ import { current_user_can } from './capabilities';
 import { sanitize_option } from './formatting';
 import { current_time_mysql } from './functions';
 import { wp_verify_nonce } from './pluggable';
+import { sanitize_sidebar_widgets, sanitize_widget_instance, widget_instance_setting } from './widgets';
 import { nav_menu_item_update, nav_menu_update, new_nav_menus_save, sanitize_nav_menu, sanitize_nav_menu_item } from './customize/class-wp-customize-nav-menu-setting';
 import { add_post_meta, get_post, update_post_meta, wp_check_post_lock, wp_insert_post, wp_save_post_revision, wp_set_post_lock, wp_update_post } from './post';
 import dump from '../wp-admin/customize.json' with { type: 'json' };
@@ -156,6 +157,7 @@ export async function setting_value(wp: WP, m: Customizer, id: string, json: Cus
 		const { posted_nav_menu_value } = await import('./class-wp-customize-nav-menus');
 		return posted_nav_menu_value(wp, json.type, m.post_values[id]);
 	}
+	if (id in m.post_values && is_widget_setting(id) && 'value' in json) return json.value!; // made from the posted value (class-wp-customize-widgets.ts)
 	if (id in m.post_values) return m.post_values[id];
 	return 'value' in json ? json.value! : saved_value(wp, id, json.type, fallback);
 }
@@ -320,7 +322,8 @@ export async function customize_save(wp: WP, post: Record<string, PhpValue>): Pr
 	const settings = new Map(d.settings.map(([id, js]) => [id, js]));
 	// WP_Customize_Nav_Menus::filter_dynamic_setting_args: the menus and menu items the panel sends (a negative id: new).
 	for (const id of [...Object.keys(input), ...Object.keys(m.request_values)]) {
-		const type = /^nav_menu\[-?\d+\]$/.test(id) ? 'nav_menu' : /^nav_menu_item\[-?\d+\]$/.test(id) ? 'nav_menu_item' : null;
+		// …and WP_Customize_Widgets::filter_customize_dynamic_setting_args: a widget instance of a registered type.
+		const type = /^nav_menu\[-?\d+\]$/.test(id) ? 'nav_menu' : /^nav_menu_item\[-?\d+\]$/.test(id) ? 'nav_menu_item' : widget_instance_setting(wp, id) ? 'option' : null;
 		if (type && !settings.has(id)) settings.set(id, { type, transport: 'postMessage', dirty: false });
 	}
 	const post_values: Record<string, PhpValue> = { ...m.request_values };
@@ -401,7 +404,16 @@ async function _publish_changeset_values(wp: WP, data: Record<string, Record<str
 		const [theme, id] = key.includes('::') ? key.split('::', 2) : ['', key];
 		if (theme && theme !== stylesheet) continue;
 		const value = params.value;
-		if (params.type === 'option' && is_widget_setting(id)) throw new Error("The Customizer's widget settings are not saved yet (10e4).");
+		// The widgets' settings (WP_Customize_Setting::update on their option's key): an area's widget ids, a widget's instance.
+		if (params.type === 'option' && is_widget_setting(id)) {
+			const md = /^([^[]+)\[([^\]]*)\]$/.exec(id)!;
+			const id_base = widget_instance_setting(wp, id);
+			const sanitized = id_base ? await sanitize_widget_instance(wp, value ?? null, id_base) : sanitize_sidebar_widgets(value ?? null);
+			if (sanitized === null) continue;
+			const root = await get_option(wp, md[1], []);
+			await update_option(wp, md[1], { ...(root && typeof root === 'object' ? root as Record<string, PhpValue> : {}), [md[2]]: sanitized });
+			continue;
+		}
 		if (params.type === 'option' && /\[/.test(id)) {
 			const base = id.replace(/\[.*$/, '');
 			if (roots.has(base) && settings.has(id)) { await update_option(wp, base, roots.get(base)!); roots.delete(base); }

@@ -316,7 +316,7 @@ x | Menus            | nav-menus.php       | drag and drop order and nesting, mo
 x | Menus            | nav-menus.php       | item settings: label, title attribute, CSS classes, open in new tab
 x | Menus            | nav-menus.php       | assign to theme locations
 ~ | Customizer       | customize.php       | live preview iframe, publish, save draft, schedule (preview and publish done; draft and schedule later)
-~ | Customizer       | customize.php       | site identity, colors, menus, widgets, homepage settings, additional CSS (block theme: done; menus with Divi: done; widgets 10e4)
+x | Customizer       | customize.php       | site identity, colors, menus, widgets, homepage settings, additional CSS (block theme and Divi)
 x | Customizer       | customize.php       | Divi's panels: General, Header & Navigation, Footer, Buttons, Blog, Mobile Styles (pane, preview and save)
 x | Customizer       | customize.php       | device preview (desktop, tablet, mobile)
 - | Themes           | themes.php          | activate, live preview, theme details, delete

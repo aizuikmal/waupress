@@ -3,7 +3,8 @@
 // holds ("block-2", …), and each widget type keeps its instances in an option (widget_block[2] = { content }).
 import { add_theme_support, current_theme_supports } from './theme';
 import { esc_attr, esc_html } from '../html';
-import type { PhpValue } from '../php';
+import { unserialize, type PhpValue } from '../php';
+import { wp_hash } from './pluggable';
 import type { WP } from '../wp-settings';
 import { parse_blocks } from './class-wp-block-parser';
 import { sanitize_title } from './formatting';
@@ -131,7 +132,9 @@ async function call_widget(wp: WP, type: WidgetType, args: WidgetArgs, instance:
 export async function dynamic_sidebar(wp: WP, index: number | string = 1): Promise<{ html: string; had_widgets: boolean }> {
 	const id = sidebar_index(wp, index);
 	const sidebar = registered_sidebars(wp).find(s => s.id === id);
-	const ids = (await wp_get_sidebars_widgets(wp))[id];
+	const rendering = partial_render.get(wp);
+	// WP_Customize_Widgets::filter_sidebars_widgets_for_rendering_widget: a partial renders its widget alone.
+	const ids = rendering?.sidebar_id === id && rendering.widget_id ? [rendering.widget_id] : (await wp_get_sidebars_widgets(wp))[id];
 	const partials = selective_refresh_widgets(wp);
 	tally_sidebar(wp, id); // dynamic_sidebar_has_widgets
 	if (!sidebar || !ids?.length) return { html: partials ? start_dynamic_sidebar(wp, id) + end_dynamic_sidebar(wp, id) : '', had_widgets: false };
@@ -167,23 +170,41 @@ function start_dynamic_sidebar(wp: WP, index: string): string {
 	const t = sidebar_tally(wp);
 	t.stack.unshift(index);
 	t.count[index] = (t.count[index] ?? 0) + 1;
-	return `\n<!--dynamic_sidebar_before:${esc_html(index)}:${t.count[index]}-->\n`;
+	return partial_render.has(wp) ? '' : `\n<!--dynamic_sidebar_before:${esc_html(index)}:${t.count[index]}-->\n`;
 }
 // @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::end_dynamic_sidebar 7.2
 function end_dynamic_sidebar(wp: WP, index: string): string {
 	const t = sidebar_tally(wp);
 	t.stack.shift();
-	return `\n<!--dynamic_sidebar_after:${esc_html(index)}:${t.count[index]}-->\n`;
+	return partial_render.has(wp) ? '' : `\n<!--dynamic_sidebar_after:${esc_html(index)}:${t.count[index]}-->\n`;
 }
 // @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::filter_dynamic_sidebar_params 7.2
 function filter_dynamic_sidebar_params(wp: WP, before_widget: string, sidebar_id: string, widget_id: string): string {
 	const t = sidebar_tally(wp);
 	if (!registered_sidebars(wp).some(s => s.id === sidebar_id) || t.stack[0] !== sidebar_id || !/^<\w+/.test(before_widget)) return before_widget;
 	const context: Record<string, string | number> = { sidebar_id };
-	if (t.count[sidebar_id] !== undefined) context.sidebar_instance_number = t.count[sidebar_id];
+	const number = partial_render.get(wp)?.instance_number;
+	if (number !== undefined) context.sidebar_instance_number = number;
+	else if (t.count[sidebar_id] !== undefined) context.sidebar_instance_number = t.count[sidebar_id];
 	const attributes = ` data-customize-partial-id="${esc_attr(`widget[${widget_id}]`)}" data-customize-partial-type="widget"`
 		+ ` data-customize-partial-placement-context="${esc_attr(JSON.stringify(context))}" data-customize-widget-id="${esc_attr(widget_id)}"`;
 	return before_widget.replace(/^(<\w+)/, `$1 ${attributes}`);
+}
+
+// A render-partials request (WP_Customize_Selective_Refresh::is_render_partials_request) and the widget partial it renders.
+const partial_render = new WeakMap<WP, { sidebar_id?: string; widget_id?: string; instance_number?: number }>();
+export const start_render_partials = (wp: WP) => { partial_render.set(wp, {}); };
+
+// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::render_widget_partial 7.2 (false: no such area)
+export async function render_widget_partial(wp: WP, partial_id: string, context: unknown): Promise<string | false> {
+	const widget_id = /^widget\[(.+)\]$/.exec(partial_id)?.[1] ?? '';
+	const c = context && typeof context === 'object' ? context as Record<string, unknown> : null;
+	if (!c || !c.sidebar_id || !registered_sidebars(wp).some(s => s.id === c.sidebar_id)) return false;
+	const sidebar_id = String(c.sidebar_id);
+	partial_render.set(wp, { sidebar_id, widget_id, instance_number: c.sidebar_instance_number !== undefined ? Math.trunc(Number(c.sidebar_instance_number)) : undefined });
+	const { html } = await dynamic_sidebar(wp, sidebar_id);
+	partial_render.set(wp, {});
+	return html;
 }
 
 // The class a block widget's wrapper gets from its first block.
@@ -422,3 +443,32 @@ export async function customize_convert_widget_settings(wp: WP) {
 		await update_option(wp, `widget_${type.id_base}`, { ...root, _multiwidget: 1 });
 	}
 }
+
+// ---- The Customizer's widget settings (WP_Customize_Widgets) ----
+
+// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::sanitize_sidebar_widgets 7.2
+export const sanitize_sidebar_widgets = (ids: PhpValue): string[] => (Array.isArray(ids) ? ids : ids === null || ids === undefined ? [] : [ids]).map(id => String(id).replace(/[^a-z0-9_-]/g, ''));
+
+// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::sanitize_widget_instance 7.2 (a widget shown in REST:
+// its raw instance; else the encoded one, checked against its hash; null: invalid)
+export async function sanitize_widget_instance(wp: WP, value: PhpValue, id_base: string): Promise<PhpValue> {
+	if (Array.isArray(value) && !value.length) return value;
+	const v = value && typeof value === 'object' ? value as Record<string, PhpValue> : {};
+	const type = get_widget_object(wp, id_base);
+	if (v.raw_instance && typeof v.raw_instance === 'object' && type?.show_instance_in_rest) {
+		const raw = { ...(v.raw_instance as Record<string, PhpValue>) };
+		if (id_base === 'block' && !(await current_user_can(wp, 'unfiltered_html'))) raw.content = wp_kses_post(String(raw.content ?? ''));
+		return raw;
+	}
+	if (!v.is_widget_customizer_js_value || !v.instance_hash_key || !v.encoded_serialized_instance) return null;
+	let decoded: string;
+	try { decoded = new TextDecoder().decode(Uint8Array.from(atob(String(v.encoded_serialized_instance)), c => c.charCodeAt(0))); } catch { return null; }
+	if (wp_hash(wp, decoded) !== v.instance_hash_key) return null; // get_instance_hash_key
+	try { return unserialize(decoded); } catch { return null; }
+}
+
+// The widget instance setting ids the Customizer sends (widget_<id_base>[<number>]) for a registered widget type.
+export const widget_instance_setting = (wp: WP, id: string): string | null => {
+	const m = /^widget_([^[]+)\[(\d+)\]$/.exec(id);
+	return m && get_widget_object(wp, m[1]) ? m[1] : null;
+};

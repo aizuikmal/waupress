@@ -12,7 +12,7 @@ import { wp_admin_bar_render } from './admin-bar';
 import { wp_custom_css_cb, wp_get_custom_css } from './class-wp-customize-manager';
 import {
 	customize_preview_enqueue, customize_preview_enqueue_scripts, customize_preview_footer_early, customize_preview_footer_late, customize_preview_head,
-	customize_preview_headers, customize_preview_setup, is_customize_preview,
+	customize_preview_headers, customize_preview_setup, customize_render_partials, is_customize_preview,
 } from './customize-preview';
 import { get_user_meta } from './user';
 import {
@@ -316,6 +316,8 @@ export async function template_canvas(wp: WP): Promise<Response> {
 	// @ports wp-includes/template-loader.php template_redirect 7.2 (redirect_canonical)
 	const canonical = await redirect_canonical(wp, query, wp.url.href);
 	if (canonical) return new Response(null, { status: 301, headers: { 'X-Redirect-By': 'WordPress', Location: canonical, 'Content-Type': 'text/html; charset=UTF-8' } });
+	// template_redirect: WP_Customize_Selective_Refresh::handle_render_partials_request answers instead of the page.
+	if (wp.customize?.partials !== null && wp.customize?.partials !== undefined) return customize_render_partials(wp);
 	wp_register_front_end_assets(wp);
 	enqueue_block_styles_assets(wp);
 	wp.globals.admin_bar = await is_admin_bar_showing(wp);

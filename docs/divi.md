@@ -370,3 +370,20 @@ the old Custom Background screen.
 - `tests/customize-menus.spec.ts` (second test): "Main" made in the panel, put in Primary, given the Sample Page,
   previewed, published, the pane again with it, Divi's home on desktop and with the phone menu open: 5 screens at
   0.00%; the menus REST routes and the sample page's HTML identical.
+
+## Customizer widgets (10e4)
+
+- **Settings made from the site** (`src/wp-includes/class-wp-customize-widgets.ts`): one per registered widget
+  (`widget_<base>[<n>]`, the instance as JS gets it: `encoded_serialized_instance`, `instance_hash_key` = `wp_hash`, so
+  per site and normalised in compares, `raw_instance` for REST-shown types) and one per area (`sidebars_widgets[<id>]`),
+  in place of the dump's. Posted ones come first (`register_settings`, widgets_init). The pane's
+  `_wpCustomizeWidgetsSettings` (registered widgets, each type's next `multi_number`) and its widget templates follow
+  the site's widgets.
+- **Preview:** posted instances and areas apply before the widgets register (a new widget registers and renders);
+  `wp_customize_render_partials` requests answer JSON (`contents` per partial and placement, `setting_validities`): a
+  widget partial renders its widget alone in its area, with the placement's instance number and no area comments.
+- **Save:** `sanitize_widget_instance` (the raw instance of a REST-shown type, `wp_kses_post` without unfiltered_html;
+  else the encoded one checked against its hash), `sanitize_sidebar_widgets`; each written into its option's key.
+- `tests/customize-widgets.spec.ts`: the Sidebar's block editor in the panel, a Paragraph added (the preview re-renders
+  it), published, the panel again, Divi's post with it: 5 screens 0.00%; `/wp/v2/sidebars`, `/wp/v2/widgets` and the
+  post's HTML identical.
