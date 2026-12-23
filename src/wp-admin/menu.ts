@@ -189,6 +189,9 @@ async function prepare(wp: WP, s: MenuState) {
 // parent_file: the top item to open (e.g. 'index.php'); self: the current file (e.g. 'index.php').
 export async function adminmenu(wp: WP, s: MenuState, parent_file: string, self: string, submenu_file?: string, typenow = ''): Promise<string> {
 	const { items, subs } = await prepare(wp, s);
+	// @ports wp-admin/includes/plugin.php get_admin_page_parent 7.2 (menu-header.php calls it: a screen of a post type opens the
+	// menu that lists "<file>?post_type=<type>", whatever $parent_file said; e.g. the Divi Library under Divi)
+	if (typenow) for (const [parent, list] of Object.entries(subs)) if (list.some(sub => sub[2] === `${self}?post_type=${typenow}`)) { parent_file = parent; break; }
 	let out = '';
 	let first = true;
 	for (const item of items) {

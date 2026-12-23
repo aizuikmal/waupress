@@ -8,13 +8,13 @@ import { esc_html } from '../html';
 import { createHash } from 'node:crypto';
 import { parse_request, type PhpValue } from '../php';
 import { can_post, current_user_can } from '../wp-includes/capabilities';
-import { get_post, get_post_meta, update_post_meta, wp_check_post_lock, wp_delete_attachment, wp_delete_post, wp_insert_attachment, wp_set_post_lock, wp_update_attachment_metadata, wp_update_post, type PostUpdate } from '../wp-includes/post';
+import { get_post, get_post_meta, get_post_type_object, update_post_meta, wp_check_post_lock, wp_delete_attachment, wp_delete_post, wp_insert_attachment, wp_set_post_lock, wp_update_attachment_metadata, wp_update_post, type PostUpdate } from '../wp-includes/post';
 import { get_avatar_url } from '../wp-includes/link-template';
 import { edit_post } from './includes/post';
 import { WP_Posts_List_Table } from './includes/class-wp-posts-list-table';
 import { WP_Terms_List_Table } from './includes/class-wp-terms-list-table';
 import { term_message } from './edit-tags';
-import { TAXONOMY_LABELS, current_user_can_term, get_term, wp_delete_term, wp_insert_term, wp_update_term } from '../wp-includes/taxonomy';
+import { current_user_can_term, get_taxonomy, get_term, wp_delete_term, wp_insert_term, wp_update_term } from '../wp-includes/taxonomy';
 import { get_transient, set_transient } from '../wp-includes/option';
 import { do_action, has_action } from '../wp-includes/plugin';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
@@ -432,18 +432,18 @@ const ajax_referer = (wp: WP) => {
 const add_tag: Handler = async (wp, r) => {
 	if (!check_ajax_referer(wp, r, 'add-tag', '_wpnonce_add-tag')) return text('-1', 403);
 	const taxonomy = str(r.post.taxonomy) || 'post_tag';
-	if (!TAXONOMY_LABELS[taxonomy] || !(await current_user_can(wp, 'manage_categories'))) return text('-1');
+	if (!get_taxonomy(wp, taxonomy) || !(await current_user_can(wp, 'manage_categories'))) return text('-1');
 	const ret = await wp_insert_term(wp, str(r.post['tag-name']), taxonomy, { slug: str(r.post.slug), parent: Number(str(r.post.parent)) || 0, description: str(r.post.description) });
 	const tag = 'error' in ret ? null : await get_term(wp, ret.term_id, taxonomy);
 	if (!tag) {
 		const error = 'error' in ret ? { code: ret.error, message: ret.message } : { code: 'error', message: 'An error has occurred. Please reload the page and try again.' };
 		return ajax_xml('add-tag', [{ what: 'taxonomy', data: error }]);
 	}
-	const table = new WP_Terms_List_Table(wp, taxonomy);
+	const table = new WP_Terms_List_Table(wp, taxonomy, get_post_type_object(wp, str(r.post.post_type)) ? str(r.post.post_type) : 'post');
 	let level = 0;
 	for (let p = tag.parent; p && level < 100; level++) p = (await get_term(wp, p, taxonomy))?.parent ?? 0;
 	const uri = ajax_referer(wp);
-	const no_parents = taxonomy === 'category' ? await table.row(tag, level, uri) : '';
+	const no_parents = get_taxonomy(wp, taxonomy)!.hierarchical ? await table.row(tag, level, uri) : '';
 	const parents = await table.row(tag, 0, uri);
 	const message = term_message(taxonomy, 1);
 	const { term_id, name, slug, term_group, term_taxonomy_id, description, parent, count } = tag;
@@ -468,7 +468,7 @@ const delete_tag: Handler = async (wp, r) => {
 const inline_save_tax: Handler = async (wp, r) => {
 	if (!check_ajax_referer(wp, r, 'taxinlineeditnonce', '_inline_edit')) return text('-1', 403);
 	const taxonomy = str(r.post.taxonomy).toLowerCase().replace(/[^a-z0-9_-]/g, '');
-	if (!TAXONOMY_LABELS[taxonomy]) return text('0');
+	if (!get_taxonomy(wp, taxonomy)) return text('0');
 	const id = Number(str(r.post.tax_ID)) || 0;
 	if (!id) return text('-1');
 	const tag = await get_term(wp, id, taxonomy);
@@ -479,7 +479,7 @@ const inline_save_tax: Handler = async (wp, r) => {
 	if (!saved) return text('Item not updated.');
 	let level = 0;
 	for (let p = saved.parent; p > 0 && level < 100; level++) p = (await get_term(wp, p, taxonomy))?.parent ?? 0;
-	return text(await new WP_Terms_List_Table(wp, taxonomy).row(saved, level, ajax_referer(wp)));
+	return text(await new WP_Terms_List_Table(wp, taxonomy, get_post_type_object(wp, str(r.post.post_type)) ? str(r.post.post_type) : 'post').row(saved, level, ajax_referer(wp)));
 };
 
 // @ports wp-admin/includes/ajax-actions.php wp_ajax_destroy_sessions 7.2

@@ -51,6 +51,7 @@ export type AdminPage = {
 	emoji?: boolean;          // the emoji loader on a block editor page all the same (site-editor.php keeps it)
 	editing?: PostRow;        // the post an editor screen edits (the toolbar's View link)
 	view_link?: [string, string]; // the toolbar's View link [title, href] (term.php, user-edit.php)
+	archive_link?: [string, string]; // the toolbar's link to the post type's archive [title, href] (edit.php)
 };
 
 // @ports wp-includes/script-loader.php wp_enqueue_emoji_styles 7.2 (admin)
@@ -124,16 +125,17 @@ add_late_action('admin_enqueue_scripts', 'wp_enqueue_emoji_styles', (wp: WP) => 
 // @ports wp-includes/script-loader.php wp_prefetch_admin_assets 7.2 (admin_head, after wp_admin_viewport_meta: from the Dashboard
 // and the post lists, the block editor's stylesheets, for a user who can edit that type's posts; the login screen's branch runs
 // only when a plugin hooks it there. use_block_editor_for_post_type: WordPress's types, and a theme's that support the editor
-// (Divi's are shown in REST), then its filter)
+// shown in REST, then its filter)
 async function wp_prefetch_admin_assets(wp: WP, page: AdminPage): Promise<string> {
 	const base = page.hook_suffix === 'index.php' ? 'dashboard' : page.hook_suffix === 'edit.php' ? 'edit' : '';
 	if (!base) return '';
 	const post_type = base === 'edit' && page.typenow ? page.typenow : 'post';
-	const { post_type_supports, theme_post_types } = await import('../wp-includes/post');
+	const { get_post_type_object, post_type_supports, theme_post_types } = await import('../wp-includes/post');
 	const core = ['post', 'page', 'attachment', 'wp_block', 'wp_navigation'];
 	if (!core.includes(post_type) && !theme_post_types(wp).some(t => t.name === post_type)) return ''; // get_post_type_object()
 	if (!(await current_user_can(wp, post_type === 'page' ? 'edit_pages' : 'edit_posts'))) return ''; // $post_type_object->cap->edit_posts
-	const block_editor = ['post', 'page', 'wp_block'].includes(post_type) || (!core.includes(post_type) && post_type_supports(wp, post_type, 'editor'));
+	// (a theme's type also needs show_in_rest: Divi's projects have it, its Library layouts not)
+	const block_editor = ['post', 'page', 'wp_block'].includes(post_type) || (!core.includes(post_type) && post_type_supports(wp, post_type, 'editor') && !!get_post_type_object(wp, post_type)?.show_in_rest);
 	if (!block_editor || !(await apply_filters(wp, 'use_block_editor_for_post_type', true, post_type))) return '';
 	const resources = await apply_filters(wp, 'wp_prefetch_admin_assets', prefetch_resources(wp, {
 		scripts: [], styles: ['wp-edit-post', 'wp-block-directory', 'wp-format-library', 'editor-buttons', 'media-views', 'imgareaselect'],
@@ -218,8 +220,13 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	if (page.is_block_editor) body_class += ' block-editor-page wp-embed-responsive';
 	body_class += ` wp-theme-${wp.options.get('template') ?? ''}`;
 
-	const menu = await adminmenu(wp, c, page.parent_file, page.hook_suffix, page.submenu_file, page.typenow);
-	const bar = await wp_admin_bar_render(wp, c.pending, page.editing, undefined, page.view_link);
+	// @ports wp-admin/menu-header.php 7.2 (the parent_file and submenu_file filters)
+	wp.globals.parent_file = page.parent_file;
+	wp.globals.submenu_file = page.submenu_file;
+	const parent_file = wp.globals.parent_file = await apply_filters(wp, 'parent_file', page.parent_file);
+	const submenu_file = wp.globals.submenu_file = await apply_filters(wp, 'submenu_file', page.submenu_file, parent_file);
+	const menu = await adminmenu(wp, c, parent_file, page.hook_suffix, submenu_file, page.typenow);
+	const bar = await wp_admin_bar_render(wp, c.pending, page.editing, undefined, page.view_link, page.archive_link);
 	// @ports wp-admin/includes/misc.php wp_admin_canonical_url 7.2
 	const canonical = remove_query_arg(wp_removable_query_args(), wp.url.href);
 	const head = `<!DOCTYPE html>

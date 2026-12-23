@@ -30,6 +30,10 @@ export type QueryVars = {
 	offset?: number;             // in place of the page's
 	posts_per_page: number;      // -1: all
 	post__in?: number[];
+	// a taxonomy's query var (?project_category=slug), or a tax_query clause: slugs IN / NOT IN (children of hierarchical terms included)
+	tax_query?: { taxonomy: string; slug?: string; terms?: string[]; operator?: 'IN' | 'NOT IN'; hierarchical: boolean }[];
+	// '!=': no such meta, or not that value (WP_Meta_Query's NOT EXISTS OR != clause)
+	meta_query?: { key: string; compare: 'NOT EXISTS' | 'EXISTS' | 'IN' | 'NOT IN' | '!='; value?: string[] }[];
 	// Attachments (the Media Library):
 	post_statuses?: string[];    // several statuses ('inherit', 'private'); replaces post_status
 	post_mime_type?: string;     // 'image', 'image/png', or a comma-separated list
@@ -97,18 +101,25 @@ export async function wp_query(wp: WP, q: QueryVars): Promise<{ posts: Post[]; f
 	if (q.m) { where.push("substr(p.post_date, 1, 7) = ?"); args.push(`${String(q.m).slice(0, 4)}-${String(q.m).slice(4, 6)}`); }
 
 	// Categories include their children, as WordPress's tax query does.
-	const termFilter = async (taxonomy: string, by: 'id' | 'slug', value: number | string) => {
+	const termFilter = async (taxonomy: string, by: 'id' | 'slug', value: number | string | string[], hierarchical = false, not = false) => {
 		const { results } = await wp.db.prepare(`SELECT tt.term_id, tt.parent, tt.term_taxonomy_id, t.slug FROM wp_term_taxonomy tt JOIN wp_terms t ON t.term_id = tt.term_id WHERE tt.taxonomy = ?`)
 			.bind(taxonomy).all<{ term_id: number; parent: number; term_taxonomy_id: number; slug: string }>();
-		const root = results.find(r => (by === 'id' ? r.term_id === value : r.slug === value));
-		const ids = new Set<number>(root ? [root.term_id] : []);
-		if (taxonomy === 'category') for (let grew = true; grew;) { grew = false; for (const r of results) if (ids.has(r.parent) && !ids.has(r.term_id)) { ids.add(r.term_id); grew = true; } }
+		const values = [value].flat();
+		const ids = new Set<number>(results.filter(r => values.includes(by === 'id' ? r.term_id : r.slug)).map(r => r.term_id));
+		if (taxonomy === 'category' || hierarchical) for (let grew = true; grew;) { grew = false; for (const r of results) if (ids.has(r.parent) && !ids.has(r.term_id)) { ids.add(r.term_id); grew = true; } }
 		const tts = results.filter(r => ids.has(r.term_id)).map(r => r.term_taxonomy_id);
-		where.push(`p.ID IN (SELECT object_id FROM wp_term_relationships WHERE term_taxonomy_id IN (${tts.join(',') || '0'}))`);
+		where.push(`p.ID ${not ? 'NOT ' : ''}IN (SELECT object_id FROM wp_term_relationships WHERE term_taxonomy_id IN (${tts.join(',') || '0'}))`);
 	};
 	if (q.cat) await termFilter('category', 'id', q.cat);
 	if (q.category_name) await termFilter('category', 'slug', q.category_name);
 	if (q.tag) await termFilter('post_tag', 'slug', q.tag);
+	for (const t of q.tax_query ?? []) await termFilter(t.taxonomy, 'slug', t.terms ?? t.slug ?? '', t.hierarchical, t.operator === 'NOT IN');
+	for (const m of q.meta_query ?? []) {
+		if (m.compare === 'NOT IN') { where.push(`p.ID IN (SELECT post_id FROM wp_postmeta WHERE meta_key = ? AND meta_value NOT IN (${(m.value ?? []).map(() => '?').join(',') || "''"}))`); args.push(m.key, ...(m.value ?? [])); }
+		else if (m.compare === 'IN') { where.push(`p.ID IN (SELECT post_id FROM wp_postmeta WHERE meta_key = ? AND meta_value IN (${(m.value ?? []).map(() => '?').join(',') || "''"}))`); args.push(m.key, ...(m.value ?? [])); }
+		else if (m.compare === '!=') { where.push('p.ID NOT IN (SELECT post_id FROM wp_postmeta WHERE meta_key = ? AND meta_value = ?)'); args.push(m.key, m.value?.[0] ?? ''); }
+		else { where.push(`p.ID ${m.compare === 'NOT EXISTS' ? 'NOT ' : ''}IN (SELECT post_id FROM wp_postmeta WHERE meta_key = ?)`); args.push(m.key); }
+	}
 
 	// @ports wp-includes/class-wp-query.php WP_Query::parse_search 7.2
 	// @ports wp-includes/class-wp-query.php WP_Query::parse_search_order 7.2

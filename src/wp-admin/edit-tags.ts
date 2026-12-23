@@ -1,13 +1,15 @@
-// ← wp-admin/edit-tags.php: the Categories and Tags screens (add form, list), and their non-JS actions.
+// ← wp-admin/edit-tags.php: the Categories and Tags screens, and any registered taxonomy's (add form, list), and their non-JS actions.
 import { esc_attr, esc_html, html as h } from '../html';
 import { current_user_can } from '../wp-includes/capabilities';
 import { esc_url } from '../wp-includes/formatting';
 import { add_query_arg, remove_query_arg, wp_die, wp_nonce_ays } from '../wp-includes/functions';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import {
-	TAXONOMY_LABELS, current_user_can_term, get_cat_name, get_edit_term_link, get_term, wp_delete_term, wp_dropdown_categories_args,
+	current_user_can_term, get_cat_name, get_edit_term_link, get_taxonomy, get_term, wp_delete_term, wp_dropdown_categories_args,
 	wp_insert_term, wp_update_term,
 } from '../wp-includes/taxonomy';
+import { get_post_type_object } from '../wp-includes/post';
+import { do_action } from '../wp-includes/plugin';
 import { get_user_meta } from '../wp-includes/user';
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
@@ -31,7 +33,8 @@ export function term_message(taxonomy: string, n: number): string {
 		category: ['', 'Category added.', 'Category deleted.', 'Category updated.', 'Category not added.', 'Category not updated.', 'Categories deleted.'],
 		post_tag: ['', 'Tag added.', 'Tag deleted.', 'Tag updated.', 'Tag not added.', 'Tag not updated.', 'Tags deleted.'],
 	};
-	return messages[taxonomy]?.[n] ?? '';
+	const item = ['', 'Item added.', 'Item deleted.', 'Item updated.', 'Item not added.', 'Item not updated.', 'Items deleted.'];
+	return (messages[taxonomy] ?? item)[n] ?? '';
 }
 
 const no_permission = (what: string) => wp_die(h`<h1>You need a higher level of permission.</h1><p>${what}</p>`, '', 403);
@@ -132,10 +135,15 @@ async function handle_action(wp: WP, r: Fields, taxonomy: string, post_type: str
 export async function edit_tags_php(wp: WP, form: FormData | null): Promise<Response> {
 	const r = request_fields(wp, form);
 	const taxonomy = r.get('taxonomy') || 'post_tag';
-	const labels = TAXONOMY_LABELS[taxonomy];
-	if (!labels) return wp_die(h`Invalid taxonomy.`);
-	if (!(await current_user_can(wp, 'manage_categories'))) return no_permission('Sorry, you are not allowed to manage terms in this taxonomy.');
-	const post_type = 'post';
+	const tax = get_taxonomy(wp, taxonomy);
+	if (!tax) return wp_die(h`Invalid taxonomy.`);
+	const labels = tax.labels;
+	if (!tax.show_ui) return wp_die(h`Sorry, you are not allowed to edit terms in this taxonomy.`);
+	if (!(await current_user_can(wp, tax.cap.manage_terms))) return no_permission('Sorry, you are not allowed to manage terms in this taxonomy.');
+	// The screen's post type: the request's, if it exists (WP_Screen::get), else post.
+	const post_type = get_post_type_object(wp, r.get('post_type') ?? '') ? r.get('post_type')! : 'post';
+	// wp-admin/admin.php fires the page's load- hook before the page (a theme's callbacks: Divi's Library); admin_init ran already.
+	await do_action(wp, 'load-edit-tags.php');
 	const done = await handle_action(wp, r, taxonomy, post_type);
 	if (done) return done;
 
@@ -153,20 +161,20 @@ export async function edit_tags_php(wp: WP, form: FormData | null): Promise<Resp
 	const uri = message ? remove_query_arg(['message', 'error'], wp.url.pathname + wp.url.search) : wp.url.pathname + wp.url.search;
 	if (message) await table.prepare_items(uri);
 	const referer = esc_url(remove_query_arg(['_wp_http_referer'], wp.url.pathname + wp.url.search));
-	const hierarchical = taxonomy === 'category';
+	const hierarchical = tax.hierarchical;
 	const parent = hierarchical ? `	<div class="form-field term-parent-wrap">
 	<label for="parent">${esc_html(labels.parent_item)}</label>
-		${await wp_dropdown_categories_args(wp, { taxonomy, name: 'parent', orderby: 'name', show_option_none: 'None', aria_describedby: 'parent-description' })}				<p id="parent-description">Categories, unlike tags, can have a hierarchy. You might have a Jazz category, and under that have children categories for Bebop and Big Band. Totally optional.</p>
+		${await wp_dropdown_categories_args(wp, { taxonomy, name: 'parent', orderby: 'name', show_option_none: 'None', aria_describedby: 'parent-description' })}		${taxonomy === 'category' ? '		<p id="parent-description">Categories, unlike tags, can have a hierarchy. You might have a Jazz category, and under that have children categories for Bebop and Big Band. Totally optional.</p>' : `		<p id="parent-description">${labels.parent_field_description}</p>`}
 	</div>
 ` : '';
 	const can_import = await current_user_can(wp, 'import');
-	const notes = hierarchical ? `<div class="form-wrap edit-term-notes">
+	const notes = taxonomy === 'category' ? `<div class="form-wrap edit-term-notes">
 <p>
 	Deleting a category does not delete the posts in that category. Instead, posts that were only assigned to the deleted category are set to the default category <strong>${esc_html(await get_cat_name(wp, Number(wp.options.get('default_category') ?? 1)))}</strong>. The default category cannot be deleted.</p>
 	${can_import ? `	<p>
 		Categories can be selectively converted to tags using the <a href="${admin_url(wp, 'import.php')}">category to tag converter</a>.	</p>
 	` : ''}</div>
-` : can_import ? `<div class="form-wrap edit-term-notes">
+` : taxonomy === 'post_tag' && can_import ? `<div class="form-wrap edit-term-notes">
 <p>
 	Tags can be selectively converted to categories using the <a href="${admin_url(wp, 'import.php')}">tag to category converter</a>.	</p>
 </div>
@@ -181,7 +189,7 @@ ${notice}<div id="ajax-response"></div>
 
 <form class="search-form wp-clearfix" method="get">
 <input type="hidden" name="taxonomy" value="${esc_attr(taxonomy)}" />
-<input type="hidden" name="post_type" value="${post_type}" />
+<input type="hidden" name="post_type" value="${esc_attr(post_type)}" />
 
 ${table.search_box(labels.search_items, 'tag')}
 </form>
@@ -199,7 +207,7 @@ ${table.search_box(labels.search_items, 'tag')}
 <input type="hidden" name="action" value="add-tag" />
 <input type="hidden" name="screen" value="edit-${taxonomy}" />
 <input type="hidden" name="taxonomy" value="${esc_attr(taxonomy)}" />
-<input type="hidden" name="post_type" value="${post_type}" />
+<input type="hidden" name="post_type" value="${esc_attr(post_type)}" />
 	<input type="hidden" id="_wpnonce_add-tag" name="_wpnonce_add-tag" value="${wp_create_nonce(wp, 'add-tag')}" /><input type="hidden" name="_wp_http_referer" value="${referer}" />
 <div class="form-field form-required term-name-wrap">
 	<label for="tag-name">Name</label>
@@ -230,12 +238,12 @@ ${parent}	<div class="form-field term-description-wrap">
 
 <form id="posts-filter" method="post">
 <input type="hidden" name="taxonomy" value="${esc_attr(taxonomy)}" />
-<input type="hidden" name="post_type" value="${post_type}" />
+<input type="hidden" name="post_type" value="${esc_attr(post_type)}" />
 
 ${table.display(wp_create_nonce(wp, 'bulk-tags'), labels.items_list)}
 </form>
 
-${notes}</div>
+${notes}${await do_action(wp, `after-${taxonomy}-table`, taxonomy)}</div>
 </div><!-- /col-right -->
 
 </div><!-- /col-container -->
@@ -249,12 +257,13 @@ try{document.forms.addtag['tag-name'].focus();}catch(e){}
 	const hidden = Object.values((await get_user_meta(wp.db, wp.user!.ID, `manageedit-${taxonomy}columnshidden`)) || {}) as string[];
 	const per_page = Number(await get_user_meta(wp.db, wp.user!.ID, `edit_${taxonomy}_per_page`)) || 20;
 	const help = HELP[taxonomy];
+	const [parent_file, submenu_file] = post_type !== 'post' ? [`edit.php?post_type=${post_type}`, `edit-tags.php?taxonomy=${taxonomy}&amp;post_type=${post_type}`] : ['edit.php', `edit-tags.php?taxonomy=${taxonomy}`];
 	return admin_page(wp, {
-		title: labels.name, hook_suffix: 'edit-tags.php', screen_id: `edit-${taxonomy}`, parent_file: 'edit.php', submenu_file: `edit-tags.php?taxonomy=${taxonomy}`, typenow: post_type, taxonomy,
+		title: labels.name, hook_suffix: 'edit-tags.php', screen_id: `edit-${taxonomy}`, parent_file, submenu_file, typenow: post_type, taxonomy,
 		scripts: ['admin-tags', 'inline-edit-tax'], styles: [],
 		screen: {
-			help_tabs: [{ id: 'overview', title: 'Overview', content: help.overview + DIFFERENCE }, { id: 'adding-terms', title: help.adding[0], content: help.adding[1] }],
-			help_sidebar: `<p><strong>For more information:</strong></p><p><a href="https://wordpress.org/documentation/article/${help.doc[0]}/">${help.doc[1]}</a></p><p><a href="https://wordpress.org/support/forums/">Support forums</a></p>`,
+			help_tabs: help ? [{ id: 'overview', title: 'Overview', content: help.overview + DIFFERENCE }, { id: 'adding-terms', title: help.adding[0], content: help.adding[1] }] : [],
+			help_sidebar: help ? `<p><strong>For more information:</strong></p><p><a href="https://wordpress.org/documentation/article/${help.doc[0]}/">${help.doc[1]}</a></p><p><a href="https://wordpress.org/support/forums/">Support forums</a></p>` : '',
 			options: screen_options(table, taxonomy, hidden, per_page), nonce: wp_create_nonce(wp, 'screen-options-nonce'),
 		},
 		body,

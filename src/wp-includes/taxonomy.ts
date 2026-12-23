@@ -4,7 +4,7 @@ import type { WP } from '../wp-settings';
 import { do_action } from './plugin';
 import { current_user_can } from './capabilities';
 import { sanitize_text_field, sanitize_title, wpautop, wptexturize } from './formatting';
-import { update_post_term_count } from './post';
+import { _get_custom_object_labels, update_post_term_count } from './post';
 import { term_base } from './class-wp-rewrite';
 
 export type Term = { term_id: number; name: string; slug: string; term_taxonomy_id: number; taxonomy: string; parent: number; count: number };
@@ -42,13 +42,14 @@ export async function wp_dropdown_categories(wp: WP, selected: number, all: stri
 }
 
 // @ports wp-admin/includes/template.php wp_terms_checklist 7.2 (the Quick Edit category list)
-export async function wp_terms_checklist(wp: WP): Promise<string> {
-	const terms = await get_terms(wp, 'category');
+export async function wp_terms_checklist(wp: WP, taxonomy = 'category'): Promise<string> {
+	const terms = await get_terms(wp, taxonomy);
+	const name = taxonomy === 'category' ? 'post_category' : `tax_input[${taxonomy}]`;
 	// The ten most used categories get class "popular-category" (they also fill the Most Used tab).
 	const popular = new Set(terms.filter(t => t.count > 0).sort((a, b) => b.count - a.count).slice(0, 10).map(t => t.term_id));
 	const walk = (parent: number): string => terms.filter(t => t.parent === parent).map(t => {
 		const kids = terms.some(c => c.parent === t.term_id) ? `<ul class='children'>\n${walk(t.term_id)}</ul>\n` : '';
-		return `\n<li id='in-category-${t.term_id}-1'${popular.has(t.term_id) ? ' class="popular-category"' : ''}><label class="selectit"><input value="${t.term_id}" type="checkbox" name="post_category[]" id="in-category-${t.term_id}-2" /> ${t.name}</label>${kids}</li>`;
+		return `\n<li id='in-${taxonomy}-${t.term_id}-1'${popular.has(t.term_id) ? ' class="popular-category"' : ''}><label class="selectit"><input value="${t.term_id}" type="checkbox" name="${name}[]" id="in-${taxonomy}-${t.term_id}-2" /> ${t.name}</label>${kids}</li>`;
 	}).join('\n') + (parent ? '\n' : '');
 	return walk(0);
 }
@@ -60,9 +61,14 @@ export async function get_term_link(wp: WP, term: Term): Promise<string> {
 		return `${(wp.options.get('home') ?? wp.siteurl).replace(/\/$/, '')}/?taxonomy=${term.taxonomy}&term=${term.slug}`;
 	}
 	const base = ['category', 'post_tag', 'post_format'].includes(term.taxonomy) ? term_base(wp, term.taxonomy) : term.taxonomy;
-	if (!wp.options.get('permalink_structure')) return `${wp.siteurl}/?${term.taxonomy === 'category' ? `cat=${term.term_id}` : `tag=${term.slug}`}`;
+	const theme_tax = !['category', 'post_tag', 'post_format'].includes(term.taxonomy) ? get_taxonomy(wp, term.taxonomy) : null;
+	if (!wp.options.get('permalink_structure')) {
+		if (theme_tax) return `${wp.siteurl}/?${theme_tax.query_var || 'taxonomy'}=${theme_tax.query_var ? term.slug : `${term.taxonomy}&term=${term.slug}`}`;
+		return `${wp.siteurl}/?${term.taxonomy === 'category' ? `cat=${term.term_id}` : `tag=${term.slug}`}`;
+	}
 	let path = term.slug;
-	for (let parent = term.parent; parent;) {
+	// A theme's taxonomy: its parents' slugs only with a hierarchical rewrite.
+	if (!theme_tax || (theme_tax.rewrite && theme_tax.rewrite.hierarchical)) for (let parent = term.parent; parent;) {
 		const p = await wp.db.prepare('SELECT t.slug, tt.parent FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE t.term_id = ? AND tt.taxonomy = ?').bind(parent, term.taxonomy).first<{ slug: string; parent: number }>();
 		if (!p) break;
 		path = `${p.slug}/${path}`;
@@ -106,8 +112,10 @@ export const TAXONOMY_LABELS: Record<string, Record<string, string>> = {
 // A theme's taxonomy (register_taxonomy in its functions.php), counted only while that theme is active.
 export type TaxonomyObject = {
 	name: string; object_type: string[]; hierarchical: boolean; public?: boolean;
-	labels: { name: string; singular_name: string; menu_name?: string; all_items?: string; search_items?: string; most_used?: string };
+	labels: { name: string; singular_name: string; menu_name?: string; all_items?: string; search_items?: string; most_used?: string } & Record<string, string | undefined>;
 	show_ui?: boolean; show_in_menu?: boolean; show_in_nav_menus?: boolean;
+	show_admin_column?: boolean; show_in_quick_edit?: boolean; query_var?: boolean | string; publicly_queryable?: boolean;
+	rewrite?: { slug?: string; with_front?: boolean; hierarchical?: boolean } | false;
 };
 const taxonomies_by_theme = new Map<string, TaxonomyObject[]>();
 // @ports wp-includes/taxonomy.php register_taxonomy 7.2 (`theme`: the theme that registers it; show_ui, show_in_nav_menus
@@ -121,6 +129,60 @@ export function register_taxonomy(theme: string, tax: TaxonomyObject) {
 }
 // The active theme's taxonomies, in the order they were registered.
 export const theme_taxonomies = (wp: WP) => taxonomies_by_theme.get(wp.options.get('template') ?? '') ?? [];
+
+// @ports wp-includes/class-wp-taxonomy.php WP_Taxonomy::get_default_labels 7.2 ([non-hierarchical, hierarchical])
+const TAXONOMY_DEFAULT_LABELS: Record<string, [string | null, string | null]> = {
+	name: ['Tags', 'Categories'], singular_name: ['Tag', 'Category'], search_items: ['Search Tags', 'Search Categories'], popular_items: ['Popular Tags', null],
+	all_items: ['All Tags', 'All Categories'], parent_item: [null, 'Parent Category'], parent_item_colon: [null, 'Parent Category:'],
+	name_field_description: ['The name is how it appears on your site.', 'The name is how it appears on your site.'],
+	slug_field_description: ['The &#8220;slug&#8221; is the URL-friendly version of the name. It is usually all lowercase and contains only letters, numbers, and hyphens.', 'The &#8220;slug&#8221; is the URL-friendly version of the name. It is usually all lowercase and contains only letters, numbers, and hyphens.'],
+	parent_field_description: [null, 'Assign a parent term to create a hierarchy. The term Jazz, for example, would be the parent of Bebop and Big Band.'],
+	desc_field_description: ['The description is not prominent by default; however, some themes may show it.', 'The description is not prominent by default; however, some themes may show it.'],
+	edit_item: ['Edit Tag', 'Edit Category'], view_item: ['View Tag', 'View Category'], update_item: ['Update Tag', 'Update Category'], add_new_item: ['Add Tag', 'Add Category'],
+	new_item_name: ['New Tag Name', 'New Category Name'], separate_items_with_commas: ['Separate tags with commas', null], add_or_remove_items: ['Add or remove tags', null],
+	choose_from_most_used: ['Choose from the most used tags', null], not_found: ['No tags found.', 'No categories found.'], no_terms: ['No tags', 'No categories'],
+	filter_by_item: [null, 'Filter by category'], items_list_navigation: ['Tags list navigation', 'Categories list navigation'], items_list: ['Tags list', 'Categories list'],
+	most_used: ['Most Used', 'Most Used'], back_to_items: ['&larr; Go to Tags', '&larr; Go to Categories'],
+};
+TAXONOMY_DEFAULT_LABELS.menu_name = TAXONOMY_DEFAULT_LABELS.name;
+
+export type TaxonomyFull = {
+	name: string; object_type: string[]; hierarchical: boolean; public: boolean; publicly_queryable: boolean; show_ui: boolean; show_in_quick_edit: boolean;
+	show_admin_column: boolean; query_var: string | false; labels: Record<string, string>; rewrite: { slug: string; with_front: boolean; hierarchical: boolean } | false;
+	cap: { manage_terms: string; edit_terms: string; delete_terms: string; assign_terms: string };
+};
+const BUILTIN_TAXONOMIES: Record<string, Omit<TaxonomyObject, 'name'>> = {
+	category: { object_type: ['post'], hierarchical: true, labels: { name: 'Categories', singular_name: 'Category' }, show_admin_column: true, query_var: 'category_name' },
+	post_tag: { object_type: ['post'], hierarchical: false, labels: { name: 'Tags', singular_name: 'Tag' }, show_admin_column: true, query_var: 'tag' },
+	post_format: { object_type: ['post'], hierarchical: false, labels: { name: 'Formats', singular_name: 'Format' }, show_ui: false, query_var: 'post_format' },
+};
+
+// @ports wp-includes/taxonomy.php get_taxonomy 7.2 (category, post_tag, post_format and the active theme's: labels with their
+// defaults (get_taxonomy_labels), the default capabilities, the query var and the flags that default to show_ui / public)
+// @ports wp-includes/taxonomy.php get_taxonomy_labels 7.2
+export function get_taxonomy(wp: WP, name: string): TaxonomyFull | null {
+	const t = BUILTIN_TAXONOMIES[name] ? { name, ...BUILTIN_TAXONOMIES[name] } as TaxonomyObject : theme_taxonomies(wp).find(x => x.name === name);
+	if (!t) return null;
+	const pub = t.public ?? true;
+	const publicly_queryable = t.publicly_queryable ?? pub;
+	const show_ui = t.show_ui ?? pub;
+	const labels = _get_custom_object_labels(name === 'category' || name === 'post_tag' ? {} : t.labels, name, t.hierarchical, TAXONOMY_DEFAULT_LABELS);
+	labels.template_name ??= `${labels.singular_name} Archives`;
+	return {
+		name, object_type: t.object_type, hierarchical: t.hierarchical, public: pub, publicly_queryable, show_ui, show_in_quick_edit: t.show_in_quick_edit ?? show_ui,
+		show_admin_column: !!t.show_admin_column, labels,
+		query_var: t.query_var === false || (!publicly_queryable && !t.query_var) ? false : typeof t.query_var === 'string' ? t.query_var : name,
+		rewrite: t.rewrite === false ? false : { slug: t.rewrite?.slug ?? name, with_front: t.rewrite?.with_front ?? true, hierarchical: t.rewrite?.hierarchical ?? name === 'category' },
+		cap: { manage_terms: 'manage_categories', edit_terms: 'manage_categories', delete_terms: 'manage_categories', assign_terms: 'edit_posts' },
+	};
+}
+
+// @ports wp-includes/taxonomy.php get_object_taxonomies 7.2 (names, in registration order)
+export const get_object_taxonomies = (wp: WP, post_type: string): string[] =>
+	[...Object.keys(BUILTIN_TAXONOMIES), ...theme_taxonomies(wp).map(t => t.name)].filter(n => get_taxonomy(wp, n)!.object_type.includes(post_type));
+
+// @ports wp-includes/taxonomy.php is_taxonomy_viewable 7.2
+export const is_taxonomy_viewable = (wp: WP, name: string) => !!get_taxonomy(wp, name)?.publicly_queryable;
 
 type TermQuery = {
 	taxonomy: string; search?: string; orderby?: string; order?: string; number?: number; offset?: number;
@@ -198,7 +260,9 @@ export async function wp_dropdown_categories_args(wp: WP, a: DropdownArgs): Prom
 		`\t<option class="level-${depth}" value="${term.term_id}"${term.term_id === a.selected ? ' selected="selected"' : ''}>${'&nbsp;&nbsp;&nbsp;'.repeat(depth)}${term.name}</option>\n`).join('');
 	const id = a.id ?? a.name;
 	const describedby = a.aria_describedby ? ` aria-describedby="${a.aria_describedby}"` : '';
-	const first = a.show_option_all !== undefined ? `\t<option value='0'>${a.show_option_all}</option>\n` : a.show_option_none !== undefined ? `\t<option value='-1'>${a.show_option_none}</option>\n` : '';
+	// No terms: only the "none" option, selected; else "all", then "none" (selected when it is the selected value).
+	const first = !terms.length ? (a.show_option_none ? `\t<option value='-1' selected='selected'>${a.show_option_none}</option>\n` : '')
+		: a.show_option_all !== undefined ? `\t<option value='0'>${a.show_option_all}</option>\n` : a.show_option_none !== undefined ? `\t<option value='-1'>${a.show_option_none}</option>\n` : '';
 	return `<select  name='${a.name}' id='${id}' class='postform'${describedby}>\n${first}${options}</select>\n`;
 }
 
@@ -264,7 +328,46 @@ export async function wp_insert_term(wp: WP, term: string, taxonomy: string, arg
 	const t = await wp.db.prepare('INSERT INTO wp_terms (name, slug, term_group) VALUES (?, ?, 0)').bind(name, slug).run();
 	const term_id = t.meta.last_row_id;
 	const tt = await wp.db.prepare('INSERT INTO wp_term_taxonomy (term_id, taxonomy, description, parent, count) VALUES (?, ?, ?, ?, 0)').bind(term_id, taxonomy, description, parent).run();
+	await do_action(wp, 'created_term', term_id, tt.meta.last_row_id, taxonomy, args);
 	return { term_id, term_taxonomy_id: tt.meta.last_row_id };
+}
+
+// @ports wp-includes/taxonomy.php term_exists 7.2 (in one taxonomy: an id, else a slug (sanitize_title of the name), then a name)
+export async function term_exists(wp: WP, term: number | string, taxonomy: string): Promise<{ term_id: number; term_taxonomy_id: number } | null> {
+	const base = 'SELECT t.term_id, tt.term_taxonomy_id FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = ? AND';
+	if (typeof term === 'number') return term ? await wp.db.prepare(`${base} t.term_id = ?`).bind(taxonomy, term).first() : null;
+	const name = term.trim();
+	if (name === '') return null;
+	const slug = sanitize_title(name);
+	return (slug ? await wp.db.prepare(`${base} t.slug = ? ORDER BY t.term_id LIMIT 1`).bind(taxonomy, slug).first<{ term_id: number; term_taxonomy_id: number }>() : null)
+		?? await wp.db.prepare(`${base} t.name = ? ORDER BY t.term_id LIMIT 1`).bind(taxonomy, name).first();
+}
+
+// @ports wp-includes/taxonomy.php wp_set_object_terms 7.2 (ints are term ids, strings names or slugs, made when missing; without
+// append the object's other terms in the taxonomy go; the counts follow)
+export async function wp_set_object_terms(wp: WP, object_id: number, terms: number | string | (number | string)[], taxonomy: string, append = false): Promise<number[]> {
+	const list = [terms].flat();
+	const old = (await wp.db.prepare('SELECT r.term_taxonomy_id tt FROM wp_term_relationships r JOIN wp_term_taxonomy x ON x.term_taxonomy_id = r.term_taxonomy_id WHERE r.object_id = ? AND x.taxonomy = ?')
+		.bind(object_id, taxonomy).all<{ tt: number }>()).results.map(r => r.tt);
+	const tt_ids: number[] = [], added: number[] = [];
+	for (const term of list) {
+		if (typeof term === 'string' && term.trim() === '') continue;
+		let info = await term_exists(wp, term, taxonomy);
+		if (!info) {
+			if (typeof term === 'number') continue;
+			const made = await wp_insert_term(wp, term, taxonomy);
+			if ('error' in made) throw new Error(`wp_set_object_terms: ${made.message}`);
+			info = made;
+		}
+		tt_ids.push(info.term_taxonomy_id);
+		if (old.includes(info.term_taxonomy_id) || added.includes(info.term_taxonomy_id)) continue;
+		await wp.db.prepare('INSERT INTO wp_term_relationships (object_id, term_taxonomy_id, term_order) VALUES (?, ?, 0)').bind(object_id, info.term_taxonomy_id).run();
+		added.push(info.term_taxonomy_id);
+	}
+	const removed = append ? [] : old.filter(tt => !tt_ids.includes(tt));
+	for (const tt of removed) await wp.db.prepare('DELETE FROM wp_term_relationships WHERE object_id = ? AND term_taxonomy_id = ?').bind(object_id, tt).run();
+	await update_post_term_count(wp, [...new Set([...removed, ...tt_ids])]);
+	return tt_ids;
 }
 
 // @ports wp-includes/taxonomy.php wp_update_term 7.2
@@ -285,6 +388,7 @@ export async function wp_update_term(wp: WP, term_id: number, taxonomy: string, 
 	}
 	await wp.db.prepare('UPDATE wp_terms SET name = ?, slug = ? WHERE term_id = ?').bind(name, slug, term_id).run();
 	await wp.db.prepare('UPDATE wp_term_taxonomy SET description = ?, parent = ? WHERE term_taxonomy_id = ?').bind(description, parent, term.term_taxonomy_id).run();
+	await do_action(wp, 'edited_term', term_id, term.term_taxonomy_id, taxonomy, args);
 	return { term_id, term_taxonomy_id: term.term_taxonomy_id };
 }
 
@@ -295,7 +399,7 @@ export async function wp_delete_term(wp: WP, term_id: number, taxonomy: string):
 	if (!term) return false;
 	const default_category = taxonomy === 'category' ? Number(wp.options.get('default_category') ?? 1) : 0;
 	if (default_category === term_id) return 0;
-	if (taxonomy === 'category') await wp.db.prepare('UPDATE wp_term_taxonomy SET parent = ? WHERE parent = ? AND taxonomy = ?').bind(term.parent, term_id, taxonomy).run();
+	if (get_taxonomy(wp, taxonomy)?.hierarchical) await wp.db.prepare('UPDATE wp_term_taxonomy SET parent = ? WHERE parent = ? AND taxonomy = ?').bind(term.parent, term_id, taxonomy).run();
 	const objects = (await wp.db.prepare('SELECT object_id id FROM wp_term_relationships WHERE term_taxonomy_id = ?').bind(term.term_taxonomy_id).all<{ id: number }>()).results.map(r => r.id);
 	const default_tt = default_category ? (await get_term(wp, default_category, 'category'))?.term_taxonomy_id : undefined;
 	const touched = new Set<number>();

@@ -14,8 +14,13 @@ import { et_get_option, php_empty } from '../epanel/custom_functions';
 import { wp_roles } from '../../../../wp-includes/user';
 import { et_pb_is_pagebuilder_used } from '../includes/builder/core';
 import { THEME } from '../theme';
+import { current_user_can } from '../../../../wp-includes/capabilities';
+import { wp_verify_nonce } from '../../../../wp-includes/pluggable';
+import type { PhpValue } from '../../../../php';
+import type { ThemeAjaxRequest } from '../../../../wp-admin/admin-ajax';
 import { apply_dumped_assets } from './dumped-assets';
 import EPANEL_DUMP from '../epanel/epanel.json' with { type: 'json' };
+import LIBRARY_DUMP from '../includes/builder/feature/library.json' with { type: 'json' };
 
 export const ET_CORE_VERSION = '4.27.6';
 
@@ -71,15 +76,26 @@ export function et_core_register_admin_assets(wp: WP) {
 add_action('admin_enqueue_scripts', 'et_core_register_admin_assets', et_core_register_admin_assets, 10, THEME);
 
 // @ports wp-content/themes/Divi/core/functions.php et_code_snippets_admin_enqueue_scripts 4.27.6 (the Code Snippets app,
-// ET_Code_Snippets_App::load_js, as the reference registers it: epanel.json; on Theme Options only for now: the Theme Builder,
-// the Divi Library list and the backend builder come with their own steps)
+// ET_Code_Snippets_App::load_js, as the reference registers it: epanel.json on Theme Options; on the Divi Library list, after
+// the Divi Cloud app (ET_Cloud_App::load_js): library.json, npm run upstream divi-library. The Theme Builder and the backend
+// builder come with their own steps)
 add_action('admin_enqueue_scripts', 'et_code_snippets_admin_enqueue_scripts', (wp: WP, hook_suffix: string) => {
 	const is_templates_page = wp.url.searchParams.get('page') === 'et_theme_builder';
 	const is_layouts_library_page = wp.url.pathname === '/wp-admin/edit.php' && wp.url.searchParams.get('post_type') === 'et_pb_layout';
-	if (is_templates_page || is_layouts_library_page) throw new Error("BINA's Code Snippets app on the Theme Builder and the Divi Library is not ported yet.");
+	if (is_templates_page) throw new Error("BINA's Code Snippets app on the Theme Builder is not ported yet.");
+	if (is_layouts_library_page) {
+		const dump = LIBRARY_DUMP as { code_snippets?: unknown };
+		if (!dump.code_snippets) throw new Error('The Divi Library list needs its reference dump: npm run upstream divi-library.');
+		apply_dumped_assets(wp, dump.code_snippets);
+		return;
+	}
 	if (hook_suffix !== 'toplevel_page_et_divi_options') return;
 	apply_dumped_assets(wp, EPANEL_DUMP.code_snippets);
 }, 10, THEME);
+
+// @ports wp-content/themes/Divi/core/functions.php et_save_to_cloud_modal 4.27.6
+add_action('admin_footer', 'et_save_to_cloud_modal', (wp: WP) =>
+	(wp.url.pathname === '/wp-admin/edit.php' && wp.url.searchParams.get('post_type') === 'et_pb_layout' ? '\t\t<div id="et-cloud-app--layouts"></div>\n\t' : ''), 10, THEME);
 
 // @ports wp-content/themes/Divi/core/functions.php et_core_is_inline_stylesheet_enabled 4.27.6 (Divi, not the builder plugin)
 export const et_core_is_inline_stylesheet_enabled = async (wp: WP) => (await et_get_option(wp, 'divi_inline_stylesheet', 'on')) === 'on';
@@ -320,3 +336,41 @@ export function et_get_safe_localization(string: string): string {
 	if (/[<>]|&(?![a-z][a-z0-9]*;|#\d+;|#x[0-9a-f]+;)/i.test(string.slice(last))) throw not_ported();
 	return out + string.slice(last);
 }
+
+// ---- Ajax answers ----
+
+// wp_json_encode() of PHP values: a Map is a PHP array (a list when its keys are 0..n-1 in order, else an object in its key order,
+// which a JavaScript object would not keep for integer keys), an array a list, a plain object a stdClass; slashes and non-ASCII
+// escaped as PHP does.
+export function php_json(v: unknown): string {
+	if (v === null || v === undefined) return 'null';
+	if (typeof v === 'string') return JSON.stringify(v).replace(/\//g, '\\/').replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+	if (typeof v === 'number' || typeof v === 'boolean') return JSON.stringify(v);
+	if (v instanceof Map) {
+		const entries = [...v.entries()];
+		if (entries.every(([k], i) => k === i || k === String(i))) return `[${entries.map(([, x]) => php_json(x)).join(',')}]`;
+		return `{${entries.map(([k, x]) => `${php_json(String(k))}:${php_json(x)}`).join(',')}}`;
+	}
+	if (Array.isArray(v)) return `[${v.map(php_json).join(',')}]`;
+	return `{${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${php_json(k)}:${php_json(x)}`).join(',')}}`;
+}
+
+// An ajax callback's die( $body ), and wp_send_json_success / _error (application/json).
+export const ajax_die = (r: ThemeAjaxRequest, body: string, status = 200) => { r.died = { status }; return body; };
+export const wp_send_json = (r: ThemeAjaxRequest, response: unknown) => { r.died = { status: 200, json: true }; return php_json(response); };
+export const wp_send_json_success = (r: ThemeAjaxRequest, data?: unknown) => wp_send_json(r, data === undefined ? { success: true } : { success: true, data });
+export const wp_send_json_error = (r: ThemeAjaxRequest, data?: unknown) => wp_send_json(r, data === undefined ? { success: false } : { success: false, data });
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_security_check 4.27.6 (a capability and a nonce under $_POST[ $nonce_key ];
+// on failure the caller answers et_core_die_json)
+export async function et_core_security_check(wp: WP, r: ThemeAjaxRequest, user_can: string, nonce_action = '', nonce_key = ''): Promise<boolean> {
+	if (!nonce_key) nonce_key = nonce_action.includes('_nonce') ? nonce_action : `${nonce_action}_nonce`;
+	const nonce = r.post[nonce_key] as PhpValue | undefined;
+	if (nonce_action !== '' && (nonce === undefined || nonce === '' || nonce === '0')) return false;
+	if (user_can === '' && nonce_action === '') return false;
+	if (user_can !== '' && !(await current_user_can(wp, user_can))) return false;
+	if (nonce_action !== '' && !wp_verify_nonce(wp, typeof nonce === 'string' ? nonce : null, nonce_action)) return false;
+	return true;
+}
+// @ports wp-content/themes/Divi/core/functions.php et_core_die 4.27.6 (in an ajax request)
+export const et_core_die = (r: ThemeAjaxRequest, message = '') => wp_send_json_error(r, { error: message !== '' ? message : 'Configuration Error' });

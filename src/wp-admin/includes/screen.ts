@@ -40,12 +40,12 @@ ${options}<input type="hidden" id="screenoptionnonce" name="screenoptionnonce" v
 			</div>
 ${optionsWrap}		</div>
 ${!help_tabs.length && options === undefined ? '' : `				<div id="screen-meta-links">
-${options === undefined ? '' : `					<div id="screen-options-link-wrap" class="hide-if-no-js screen-meta-toggle">
+		${options === undefined ? '' : `			<div id="screen-options-link-wrap" class="hide-if-no-js screen-meta-toggle">
 			<button type="button" id="show-settings-link" class="button button-compact show-settings" aria-controls="screen-options-wrap" aria-expanded="false">Screen Options</button>
 			</div>
-`}						<div id="contextual-help-link-wrap" class="hide-if-no-js screen-meta-toggle">
+`}			${!help_tabs.length ? '' : `			<div id="contextual-help-link-wrap" class="hide-if-no-js screen-meta-toggle">
 			<button type="button" id="contextual-help-link" class="button button-compact show-settings" aria-controls="contextual-help-wrap" aria-expanded="false">Help</button>
 			</div>
-				</div>
+		`}		</div>
 		`}`;
 }

@@ -18,11 +18,22 @@ export async function show_onboarding_notice_bubbles(wp: WP): Promise<number> {
 	return 0;
 }
 
+// @ports wp-content/themes/Divi/onboarding/onboarding.php ET_Onboarding::onboarding_page 4.27.6 (its markup in the admin page, so the
+// screen's hooks run as on the reference: admin_notices prints Divi's one-time welcome notice here, where an activation lands.
+// The onboarding app (its scripts and styles) is not in Feature 10: the page stays empty)
+async function onboarding_page(wp: WP): Promise<Response> {
+	const { admin_page } = await import('../../../../wp-admin/admin-header'); // (dynamic: this file loads early)
+	return admin_page(wp, {
+		title: 'Dashboard', hook_suffix: 'divi_page_et_onboarding', screen_id: 'divi_page_et_onboarding', parent_file: 'et_divi_options', submenu_file: 'et_onboarding',
+		screen: { help_tabs: [], help_sidebar: '', nonce: '' }, body: '\t\t<div id="et-onboarding"></div>\n\t\t',
+	});
+}
+
 // @ports wp-content/themes/Divi/onboarding/onboarding.php ET_Onboarding::add_admin_submenu_item 4.27.6
 export async function add_admin_submenu_item(wp: WP) {
 	const bubbles = await show_onboarding_notice_bubbles(wp);
 	return add_submenu_page(wp, 'et_divi_options', 'Dashboard', bubbles === 0 ? 'Dashboard' : `Dashboard <span class="awaiting-mod">${bubbles}</span>`,
-		'manage_options', 'et_onboarding', not_ported('Dashboard (onboarding)'), 0);
+		'manage_options', 'et_onboarding', onboarding_page, 0);
 }
 
 // @ports wp-content/themes/Divi/onboarding/functions.php et_onboarding_trigger_redirect 4.27.6 (after_switch_theme; functions.php adds it

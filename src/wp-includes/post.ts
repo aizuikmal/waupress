@@ -27,11 +27,16 @@ export async function update_post_meta(wp: WP, id: number, key: string, value: P
 export const delete_post_meta = (wp: WP, id: number, key: string) =>
 	wp.db.prepare('DELETE FROM wp_postmeta WHERE post_id = ? AND meta_key = ?').bind(id, key).run();
 
-// @ports wp-includes/taxonomy.php _update_post_term_count 7.2 (counts published posts)
+// @ports wp-includes/taxonomy.php _update_post_term_count 7.2 (counts the published posts of the taxonomy's object types; a
+// taxonomy not registered here: posts and pages, as before)
 export async function update_post_term_count(wp: WP, tt_ids: number[]) {
+	const { get_taxonomy } = await import('./taxonomy'); // (taxonomy.ts imports this file)
 	for (const tt of tt_ids) {
+		const row = await wp.db.prepare('SELECT taxonomy FROM wp_term_taxonomy WHERE term_taxonomy_id = ?').bind(tt).first<{ taxonomy: string }>();
+		const tax = row ? get_taxonomy(wp, row.taxonomy) : null;
+		const types = tax && !['category', 'post_tag'].includes(tax.name) ? tax.object_type : ['post', 'page'];
 		await wp.db.prepare(`UPDATE wp_term_taxonomy SET count = (SELECT COUNT(*) FROM wp_term_relationships r JOIN wp_posts p ON p.ID = r.object_id
-			WHERE r.term_taxonomy_id = ? AND p.post_status = 'publish' AND p.post_type IN ('post', 'page')) WHERE term_taxonomy_id = ?`).bind(tt, tt).run();
+			WHERE r.term_taxonomy_id = ? AND p.post_status = 'publish' AND p.post_type IN (${types.map(() => '?').join(',')})) WHERE term_taxonomy_id = ?`).bind(tt, ...types, tt).run();
 	}
 }
 const post_tt_ids = async (wp: WP, id: number) =>
@@ -76,13 +81,14 @@ export async function wp_trash_post(wp: WP, id: number): Promise<boolean> {
 // @ports wp-includes/post.php wp_untrash_post 7.2
 // @ports wp-includes/post.php wp_untrash_post_comments 7.2
 // Restored posts become drafts; the Undo link restores the previous status (wp_untrash_post_set_previous_status).
-export async function wp_untrash_post(wp: WP, id: number, previous_status = false): Promise<boolean> {
+// `status`: what a wp_untrash_post_status filter would answer (a caller that adds one for this call: Divi's Library restores published).
+export async function wp_untrash_post(wp: WP, id: number, previous_status = false, status?: string): Promise<boolean> {
 	const post = await get_post(wp, id);
 	if (!post || post.post_status !== 'trash') return false;
 	const previous = String(await get_post_meta(wp, id, '_wp_trash_meta_status'));
 	await delete_post_meta(wp, id, '_wp_trash_meta_status');
 	await delete_post_meta(wp, id, '_wp_trash_meta_time');
-	await set_post_status(wp, post, post.post_type === 'attachment' ? 'inherit' : previous_status && previous ? previous : 'draft');
+	await set_post_status(wp, post, status ?? (post.post_type === 'attachment' ? 'inherit' : previous_status && previous ? previous : 'draft'));
 	const statuses = await get_post_meta(wp, id, '_wp_trash_meta_comments_status');
 	if (statuses && typeof statuses === 'object') {
 		for (const [comment_id, status] of Object.entries(statuses)) {
@@ -203,8 +209,10 @@ export function add_post_type_support(theme: string, type: string, ...features: 
 	const by_type = theme_type_features.get(theme)!;
 	by_type.set(type, new Set([...(by_type.get(type) ?? []), ...features]));
 }
-// @ports wp-includes/post.php post_type_supports 7.2 (a theme's post types)
-export const post_type_supports = (wp: WP, type: string, feature: string) => theme_type_features.get(wp.options.get('template') ?? '')?.get(type)?.has(feature) ?? false;
+// @ports wp-includes/post.php post_type_supports 7.2 (post and page as create_initial_post_types gives them; a theme's post types)
+export const post_type_supports = (wp: WP, type: string, feature: string) => (type === 'post' || type === 'page'
+	? !!get_post_type_object(wp, type)?.supports.includes(feature)
+	: theme_type_features.get(wp.options.get('template') ?? '')?.get(type)?.has(feature) ?? false);
 
 // @ports wp-includes/revision.php wp_save_post_revision 7.2 (on post_updated: a copy when title, content or excerpt changed)
 // @ports wp-includes/revision.php _wp_put_post_revision 7.2
@@ -440,7 +448,13 @@ export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 		.bind(p.post_author ?? wp.user?.ID ?? 0, now, date_gmt, p.post_content ?? '', p.post_title ?? '', p.post_excerpt ?? '', status, comment, ping,
 			name, now, now, p.post_parent ?? 0, p.menu_order ?? 0, p.post_type).run();
 	const id = res.meta.last_row_id;
-	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(`${wp.siteurl}/?p=${id}`, id).run();
+	// The guid is get_permalink(): for a theme's post type its permalink (get_post_permalink), as WordPress stores it.
+	let guid = `${wp.siteurl}/?p=${id}`;
+	if (theme_post_types(wp).some(t => t.name === p.post_type)) {
+		const { get_permalink } = await import('./link-template'); // (link-template.ts imports this file)
+		guid = get_permalink(wp, { ID: id, post_name: name, post_type: p.post_type, post_status: status, post_date: now, post_author: p.post_author ?? wp.user?.ID ?? 0, post_parent: p.post_parent ?? 0 });
+	}
+	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(guid, id).run();
 	for (const [taxonomy, terms] of Object.entries(p.tax_input ?? {})) {
 		const tts: number[] = [];
 		for (const term of (Array.isArray(terms) ? terms : [terms]).filter(Boolean)) tts.push(await term_by_name(wp, term, taxonomy));
@@ -458,9 +472,10 @@ export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 // in it: the screens handle them by name.
 export type PostTypeObject = {
 	name: string; public: boolean; capability_type: string; hierarchical?: boolean; has_archive?: boolean;
-	labels: { name: string; singular_name: string; name_admin_bar?: string; menu_name?: string; all_items?: string; add_new_item?: string; archives?: string; search_items?: string };
+	labels: { name: string; singular_name: string; name_admin_bar?: string; menu_name?: string; all_items?: string; add_new_item?: string; archives?: string; search_items?: string } & Record<string, string | undefined>;
 	show_ui?: boolean; show_in_menu?: boolean; show_in_admin_bar?: boolean; show_in_nav_menus?: boolean; menu_position?: number | null; menu_icon?: string | null;
-	supports?: string[];
+	publicly_queryable?: boolean; query_var?: boolean | string; show_in_rest?: boolean; supports?: string[]; taxonomies?: string[];
+	rewrite?: { slug?: string; with_front?: boolean } | false;
 };
 const post_types_by_theme = new Map<string, PostTypeObject[]>();
 // @ports wp-includes/post.php register_post_type 7.2 (a theme's; show_in_admin_bar defaults to show_in_menu, which
@@ -475,3 +490,70 @@ export function register_post_type(theme: string, type: PostTypeObject) {
 }
 // The active theme's post types, in the order they were registered.
 export const theme_post_types = (wp: WP) => post_types_by_theme.get(wp.options.get('template') ?? '') ?? [];
+
+// @ports wp-includes/class-wp-post-type.php WP_Post_Type::get_default_labels 7.2 ([non-hierarchical, hierarchical])
+const POST_TYPE_DEFAULT_LABELS: Record<string, [string | null, string | null]> = {
+	name: ['Posts', 'Pages'], singular_name: ['Post', 'Page'], add_new: ['Add', 'Add'], add_new_item: ['Add Post', 'Add Page'], edit_item: ['Edit Post', 'Edit Page'],
+	new_item: ['New Post', 'New Page'], view_item: ['View Post', 'View Page'], view_items: ['View Posts', 'View Pages'], search_items: ['Search Posts', 'Search Pages'],
+	not_found: ['No posts found.', 'No pages found.'], not_found_in_trash: ['No posts found in Trash.', 'No pages found in Trash.'], parent_item_colon: [null, 'Parent Page:'],
+	all_items: ['All Posts', 'All Pages'], archives: ['Post Archives', 'Page Archives'], attributes: ['Post Attributes', 'Page Attributes'],
+	insert_into_item: ['Insert into post', 'Insert into page'], uploaded_to_this_item: ['Uploaded to this post', 'Uploaded to this page'],
+	featured_image: ['Featured image', 'Featured image'], set_featured_image: ['Set featured image', 'Set featured image'], remove_featured_image: ['Remove featured image', 'Remove featured image'],
+	use_featured_image: ['Use as featured image', 'Use as featured image'], filter_items_list: ['Filter posts list', 'Filter pages list'], filter_by_date: ['Filter by date', 'Filter by date'],
+	items_list_navigation: ['Posts list navigation', 'Pages list navigation'], items_list: ['Posts list', 'Pages list'],
+};
+
+// @ports wp-includes/post.php _get_custom_object_labels 7.2 (shared with get_taxonomy_labels: the derived labels, then the defaults)
+export function _get_custom_object_labels(labels: Record<string, string | undefined>, name: string, hierarchical: boolean, defaults: Record<string, [string | null, string | null]>): Record<string, string> {
+	const l: Record<string, string | undefined> = { ...labels };
+	if (l.singular_name === undefined && l.name !== undefined) l.singular_name = l.name;
+	if (l.name_admin_bar === undefined) l.name_admin_bar = l.singular_name ?? name;
+	if (l.menu_name === undefined && l.name !== undefined) l.menu_name = l.name;
+	if (l.all_items === undefined && l.menu_name !== undefined) l.all_items = l.menu_name;
+	if (l.archives === undefined && l.all_items !== undefined) l.archives = l.all_items;
+	const out: Record<string, string> = {};
+	for (const [k, v] of Object.entries(defaults)) out[k] = (hierarchical ? v[1] : v[0]) ?? '';
+	for (const [k, v] of Object.entries(l)) if (v !== undefined) out[k] = v;
+	return out;
+}
+
+export type PostTypeFull = {
+	name: string; public: boolean; hierarchical: boolean; show_ui: boolean; supports: string[]; labels: Record<string, string>;
+	publicly_queryable: boolean; query_var: string | false; show_in_rest: boolean; rewrite: { slug: string; with_front: boolean } | false;
+	has_archive: boolean; show_in_admin_bar: boolean;
+	cap: Record<'edit_posts' | 'edit_others_posts' | 'delete_posts' | 'publish_posts' | 'create_posts' | 'read_private_posts', string>;
+};
+
+// @ports wp-includes/post.php get_post_type_object 7.2 (post, page and the active theme's types: labels with their defaults
+// (get_post_type_labels), capabilities from capability_type, supports)
+export function get_post_type_object(wp: WP, name: string): PostTypeFull | null {
+	const caps = (plural: string) => ({ edit_posts: `edit_${plural}`, edit_others_posts: `edit_others_${plural}`, delete_posts: `delete_${plural}`, publish_posts: `publish_${plural}`, create_posts: `edit_${plural}`, read_private_posts: `read_private_${plural}` });
+	if (name === 'post' || name === 'page') {
+		const page = name === 'page';
+		return {
+			name, public: true, hierarchical: page, show_ui: true, publicly_queryable: !page, query_var: false, show_in_rest: true, rewrite: false, has_archive: false, show_in_admin_bar: true,
+			supports: page ? ['title', 'editor', 'author', 'thumbnail', 'page-attributes', 'custom-fields', 'comments', 'revisions'] : ['title', 'editor', 'author', 'thumbnail', 'excerpt', 'trackbacks', 'custom-fields', 'comments', 'revisions', 'post-formats'],
+			labels: _get_custom_object_labels({}, name, page, POST_TYPE_DEFAULT_LABELS), cap: caps(page ? 'pages' : 'posts'),
+		};
+	}
+	const t = theme_post_types(wp).find(p => p.name === name);
+	if (!t) return null;
+	const hierarchical = !!t.hierarchical;
+	// register_post_type: publicly_queryable follows public, the query var is the type's name, a rewrite has the type's
+	// name as its slug, with the front
+	const publicly_queryable = t.publicly_queryable ?? t.public;
+	return {
+		name, public: t.public, hierarchical, show_ui: t.show_ui ?? t.public, publicly_queryable, show_in_rest: !!t.show_in_rest, has_archive: !!t.has_archive, show_in_admin_bar: !!t.show_in_admin_bar,
+		query_var: t.query_var === false || !publicly_queryable ? false : typeof t.query_var === 'string' ? t.query_var : name,
+		rewrite: t.rewrite === false ? false : { slug: t.rewrite?.slug ?? name, with_front: t.rewrite?.with_front ?? true },
+		supports: t.supports ?? ['title', 'editor'], labels: _get_custom_object_labels(t.labels, name, hierarchical, POST_TYPE_DEFAULT_LABELS),
+		cap: caps(t.capability_type === 'page' ? 'pages' : 'posts'),
+	};
+}
+
+
+// @ports wp-includes/post.php is_post_type_viewable 7.2 (publicly queryable, or a built-in public type)
+export function is_post_type_viewable(wp: WP, post_type: string): boolean {
+	const t = get_post_type_object(wp, post_type);
+	return !!t && (t.publicly_queryable || ['post', 'page'].includes(t.name));
+}

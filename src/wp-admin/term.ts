@@ -3,7 +3,8 @@ import { esc_attr, esc_html, html as h } from '../html';
 import { esc_textarea, esc_url } from '../wp-includes/formatting';
 import { add_query_arg, remove_query_arg, wp_die } from '../wp-includes/functions';
 import { wp_create_nonce } from '../wp-includes/pluggable';
-import { TAXONOMY_LABELS, current_user_can_term, get_term, get_term_link, wp_dropdown_categories_args } from '../wp-includes/taxonomy';
+import { current_user_can_term, get_taxonomy, get_term, get_term_link, is_taxonomy_viewable, wp_dropdown_categories_args } from '../wp-includes/taxonomy';
+import { get_post_type_object } from '../wp-includes/post';
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
 import { term_message } from './edit-tags';
@@ -18,7 +19,8 @@ export async function term_php(wp: WP): Promise<Response> {
 	const tag = await get_term(wp, tag_ID, taxnow || undefined);
 	if (!tag) return wp_die(h`You attempted to edit an item that does not exist. Perhaps it was deleted?`);
 	const taxonomy = tag.taxonomy;
-	const labels = TAXONOMY_LABELS[taxonomy];
+	const tax = get_taxonomy(wp, taxonomy);
+	const labels = tax?.labels;
 	if (!labels || !(await current_user_can_term(wp, 'edit_term', tag))) return wp_die(h`<h1>You need a higher level of permission.</h1><p>Sorry, you are not allowed to edit this item.</p>`, '', 403);
 
 	// @ports wp-admin/edit-tag-form.php 7.2
@@ -32,11 +34,11 @@ export async function term_php(wp: WP): Promise<Response> {
 	// @ports wp-includes/functions.php wp_original_referer_field 7.2 ('previous': the Referer header)
 	const original = q.get('_wp_original_http_referer') ?? wp.req.headers.get('referer') ?? '';
 	const referer = esc_url(remove_query_arg(['_wp_http_referer'], wp.url.pathname + wp.url.search));
-	const hierarchical = taxonomy === 'category';
+	const hierarchical = !!tax?.hierarchical;
 	const parent = hierarchical ? `		<tr class="form-field term-parent-wrap">
 			<th scope="row"><label for="parent">${esc_html(labels.parent_item)}</label></th>
 			<td>
-				${await wp_dropdown_categories_args(wp, { taxonomy, name: 'parent', orderby: 'name', selected: tag.parent, exclude_tree: tag.term_id, show_option_none: 'None', aria_describedby: 'parent-description' })}									<p class="description" id="parent-description">Categories, unlike tags, can have a hierarchy. You might have a Jazz category, and under that have children categories for Bebop and Big Band. Totally optional.</p>
+				${await wp_dropdown_categories_args(wp, { taxonomy, name: 'parent', orderby: 'name', selected: tag.parent, exclude_tree: tag.term_id, show_option_none: 'None', aria_describedby: 'parent-description' })}									<p class="description" id="parent-description">${taxonomy === 'category' ? 'Categories, unlike tags, can have a hierarchy. You might have a Jazz category, and under that have children categories for Bebop and Big Band. Totally optional.' : labels.parent_field_description}</p>
 							</td>
 		</tr>
 ` : '';
@@ -86,10 +88,12 @@ ${del}
 try{document.forms.edittag.name.focus();}catch(e){}
 </script>
 	`;
+	const post_type = get_post_type_object(wp, q.get('post_type') ?? '') ? q.get('post_type')! : 'post'; // WP_Screen::get
+	const [parent_file, submenu_file] = post_type !== 'post' ? [`edit.php?post_type=${post_type}`, `edit-tags.php?taxonomy=${taxonomy}&amp;post_type=${post_type}`] : ['edit.php', `edit-tags.php?taxonomy=${taxonomy}`];
 	return admin_page(wp, {
-		title: labels.edit_item, hook_suffix: 'term.php', screen_id: `edit-${taxonomy}`, parent_file: 'edit.php', submenu_file: `edit-tags.php?taxonomy=${taxonomy}`, typenow: 'post', taxonomy,
+		title: labels.edit_item, hook_suffix: 'term.php', screen_id: `edit-${taxonomy}`, parent_file, submenu_file, typenow: post_type, taxonomy,
 		scripts: ['admin-tags'], styles: [],
-		screen: { help_tabs: [], help_sidebar: '', nonce: '' }, view_link: [taxonomy === 'category' ? 'View Category' : 'View Tag', await get_term_link(wp, tag)],
+		screen: { help_tabs: [], help_sidebar: '', nonce: '' }, view_link: is_taxonomy_viewable(wp, taxonomy) ? [labels.view_item, await get_term_link(wp, tag)] : undefined,
 		body,
 	});
 }

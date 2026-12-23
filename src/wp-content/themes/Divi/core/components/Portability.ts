@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/core/components/Portability.php: Divi's import/export dialogs. Here the builder layout's
 // (et_builder): its assets and its dialog on the admin pages that load the builder; the Theme Options' (epanel,
-// epanel_temp: epanel/core_functions.ts registers them). Import and export themselves, and the Role Editor's and the
-// Library's dialogs, come with Divi's admin screens (Feature 10g).
+// epanel_temp: epanel/core_functions.ts registers them), the Divi Library's (et_builder_layouts). Import and export themselves,
+// and the Role Editor's dialog, come later.
 import type { WP } from '../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../html';
 import { current_user_can } from '../../../../../wp-includes/capabilities';
@@ -131,6 +131,21 @@ ${p.type !== 'post_type' ? `																	<label><input type="checkbox" name=
 		`;
 }
 add_action('admin_footer', 'ET_Core_Portability::modal', async (wp: WP) => ((await et_builder_portability_view(wp)) ? modal(wp, ET_BUILDER) : ''), 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_register_builder_portabilities 4.27.6 (et_builder_layouts: the
+// Divi Library's, shown where post_type=et_pb_layout; registered on admin_init, so its assets and dialog come after the
+// callbacks a theme adds as it loads: late)
+const ET_BUILDER_LAYOUTS: Portability = { context: 'et_builder_layouts', title: 'Import & Export Layouts', name: 'Divi Builder Layouts', type: 'post_type' };
+async function et_builder_layouts_portability_view(wp: WP): Promise<boolean> {
+	if (!(await current_user_can(wp, 'edit_posts'))) return false;
+	if (!(await et_pb_is_allowed(wp, ['portability', 'et_builder_layouts_portability']))) return false;
+	return wp.url.searchParams.get('post_type') === 'et_pb_layout';
+}
+add_action('admin_enqueue_scripts', 'ET_Core_Portability::assets (et_builder_layouts)', async (wp: WP) => {
+	if (await et_builder_layouts_portability_view(wp)) portability_assets(wp);
+}, 5, THEME, true);
+add_action('admin_footer', 'ET_Core_Portability::modal (et_builder_layouts)', async (wp: WP) =>
+	((await et_builder_layouts_portability_view(wp)) ? modal(wp, ET_BUILDER_LAYOUTS) : ''), 10, THEME, true);
 
 // @ports wp-content/themes/Divi/core/components/Portability.php et_core_portability_cap 4.27.6
 export function et_core_portability_cap(context: string): string {

@@ -10,10 +10,12 @@ import { wp_verify_nonce } from '../../../../../wp-includes/pluggable';
 import { add_action, add_filter } from '../../../../../wp-includes/plugin';
 import { add_shortcode_condition } from '../../../../../wp-includes/shortcodes';
 import { et_get_option, et_update_option, php_empty } from '../../epanel/custom_functions';
-import { add_post_type_support, get_post, get_post_meta, register_post_type } from '../../../../../wp-includes/post';
-import { register_taxonomy } from '../../../../../wp-includes/taxonomy';
+import { add_post_meta, add_post_type_support, get_post, get_post_meta, register_post_type, theme_post_types, wp_insert_post, type PostTypeObject } from '../../../../../wp-includes/post';
+import { get_taxonomy, get_the_terms, register_taxonomy, wp_insert_term, wp_set_object_terms } from '../../../../../wp-includes/taxonomy';
 import { get_editable_roles, get_user_role } from '../../../../../wp-includes/user';
-import { et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et_core_parse_google_fonts_json, et_core_use_google_fonts, type EtFont } from '../../core/functions';
+import { ajax_die, et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et_core_parse_google_fonts_json, et_core_use_google_fonts, php_json, type EtFont } from '../../core/functions';
+import { esc_html } from '../../../../../html';
+import { get_edit_post_link } from '../../../../../wp-includes/link-template';
 import { THEME } from '../../theme';
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_is_pagebuilder_used 4.27.6
@@ -41,9 +43,14 @@ add_filter('wp_img_tag_add_auto_sizes', '__return_false', () => false, 10, THEME
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_register_posttypes 4.27.6 (the project post type and its
 // two taxonomies: the labels and flags the admin menu, the toolbar and the Menus screen read)
 register_post_type(THEME, {
-	name: 'project', public: true, capability_type: 'post', hierarchical: false, has_archive: true, show_ui: true, show_in_nav_menus: true, menu_position: null,
+	name: 'project', public: true, publicly_queryable: true, capability_type: 'post', hierarchical: false, has_archive: true, show_ui: true, show_in_nav_menus: true,
+	menu_position: null, query_var: true, show_in_rest: true, rewrite: { slug: 'project', with_front: false },
 	supports: ['title', 'author', 'editor', 'thumbnail', 'excerpt', 'comments', 'revisions', 'custom-fields'],
-	labels: { name: 'Projects', singular_name: 'Project', add_new_item: 'Add New Project', all_items: 'All Projects', search_items: 'Search Projects' },
+	labels: {
+		name: 'Projects', singular_name: 'Project', add_new: 'Add New', add_new_item: 'Add New Project', edit_item: 'Edit Project', new_item: 'New Project',
+		all_items: 'All Projects', view_item: 'View Project', search_items: 'Search Projects', not_found: 'Nothing found', not_found_in_trash: 'Nothing found in Trash',
+		parent_item_colon: '',
+	},
 });
 // Divi's other post types, registered with their screens (the Library, the Theme Builder, Code Snippets, Theme Options' library):
 // for now their features only, so their posts keep revisions as in PHP (ET_Builder_Post_Type_Layout, ET_Builder_TBItem_Library's
@@ -58,12 +65,19 @@ for (const [type, ...features] of [
 	['et_footer_layout', 'title', 'editor', 'author', 'revisions', 'comments'],
 ]) add_post_type_support(THEME, type, ...features);
 register_taxonomy(THEME, {
-	name: 'project_category', object_type: ['project'], hierarchical: true, show_ui: true,
-	labels: { name: 'Project Categories', singular_name: 'Project Category', search_items: 'Search Categories', all_items: 'All Categories', menu_name: 'Categories' },
+	name: 'project_category', object_type: ['project'], hierarchical: true, show_ui: true, show_admin_column: true, query_var: true,
+	labels: {
+		name: 'Project Categories', singular_name: 'Project Category', search_items: 'Search Categories', all_items: 'All Categories', parent_item: 'Parent Category',
+		parent_item_colon: 'Parent Category:', edit_item: 'Edit Category', update_item: 'Update Category', add_new_item: 'Add New Category',
+		new_item_name: 'New Category Name', menu_name: 'Categories', not_found: 'You currently don&#039;t have any project categories.', // esc_html__
+	},
 });
 register_taxonomy(THEME, {
-	name: 'project_tag', object_type: ['project'], hierarchical: false, show_ui: true,
-	labels: { name: 'Project Tags', singular_name: 'Project Tag', search_items: 'Search Tags', all_items: 'All Tags', menu_name: 'Tags' },
+	name: 'project_tag', object_type: ['project'], hierarchical: false, show_ui: true, show_admin_column: true, query_var: true,
+	labels: {
+		name: 'Project Tags', singular_name: 'Project Tag', search_items: 'Search Tags', all_items: 'All Tags', parent_item: 'Parent Tag', parent_item_colon: 'Parent Tag:',
+		edit_item: 'Edit Tag', update_item: 'Update Tag', add_new_item: 'Add New Tag', new_item_name: 'New Tag Name', menu_name: 'Tags',
+	},
 });
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_enable_inline_styles 4.27.6 (core.php runs it when it
@@ -316,8 +330,10 @@ export async function et_builder_post_is_of_custom_post_type(wp: WP, post_id = 0
 }
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_force_regenerate_templates 4.27.6 (et_fb_delete_builder_assets:
-// no builder assets in et-cache yet, 10h; the term hooks it is also on are not fired here yet)
-add_action('customize_save_after', 'et_pb_force_regenerate_templates', async (wp: WP) => { await et_update_option(wp, 'et_pb_clear_templates_cache', true); }, 10, THEME);
+// no builder assets in et-cache yet, 10h)
+const et_pb_force_regenerate_templates = async (wp: WP) => { await et_update_option(wp, 'et_pb_clear_templates_cache', true); };
+add_action('customize_save_after', 'et_pb_force_regenerate_templates', et_pb_force_regenerate_templates, 10, THEME);
+for (const hook of ['created_term', 'edited_term', 'delete_term']) add_action(hook, 'et_pb_force_regenerate_templates', et_pb_force_regenerate_templates, 10, THEME);
 
 // ---- The wrappers around builder content ----
 
@@ -378,3 +394,158 @@ export function et_pb_prep_code_module_for_wpautop(content: string): string {
 	content = content.replace(/\[et_pb_code(?:(?![^\]]*\/\])[^\]]*)\]([\s\S]*?)\[\/et_pb_code\]/gi, _et_pb_code_module_prep_content_regex_cb);
 	return content.replace(/\[et_pb_fullwidth_code(?:(?![^\]]*\/\])[^\]]*)\]([\s\S]*?)\[\/et_pb_fullwidth_code\]/gi, _et_pb_code_module_prep_content_regex_cb);
 }
+
+// ---- Saved layouts (the Divi Library) ----
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_get_registered_post_type_options 4.27.6 (the names: public types with
+// an editor, not the Library's; WordPress's post and page, then the theme's)
+export const et_get_registered_post_type_names = (wp: WP): string[] =>
+	['post', 'page', ...theme_post_types(wp).filter((t: PostTypeObject) => t.public && (t.supports ?? ['title', 'editor']).includes('editor') && !['et_pb_layout', 'layout'].includes(t.name)).map(t => t.name)];
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_enabled_builder_post_types 4.27.6 (Divi's
+// et_pb_post_type_integration option, then the defaults on; registered, public types only)
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_builder_post_types 4.27.6
+export async function et_builder_get_builder_post_types(wp: WP): Promise<string[]> {
+	const stored = await et_get_option(wp, 'et_pb_post_type_integration', []);
+	const options = new Map<string, string>(stored && typeof stored === 'object' ? Object.entries(stored as Record<string, PhpValue>).map(([k, v]) => [k, String(v)]) : []);
+	for (const type of ['page', 'post', 'project', 'et_pb_layout']) if (!options.has(type)) options.set(type, 'on');
+	const registered = et_get_registered_post_type_names(wp);
+	return [...options].filter(([type, state]) => state === 'on' && registered.includes(type)).map(([type]) => type);
+}
+
+// What et_pb_retrieve_templates gives for each layout: the PHP array, in its key order.
+export type LibraryTemplate = Map<string, PhpValue>;
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_retrieve_templates 4.27.6 (no Divi modules' icons: a module item
+// with a module type throws, as do a global module's unsynced options)
+export async function et_pb_retrieve_templates(wp: WP, layout_type = 'layout', module_width = '', is_global = 'false', specialty_query = '0', post_type: string | string[] = 'post', _deprecated = '', boundaries: [number, number] | [] = []): Promise<LibraryTemplate[]> {
+	const { wp_query } = await import('../../../../../wp-includes/class-wp-query'); // (loaded late: this module loads early)
+	type Q = Parameters<typeof wp_query>[1];
+	const similar = et_get_registered_post_type_names(wp);
+	const types = typeof post_type === 'string' && similar.includes(post_type) ? similar : [post_type].flat();
+	let meta_query: NonNullable<Q['meta_query']>, tax_query: NonNullable<Q['tax_query']>;
+	if (layout_type === 'layout') {
+		meta_query = [types.includes('all') && types.length === 1 ? { key: '_et_pb_built_for_post_type', compare: 'NOT IN', value: ['layout'] } : { key: '_et_pb_built_for_post_type', compare: 'IN', value: types }];
+		tax_query = [{ taxonomy: 'layout_type', terms: ['section', 'row', 'module', 'fullwidth_section', 'specialty_section', 'fullwidth_module'], operator: 'NOT IN', hierarchical: false }];
+	} else {
+		meta_query = [];
+		if (specialty_query !== '0') meta_query.push({ key: '_et_pb_row_layout', compare: 'IN', value: specialty_query === '3' ? ['4_4', '1_2,1_2', '1_3,1_3,1_3'] : ['4_4', '1_2,1_2'] });
+		// et_pb_show_all_layouts_built_for_post_type: post, page and project share their items
+		const built_for = typeof post_type === 'string' && ['post', 'page', 'project'].includes(post_type) ? ['post', 'page', 'project'] : types;
+		meta_query.push({ key: '_et_pb_built_for_post_type', compare: 'IN', value: built_for });
+		tax_query = [{ taxonomy: 'layout_type', terms: [layout_type], hierarchical: false }];
+		if (module_width !== '') tax_query.push({ taxonomy: 'module_width', terms: [module_width], hierarchical: false });
+		if (is_global !== 'all') tax_query.push({ taxonomy: 'scope', terms: ['global'], operator: is_global === 'global' ? 'IN' : 'NOT IN', hierarchical: false });
+	}
+	const [start_from, limit_to] = boundaries.length ? boundaries : [0, -1];
+	const { posts } = await wp_query(wp, { post_type: 'et_pb_layout', post_status: '', posts_per_page: limit_to, offset: start_from, meta_query, tax_query });
+	const templates: LibraryTemplate[] = [];
+	for (const post of posts) {
+		const module_type = layout_type === 'module' ? String(await get_post_meta(wp, post.ID, '_et_pb_module_type')) : '';
+		if (module_type !== '') throw new Error(`Divi's Library items of a module type (${module_type}: et_pb_is_allowed, the module's icon) are not ported yet.`);
+		const terms = async (taxonomy: string) => (await get_the_terms(wp, [post.ID], taxonomy)).get(post.ID) ?? [];
+		const categories = (await terms('layout_category')).map(t => esc_html(t.slug));
+		const scope = (await terms('scope'))[0]?.slug ?? 'non_global';
+		const row_layout = layout_type === 'row' ? String(await get_post_meta(wp, post.ID, '_et_pb_row_layout')) : '';
+		const layouts_type = layout_type === 'layout' ? ((await get_post_meta(wp, post.ID, '_et_pb_predefined_layout')) === 'on' ? 'predefined' : 'library') : '';
+		const applicability = layout_type === 'layout' ? String(await get_post_meta(wp, post.ID, '_et_pb_layout_applicability')) : '';
+		if (layout_type === 'module' && is_global !== 'false' && await get_post_meta(wp, post.ID, '_et_pb_excluded_global_options')) {
+			throw new Error("Divi's Library: a global module's unsynced options are not ported yet.");
+		}
+		templates.push(new Map<string, PhpValue>([
+			['ID', post.ID], ['title', esc_html(post.post_title)], ['shortcode', post.post_content], ['is_global', esc_html(scope)], ['layout_type', esc_html(layout_type)],
+			['applicability', esc_html(applicability)], ['layouts_type', esc_html(layouts_type)], ['module_type', esc_html(module_type)], ['categories', categories],
+			['row_layout', esc_html(row_layout)], ['unsynced_options', []],
+		]));
+	}
+	return templates;
+}
+
+// @ports wp-includes/post.php wp_set_post_terms 7.2 (any taxonomy: a string is a comma-separated list, a hierarchical taxonomy's
+// values are term ids; an unregistered taxonomy is skipped, as its WP_Error is)
+export async function wp_set_post_terms_any(wp: WP, post_id: number, terms: PhpValue | number[], taxonomy: string, append = false) {
+	const tax = get_taxonomy(wp, taxonomy);
+	if (!tax) return;
+	let list: (number | string)[] = !terms || (Array.isArray(terms) && !terms.length) ? []
+		: Array.isArray(terms) ? terms.map(t => (typeof t === 'number' ? t : String(t)))
+			: typeof terms === 'object' ? Object.values(terms).map(String) : String(terms).replace(/^[ \n\t\r\0\x0B,]+|[ \n\t\r\0\x0B,]+$/g, '').split(',');
+	if (tax.hierarchical) list = [...new Set(list.map(t => (typeof t === 'number' ? t : parseInt(t, 10) || 0)))];
+	await wp_set_object_terms(wp, post_id, list, taxonomy, append);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_create_layout 4.27.6
+export async function et_pb_create_layout(wp: WP, name: string, content: string, meta: [string, string][] = [], tax_input: [string, PhpValue | number[]][] = [], new_category = '', new_tag = '', post_status = 'publish'): Promise<number | undefined> {
+	const layout_id = await wp_insert_post(wp, { post_title: sanitize_text_field(name), post_content: content, post_status, post_type: 'et_pb_layout' });
+	for (const [key, value] of meta) await add_post_meta(wp, layout_id, key, sanitize_text_field(value));
+	const tax = new Map(tax_input);
+	for (const [names, taxonomy] of [[new_category, 'layout_category'], [new_tag, 'layout_tag']] as const) {
+		if (names === '') continue;
+		for (const term_name of names.split(',')) { // multiple terms could be provided
+			const made = await wp_insert_term(wp, term_name, taxonomy);
+			if (!('error' in made)) tax.set(taxonomy, [...((tax.get(taxonomy) as number[] | undefined) ?? []), made.term_id]);
+		}
+	}
+	if (!tax.size) return undefined;
+	for (const [taxonomy, terms] of tax) await wp_set_post_terms_any(wp, layout_id, terms, taxonomy);
+	return layout_id;
+}
+
+export type SubmitLayoutArgs = {
+	layout_type: string; layout_selected_cats: string; layout_selected_tags?: string; built_for_post_type: string; layout_new_cat: string; layout_new_tag: string;
+	columns_layout: string; module_type: string; layout_scope: string; layout_location?: string; module_width: string; layout_content: string; layout_name: string;
+};
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_submit_layout 4.27.6
+export async function et_pb_submit_layout(wp: WP, args: SubmitLayoutArgs): Promise<string> {
+	const ids = (list: string | undefined) => (list ? list.split(',').map(v => parseInt(v, 10) || 0) : []);
+	const meta: [string, string][] = [];
+	if (args.layout_type === 'row' && args.columns_layout !== '0') meta.push(['_et_pb_row_layout', args.columns_layout]);
+	if (args.layout_type === 'module') {
+		meta.push(['_et_pb_module_type', args.module_type]);
+		if (args.layout_scope === 'global') meta.push(['_et_pb_excluded_global_options', '[]']); // unsynced options: none for a new module
+	}
+	meta.push(['_et_pb_built_for_post_type', args.built_for_post_type]);
+	const tax_input: [string, PhpValue | number[]][] = [
+		['scope', args.layout_scope], ['layout_type', args.layout_type], ['module_width', args.module_width],
+		['layout_category', ids(args.layout_selected_cats)], ['layout_tag', ids(args.layout_selected_tags)], ['layout_location', sanitize_text_field(args.layout_location ?? 'local')],
+	];
+	const id = await et_pb_create_layout(wp, args.layout_name, args.layout_content, meta, tax_input, args.layout_new_cat, args.layout_new_tag);
+	// esc_url_raw( get_edit_post_link() ): the display link, its &amp; kept
+	return php_json(new Map<string, PhpValue>([['post_id', Number(id) || 0], ['edit_link', get_edit_post_link(wp, Number(id) || 0)]]));
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_add_new_layout 4.27.6 (the Divi Library list's "Add New Layout"
+// modal: its fields as JSON in et_layout_options; the answer is the new layout's id and edit link)
+add_action('wp_ajax_et_pb_add_new_layout', 'et_pb_add_new_layout', async (wp: WP, r: ThemeAjaxRequest) => {
+	const str = (v: PhpValue | undefined) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+	if (!wp_verify_nonce(wp, str(r.post.et_admin_load_nonce) || null, 'et_admin_load_nonce')) return ajax_die(r, '-1');
+	if (!(await current_user_can(wp, 'edit_posts'))) return ajax_die(r, '-1');
+	const fields_data = str(r.post.et_layout_options).trim();
+	if (!fields_data) return ajax_die(r, '');
+	let fields: { field_id: string; field_val: PhpValue }[] = [];
+	try { fields = JSON.parse(fields_data.replaceAll('\\', '')) ?? []; } catch { fields = []; } // str_replace( '\\', '', … ): every backslash goes
+	const data = new Map<string, string>();
+	for (const field of Array.isArray(fields) ? fields : []) data.set(String(field.field_id), str(field.field_val));
+	if (!data.size) return ajax_die(r, '');
+	const get = (key: string, fallback: string) => sanitize_text_field(data.get(key) ?? fallback); // et_()->array_get_sanitized()
+	const set = (key: string, fallback: string) => (data.get(key) && data.get(key) !== '0' ? sanitize_text_field(data.get(key)!) : fallback); // ! empty()
+	let layout_type = get('new_template_type', 'layout');
+	const is_global = layout_type !== 'layout' && (data.get('et_pb_template_global') ?? 'not_global') === 'global'; // layouts are never global
+	const args: SubmitLayoutArgs = {
+		layout_type, layout_selected_cats: set('selected_cats', ''), layout_selected_tags: set('selected_tags', ''), built_for_post_type: set('et_builder_layout_built_for_post_type', 'page'),
+		layout_new_cat: set('et_pb_new_cat_name', ''), layout_new_tag: set('et_pb_new_tag_name', ''), columns_layout: set('et_columns_layout', '0'), module_type: set('et_module_type', 'et_pb_unknown'),
+		layout_scope: is_global ? 'global' : 'not_global', layout_location: get('et_pb_template_cloud', 'local'), module_width: 'regular',
+		layout_content: data.get('template_shortcode') && data.get('template_shortcode') !== '0' ? data.get('template_shortcode')! : '', layout_name: set('et_pb_new_template_name', ''),
+	};
+	// the new layout's first shortcode
+	const initial: Record<string, [string, Partial<SubmitLayoutArgs>?]> = {
+		row: ['[et_pb_row template_type="row"][/et_pb_row]'],
+		section: ['[et_pb_section template_type="section"][et_pb_row][/et_pb_row][/et_pb_section]'],
+		module: ['[et_pb_module_placeholder selected_tabs="all"]'],
+		fullwidth_module: ['[et_pb_fullwidth_module_placeholder selected_tabs="all"]', { module_width: 'fullwidth', layout_type: 'module' }],
+		fullwidth_section: ['[et_pb_section template_type="section" fullwidth="on"][/et_pb_section]', { layout_type: 'section' }],
+		specialty_section: ['[et_pb_section template_type="section" specialty="on" skip_module="true" specialty_placeholder="true"][/et_pb_section]', { layout_type: 'section' }],
+	};
+	if (initial[layout_type]) { args.layout_content = initial[layout_type][0]; Object.assign(args, initial[layout_type][1] ?? {}); layout_type = args.layout_type; }
+	const { apply_filters } = await import('../../../../../wp-includes/plugin');
+	return ajax_die(r, await et_pb_submit_layout(wp, await apply_filters(wp, 'et_pb_new_layout_args', args)));
+}, 10, THEME);

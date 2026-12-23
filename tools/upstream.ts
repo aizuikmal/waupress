@@ -1174,6 +1174,72 @@ function role_editor() {
 	console.log(`role-editor.json: ${sections.map(([id, s]) => `${id} ${s.options.length}`).join(', ')}; portabilities ${JSON.stringify(o.portabilities)}`);
 }
 
+// The Divi Library list (edit.php?post_type=et_pb_layout) -> src/wp-content/themes/Divi/includes/builder/feature/library.json:
+// - `code_snippets`: what et_code_snippets_admin_enqueue_scripts registers, queues and changes on this screen (the Divi Cloud app,
+//   ET_Cloud_App::load_js, then the Code Snippets app), as the epanel dump records its steps, and the hooks that step adds
+//   callbacks to (hooks_added), with what the admin_footer ones print (footer).
+// - `i18n`: ET_Builder_Library's translations (the names its et_builder_library_* ajax answers look up: layouts, categories, packs).
+// - To check the port's hook order against: the screen's admin_enqueue_scripts, admin_footer and all_admin_notices callbacks in
+//   the order they run (after admin_init, which registers the portabilities, and the load-edit.php hook).
+// The rest of the screen (the list table, Divi's columns, filters, views and export links, the Library's own assets and modal,
+// the portability dialogs, et_common_data: the same as on Theme Options) is ported.
+// Run as admin, with Divi as the theme. wp-cli's admin context loads wp-admin/admin.php, which fires admin_init and the
+// load-edit.php hook for this screen: post_type is set before WordPress loads (Divi decides at load whether the builder framework
+// and its Library load), PHP_SELF / pagenow as for the epanel dump. Nonces as there. (admin_init runs the Library's one-time
+// update_old_layouts, as a first visit to the screen does.)
+const LIBRARY_PRE = `$_GET['post_type'] = $_REQUEST['post_type'] = 'et_pb_layout';
+function wp_create_nonce($action = -1) { $n = substr(md5('waupress|' . $action), 0, 10); $GLOBALS['wau_nonces'][$n] = (string) $action; return $n; }
+$GLOBALS['wp_filter']['muplugins_loaded'][10][] = ['function' => function () { $_SERVER['PHP_SELF'] = '/wp-admin/edit.php'; $_SERVER['REQUEST_URI'] = '/wp-admin/edit.php?post_type=et_pb_layout'; $GLOBALS['pagenow'] = 'edit.php'; }, 'accepted_args' => 0];`;
+const LIBRARY_PHP = `
+global $hook_suffix, $pagenow, $typenow;
+$screen = get_current_screen();
+if ($pagenow !== 'edit.php' || !$screen || $screen->id !== 'edit-et_pb_layout') { fwrite(STDERR, "pagenow is $pagenow, screen " . ($screen ? $screen->id : 'none') . "\\n"); exit(1); }
+$hook_suffix = 'edit.php';
+$out = ['screen' => $screen->id];
+$cbname = fn($cb) => is_string($cb['function']) ? $cb['function'] : (is_array($cb['function']) ? (is_object($cb['function'][0]) ? get_class($cb['function'][0]) : $cb['function'][0]) . '::' . $cb['function'][1] : 'closure');
+$list = function ($hook) use ($cbname) { $o = []; if (isset($GLOBALS['wp_filter'][$hook])) foreach ($GLOBALS['wp_filter'][$hook]->callbacks as $p => $cbs) foreach ($cbs as $cb) $o[] = "$p " . $cbname($cb); return $o; };
+$out['admin_enqueue_scripts'] = $list('admin_enqueue_scripts');
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, $r->extra];
+	return $o;
+};
+$queue = fn() => ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+$callbacks = function () { $o = []; foreach ($GLOBALS['wp_filter'] as $hook => $h) foreach ($h->callbacks as $p => $cbs) foreach ($cbs as $id => $cb) $o["$hook|$p|$id"] = [$hook, $p, $cb]; return $o; };
+$before = $snap(); $q0 = $queue(); $c0 = $callbacks();
+et_code_snippets_admin_enqueue_scripts($hook_suffix);
+$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+foreach ($snap() as $k => $hs) foreach ($hs as $h => [$src, $deps, $ver, $args, $e]) {
+	$was = $before[$k][$h] ?? null;
+	if (!$was) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) []]; $was = [null, null, null, null, []]; }
+	elseif ([$src, $deps, $ver, $args] !== array_slice($was, 0, 4)) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) $e]; continue; }
+	foreach ($e as $f => $v) if (($was[4][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+}
+$q = $queue();
+$out['code_snippets'] = ['registered' => $registered, 'extra' => (object) $extra, 'queue' => ['scripts' => array_values(array_diff($q['scripts'], $q0['scripts'])), 'styles' => array_values(array_diff($q['styles'], $q0['styles']))]];
+$hooks = []; $footer = [];
+foreach (array_diff_key($callbacks(), $c0) as [$hook, $p, $cb]) { $hooks[$hook][] = "$p " . $cbname($cb); if ($hook === 'admin_footer') $footer[] = [$p, $cb]; }
+$out['hooks_added'] = (object) $hooks;
+usort($footer, fn($a, $b) => $a[0] <=> $b[0]);
+ob_start(); foreach ($footer as [, $cb]) call_user_func($cb['function'], ''); $out['footer'] = ob_get_clean();
+$out['admin_footer'] = $list('admin_footer');
+// The Library's translations (ET_Builder_Library::$_i18n, cloud/i18n/library.php): what its ajax answers look names up in.
+$i18n = new ReflectionProperty('ET_Builder_Library', '_i18n'); $i18n->setAccessible(true); $out['i18n'] = $i18n->getValue();
+$out['all_admin_notices'] = $list('all_admin_notices');
+$out['nonces'] = $GLOBALS['wau_nonces'] ?? [];
+echo wp_json_encode($out);`;
+function divi_library() {
+	const site = process.env.REF_URL ?? 'http://localhost:8081'; // (a test lane's reference: tools/lane*.env)
+	let text = refPhpTheme('Divi', LIBRARY_PHP, 'admin', 'admin', LIBRARY_PRE);
+	const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
+	for (const [token, action] of Object.entries(nonces)) text = text.replaceAll(token, `{{nonce:${action}}}`);
+	const o = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+	delete o.nonces;
+	if (o.footer) throw new Error(`the Code Snippets step prints in admin_footer, not ported yet: ${String(o.footer).slice(0, 200)}`);
+	writeFileSync(join(ROOT, 'src/wp-content/themes/Divi/includes/builder/feature/library.json'), JSON.stringify({ version: '4.27.6', ...o }) + '\n');
+	console.log(`library.json: hooks the Code Snippets step adds: ${JSON.stringify(o.hooks_added)}`);
+}
+
 // The Shortcode API against WordPress: tests/fixtures/shortcodes/cases.json through do_shortcode, shortcode_parse_atts and
 // shortcode_unautop with one test shortcode ([echo], which prints what it was given) -> tests/fixtures/shortcodes/php.json.
 // The parsed attributes are [key, value] pairs, so their order (names and positions as written) survives JSON.
@@ -1255,4 +1321,5 @@ else if (cmd === 'shortcodes') shortcodes();
 else if (cmd === 'divi-customizer-css') divi_customizer_css();
 else if (cmd === 'epanel') epanel();
 else if (cmd === 'role-editor') role_editor();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor');
+else if (cmd === 'divi-library') divi_library();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library');

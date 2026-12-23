@@ -1,4 +1,4 @@
-// ← wp-admin/includes/class-wp-terms-list-table.php: the Categories and Tags lists.
+// ← wp-admin/includes/class-wp-terms-list-table.php: the Categories and Tags lists, and any registered taxonomy's.
 import { esc_attr } from '../../html';
 import type { WP } from '../../wp-settings';
 import { esc_url } from '../../wp-includes/formatting';
@@ -6,9 +6,11 @@ import { add_query_arg } from '../../wp-includes/functions';
 import { wp_create_nonce } from '../../wp-includes/pluggable';
 import { get_user_meta } from '../../wp-includes/user';
 import {
-	TAXONOMY_LABELS, current_user_can_term, get_edit_term_link, get_term_link, get_terms_query, term_description_display, term_name_display,
-	wp_count_terms, type FullTerm,
+	current_user_can_term, get_edit_term_link, get_taxonomy, get_term_link, get_terms_query, is_taxonomy_viewable, term_description_display, term_name_display,
+	wp_count_terms, type FullTerm, type TaxonomyFull,
 } from '../../wp-includes/taxonomy';
+import { get_post_type_object } from '../../wp-includes/post';
+import { apply_filters } from '../../wp-includes/plugin';
 import { WP_List_Table, type Sortable } from './class-wp-list-table';
 
 // @ports wp-admin/includes/class-wp-terms-list-table.php WP_Terms_List_Table 7.2
@@ -18,13 +20,16 @@ export class WP_Terms_List_Table extends WP_List_Table<FullTerm> {
 	private callback_args = { search: '', orderby: '', number: 20, offset: 0 };
 	private rights = new Map<number, { edit: boolean; delete: boolean }>();
 	private links = new Map<number, string>();
+	private actions = new Map<number, Record<string, string>>(); // each row's actions, through tag_row_actions and {$taxonomy}_row_actions
+	private tax: TaxonomyFull;
 	private parents = new Map<number, FullTerm>(); // ancestors of a page that starts inside a subtree
 	private levels = new Map<number, number>(); // term_id → number of ancestors (the row's level-N class)
 	private uri = ''; // what row links return to (wp_http_referer)
 
 	constructor(wp: WP, private taxonomy: string, private post_type = 'post') {
 		super(wp, { plural: 'tags', singular: 'tag', screen: `edit-${taxonomy}` });
-		this.hierarchical = taxonomy === 'category';
+		this.tax = get_taxonomy(wp, taxonomy)!;
+		this.hierarchical = this.tax.hierarchical;
 	}
 
 	// @ports wp-admin/includes/class-wp-terms-list-table.php WP_Terms_List_Table::prepare_items 7.2
@@ -69,6 +74,10 @@ export class WP_Terms_List_Table extends WP_List_Table<FullTerm> {
 			this.rights.set(t.term_id, { edit: await current_user_can_term(wp, 'edit_term', t), delete: await current_user_can_term(wp, 'delete_term', t) });
 			this.links.set(t.term_id, await get_term_link(wp, t));
 		}
+		for (const t of known.values()) { // the rows and the parents a page that starts inside a subtree prints
+			const actions = await apply_filters(wp, 'tag_row_actions', this.base_row_actions(t), t);
+			this.actions.set(t.term_id, await apply_filters(wp, `${this.taxonomy}_row_actions`, actions, t));
+		}
 	}
 
 	// One row, as the add-tag and inline-save-tax ajax responses print it.
@@ -78,7 +87,7 @@ export class WP_Terms_List_Table extends WP_List_Table<FullTerm> {
 		return this.single_row(term, level);
 	}
 
-	protected no_items() { return TAXONOMY_LABELS[this.taxonomy].not_found; }
+	protected no_items() { return this.tax.labels.not_found; }
 	protected get_default_primary_column_name() { return 'name'; }
 	protected get_table_classes() { return ['widefat', 'fixed', 'striped', 'table-view-list', 'tags']; }
 
@@ -183,6 +192,11 @@ export class WP_Terms_List_Table extends WP_List_Table<FullTerm> {
 
 	// @ports wp-admin/includes/class-wp-terms-list-table.php WP_Terms_List_Table::handle_row_actions 7.2
 	private handle_row_actions(tag: FullTerm): string {
+		return this.row_actions(this.actions.get(tag.term_id) ?? {});
+	}
+
+	// The row actions handle_row_actions builds, before its filters.
+	private base_row_actions(tag: FullTerm): Record<string, string> {
 		const actions: Record<string, string> = {};
 		const rights = this.rights.get(tag.term_id);
 		const label = (s: string) => esc_attr(s.replace('%s', tag.name));
@@ -193,13 +207,15 @@ export class WP_Terms_List_Table extends WP_List_Table<FullTerm> {
 		if (rights?.delete) {
 			actions.delete = `<a href="edit-tags.php?action=delete&amp;taxonomy=${this.taxonomy}&amp;tag_ID=${tag.term_id}&amp;_wpnonce=${wp_create_nonce(this.wp, `delete-tag_${tag.term_id}`)}" class="delete-tag aria-button-if-js" aria-label="${label('Delete &#8220;%s&#8221;')}">Delete</a>`;
 		}
-		actions.view = `<a href="${this.links.get(tag.term_id)}" aria-label="${label('View &#8220;%s&#8221; archive')}">View</a>`;
-		return this.row_actions(actions);
+		if (is_taxonomy_viewable(this.wp, this.taxonomy)) actions.view = `<a href="${this.links.get(tag.term_id)}" aria-label="${label('View &#8220;%s&#8221; archive')}">View</a>`;
+		return actions;
 	}
 
 	// @ports wp-admin/includes/class-wp-terms-list-table.php WP_Terms_List_Table::column_posts 7.2
 	private column_posts(tag: FullTerm): string {
-		const args: Record<string, string> = { [this.taxonomy === 'category' ? 'category_name' : 'tag']: tag.slug };
+		const count = tag.count.toLocaleString('en-US');
+		if (!get_post_type_object(this.wp, this.post_type)?.show_ui) return count;
+		const args: Record<string, string> = this.tax.query_var ? { [this.tax.query_var]: tag.slug } : { taxonomy: this.taxonomy, term: tag.slug };
 		if (this.post_type !== 'post') args.post_type = this.post_type;
 		return `<a href='${esc_url(add_query_arg(args, 'edit.php'))}'>${tag.count.toLocaleString('en-US')}</a>`;
 	}
@@ -231,7 +247,7 @@ export class WP_Terms_List_Table extends WP_List_Table<FullTerm> {
 
 
 			<div class="inline-edit-save submit">
-				<button type="button" class="save button button-primary">${TAXONOMY_LABELS[this.taxonomy].update_item}</button>
+				<button type="button" class="save button button-primary">${this.tax.labels.update_item}</button>
 				<button type="button" class="cancel button">Cancel</button>
 				<span class="spinner"></span>
 

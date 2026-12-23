@@ -6,15 +6,15 @@ import { add_action, add_filter, apply_filters } from '../../../../../wp-include
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { esc_attr, esc_html } from '../../../../../html';
 import { do_shortcode, shortcode_tag_names } from '../../../../../wp-includes/shortcodes';
-import type { Post } from '../../../../../wp-includes/class-wp-query';
+import type { Post, QueryVars, WP_Query } from '../../../../../wp-includes/class-wp-query';
 import { get_post_author, get_the_author } from '../../../../../wp-includes/author-template';
 import { comments_open, get_comments_number } from '../../../../../wp-includes/comment-template';
-import { number_format_i18n } from '../../../../../wp-includes/functions';
+import { add_query_arg, number_format_i18n } from '../../../../../wp-includes/functions';
 import { get_the_time } from '../../../../../wp-includes/general-template';
-import { get_the_term_list } from '../../../../../wp-includes/taxonomy';
+import { get_terms, get_the_term_list } from '../../../../../wp-includes/taxonomy';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
-import { esc_url } from '../../../../../wp-includes/formatting';
+import { esc_url, sanitize_text_field } from '../../../../../wp-includes/formatting';
 import { get_provider } from '../../../../../wp-includes/class-wp-oembed';
 import { get_author_posts_url, get_permalink } from '../../../../../wp-includes/link-template';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
@@ -479,3 +479,165 @@ add_action('after_setup_theme', 'et_pb_maybe_flush_rewrite_rules', async (wp: WP
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_maybe_remove_flush_rewrite_rules_library_flag 4.27.6 (nothing
 // writes rewrite_rules here, so it never runs)
 add_action('after_setup_theme', 'et_pb_maybe_flush_rewrite_rules_library', async (wp: WP) => { if (!(await et_builder_framework_returns_early(wp))) await et_builder_maybe_flush_rewrite_rules(wp, 'et_flush_rewrite_rules_library', ET_CORE_VERSION); }, ET_INIT(9), THEME);
+
+// ---- The Divi Library list (edit.php?post_type=et_pb_layout) ----
+
+// 'edit-et_pb_layout' === get_current_screen()->id
+const is_library_list = (wp: WP) => wp.url.pathname === '/wp-admin/edit.php' && wp.url.searchParams.get('post_type') === 'et_pb_layout';
+
+// The Library's layouts that are not Divi's old premade ones, in the statuses an admin query lists (WP_Query in wp-admin with a
+// meta query on _et_pb_predefined_layout: exclude_premade_layouts_library sets it on every query of this screen).
+async function library_layouts_count(wp: WP, author?: number): Promise<number> {
+	const { wp_query } = await import('../../../../../wp-includes/class-wp-query'); // (loaded late: this module loads early)
+	const q: QueryVars = { post_type: 'et_pb_layout', post_status: '', posts_per_page: 1, author, meta_query: [{ key: '_et_pb_predefined_layout', compare: 'NOT EXISTS' }] };
+	return (await wp_query(wp, q)).found_posts;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_add_layout_filters 4.27.6 (selected() echoes before
+// printf prints the option it also goes into)
+add_action('restrict_manage_posts', 'et_pb_add_layout_filters', async (wp: WP) => {
+	const get = wp.url.searchParams;
+	if (get.get('post_type') !== 'et_pb_layout') return '';
+	const used = async (taxonomy: string) => (await get_terms(wp, taxonomy)).filter(t => t.count > 0).map(t => [t.slug, t.name] as [string, string]); // get_terms(): hide_empty
+	const filter_category: [string, string][] = [['', 'All Categories'], ...await used('layout_category')];
+	const filter_pack: [string, string][] = [['', 'All Packs'], ...await used('layout_pack')];
+	const filter_layout_type: [string, string][] = [['', 'All Types'], ['module', 'Modules'], ['row', 'Rows'], ['section', 'Sections'], ['layout', 'Layouts']];
+	const filter_scope: [string, string][] = [['', 'All Scopes'], ['global', 'Global'], ['not_global', 'Not Global']];
+	const options = (name: string, list: [string, string][]) => {
+		const selected = get.has(name) ? sanitize_text_field(get.get(name)!) : '';
+		return list.map(([value, label]) => { const sel = value === selected ? " selected='selected'" : ''; return `${sel}<option value="${esc_attr(value)}"${sel}>${esc_html(label)}</option>`; }).join('');
+	};
+	return `
+		<select name="layout_type">
+			${options('layout_type', filter_layout_type)}		</select>
+
+		<select name="scope">
+			${options('scope', filter_scope)}		</select>
+
+		<select name="layout_category">
+			${options('layout_category', filter_category)}		</select>
+
+		<select name="layout_pack">
+				${options('layout_pack', filter_pack)}		</select>
+			`;
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_load_export_section 4.27.6 (its all_admin_notices action is
+// added on the load- hook: a late callback below)
+add_action('load-edit.php', 'et_pb_load_export_section', async (wp: WP) => {
+	if (!is_library_list(wp)) return;
+	if (!(await et_pb_is_allowed(wp, 'divi_library')) || !(await et_pb_is_allowed(wp, 'add_library')) || !(await et_pb_is_allowed(wp, 'save_library'))) {
+		throw new Error("Divi's Library screen for a user without the Divi Library capabilities (wp_die) is not ported yet.");
+	}
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_export_layouts_interface 4.27.6
+add_action('all_admin_notices', 'et_pb_export_layouts_interface', async (wp: WP) => {
+	if (!is_library_list(wp)) return '';
+	if (!(await current_user_can(wp, 'export'))) throw new Error("Divi's Library screen for a user who cannot export (wp_die) is not ported yet.");
+	return `		<a href="${admin_url(wp, 'edit-tags.php?taxonomy=layout_category')}" id="et_load_category_page">Manage Categories</a>
+		<a href="${admin_url(wp, 'edit-tags.php?taxonomy=layout_tag')}" id="et_load_category_page">Manage Tags</a>
+
+		${await et_builder_portability_link(wp, 'et_builder_layouts', true, { class: 'et-pb-portability-button' })}`;
+}, 10, THEME, true);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_edit_library_categories 4.27.6 (enqueued on the load- hook:
+// after admin.php's common, before the page's own scripts)
+add_action('load-edit-tags.php', 'et_pb_edit_library_categories', async (wp: WP) => {
+	if (!['layout_category', 'layout_pack'].includes(wp.url.searchParams.get('taxonomy') ?? '')) return;
+	if (!(await et_pb_is_allowed(wp, 'divi_library')) || !(await et_pb_is_allowed(wp, 'add_library')) || !(await et_pb_is_allowed(wp, 'save_library'))) {
+		throw new Error("Divi's Library categories screen for a user without the Divi Library capabilities (wp_die) is not ported yet.");
+	}
+	wp_enqueue_script(wp, 'common');
+	wp_register_script(wp, 'builder-library-category', `${wp.siteurl}/wp-content/themes/Divi/includes/builder/scripts/library_category.js`, ['jquery'], ET_CORE_VERSION, true);
+	wp_enqueue_script(wp, 'builder-library-category');
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/feature/Library.php ET_Builder_Library::_standard_post_types 4.27.6
+const STANDARD_POST_TYPES = ['post', 'page', 'project'];
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php exclude_premade_layouts_library 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/Library.php ET_Builder_Library::built_for_post_types 4.27.6 ('all')
+add_action('pre_get_posts', 'exclude_premade_layouts_library', async (wp: WP, query: WP_Query) => {
+	if (!(is_admin(wp) && wp.url.pathname === '/wp-admin/edit.php' && query.query_vars.post_type === 'et_pb_layout')) return;
+	const meta_query: NonNullable<QueryVars['meta_query']> = [{ key: '_et_pb_predefined_layout', compare: 'NOT EXISTS' }];
+	const built_for = wp.url.searchParams.get('built_for');
+	if (built_for !== null) {
+		const used = (await wp.db.prepare("SELECT DISTINCT meta_value v FROM wp_postmeta WHERE meta_key = '_et_pb_built_for_post_type' AND meta_value > ''").all<{ v: string }>()).results.map(r => r.v);
+		const type = sanitize_text_field(built_for);
+		if (used.length > 1 && used.includes(type)) meta_query.push({ key: '_et_pb_built_for_post_type', compare: 'IN', value: STANDARD_POST_TYPES.includes(type) ? STANDARD_POST_TYPES : [type] });
+	}
+	query.query_vars.meta_query = meta_query;
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php exclude_premade_layouts_library_count 4.27.6 ($_GET['author']
+// is a string, compared with the user's id, an int: never the same, so Mine is never current and always counted)
+add_filter('views_edit-et_pb_layout', 'exclude_premade_layouts_library_count', async (wp: WP, views: Record<string, string>) => {
+	if (views.mine === undefined) return views;
+	const uid = wp.user!.ID;
+	const url = add_query_arg({ post_type: 'et_pb_layout', author: uid }, 'edit.php');
+	return { ...views, mine: `<a href="${esc_url(url)}" class="">Mine <span class="count">(${await library_layouts_count(wp, uid)})</span></a>` };
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_count_library_items 4.27.6
+add_filter('wp_count_posts', 'et_pb_fix_count_library_items', async (wp: WP, counts: Record<string, number>) => {
+	if (!is_library_list(wp)) return counts;
+	return { ...counts, publish: await library_layouts_count(wp) };
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_generate_new_layout_modal 4.27.6
+export async function et_pb_generate_new_layout_modal(wp: WP): Promise<string> {
+	const types = await apply_filters(wp, 'et_pb_new_layout_template_types', {
+		module: 'Module', fullwidth_module: 'Fullwidth Module', row: 'Row', section: 'Section', fullwidth_section: 'Fullwidth Section', specialty_section: 'Specialty Section', layout: 'Layout',
+	} as Record<string, string>);
+	const type_options = Object.entries(types).map(([id, name]) => `<option value="${esc_attr(id)}">${esc_html(name)}</option>`).join('');
+	const type_output = type_options ? `<br><label>Layout Type:</label>
+				<select id="new_template_type">
+					${type_options}
+				</select>` : '';
+	const global_output = await apply_filters(wp, 'et_pb_new_layout_global_option', '<label>Save as Global<input type="checkbox" value="global" id="et_pb_template_global"></label>');
+	const checkboxes = async (filter: string, taxonomy: string) => ((await apply_filters(wp, filter, await get_terms(wp, taxonomy))) as { name: string; term_id: number }[])
+		.map(t => `<label>${esc_html(t.name)}<input type="checkbox" value="${esc_attr(String(t.term_id))}"/></label>`).join('');
+	const cats = await checkboxes('et_pb_new_layout_cats_array', 'layout_category');
+	const tags = await checkboxes('et_pb_new_layout_tags_array', 'layout_tag');
+	const cat_output = `<br><label>Add To Categories</label>
+			<div class="layout_cats_container">
+				${cats}
+			</div>
+			<input type="text" value="" id="et_pb_new_cat_name" class="regular-text" placeholder="Create new Category">`;
+	const tag_output = `<br><label>Add To Tags</label>
+			<div class="layout_cats_container">
+				${tags}
+			</div>
+			<input type="text" value="" id="et_pb_new_tag_name" class="regular-text" placeholder="Create new Tag">`;
+	const output = `<div class="et_pb_modal_overlay et_modal_on_top et_pb_new_template_modal">
+				<div class="et_pb_prompt_modal">
+					<h2>Add New Layout</h2>
+					<div class="et_pb_prompt_modal_inside">
+						<label>Layout Name:</label>
+							<input type="text" value="" id="et_pb_new_template_name" class="regular-text">
+							${await apply_filters(wp, 'et_pb_new_layout_before_options', '')}
+							${type_output}
+							${global_output}
+							${cat_output}
+							${tag_output}
+							${await apply_filters(wp, 'et_pb_new_layout_after_options', '')}
+							<input id="et_builder_layout_built_for_post_type" type="hidden" value="page">
+					</div>
+					<a href="#"" class="et_pb_prompt_dont_proceed et-pb-modal-close"></a>
+					<div class="et_pb_prompt_buttons">
+						<br>
+						<span class="spinner"></span>
+						<input type="submit" class="et_pb_create_template button-primary et_pb_prompt_proceed">
+					</div>
+				</div>
+			</div>`;
+	return apply_filters(wp, 'et_pb_new_layout_modal_output', output);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_save_layout 4.27.6 (the Visual Builder's "Save To Library":
+// its builder data becomes shortcodes through et_fb_process_to_shortcode, 10h2; then et_pb_submit_layout, core.ts)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_update_layout 4.27.6 (the same, for a global item)
+for (const action of ['et_fb_save_layout', 'et_fb_update_layout']) {
+	add_action(`wp_ajax_${action}`, action, () => { throw new Error(`Divi's ${action} needs the builder data as shortcodes (et_fb_process_to_shortcode, 10h2): not ported yet.`); }, 10, THEME);
+}

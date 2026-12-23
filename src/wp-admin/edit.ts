@@ -1,10 +1,10 @@
-// ← wp-admin/edit.php: the Posts and Pages lists.
+// ← wp-admin/edit.php: the Posts and Pages lists, and any registered post type's (show_ui).
 import { esc_html } from '../html';
 import { current_user_can } from '../wp-includes/capabilities';
 import { wp_get_referer, wp_nonce_ays, wp_die } from '../wp-includes/functions';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { can_post } from '../wp-includes/capabilities';
-import { get_post, wp_delete_post, wp_trash_post, wp_untrash_post } from '../wp-includes/post';
+import { get_post, get_post_type_object, wp_delete_post, wp_trash_post, wp_untrash_post } from '../wp-includes/post';
 import { html as h } from '../html';
 import { wp_redirect } from './post';
 import { bulk_edit_posts } from './includes/post';
@@ -12,7 +12,9 @@ import { get_user_meta } from '../wp-includes/user';
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
 import { esc_url } from '../wp-includes/formatting';
+import { get_post_type_archive_link } from '../wp-includes/link-template';
 import { add_query_arg, remove_query_arg } from '../wp-includes/functions';
+import { apply_filters, do_action } from '../wp-includes/plugin';
 import { WP_Posts_List_Table } from './includes/class-wp-posts-list-table';
 
 const HELP_TABS = [
@@ -74,7 +76,7 @@ function bulk_notice(wp: WP, post_type: string): string {
 	if (n('untrashed')) {
 		messages.push(plural(n('untrashed'), '%s post restored from the Trash.', '%s posts restored from the Trash.'));
 		const ids = (q.get('ids') ?? '').split(',').filter(Boolean);
-		if (ids.length === 1) messages.push(`<a href="${admin_url(wp, `post.php?post=${ids[0]}&amp;action=edit`)}">${post_type === 'page' ? 'Edit Page' : 'Edit Post'}</a>`);
+		if (ids.length === 1) messages.push(`<a href="${admin_url(wp, `post.php?post=${ids[0]}&amp;action=edit`)}">${esc_html(get_post_type_object(wp, post_type)?.labels.edit_item ?? 'Edit Post')}</a>`);
 	}
 	return messages.length ? `<div id="message" class="updated notice is-dismissible"><p>${messages.join(' ')}</p></div>` : '';
 }
@@ -145,10 +147,16 @@ async function bulk_action(wp: WP, post_type: string): Promise<Response | null> 
 	return wp_redirect(wp, remove_query_arg(['action', 'action2', 'tags_input', 'post_author', 'comment_status', 'ping_status', '_status', 'post', 'post[]', 'bulk_edit', 'post_view'], sendback));
 }
 
+// @ports wp-admin/edit.php 7.2
 export async function edit_php(wp: WP): Promise<Response> {
 	const post_type = wp.url.searchParams.get('post_type') || 'post';
-	if (!['post', 'page'].includes(post_type)) return wp_die(h`Invalid post type.`);
+	const type = get_post_type_object(wp, post_type);
+	if (!type) return wp_die(h`Invalid post type.`);
+	if (!type.show_ui) return wp_die(h`Sorry, you are not allowed to edit posts in this post type.`);
+	if (!(await current_user_can(wp, type.cap.edit_posts))) return wp_die(h`<h1>You need a higher level of permission.</h1><p>Sorry, you are not allowed to edit posts in this post type.</p>`, '', 403);
 	const page = post_type === 'page';
+	// wp-admin/admin.php fires the page's load- hook before the page (a theme's callbacks: Divi's Library); admin_init ran already.
+	await do_action(wp, 'load-edit.php');
 	const done = await bulk_action(wp, post_type);
 	if (done) return done;
 	const table = new WP_Posts_List_Table(wp, post_type);
@@ -158,22 +166,24 @@ export async function edit_php(wp: WP): Promise<Response> {
 	const hidden = Object.values((await get_user_meta(wp.db, wp.user!.ID, `manageedit-${post_type}columnshidden`)) || {}) as string[];
 	const per_page = Number(await get_user_meta(wp.db, wp.user!.ID, `edit_${post_type}_per_page`)) || 20;
 	const author = wp.url.searchParams.get('author');
+	const file = post_type === 'post' ? 'edit.php' : `edit.php?post_type=${post_type}`;
+	const views = await apply_filters(wp, `views_edit-${post_type}`, table.get_views_links(table.get_views()));
 	const body = `<div class="wrap">
 <h1 class="wp-heading-inline">
-${page ? 'Pages' : 'Posts'}</h1>
+${esc_html(type.labels.name)}</h1>
 
-${(await current_user_can(wp, page ? 'edit_pages' : 'edit_posts')) ? ` <a href="${admin_url(wp, page ? 'post-new.php?post_type=page' : 'post-new.php')}" class="page-title-action">${page ? 'Add Page' : 'Add Post'}</a>` : ''}${s ? `<span class="subtitle">Search results for: <strong>${esc_html(s)}</strong></span>` : ''}
+${(await current_user_can(wp, type.cap.create_posts)) ? ` <a href="${admin_url(wp, post_type === 'post' ? 'post-new.php' : `post-new.php?post_type=${post_type}`)}" class="page-title-action">${esc_html(type.labels.add_new_item)}</a>` : ''}${s ? `<span class="subtitle">Search results for: <strong>${esc_html(s)}</strong></span>` : ''}
 <hr class="wp-header-end">
 
 ${bulk_notice(wp, post_type)}
-${table.views(table.get_views(), page ? 'Filter pages list' : 'Filter posts list')}
+${table.print_views(views, type.labels.filter_items_list)}
 <form id="posts-filter" method="get">
-${table.search_box(page ? 'Search Pages' : 'Search Posts', 'post')}
+${table.search_box(type.labels.search_items, 'post')}
 <input type="hidden" name="post_status" class="post_status_page" value="${esc_html(status || 'all')}" />
 <input type="hidden" name="post_type" class="post_type_page" value="${post_type}" />
 ${author ? `<input type="hidden" name="author" value="${esc_html(author)}" />\n` : ''}${wp.url.searchParams.get('show_sticky') ? '<input type="hidden" name="show_sticky" value="1" />\n' : ''}
 
-${table.display(wp_create_nonce(wp, 'bulk-posts'), page ? 'Pages list' : 'Posts list')}
+${table.display(wp_create_nonce(wp, 'bulk-posts'), type.labels.items_list)}
 </form>
 
 ${table.has_items() ? await table.inline_edit() : ''}
@@ -181,10 +191,14 @@ ${table.has_items() ? await table.inline_edit() : ''}
 <div class="clear"></div>
 </div>
 `;
+	// @ports wp-includes/admin-bar.php wp_admin_bar_edit_menu 7.2 (a posts list: the type's archive, when it is public and has one)
+	const archive = type.public && type.show_in_admin_bar && !(post_type === 'post' && wp.options.get('show_on_front') === 'posts') ? get_post_type_archive_link(wp, post_type) : false;
+	const help = post_type === 'post' ? { help_tabs: HELP_TABS, help_sidebar: HELP_SIDEBAR } : page ? { help_tabs: PAGE_HELP_TABS, help_sidebar: PAGE_HELP_SIDEBAR } : { help_tabs: [], help_sidebar: '' };
 	return admin_page(wp, {
-		title: page ? 'Pages' : 'Posts', hook_suffix: 'edit.php', screen_id: `edit-${post_type}`, parent_file: page ? 'edit.php?post_type=page' : 'edit.php', submenu_file: page ? 'edit.php?post_type=page' : 'edit.php', typenow: post_type,
+		archive_link: archive ? [type.labels.view_items, archive] : undefined,
+		title: type.labels.name, hook_suffix: 'edit.php', screen_id: `edit-${post_type}`, parent_file: file, submenu_file: file, typenow: post_type,
 		scripts: ['inline-edit-post', 'heartbeat'], styles: [],
-		screen: { help_tabs: page ? PAGE_HELP_TABS : HELP_TABS, help_sidebar: page ? PAGE_HELP_SIDEBAR : HELP_SIDEBAR, options: screen_options(table, hidden, per_page, post_type), nonce: wp_create_nonce(wp, 'screen-options-nonce') },
+		screen: { ...help, options: screen_options(table, hidden, per_page, post_type), nonce: wp_create_nonce(wp, 'screen-options-nonce') },
 		body,
 	});
 }

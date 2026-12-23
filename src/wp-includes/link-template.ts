@@ -1,6 +1,7 @@
 // ← wp-includes/link-template.php (site_url, admin_url and home_url live in src/wp-settings.ts)
 import { createHash } from 'node:crypto';
 import { home_url, admin_url, type WP } from '../wp-settings';
+import { get_post_type_object } from './post';
 
 export type PostRow = { ID: number; post_name: string; post_type: string; post_status: string; post_date: string; post_author: number; post_parent: number };
 
@@ -9,12 +10,48 @@ export type PostRow = { ID: number; post_name: string; post_type: string; post_s
 export function get_permalink(wp: WP, post: PostRow, leavename = false): string {
 	const structure = wp.options.get('permalink_structure') ?? '';
 	// @ports wp-includes/link-template.php _get_page_link 7.2 (drafts and pending pages keep ?page_id=)
+	if (!['post', 'page', 'attachment'].includes(post.post_type) && get_post_type_object(wp, post.post_type)) return get_post_permalink(wp, post, leavename);
 	if (post.post_type === 'page') return structure && !['draft', 'pending', 'auto-draft'].includes(post.post_status) ? home_url(wp, `${leavename ? '%pagename%' : get_page_uri(wp, post)}/`) : home_url(wp, `?page_id=${post.ID}`);
 	if (!structure || ['draft', 'pending', 'auto-draft', 'future'].includes(post.post_status)) return home_url(wp, `?p=${post.ID}`);
 	const [y, m, d, h, i, s] = post.post_date.split(/[- :]/);
 	const tags: Record<string, string> = { year: y, monthnum: m, day: d, hour: h, minute: i, second: s, post_id: String(post.ID) };
 	if (!leavename) tags.postname = post.post_name;
 	return home_url(wp, structure.replace(/%(\w+)%/g, (all, tag: string) => tags[tag] ?? all).replace(/^\//, ''));
+}
+
+// @ports wp-includes/link-template.php get_post_permalink 7.2 (a theme's post type: its permastruct, else its query var)
+function get_post_permalink(wp: WP, post: PostRow, leavename = false): string {
+	const type = get_post_type_object(wp, post.post_type)!;
+	const structure = wp.options.get('permalink_structure') ?? '';
+	const force_plain = ['draft', 'pending', 'auto-draft', 'future', 'trash'].includes(post.post_status); // wp_force_plain_post_permalink (a status that is not viewable)
+	const slug = type.hierarchical ? get_page_uri(wp, post) : post.post_name;
+	if (structure && type.rewrite && !force_plain) {
+		// add_permastruct: the front (the structure up to its first tag) or the root
+		const front = type.rewrite.with_front ? structure.slice(0, structure.indexOf('%')) : '';
+		let link = `${front}${type.rewrite.slug}/${leavename ? `%${post.post_type}%` : slug}`;
+		if (structure.endsWith('/')) link += '/'; // user_trailingslashit
+		return home_url(wp, link);
+	}
+	if (type.query_var && !force_plain) return home_url(wp, `?${type.query_var}=${slug}`);
+	return home_url(wp, `?post_type=${post.post_type}&p=${post.ID}`);
+}
+
+// @ports wp-includes/link-template.php get_post_type_archive_link 7.2 (posts: the page for posts or the home page; a theme's type
+// with an archive: its rewrite slug after the front, else ?post_type=)
+export function get_post_type_archive_link(wp: WP, post_type: string): string | false {
+	const type = get_post_type_object(wp, post_type);
+	if (!type) return false;
+	if (post_type === 'post') {
+		const page_for_posts = Number(wp.options.get('page_for_posts') ?? 0);
+		return wp.options.get('show_on_front') === 'page' && page_for_posts ? false : home_url(wp); // (the page for posts' permalink: not needed yet)
+	}
+	if (!type.has_archive) return false;
+	const structure = wp.options.get('permalink_structure') ?? '';
+	if (structure && type.rewrite) {
+		const front = type.rewrite.with_front ? structure.slice(0, structure.indexOf('%')) : '';
+		return home_url(wp, `${front}${type.rewrite.slug}${structure.endsWith('/') ? '/' : ''}`);
+	}
+	return home_url(wp, `?post_type=${post_type}`);
 }
 
 // @ports wp-includes/post.php get_page_uri 7.2 (the page's slug after its parents')

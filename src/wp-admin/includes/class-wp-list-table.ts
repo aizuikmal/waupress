@@ -51,8 +51,17 @@ export abstract class WP_List_Table<T> {
 
 	// @ports wp-admin/includes/class-wp-list-table.php WP_List_Table::views 7.2
 	views(views: Record<string, View>, heading: string): string {
-		const items = Object.entries(views).map(([cls, v]) =>
-			`\t<li class='${cls}'><a href="${esc_url(v.url)}"${v.current ? ' class="current" aria-current="page"' : ''}>${v.label}</a>`);
+		return this.print_views(this.get_views_links(views), heading);
+	}
+
+	// @ports wp-admin/includes/class-wp-list-table.php WP_List_Table::get_views_links 7.2
+	get_views_links(views: Record<string, View>): Record<string, string> {
+		return Object.fromEntries(Object.entries(views).map(([cls, v]) => [cls, `<a href="${esc_url(v.url)}"${v.current ? ' class="current" aria-current="page"' : ''}>${v.label}</a>`]));
+	}
+
+	// The second half of views(): the links after the views_{$screen_id} filter (which the page applies).
+	print_views(links: Record<string, string>, heading: string): string {
+		const items = Object.entries(links).map(([cls, link]) => `\t<li class='${cls}'>${link}`);
 		if (!items.length) return '';
 		return `<h2 class='screen-reader-text'>${heading}</h2><ul class='subsubsub'>\n${items.join(' |</li>\n')}</li>\n</ul>`;
 	}
