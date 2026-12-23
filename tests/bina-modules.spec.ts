@@ -72,6 +72,40 @@ const CASES: Record<string, string> = {
 	'bina-case-team-member-2': wrap(`[et_pb_team_member name="John Roe" ${V}][/et_pb_team_member]`),
 	'bina-case-pricing-tables-1': wrap(`[et_pb_pricing_tables ${V}][et_pb_pricing_table title="Basic" subtitle="To start" currency="$" per="mo" sum="9" button_url="https://example.com/" button_text="Sign up" ${V}]+ One site\n+ Updates\n- Support[/et_pb_pricing_table][et_pb_pricing_table featured="on" title="Pro" currency="$" per="mo" sum="29" button_url="https://example.com/pro" button_text="Go pro" url_new_window="on" ${V}]+ Ten sites\n+ Updates\n+ Support[/et_pb_pricing_table][/et_pb_pricing_tables]`),
 	'bina-case-pricing-tables-2': wrap(`[et_pb_pricing_tables show_bullet="off" show_featured_drop_shadow="off" ${V}][et_pb_pricing_table title="Only" sum="0" button_text="No URL" ${V}]+ Everything[/et_pb_pricing_table][et_pb_pricing_table title="Second" featured="on" ${V}][/et_pb_pricing_table][/et_pb_pricing_tables]`),
+	// Batch 3b (10f4b). The Blog lists the fixture posts (the sticky one first, the password-protected one with its form, the
+	// private one for the logged-in view); category 2 is News (with its child Updates).
+	'bina-case-blog-1': wrap(`[et_pb_blog posts_number="5" show_pagination="off" ${V}][/et_pb_blog]`),
+	'bina-case-blog-2': wrap(`[et_pb_blog fullwidth="off" posts_number="6" include_categories="2" show_pagination="off" ${V}][/et_pb_blog]`),
+	'bina-case-blog-3': wrap(`[et_pb_blog show_thumbnail="off" show_author="off" show_comments="on" meta_date="d/m/Y" excerpt_length="20" show_more="on" header_level="h3" ${V}][/et_pb_blog]`),
+	// The page's own title and meta (its comments are closed: no count); it has no featured image (an empty, hidden one).
+	'bina-case-post-title-1': wrap(`[et_pb_post_title ${V}][/et_pb_post_title]`),
+	'bina-case-post-title-2': wrap(`[et_pb_post_title author="off" date_format="F j, Y" featured_placement="above" text_color="light" text_background="on" text_bg_color="#0b1f3a" title_level="h2" ${V}][/et_pb_post_title]`),
+	'bina-case-fullwidth-post-title-1': wrap_fullwidth(`[et_pb_fullwidth_post_title ${V}][/et_pb_fullwidth_post_title]`),
+	'bina-case-fullwidth-post-title-2': wrap_fullwidth(`[et_pb_fullwidth_post_title meta="off" featured_image="off" text_orientation="center" ${V}][/et_pb_fullwidth_post_title]`),
+	// The previous and next pages (by date, then id: the pages this test made before, the install's Sample Page after).
+	'bina-case-post-nav-1': wrap(`[et_pb_post_nav ${V}][/et_pb_post_nav]`),
+	'bina-case-post-nav-2': wrap(`[et_pb_post_nav show_prev="off" next_text="Next: %title (%date)" ${V}][/et_pb_post_nav][et_pb_post_nav show_next="off" prev_text="&lt; %title" ${V}][/et_pb_post_nav]`),
+	'bina-case-comments-1': wrap(`[et_pb_comments ${V}][/et_pb_comments]`),
+	'bina-case-comments-2': wrap(`[et_pb_comments show_avatar="off" show_reply="off" show_count="off" show_meta="off" header_level="h3" ${V}][/et_pb_comments]`),
+	// A module id, or the form's field ids are uniqid()s (different on each view). Logged in, the module says who is logged in.
+	'bina-case-login-1': wrap(`[et_pb_login title="Members" module_id="login-one" ${V}]<p>Sign in to see more.</p>[/et_pb_login]`),
+	'bina-case-login-2': wrap(`[et_pb_login current_page_redirect="on" use_background_color="off" background_layout="light" module_id="login-two" ${V}][/et_pb_login]`),
+	'bina-case-fullwidth-code-1': wrap_fullwidth(`[et_pb_fullwidth_code ${V}]<div class="hello"><p>Wide &amp; "raw"</p><!-- [et_pb_line_break_holder] --><p>Second line</p></div>[/et_pb_fullwidth_code]`),
+	'bina-case-fullwidth-image-1': wrap_fullwidth(`[et_pb_fullwidth_image src="${LOGO}" alt="Divi logo" title_text="The logo" ${V}][/et_pb_fullwidth_image]`),
+	'bina-case-fullwidth-image-2': wrap_fullwidth(`[et_pb_fullwidth_image src="${LOGO}" url="https://example.com/" url_new_window="on" ${V}][/et_pb_fullwidth_image]`),
+	// Outside a Theme Builder body layout the Post Content modules print an empty module.
+	'bina-case-post-content-1': wrap(`[et_pb_post_content ${V}][/et_pb_post_content]`) + wrap_fullwidth(`[et_pb_fullwidth_post_content ${V}][/et_pb_fullwidth_post_content]`),
+	// No Google Maps API key is set (Divi's default): the API script loads without one, as on the reference.
+	'bina-case-map-1': wrap(`[et_pb_map address="Kuala Lumpur" address_lat="3.139003" address_lng="101.686855" ${V}][et_pb_map_pin title="KLCC" pin_address="KLCC" pin_address_lat="3.1578" pin_address_lng="101.7119" ${V}]<p>The towers.</p>[/et_pb_map_pin][/et_pb_map]`),
+	'bina-case-fullwidth-map-1': wrap_fullwidth(`[et_pb_fullwidth_map address_lat="3.139003" address_lng="101.686855" zoom_level="12" mouse_wheel="off" use_grayscale_filter="on" grayscale_filter_amount="50" ${V}][/et_pb_fullwidth_map]`),
+	// The site has no menus: Divi's fallback, as the Menu module's.
+	'bina-case-fullwidth-menu-1': wrap_fullwidth(`[et_pb_fullwidth_menu ${V}][/et_pb_fullwidth_menu]`),
+	'bina-case-fullwidth-menu-2': wrap_fullwidth(`[et_pb_fullwidth_menu menu_style="centered" fullwidth_menu="on" submenu_direction="upwards" ${V}][/et_pb_fullwidth_menu]`),
+	// The site has no projects: Divi's "No Results" template.
+	'bina-case-portfolio-1': wrap(`[et_pb_portfolio ${V}][/et_pb_portfolio]`),
+	'bina-case-portfolio-2': wrap(`[et_pb_portfolio fullwidth="off" posts_number="6" ${V}][/et_pb_portfolio]`),
+	'bina-case-filterable-portfolio-1': wrap(`[et_pb_filterable_portfolio ${V}][/et_pb_filterable_portfolio]`),
+	'bina-case-filterable-portfolio-2': wrap(`[et_pb_filterable_portfolio fullwidth="off" show_pagination="off" ${V}][/et_pb_filterable_portfolio]`),
 };
 
 type Session = { cookie: string; nonce: string };
@@ -97,10 +131,16 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 	expect(lines('+', OURS), out).toEqual(lines('-', REF));
 }
 
-test('BINA pages: the structure elements and the batch-1, batch-2 and batch-3 modules', async ({ browser }) => {
+test('BINA pages: the structure elements and the batch-1 to batch-3 modules', async ({ browser }) => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 	const made: Record<string, Record<string, number>> = {};
+	// This test's own pages a run stopped part-way left behind (a page made on one site only is not in `made`): removed first.
+	for (const base of [REF, OURS]) {
+		const s = sessions[base], headers = { cookie: s.cookie, 'X-WP-Nonce': s.nonce };
+		const left = (await (await fetch(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers })).json()) as { id: number; slug: string }[];
+		for (const page of left.filter(page => page.slug.startsWith('bina-case-'))) await fetch(`${base}/wp-json/wp/v2/pages/${page.id}?force=true`, { method: 'DELETE', headers });
+	}
 	try {
 		// BINA_CASES=<regex>: only the cases whose slug matches (while working on a module).
 		for (const [slug, content] of Object.entries(CASES).filter(([slug]) => new RegExp(process.env.BINA_CASES ?? '').test(slug))) {
@@ -127,8 +167,9 @@ test('BINA pages: the structure elements and the batch-1, batch-2 and batch-3 mo
 					for (let i = 0; i < 2; i++) { await page.goto(`${base}/${slug}/`); await page.waitForLoadState('load'); }
 					await page.evaluate('document.fonts.ready');
 					await page.waitForTimeout(600);
-				}, { mask: ['#wp-admin-bar-wp-logo'] });
-				// (logged in, the toolbar carries WauPress's own brand: the screenshots mask it, the HTML is checked logged out)
+				}, { mask: ['#wp-admin-bar-wp-logo', '.et_pb_map'] });
+				// (logged in, the toolbar carries WauPress's own brand: the screenshots mask it, the HTML is checked logged out; a Map's
+				// canvas is Google's live tiles, loaded from the network at their own pace: masked, its markup is in the HTML check)
 				if (!login) html_identical(`/${slug}/`, false, made);
 			}
 		}

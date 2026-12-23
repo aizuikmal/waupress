@@ -13,6 +13,7 @@ import { get_post, get_post_meta } from '../../../../wp-includes/post';
 import { apply_the_content, get_the_password_form, post_password_required, wp_list_pages } from '../../../../wp-includes/post-template';
 import type { WP_Query } from '../../../../wp-includes/class-wp-query';
 import { is_customize_preview } from '../../../../wp-includes/customize-preview';
+import { et_strip_shortcodes } from '../includes/builder/functions';
 
 // PHP's empty() and (string) of an option value.
 export const php_empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === '0' || v === 0
@@ -117,8 +118,9 @@ export function et_wp_trim_words(text: string, num_words = 55, more: string | nu
 	return chars.join('');
 }
 
-// @ports wp-content/themes/Divi/epanel/custom_functions.php truncate_post 4.27.6 (printed: $echo true)
-export async function truncate_post(wp: WP, amount: number): Promise<string> {
+// @ports wp-content/themes/Divi/epanel/custom_functions.php truncate_post 4.27.6 (the global post; the result returned, whether
+// printed or not; characters, not words; no et_truncate_post_use_custom_content or et_truncate_post filters)
+export async function truncate_post(wp: WP, amount: number, strip_shortcodes = false): Promise<string> {
 	const post = wp.globals.post!;
 	if (post_password_required(wp, post)) return get_the_password_form(wp, post); // the_password_form, Divi's own (et_password_form)
 	const excerpt = post.post_excerpt; // the_excerpt filters
@@ -126,7 +128,10 @@ export async function truncate_post(wp: WP, amount: number): Promise<string> {
 	let truncate = post.post_content;
 	for (const tag of ['caption', 'et_pb_post_nav', 'audio', 'embed']) truncate = truncate.replace(new RegExp(`\\[${tag}[^\\]]*?\\].*?\\[\\/${tag}]`, 'gis'), '');
 	truncate = truncate.replace(/<(script|style)[^>]*?>.*?<\/\1>/gis, '').replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags
-	truncate = await apply_the_content(wp, truncate);
+	if (strip_shortcodes) {
+		truncate = et_strip_shortcodes(wp, truncate);
+		truncate = truncate.replace(/@ET-DC@(.*?)@/g, ''); // et_builder_strip_dynamic_content()
+	} else truncate = await apply_the_content(wp, truncate);
 	const ellipsis = truncate.length <= amount ? '' : '...';
 	truncate = et_wp_trim_words(truncate, amount, '').replace(/[ \t\n\r\0\x0B]+$/, '');
 	if (ellipsis) {
@@ -152,6 +157,10 @@ export async function print_thumbnail(wp: WP, thumbnail: string, alttext: string
 	} else if (thumbnail) thumb = thumbnail; // et_resize_image: an image no larger than the box comes back as it is
 	const dims = ` width="${esc_attr(String(width))}" height="${esc_attr(String(height))}"`;
 	const alt = esc_attr(alttext.replace(/<[^>]*>/g, ''));
+	// A box narrower than 480px: the original image for phones (et_is_responsive_images_enabled).
+	if (width < 480 && (await et_get_option(wp, 'divi_enable_responsive_images', 'on')) === 'on') {
+		return `<img src="${esc_url(thumb)}" alt="${alt}" class="" srcset="${thumbnail} 479w, ${thumb} 480w " sizes="(max-width:479px) 479px, 100vw " ${dims} />`;
+	}
 	return `<img src="${esc_url(thumb)}" alt="${alt}" class=""${dims} />`;
 }
 

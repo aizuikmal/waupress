@@ -194,6 +194,14 @@ const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? St
 // @ports wp-includes/functions.php wp_checkdate 7.2
 const wp_checkdate = (m: number, d: number, y: number) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCMonth() === m - 1 && t.getUTCDate() === d; };
 
+// @ports wp-includes/class-wp-query.php WP_Query::__construct 7.2 (no query: the $wp_query a request without a main query has,
+// such as a REST request)
+export function empty_wp_query(): WP_Query {
+	return Object.assign(Object.fromEntries(FLAGS.map(f => [f, false])) as Record<Flag, boolean>, {
+		query: {}, query_vars: {}, posts: [], post_count: 0, found_posts: 0, max_num_pages: 0, queried_object: null, queried_object_id: 0, main: false,
+	});
+}
+
 // @ports wp-includes/class-wp-query.php WP_Query::parse_query 7.2 (no feeds, embeds, custom taxonomies or post types)
 export async function parse_query(wp: WP, query: QV, main = false): Promise<WP_Query> {
 	const q: WP_Query = Object.assign(Object.fromEntries(FLAGS.map(f => [f, false])) as Record<Flag, boolean>, {
@@ -288,8 +296,8 @@ export async function get_page_by_path(wp: WP, path: string, post_type = 'page')
 
 const like_param = (s: string) => `%${s.replace(/[\\%_]/g, c => '\\' + c)}%`;
 
-// @ports wp-includes/class-wp-query.php WP_Query::get_posts 7.2 (the public site: statuses, stickies, singular visibility;
-// pre_get_posts)
+// @ports wp-includes/class-wp-query.php WP_Query::get_posts 7.2 (the public site: statuses (and 'readable' private posts),
+// stickies, singular visibility; pre_get_posts)
 export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
 	await do_action(wp, 'pre_get_posts', q); // a theme can change the query here ($query->set( … ): q.query_vars)
 	const v = q.query_vars;
@@ -394,7 +402,15 @@ export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
 	if (v.post_status && !q.is_singular) {
 		const statuses = (Array.isArray(v.post_status) ? v.post_status : String(v.post_status).split(',')).map((s: string) => s.trim());
 		where.push(`p.post_type IN (${types.map(t => `'${t}'`).join(',')})`);
-		if (!statuses.includes('any')) where.push(`p.post_status IN (${statuses.map((s: string) => `'${s.replace(/[^a-z0-9_-]/g, '')}'`).join(',')})`);
+		const list = (st: string[]) => st.map((s: string) => `'${s.replace(/[^a-z0-9_-]/g, '')}'`).join(',');
+		if (statuses.includes('any')) { /* every status */ }
+		else if (v.perm === 'readable' && statuses.includes('private')) {
+			// 'readable': private posts for those who may read them (read_private_posts of the one post type) or their author.
+			const others = statuses.filter((s: string) => s !== 'private');
+			const can = await current_user_can(wp, types.length === 1 && types[0] === 'page' ? 'read_private_pages' : 'read_private_posts');
+			const clauses = [...(others.length ? [`(p.post_status IN (${list(others)}))`] : []), can ? "(p.post_status = 'private')" : `(p.post_author = ${uid} AND p.post_status = 'private')`];
+			where.push(`(${clauses.join(' OR ')})`);
+		} else where.push(`p.post_status IN (${list(statuses)})`);
 	} else if (!q.is_singular) {
 		const clauses: string[] = [];
 		for (const t of [...types].sort()) {

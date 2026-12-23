@@ -56,6 +56,11 @@ export async function rest_get_avatar_urls(wp: WP, email: string): Promise<Recor
 	return out;
 }
 
+// apply_filters( 'get_pagenum_link', $result, $pagenum ): the callbacks added while something prints its pagination (a
+// builder Blog module), in the order added.
+export const pagenum_link_filters = new WeakMap<WP, ((result: string, pagenum: number) => string)[]>();
+const filter_pagenum_link = (wp: WP, result: string, pagenum: number) => (pagenum_link_filters.get(wp) ?? []).reduce((r, f) => f(r, pagenum), result);
+
 // @ports wp-includes/link-template.php get_pagenum_link 7.2 (pretty permalinks: …/page/N/ keeps the query string)
 export function get_pagenum_link(wp: WP, pagenum = 1): string {
 	const home = (wp.options.get('home') ?? wp.siteurl).replace(/\/$/, '');
@@ -65,13 +70,13 @@ export function get_pagenum_link(wp: WP, pagenum = 1): string {
 	const query_string = qs.toString() ? '?' + qs.toString().replace(/%2F/g, '/') : '';
 	if (!wp.options.get('permalink_structure')) {
 		const base = `${home}/${request}`;
-		return pagenum > 1 ? add_query_arg_raw(base + query_string, 'paged', pagenum) : base + query_string;
+		return filter_pagenum_link(wp, pagenum > 1 ? add_query_arg_raw(base + query_string, 'paged', pagenum) : base + query_string, pagenum);
 	}
 	request = request.replace(/page\/\d+\/?$/, '').replace(/^index\.php/i, '').replace(/^\/+/, '');
 	const parts = [home, request.replace(/\/+$/, ''), ...(pagenum > 1 ? ['page', String(pagenum)] : [])].filter(Boolean);
 	let result = parts.join('/');
 	if ((wp.options.get('permalink_structure') ?? '').endsWith('/')) result = result.replace(/\/?$/, '/'); // user_trailingslashit
-	return esc_url_link(result + query_string);
+	return esc_url_link(filter_pagenum_link(wp, result + query_string, pagenum));
 }
 const add_query_arg_raw = (url: string, key: string, value: number) => `${url}${url.includes('?') ? '&' : '?'}${key}=${value}`;
 const esc_url_link = (url: string) => url.replace(/&(?!#038;)/g, '&#038;');

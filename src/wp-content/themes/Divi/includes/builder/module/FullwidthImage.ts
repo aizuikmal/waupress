@@ -1,0 +1,42 @@
+// ← wp-content/themes/Divi/includes/builder/module/FullwidthImage.php: ET_Builder_Module_Fullwidth_Image, an image across a
+// fullwidth section. Ported with its default settings and its main attributes (src, alt, title_text, url, url_new_window):
+// no lightbox, overlay or animation, an image outside the media library (an attachment's class and srcset are not ported
+// yet: get_image_attachment_class throws for one), no featured image as dynamic content.
+import type { WP } from '../../../../../../wp-settings';
+import { esc_attr } from '../../../../../../html';
+import { esc_url } from '../../../../../../wp-includes/formatting';
+import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { THEME } from '../../../theme';
+import { _render, add_classname, background_mask, background_pattern, get_parallax_image_background, module_classname, module_id, video_background, type Element } from '../class-et-builder-element';
+import { get_image_attachment_class } from './Image';
+import { et_pb_multi_view_options, render_element } from './helpers/MultiViewOptions';
+
+// @ports wp-content/themes/Divi/includes/builder/module/FullwidthImage.php ET_Builder_Module_Fullwidth_Image::render 4.27.6 (default
+// settings and the main attributes: see the top of this file)
+async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, _render_slug: string): Promise<string> {
+	const multi_view = et_pb_multi_view_options(el);
+	const { alt, title_text, url, url_new_window, show_in_lightbox, use_overlay } = el.props;
+	const animation_style = el.props.animation_style ?? '';
+	const video = video_background(el);
+	const parallax_image_background = get_parallax_image_background(el);
+	// (the featured image's alt and title come from dynamic content, which throws before the render)
+	// overlay can be applied only if image has link or if lightbox enabled
+	const is_overlay_applied = use_overlay === 'on' && (show_in_lightbox === 'on' || (show_in_lightbox === 'off' && url !== '')) ? 'on' : 'off';
+	const image_attrs: Record<string, string> = { src: '{{src}}', alt: esc_attr(alt), title: esc_attr(title_text) };
+	const image_attachment_class = await get_image_attachment_class(wp, el.props, 'src');
+	if (image_attachment_class) image_attrs.class = esc_attr(image_attachment_class);
+	const image_html = await render_element(wp, multi_view, { tag: 'img', attrs: image_attrs, required: 'src' });
+	let output = `${image_html}\n\t\t\t${''}`;
+	if (url !== '') output = `<a href="${esc_url(url)}"${url_new_window === 'on' ? ' target="_blank"' : ''}>${output}</a>`;
+	// Module classnames
+	if (!['', 'none'].includes(animation_style)) add_classname(el, 'et-waypoint');
+	if (is_overlay_applied === 'on') add_classname(el, 'et_pb_has_overlay');
+	return `<div${module_id(el)} class="${module_classname(el)}">\n\t\t\t\t${parallax_image_background}\n\t\t\t\t${video}\n\t\t\t\t${background_pattern(el)}\n\t\t\t\t${background_mask(el)}\n\t\t\t\t${output}\n\t\t\t</div>`;
+}
+
+// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
+add_shortcode('et_pb_fullwidth_image', (wp, atts, content) => _render(wp, 'et_pb_fullwidth_image', atts, content ?? '', render, {
+	is_structure_element: false,
+	allowed: { src: null, alt: null, title_text: null, url: null, url_new_window: ['on', 'off'], show_in_lightbox: ['off'], use_overlay: ['off'] },
+	defaults: { src: '', alt: '', title_text: '', show_in_lightbox: 'off', url: '', url_new_window: 'off', use_overlay: 'off', hover_icon: '', module_id: '' },
+}), THEME);

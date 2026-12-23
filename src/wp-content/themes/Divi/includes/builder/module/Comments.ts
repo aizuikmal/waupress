@@ -1,0 +1,71 @@
+// ← wp-content/themes/Divi/includes/builder/module/Comments.php: ET_Builder_Module_Comments, the Comments module: the page's
+// comments section, from the builder's own comments template (comments_template.ts). Ported with its default settings and
+// its main attributes (the avatar, reply button, count and meta switches, the heading levels): comments open (the form)
+// and custom buttons are not ported yet.
+import type { WP } from '../../../../../../wp-settings';
+import { comments_template } from '../../../../../../wp-includes/class-walker-comment';
+import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { THEME } from '../../../theme';
+import {
+	_render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
+	remove_classname, video_background, type Element,
+} from '../class-et-builder-element';
+import { builder_comments_template } from '../comments_template';
+import { et_pb_process_header_level } from '../functions';
+import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
+
+// @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::get_comments 4.27.6 (no
+// __return_zero, __return_false or __return_empty_array filters were added; no et_fb_*_comments_template actions)
+// @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::get_comments_content 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::before_comments_content 4.27.6 (its
+// pre_get_comments change does not change the comments; the submit button filter is for the form, not ported)
+// @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::et_pb_comments_template 4.27.6
+async function get_comments_content(wp: WP, el: Element): Promise<string> {
+	const header_level_processed = et_pb_process_header_level(el.props.header_level ?? '', 'h1');
+	const form_title_level_processed = et_pb_process_header_level(el.props.title_level ?? '', 'h3');
+	// comments_template( '', true ) with the builder's template.
+	return comments_template(wp, wp.globals.post!, true, w => builder_comments_template(w, header_level_processed, form_title_level_processed));
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::render 4.27.6 (default settings and
+// the main attributes: see the top of this file)
+async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
+	const { show_avatar, show_reply, show_count, show_meta } = el.props;
+	const show_rating = el.props.show_rating ?? '';
+	const video = video_background(el);
+	const parallax_image_background = get_parallax_image_background(el);
+	if (!wp.globals.post) throw new Error("BINA's Comments module without a post is not ported yet.");
+	const comments_content = await get_comments_content(wp, el);
+	const data_background_layout = get_background_layout_attrs(el.props);
+	// Module classname
+	add_classname(el, ['et_pb_comments_module', get_text_orientation_classname(el)]);
+	// Background layout class names.
+	add_classname(el, get_background_layout_class(el.props));
+	if (show_avatar === 'off') add_classname(el, 'et_pb_no_avatar');
+	if (show_reply === 'off') add_classname(el, 'et_pb_no_reply_button');
+	if (show_count === 'off') add_classname(el, 'et_pb_no_comments_count');
+	if (show_meta === 'off') add_classname(el, 'et_pb_no_comments_meta');
+	if (show_rating === 'off') add_classname(el, 'et_pb_no_comments_rating');
+	// Removed automatically added classname
+	remove_classname(el, render_slug);
+	// (no custom button icons; render_attrs(): every mode has the desktop value)
+	return `<div${module_id(el)} class="${module_classname(el)}"${''}${data_background_layout}${''}${''}${''}>
+				${video}
+				${background_pattern(el)}
+				${background_mask(el)}
+				${parallax_image_background}
+				${comments_content}
+			</div>`;
+}
+
+const ON_OFF = ['on', 'off'];
+
+// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
+add_shortcode('et_pb_comments', (wp, atts, content) => _render(wp, 'et_pb_comments', atts, content ?? '', render, {
+	is_structure_element: false,
+	allowed: { show_avatar: ON_OFF, show_reply: ON_OFF, show_count: ON_OFF, show_meta: ON_OFF, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], background_layout: ['light', 'dark'] },
+	defaults: {
+		show_avatar: 'on', show_reply: 'on', show_count: 'on', show_meta: 'on', custom_button: 'off', header_level: 'h1', title_level: 'h3', background_layout: 'light',
+		text_orientation: '', module_id: '',
+	},
+}), THEME);

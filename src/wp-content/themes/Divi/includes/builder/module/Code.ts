@@ -13,7 +13,7 @@ import { et_pb_multi_view_options, render_element } from './helpers/MultiViewOpt
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::fix_wptexturized_scripts 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::fix_wptexturized_script 4.27.6
 // Fix wptexturize ampersand bug.
-const fix_wptexturized_scripts = (content: string) => content.replace(/<script.*?>(.*?)<\/script>/gis, m => m.replaceAll('&#038;', '&'));
+export const fix_wptexturized_scripts = (content: string) => content.replace(/<script.*?>(.*?)<\/script>/gis, m => m.replaceAll('&#038;', '&'));
 
 // @ports wp-content/themes/Divi/includes/builder/module/Code.php ET_Builder_Module_Code::multi_view_filter_value 4.27.6 (desktop)
 const filter_value = (raw_value: string, args: { name?: string }) => (raw_value && args.name === 'raw_content' ? fix_wptexturized_scripts(raw_value) : raw_value);

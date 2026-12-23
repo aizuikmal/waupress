@@ -6,6 +6,8 @@ import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
 import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
 import { et_pb_is_pagebuilder_used } from './core';
 import { get_post_meta } from '../../../../../wp-includes/post';
+import { get_option } from '../../../../../wp-includes/option';
+import { add_query_arg } from '../../../../../wp-includes/functions';
 import { et_get_option } from '../../epanel/custom_functions';
 import { THEME } from '../../theme';
 // What framework.php loads, in its order (their callbacks run after functions.php's at the same priority).
@@ -41,10 +43,17 @@ add_action('wp_enqueue_scripts', 'et_builder_load_global_functions_script', (wp:
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_modules_styles 4.27.6 (no A/B tests, no
 // custom post types, not the builder)
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_pb_get_google_api_key 4.27.6
 add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP) => {
 	const page_id: number | false = await apply_filters(wp, 'et_is_ab_testing_active_post_id', wp.globals.post?.ID ?? false); // get_the_ID(): false without a post
 	const version = '4.27.6';
 	wp_register_script(wp, 'salvattore', `${builder_uri(wp)}/feature/dynamic-assets/assets/js/salvattore.js`, [], version, true);
+	// The Google Maps API script (et_pb_get_google_api_key(): the site's key, none by default); add_query_arg() leaves an empty
+	// key's "=" out.
+	const google_api_option = await get_option(wp, 'et_google_api_settings', false) as Record<string, unknown> | false;
+	const google_api_key = google_api_option && typeof google_api_option === 'object' ? String(google_api_option.api_key ?? '') : '';
+	const google_maps_api_url = add_query_arg({ v: 3, key: google_api_key }, `${wp.url.protocol === 'https:' ? 'https' : 'http'}://maps.googleapis.com/maps/api/js`).replace(/=(&|$)/g, '$1');
+	wp_register_script(wp, 'google-maps-api', google_maps_api_url, [], version, true);
 	wp_localize_script(wp, COMBINED_SCRIPT_HANDLE, 'et_frontend_scripts', { builderCssContainerPrefix: ET_BUILDER_CSS_CONTAINER_PREFIX, builderCssLayoutPrefix: ET_BUILDER_CSS_LAYOUT_PREFIX });
 	const meta = async (key: string) => (page_id ? (await get_post_meta(wp, page_id, key)) ?? '' : false); // get_post_meta( false ): false
 	const bounce = await meta('_et_pb_ab_bounce_rate_limit');

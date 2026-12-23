@@ -172,7 +172,7 @@ function script_tag(wp: WP, h: string): string {
 	if (before.length) out += block(`${h}-js-before`, before.map(c => fill(wp, c)).join('\n'));
 	if (typeof src === 'string' && src) {
 		// wp_get_script_tag: the attributes in name order.
-		const attrs: Record<string, string | true> = { src: url(wp, src, ver), id: `${h}-js` };
+		const attrs: Record<string, string | true> = { src: esc_url(url(wp, src, ver)), id: `${h}-js` }; // (do_item: esc_url( $src ))
 		if (extra.strategy) { attrs[extra.strategy] = true; attrs['data-wp-strategy'] = extra.strategy; }
 		const valid = (p: unknown) => (['high', 'low', 'auto'].includes(String(p)) ? String(p) : 'auto');
 		const own = valid(extra.fetchpriority);
@@ -182,7 +182,8 @@ function script_tag(wp: WP, h: string): string {
 		for (const d of wp.assets.scripts.queue) if (reg(wp, 'scripts', d)?.[1].includes(h)) { const p = valid(extra_of(wp, 'scripts', d).fetchpriority); if (rank[p] > rank[actual]) actual = p; }
 		if (actual !== 'auto') attrs.fetchpriority = actual;
 		if (own !== actual) attrs['data-wp-fetchpriority'] = own;
-		out += `<script ${Object.keys(attrs).sort().map(k => (attrs[k] === true ? k : `${k}="${attrs[k]}"`)).join(' ')}></script>\n`;
+		// wp_sanitize_script_attributes(): the values esc_attr()'d.
+		out += `<script ${Object.keys(attrs).sort().map(k => (attrs[k] === true ? k : `${k}="${esc_attr(attrs[k] as string)}"`)).join(' ')}></script>\n`;
 	}
 	if (after.length) out += block(`${h}-js-after`, after.map(c => fill(wp, c)).join('\n'));
 	return out;

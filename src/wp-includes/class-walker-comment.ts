@@ -6,7 +6,7 @@ import { theme_template } from '../wp-content/themes';
 import { get_comments, type Comment, type CommentQuery } from './comment';
 import { comment_loop, wp_get_unapproved_comment_author_email } from './comment-template';
 import { Walker, type Out } from './class-wp-walker';
-import type { Post } from './class-wp-query';
+import { empty_wp_query, type Post } from './class-wp-query';
 import { apply_filters } from './plugin';
 
 // The comments of the post comments_template() loaded ($wp_query->comments and what goes with them).
@@ -43,10 +43,11 @@ export function get_comment_pages_count(wp: WP): number {
 	return Math.ceil(state.list.length / per_page);
 }
 
-// @ports wp-includes/comment-template.php comments_template 7.2 (the theme's comments.php; separated by type)
-export async function comments_template(wp: WP, post: Post): Promise<string> {
-	const q = wp.globals.wp_query!;
-	if (!(q.is_single || q.is_page)) return '';
+// @ports wp-includes/comment-template.php comments_template 7.2 (the theme's comments.php, or the template a 'comments_template'
+// filter gives: `template`; separated by type)
+export async function comments_template(wp: WP, post: Post, withcomments = false, template?: (wp: WP) => Promise<string>): Promise<string> {
+	const q = wp.globals.wp_query ?? empty_wp_query(); // (none on a REST request)
+	if (!(q.is_single || q.is_page || withcomments)) return '';
 	const args: CommentQuery = { status: 'approve', post_id: post.ID, hierarchical: wp.options.get('thread_comments') === '1' ? 'threaded' : false };
 	if (wp.user) args.include_unapproved = [wp.user.ID];
 	else { const email = await wp_get_unapproved_comment_author_email(wp); if (email) args.include_unapproved = [email]; }
@@ -70,9 +71,9 @@ export async function comments_template(wp: WP, post: Post): Promise<string> {
 		q.query_vars.cpage = wp.options.get('default_comments_page') === 'newest' ? get_comment_pages_count(wp) : 1;
 		state.overridden_cpage = true;
 	}
-	const template = theme_template(wp, 'comments.php');
-	if (!template) throw new Error("The theme's comments.php is not ported yet.");
-	return template(wp);
+	const include = template ?? theme_template(wp, 'comments.php');
+	if (!include) throw new Error("The theme's comments.php is not ported yet.");
+	return include(wp);
 }
 
 // @ports wp-includes/class-walker-comment.php Walker_Comment 7.2 (a theme's callback prints each comment)

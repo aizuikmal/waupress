@@ -470,3 +470,26 @@ the old Custom Background screen.
 - Dynamic assets: the modules' CSS files, the gutters' grid items files with a Sidebar (`get_gutters_asset_list`), the
   animations file with a Circle Counter. Critical CSS: a pricing table's lines count as its items (`extract`).
 - `tests/bina-modules.spec.ts`: two cases each (the Countdown Timers end in the past, so the screens do not tick).
+
+## BINA modules, batch 3b (10f4b)
+
+- `module/{Blog,PostTitle,PostsNavigation,Comments,Login,FullwidthCode,FullwidthImage,PostContent,Map,Portfolio}.ts`, and the
+  Fullwidth Menu in `Menu.ts` (its `fullwidth-menu-nav` / `fullwidth-menu` classes: each class's own `$menu_slug`).
+  `comments_template.ts` (the builder's comments template), `src/wp-includes/author-template.ts`.
+- Blog: list and grid, post count, categories, offset, meta, excerpts, read more and the pagination links (`?et_blog`); the
+  main query's page. Throws: full post content, manual excerpts, video and gallery posts, the overlay, the current category,
+  pages after the first. Post Title (both): the title is `et_builder_get_current_title()`, i.e. the global post's title on
+  any page (singular or not) outside a Theme Builder layout; a featured image throws. Post Navigation: `in_same_term`
+  throws. Comments: closed comments only (Divi's comment form throws). Login: logged out and in (the cases set `module_id`,
+  else the field ids are random). Portfolio (both): the no-projects output only.
+- Still throwing: Audio (`[audio]`), Gallery (library images), Video and Video Slider (oEmbed), Signup (email providers),
+  Post Slider (both), Fullwidth Portfolio.
+- A REST save renders the content with no main query: `empty_wp_query()` (`class-wp-query.ts`) is the `$wp_query` PHP has
+  then (`new WP_Query()`: every flag false), used by Blog, Portfolio and `comments_template`.
+- `et_get_safe_localization` (wp_kses): 7.2 runs the HTML API sanitizer by default (`wp_kses_force_legacy_parser` is
+  `__return_false` in default-filters.php), which rebuilds each tag with its attributes sorted (the tag processor orders
+  updates at one place by their text): `<a href rel title>`, as `wp_kses_post` already did.
+- Scripts: a src is `esc_url()`'d, then each attribute `esc_attr()`'d (`do_item`, `wp_sanitize_script_attributes`): the
+  Google Maps src's `&` prints as `&#038;`.
+- `tests/bina-modules.spec.ts`: the screenshots mask `.et_pb_map` (Google's live tiles load at their own pace; the markup
+  is in the HTML check).

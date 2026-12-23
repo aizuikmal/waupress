@@ -10,7 +10,8 @@ import { get_the_title, post_password_required, the_content, wp_link_pages } fro
 import { apply_filters, do_action } from '../../../wp-includes/plugin';
 import { get_footer, get_header, get_sidebar } from '..';
 import { et_get_option, get_thumbnail, print_thumbnail, strval } from './epanel/custom_functions';
-import { et_divi_post_meta, et_pb_post_format } from './functions';
+import { et_divi_post_meta } from './functions';
+import { et_pb_post_format } from './includes/builder/functions';
 import { et_pb_is_pagebuilder_used } from './includes/builder/core';
 import { post_class } from './post-class';
 

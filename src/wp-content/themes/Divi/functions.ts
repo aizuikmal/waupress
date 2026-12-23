@@ -48,7 +48,7 @@ import { et_divi_version_rollback_enable } from './core/components/VersionRollba
 import { et_add_divi_support_center } from './core/components/SupportCenter';
 import { add_admin_submenu_item } from './onboarding/onboarding';
 import { et_theme_builder_add_admin_page } from './includes/builder/frontend-builder/theme-builder/admin';
-import { et_pb_admin_hooks } from './includes/builder/functions';
+import { et_pb_admin_hooks, et_pb_post_format } from './includes/builder/functions';
 import './includes/builder/ab-testing'; // the builder loads before the theme's init (et_divi_activate_features)
 import './epanel/shortcodes/shortcodes';
 import './includes/builder/main-modules'; // on init, after the theme's shortcodes
@@ -202,14 +202,6 @@ export async function et_get_footer_credits(wp: WP): Promise<string> {
 	if (!php_empty(await et_get_option(wp, 'disable_custom_footer_credits', false))) return '';
 	const custom = strval(await et_get_option(wp, 'custom_footer_credits', ''));
 	return custom.trim() === '' ? `<p id="footer-info">${original}</p>` : `<div id="footer-info">${custom}</div>`;
-}
-
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_post_format 4.27.6 (get_post_format: the post_format term)
-export async function et_pb_post_format(wp: WP): Promise<string | false> {
-	const post = wp.globals.post!;
-	const format = await wp.db.prepare(`SELECT t.slug FROM wp_term_relationships r JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id JOIN wp_terms t ON t.term_id = tt.term_id
-		WHERE r.object_id = ? AND tt.taxonomy = 'post_format' LIMIT 1`).bind(post.ID).first<{ slug: string }>();
-	return format ? format.slug.replace(/^post-format-/, '') : false;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_divi_post_format_content 4.27.6 (standard posts: nothing;

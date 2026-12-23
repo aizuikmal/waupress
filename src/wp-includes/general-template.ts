@@ -3,7 +3,7 @@
 import type { WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { get_queried_object, type Post, type WP_Query } from './class-wp-query';
-import { add_query_arg, mysql2date, number_format_i18n } from './functions';
+import { add_query_arg, mysql2date, number_format_i18n, wp_nonce_url } from './functions';
 import { esc_url, wptexturize } from './formatting';
 import { get_day_link, get_month_link, get_pagenum_link, get_permalink, get_year_link } from './link-template';
 import { html_entity_decode } from './class-wp-scripts';
@@ -343,3 +343,20 @@ export async function wp_get_archives(wp: WP, given: { type?: string; limit?: nu
 	}
 	return out;
 }
+
+// @ports wp-includes/general-template.php get_the_date 7.2 (the post's local date, English; no get_the_date filters)
+// @ports wp-includes/general-template.php get_post_time 7.2 (local time, translated: date_i18n of post_date)
+export const get_the_date = (wp: WP, format: string, post: Pick<Post, 'post_date'>) =>
+	mysql2date(format !== '' ? format : (wp.options.get('date_format') ?? 'F j, Y'), post.post_date);
+
+// @ports wp-includes/general-template.php get_the_time 7.2 (the post's local time, English; no get_the_time filters)
+export const get_the_time = (wp: WP, format: string, post: Pick<Post, 'post_date'>) =>
+	mysql2date(format !== '' ? format : (wp.options.get('time_format') ?? 'g:i a'), post.post_date);
+
+// @ports wp-includes/general-template.php wp_lostpassword_url 7.2 (not multisite; no lostpassword_url filters)
+export const wp_lostpassword_url = (wp: WP, redirect = '') =>
+	add_query_arg({ action: 'lostpassword', ...(redirect ? { redirect_to: redirect } : {}) }, `${wp.siteurl}/wp-login.php`);
+
+// @ports wp-includes/general-template.php wp_logout_url 7.2 (no logout_url filters)
+export const wp_logout_url = (wp: WP, redirect = '') =>
+	wp_nonce_url(wp, add_query_arg(redirect ? { redirect_to: redirect } : {}, `${wp.siteurl}/wp-login.php?action=logout`), 'log-out');

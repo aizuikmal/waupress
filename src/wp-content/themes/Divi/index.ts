@@ -8,7 +8,8 @@ import { get_post_meta } from '../../../wp-includes/post';
 import { apply_filters } from '../../../wp-includes/plugin';
 import { get_footer, get_header, get_sidebar, get_template_part } from '..';
 import { et_get_option, get_thumbnail, print_thumbnail, strval, truncate_post } from './epanel/custom_functions';
-import { et_divi_post_format_content, et_divi_post_meta, et_pb_post_format } from './functions';
+import { et_divi_post_format_content, et_divi_post_meta } from './functions';
+import { et_pb_post_format } from './includes/builder/functions';
 import { post_class } from './post-class';
 
 // @ports wp-content/themes/Divi/index.php 4.27.6 (standard posts; the video and gallery formats come later)

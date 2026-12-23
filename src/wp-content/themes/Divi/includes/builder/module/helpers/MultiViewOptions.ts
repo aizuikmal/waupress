@@ -13,7 +13,7 @@ import type { Element } from '../../class-et-builder-element';
 export type FilterArgs = { context: 'content' | 'attrs' | 'styles' | 'classes' | 'visibility'; name?: string; mode: 'desktop'; attr_key?: string; style_key?: string };
 export type MultiView = {
 	el: Element;
-	filter_value?: (raw_value: string, args: FilterArgs, mv: MultiView) => string; // $module->multi_view_filter_value()
+	filter_value?: (raw_value: string, args: FilterArgs, mv: MultiView) => string | Promise<string>; // $module->multi_view_filter_value()
 	default_values: Record<string, string>;
 	custom_props: Record<string, string>;
 };
@@ -74,17 +74,25 @@ function et_core_esc_attr(attr_key: string, attr_value: string): string | null {
 
 type Contexts = {
 	tag?: string; content?: string; attrs?: Record<string, string>; styles?: Record<string, string>; classes?: Record<string, Record<string, string>>;
-	required?: string | string[] | false; custom_props?: Record<string, string>;
+	visibility?: Record<string, string>; required?: string | string[] | Record<string, string> | false; required_some?: string[]; custom_props?: Record<string, string>;
 };
 
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::set_custom_prop 4.27.6
+// (the desktop value)
+export const set_custom_prop = (mv: MultiView, name: string, value: string) => { mv.custom_props[name] = value; };
+
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::is_required_props_fulfilled 4.27.6
-// (no required_some, no required values)
+// (required keys, or keys with the values they must have; required_some keys, any one of them)
 function is_required_props_fulfilled(mv: MultiView, contexts: Contexts): boolean {
+	// The required_some param is prioritized over required param.
+	if (contexts.required_some?.length) return contexts.required_some.some(key => has_value(mv, key));
 	if (contexts.required === false) return true;
-	let required_keys = typeof contexts.required === 'string' ? (contexts.required ? contexts.required.split(',') : []) : (contexts.required ?? []);
+	const required = contexts.required ?? [];
+	let required_keys: [string, string | null][] = typeof required === 'string' ? (required ? required.split(',').map(k => [k, null]) : [])
+		: Array.isArray(required) ? required.map(k => [k, null]) : Object.entries(required);
 	// Populate the required keys from the content if it is empty.
-	if (!required_keys.length && contexts.content) required_keys = [...contexts.content.matchAll(PATTERN)].map(m => m[1]);
-	return required_keys.every(key => !!key && has_value(mv, key));
+	if (!required_keys.length && contexts.content) required_keys = [...contexts.content.matchAll(PATTERN)].map(m => [m[1], null]);
+	return required_keys.every(([key, value_compare]) => !!key && has_value(mv, key, value_compare));
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::populate_data 4.27.6
@@ -92,19 +100,20 @@ function is_required_props_fulfilled(mv: MultiView, contexts: Contexts): boolean
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::populate_data__attrs 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::populate_data__styles 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::populate_data__classes 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::populate_data__visibility 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::filter_data 4.27.6
 // The desktop data: content, attributes, styles and classes to add or remove.
 async function populate_data(wp: WP, mv: MultiView, contexts: Contexts) {
-	const data: { content?: string; attrs?: Record<string, string>; styles?: Record<string, string>; classes?: { add: string[]; remove: string[] } } = {};
-	const replace = (text: string, context: FilterArgs['context'], extra: Partial<FilterArgs>, escape?: (v: string) => string | null): string | null => {
+	const data: { content?: string; attrs?: Record<string, string>; styles?: Record<string, string>; classes?: { add: string[]; remove: string[] }; visibility?: boolean } = {};
+	const replace = async (text: string, context: FilterArgs['context'], extra: Partial<FilterArgs>, escape?: (v: string) => string | null): Promise<string | null> => {
 		const matches = [...text.matchAll(PATTERN)];
 		if (!matches.length) {
-			const value = filter_value(mv, text, { context, mode: 'desktop', ...extra });
+			const value = await filter_value(mv, text, { context, mode: 'desktop', ...extra });
 			return escape ? escape(value) : value;
 		}
 		let out: string | null = null;
 		for (const match of matches) {
-			let value: string | null = filter_value(mv, get_value(mv, match[1]), { context, mode: 'desktop', name: match[1], ...extra });
+			let value: string | null = await filter_value(mv, get_value(mv, match[1]), { context, mode: 'desktop', name: match[1], ...extra });
 			if (escape) value = escape(value);
 			if (value === null) continue;
 			out = (out ?? text).replaceAll(match[0], value);
@@ -112,22 +121,32 @@ async function populate_data(wp: WP, mv: MultiView, contexts: Contexts) {
 		return out;
 	};
 	if (contexts.content) {
-		const content = replace(contexts.content, 'content', {});
+		const content = await replace(contexts.content, 'content', {});
 		if (content !== null) data.content = content;
 	}
 	for (const [attr_key, attr_value] of Object.entries(contexts.attrs ?? {})) {
-		const value = replace(attr_value, 'attrs', { attr_key }, v => et_core_esc_attr(attr_key, v));
+		const value = await replace(attr_value, 'attrs', { attr_key }, v => et_core_esc_attr(attr_key, v));
 		if (value !== null) (data.attrs ??= {})[attr_key] = value;
 	}
 	for (const [style_key, style_value] of Object.entries(contexts.styles ?? {})) {
-		const value = replace(style_value, 'styles', { style_key });
+		const value = await replace(style_value, 'styles', { style_key });
 		if (value !== null) (data.styles ??= {})[style_key] = value;
 	}
 	for (const [class_name, conditionals] of Object.entries(contexts.classes ?? {})) {
 		const name = esc_attr(class_name);
-		const match = Object.entries(conditionals).every(([prop, compare]) => compare_value(filter_value(mv, get_value(mv, prop), { context: 'classes', mode: 'desktop', name: prop }), compare));
+		let match = true;
+		for (const [prop, compare] of Object.entries(conditionals)) {
+			if (!compare_value(await filter_value(mv, get_value(mv, prop), { context: 'classes', mode: 'desktop', name: prop }), compare)) { match = false; break; }
+		}
 		data.classes ??= { add: [], remove: [] };
 		data.classes[match ? 'add' : 'remove'].push(name);
+	}
+	// populate_data__visibility(): whether every prop has its value.
+	if (contexts.visibility && Object.keys(contexts.visibility).length) {
+		data.visibility = true;
+		for (const [name, value_compare] of Object.entries(contexts.visibility)) {
+			if (!compare_value(await filter_value(mv, get_value(mv, name), { context: 'visibility', mode: 'desktop', name }), value_compare)) data.visibility = false;
+		}
 	}
 	// Inject the image srcset and sizes attributes data.
 	if (data.attrs && 'src' in data.attrs && await et_is_responsive_images_enabled(wp)) {
@@ -171,6 +190,8 @@ export async function render_element(wp: WP, mv: MultiView, contexts: Contexts):
 	if (Object.keys(desktop_styles).length) desktop_attrs += ` style="${Object.entries(desktop_styles).map(([k, v]) => `${esc_attr(k)}:${v}`).join(';')}"`;
 	for (const class_name of data.classes?.remove ?? []) desktop_classes = desktop_classes.filter(x => x !== class_name);
 	for (const class_name of data.classes?.add ?? []) if (!desktop_classes.includes(class_name)) desktop_classes.push(class_name);
+	// Inject desktop visibility class attribute.
+	if (data.visibility === false) desktop_classes.push('et_multi_view_hidden');
 	if (desktop_classes.length) desktop_attrs += ` class="${[...new Set(desktop_classes)].join(' ')}"`;
 	const self_closing = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'].includes(tag);
 	// render_attrs(): every mode has the desktop data, so no multi view attributes.
