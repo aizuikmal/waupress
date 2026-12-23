@@ -4,7 +4,7 @@
 // src/wp-admin/customize.json (npm run upstream customize); the values come from the site.
 import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
-import { do_action } from './plugin';
+import { apply_filters, do_action } from './plugin';
 import { sanitize_email, sanitize_title } from './formatting';
 import { get_option, update_option } from './option';
 import type { Post } from './class-wp-query';
@@ -267,7 +267,10 @@ export const customize_nonce_actions = (stylesheet: string, widgets = false): Re
 });
 
 // @ports wp-includes/theme.php wp_update_custom_css_post 7.2
-export async function wp_update_custom_css_post(wp: WP, css: string, stylesheet = wp.options.get('stylesheet') ?? ''): Promise<number> {
+export async function wp_update_custom_css_post(wp: WP, css_in: string, stylesheet = wp.options.get('stylesheet') ?? ''): Promise<number> {
+	// The CSS (and its preprocessed form: none here) after the update_custom_css_data filter (Divi copies it into et_divi).
+	const data = await apply_filters(wp, 'update_custom_css_data', { css: css_in, preprocessed: '' }, { preprocessed: '', stylesheet, css: css_in }) as { css: string };
+	const css = data.css;
 	const post = await wp_get_custom_css_post(wp, stylesheet);
 	if (post) {
 		await wp_update_post(wp, post.ID, { post_title: stylesheet, post_name: sanitize_title(stylesheet), post_status: 'publish', post_content: css });

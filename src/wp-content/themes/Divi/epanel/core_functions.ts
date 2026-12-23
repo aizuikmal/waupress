@@ -2,26 +2,28 @@
 // Divi's top-level menu page; functions.php's et_add_divi_menu hooks the parts below onto it). The page prints the
 // options list (options_divi.ts) with the current et_divi values. Divi's prebuilt bundles on the page (the Theme Options
 // Library app, the Divi Library and Cloud apps) and the code editor are set up from what the reference registers for
-// them (epanel.json, npm run upstream epanel). Saving (save_epanel, and the no-JavaScript save and reset) is not ported yet.
+// them (epanel.json, npm run upstream epanel). Saving: save_epanel and save_epanel_temp (ajax), and the no-JavaScript save
+// and reset (epanel_save_data).
 import type { WP } from '../../../../wp-settings';
 import type { PhpValue } from '../../../../php';
 import { esc_attr, esc_html, raw } from '../../../../html';
 import { admin_page } from '../../../../wp-admin/admin-header';
 import { current_user_can } from '../../../../wp-includes/capabilities';
 import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style, wp_add_inline_style } from '../../../../wp-includes/class-wp-scripts';
-import { esc_textarea, esc_url, sanitize_text_field, wpautop } from '../../../../wp-includes/formatting';
-import { wp_die, wp_nonce_field } from '../../../../wp-includes/functions';
-import { wp_get_custom_css } from '../../../../wp-includes/class-wp-customize-manager';
+import { esc_textarea, esc_url, sanitize_option, sanitize_text_field, sanitize_url, wp_strip_all_tags, wpautop } from '../../../../wp-includes/formatting';
+import { add_query_arg, wp_die, wp_nonce_ays, wp_nonce_field } from '../../../../wp-includes/functions';
+import { set_theme_mod, wp_get_custom_css, wp_update_custom_css_post } from '../../../../wp-includes/class-wp-customize-manager';
+import { wp_kses, wp_kses_post } from '../../../../wp-includes/kses';
 import { wp_enqueue_media } from '../../../../wp-includes/media';
-import { get_option } from '../../../../wp-includes/option';
-import { wp_create_nonce } from '../../../../wp-includes/pluggable';
+import { delete_option, get_option } from '../../../../wp-includes/option';
+import { wp_create_nonce, wp_verify_nonce } from '../../../../wp-includes/pluggable';
 import { add_action, add_filter, do_action } from '../../../../wp-includes/plugin';
 import { get_post } from '../../../../wp-includes/post';
 import { apply_the_title } from '../../../../wp-includes/post-template';
 import { get_cat_name } from '../../../../wp-includes/taxonomy';
-import { admin_url } from '../../../../wp-settings';
+import { admin_url, nocache_headers } from '../../../../wp-settings';
 import block_editor from '../../../../wp-includes/block-editor.json' with { type: 'json' };
-import { et_get_option, php_empty, strval } from './custom_functions';
+import { et_delete_option, et_get_option, et_update_option, php_array, php_empty, strval, update_option_if_changed } from './custom_functions';
 import { et_load_core_options, EPANEL, type EpanelOption } from '../options_divi';
 import { et_core_load_main_fonts, et_get_safe_localization } from '../core/functions';
 import { modal, portability_assets, type Portability } from '../core/components/Portability';
@@ -29,6 +31,8 @@ import { render_epanel_option } from '../core/components/VersionRollback';
 import { et_builder_portability_link, et_pb_is_allowed } from '../includes/builder/core';
 import { apply_dumped_assets, fill_dumped } from '../core/dumped-assets';
 import { THEME } from '../theme';
+import type { ThemeAjaxRequest } from '../../../../wp-admin/admin-ajax';
+import '../includes/builder/class-et-builder-settings'; // ET_Builder_Settings's et_epanel_update_option callback
 
 const CORE_PAGE = 'toplevel_page_et_divi_options'; // the page hook of add_menu_page( …, 'et_divi_options', 'et_build_epanel' )
 const themename = 'Divi';
@@ -393,12 +397,221 @@ async function et_build_epanel(wp: WP): Promise<{ body: string; footer: string }
 	return { body: out, footer };
 }
 
+// ---- Saving and resetting ----
+
+// PHP's string functions on a posted value. WordPress slashes $_POST (wp_magic_quotes) and ePanel unslashes it where it
+// says so: our posted values are unslashed, so a value the PHP code uses still slashed is slashed again (wp_slash).
+const wp_slash = (s: string) => s.replace(/[\\'"\0]/g, c => (c === '\0' ? '\\0' : `\\${c}`));
+// PHP's intval() of a string: a numeric prefix (with a fraction or an exponent) cut to an integer, else 0.
+const intval = (s: string) => { const m = /^[ \t\n\r\v\f]*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(s); return m ? Math.trunc(Number(m[1])) || 0 : 0; };
+// A posted value where the PHP code takes a string (stripslashes() of an array is a TypeError there).
+const posted_string = (v: PhpValue, id: string): string => {
+	if (typeof v !== 'string') throw new Error(`Divi's ePanel save: ${id} was posted as an array, where PHP stops with a TypeError.`);
+	return v;
+};
+// A posted name[] list (stripslashes_deep: the values as they came).
+const posted_list = (v: PhpValue, id: string): string[] => {
+	if (!v || typeof v !== 'object') throw new Error(`Divi's ePanel save: ${id} was posted as a string, where PHP stops with a TypeError (array_map).`);
+	return Object.values(v).map(x => posted_string(x, id));
+};
+const PASSWORD_MASK = '************'; // _et_epanel_password_mask()
+// The request's nonce for check_ajax_referer( $action ) / check_admin_referer( $action, $field ): the first of the fields set.
+const request_nonce = (wp: WP, post: Record<string, PhpValue>, fields: string[]): string | null => {
+	for (const f of fields) {
+		if (post[f] !== undefined && post[f] !== null) return typeof post[f] === 'string' ? post[f] as string : null;
+		const g = wp.url.searchParams.get(f);
+		if (g !== null) return g;
+	}
+	return null;
+};
+
+// @ports wp-content/themes/Divi/core/components/Updates.php ET_Core_Updates::force_update_requests 4.27.6 (on
+// update_option_et_automatic_updates_options and update_site_option_…, once admin_init has made the component: ajax requests)
+// @ports wp-content/themes/Divi/core/components/Updates.php ET_Core_Updates::maybe_reset_et_products_update_transient 4.27.6
+// (deleted_site_transient: the ET transients go too, and force_update_requests deletes them anyway)
+// @ports wp-includes/option.php get_site_transient 7.2 (single site: options; no timeout for update_themes and update_plugins)
+// @ports wp-includes/option.php delete_site_transient 7.2 (single site)
+// (The stored values are objects, which unserialize() here does not read: a value is empty as PHP sees it by its text.)
+const FALSY = new Set(['', '0', 'b:0;', 'i:0;', 'd:0;', 'N;', 's:0:"";', 's:1:"0";', 'a:0:{}']);
+async function force_update_requests(wp: WP) {
+	const raw = async (name: string) => (wp.options.has(name) ? wp.options.get(name)! : (await wp.db.prepare('SELECT option_value FROM wp_options WHERE option_name = ?').bind(name).first<{ option_value: string }>())?.option_value ?? null);
+	for (const name of ['update_themes', 'update_plugins', 'et_update_themes', 'et_update_plugins']) {
+		const timeout = ['update_themes', 'update_plugins'].includes(name) ? null : await raw(`_site_transient_timeout_${name}`);
+		const expired = timeout !== null && Number(timeout) < Date.now() / 1000; // get_site_transient() deletes it, and answers false
+		const value = await raw(`_site_transient_${name}`);
+		if (expired || (value !== null && !FALSY.has(value.trim()))) {
+			await delete_option(wp, `_site_transient_${name}`);
+			await delete_option(wp, `_site_transient_timeout_${name}`);
+		}
+	}
+}
+// What a changed option fires: update_option_et_google_api_settings (et_fb_delete_builder_assets: the Visual Builder's
+// cached definitions and helpers are not made here yet, so there is nothing to delete) and
+// update_option_et_automatic_updates_options (force_update_requests, in an ajax request).
+async function option_updated(wp: WP, name: string, source: 'ajax' | 'js_disabled') {
+	if (name === 'et_automatic_updates_options' && source === 'ajax') await force_update_requests(wp);
+}
+
+// @ports wp-content/themes/Divi/epanel/core_functions.php et_epanel_flush_rewrite_rules_on_post_type_integration 4.27.6
+// (flush_rewrite_rules: our rewrite rules are made on each request from the permalink settings and the registered types,
+// there is no rewrite_rules option to rebuild)
+add_action('et_epanel_update_option', 'et_epanel_flush_rewrite_rules_on_post_type_integration', () => {}, 10, THEME);
+
+// @ports wp-content/themes/Divi/epanel/core_functions.php epanel_save_data 4.27.6 (the builder's settings are in the dumped
+// list already: et_builder_settings_init adds its callbacks, class-et-builder-settings.ts; kses_remove_filters for a user
+// without unfiltered_html: nothing filters what this writes here). What it answers when it dies (die( '1' ), with a Location
+// header for the no-JavaScript save and the reset), or null when it returns (an action it does not know).
+// The list without what ET_Builder_Settings::add_epanel_tab_content puts in it: the wrap-builder tab, start to end.
+function without_builder_tab<T>(options: T[]): T[] {
+	const at = (type: string) => options.findIndex(o => o && typeof o === 'object' && (o as { type?: string; name?: string }).type === type && (o as { name?: string }).name === 'wrap-builder');
+	const start = at('contenttab-wrapstart'), end = at('contenttab-wrapend');
+	return start < 0 || end < start ? options : [...options.slice(0, start), ...options.slice(end + 1)];
+}
+
+async function epanel_save_data(wp: WP, source: 'ajax' | 'js_disabled', post: Record<string, PhpValue>): Promise<Response | null> {
+	const die = (body: string, location?: string) => new Response(body, {
+		status: location ? 302 : 200, headers: { ...nocache_headers, 'Content-Type': 'text/html; charset=UTF-8', ...(location ? { Location: location } : {}) },
+	});
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return die('-1');
+	// et_builder_settings_init(): the builder's settings (and its Builder tab in this list, et_epanel_layout_data) are set up only
+	// when its framework loads, on an ajax request, or once current_screen fires for an et_*_options screen. The no-JavaScript
+	// save and reset run in admin_menu, before current_screen: their list has no Builder tab (the dump's wrap-builder entries).
+	const { options: all } = await et_load_core_options(wp);
+	const options = source === 'ajax' ? all : without_builder_tab(all);
+	if (post.action === undefined || post.action === null) return null;
+	await do_action(wp, 'et_epanel_changing_options');
+	const epanel = wp.url.searchParams.get('page') ?? 'core_functions.php'; // basename( __FILE__ )
+	const redirect_url = sanitize_url(add_query_arg({ page: epanel }, admin_url(wp, 'admin.php')));
+	const action = post.action;
+
+	if (action === 'save_epanel' || action === 'save_epanel_temp') {
+		if (source !== 'ajax' && !wp_verify_nonce(wp, request_nonce(wp, post, ['_wpnonce']), 'epanel_nonce')) return wp_nonce_ays(wp, 'epanel_nonce');
+		const is_temp = action === 'save_epanel_temp';
+		let updates_options: Record<string, PhpValue> = {};
+		const site_updates = await get_option(wp, 'et_automatic_updates_options', false); // get_site_option(): get_option() on a single site
+		if (site_updates && typeof site_updates === 'object') updates_options = { ...php_array(site_updates) };
+		// $shortname .= '_' . get_current_user_id() for the temporary save: the row et_update_option writes (and the custom
+		// CSS box's id it looks for) change with it.
+		const shortname_ = is_temp ? `${shortname}_${wp.user?.ID ?? 0}` : shortname;
+		for (const raw of options) {
+			if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+			const value = raw as EpanelOption & { value_sanitize_function?: string };
+			if (value.id === undefined || value.id === null) continue;
+			const id = value.id, type = value.type;
+			const is_builder_field = !!value.is_builder_field;
+			let new_value: PhpValue | undefined; // false in the PHP code: nothing to save
+			const p = post[id];
+			if ((p !== undefined && p !== null) || type === 'checkbox_list') {
+				if (type === 'text' || type === 'textlimit' || type === 'password') {
+					const v = posted_string(p, id);
+					// The password was not modified so no need to update it
+					if (type === 'password' && v === PASSWORD_MASK) continue;
+					if (value.validation_type !== undefined) {
+						if (value.validation_type === 'number') new_value = intval(v); // saves the value as integer
+						if (value.validation_type === 'url') new_value = sanitize_url(v); // esc_url_raw
+						// sanitize_option( 'date_format', … ) of the slashed value: strip_tags, then wp_kses_data (no tag is left for it)
+						if (value.validation_type === 'date_format') new_value = wp_kses(sanitize_option('date_format', wp_slash(v), () => '', () => {}), 'strip');
+						// html is not allowed: stripslashes( wp_filter_nohtml_kses( … ) )
+						if (value.validation_type === 'nohtml') new_value = wp_kses(v, 'strip');
+						if (value.validation_type === 'apikey') new_value = stripslashes(sanitize_text_field(wp_slash(v)));
+					} else new_value = wp_kses_post(v); // use html allowed for posts if the validation type isn't provided
+				} else if (type === 'select') {
+					const v = posted_string(p, id);
+					// select boxes that list pages / categories save page/category ID (as integer); html is not allowed in others
+					new_value = value.et_array_for !== undefined && ['pages', 'categories'].includes(value.et_array_for) ? intval(v) : sanitize_text_field(v);
+				} else if (type === 'checkbox' || type === 'checkbox2') {
+					new_value = 'on'; // saves 'on' value to the database, if the option is enabled
+				} else if (type === 'upload') {
+					new_value = sanitize_url(posted_string(p, id)); // esc_url_raw: makes sure the option is a url
+				} else if (type === 'textcolorpopup' || type === 'et_color_palette') {
+					new_value = sanitize_text_field(posted_string(p, id)); // the color value
+				} else if (type === 'textarea') {
+					const v = posted_string(p, id);
+					if (value.validation_type !== undefined) {
+						if (value.validation_type === 'nohtml') {
+							// save custom css into wp custom css option: wp_unslash( wp_strip_all_tags( $_POST[…] ) ), slashed
+							if (id === `${shortname_}_custom_css`) await wp_update_custom_css_post(wp, stripslashes(wp_strip_all_tags(wp_slash(v))));
+							else new_value = wp_strip_all_tags(v);
+						}
+					} else new_value = v; // current_user_can( 'edit_theme_options' ): checked above
+				} else if (type === 'checkboxes') {
+					const list = posted_list(p, id);
+					// strings, or categories / pages IDs
+					new_value = value.value_sanitize_function === 'sanitize_text_field' ? list.map(sanitize_text_field) : list.map(intval);
+				} else if (type === 'different_checkboxes') {
+					// saves 'author/date/categories/comments' options
+					new_value = posted_list(p, id).map(x => sanitize_text_field(wp_strip_all_tags(x)));
+				} else if (type === 'checkbox_list') {
+					// saves array of: 'value' => 'on' or 'off'. The list ET_Builder_Settings::get_registered_post_type_options
+					// makes (options_callable) is the reference's, dumped.
+					const raw_checked = p !== undefined && p !== null ? posted_list(p, id) : [];
+					const pairs = value.options ?? [];
+					const allowed_values = value.et_save_values ? pairs.map(([k]) => String(k)) : pairs.map(([, v]) => String(v));
+					const list: Record<string, PhpValue> = {};
+					for (const allowed of allowed_values) list[allowed] = raw_checked.includes(allowed) ? 'on' : 'off'; // in_array(): strings
+					if (Object.keys(list).some(k => /^(0|-?[1-9]\d*)$/.test(k))) throw new Error(`Divi's ePanel option ${id}: integer keys, whose order in PHP's array is not kept here.`);
+					new_value = list;
+				}
+			} else if (type === 'checkbox' || type === 'checkbox2') {
+				new_value = is_builder_field ? 'off' : 'false';
+			} else if (type === 'different_checkboxes') {
+				new_value = [];
+			} else await et_delete_option(wp, id, shortname_);
+
+			if (new_value === undefined) continue;
+			let is_new_global_setting = false, main = '', sub = '';
+			if (value.is_global) {
+				is_new_global_setting = true;
+				main = value.main_setting_name !== undefined ? sanitize_text_field(value.main_setting_name) : '';
+				sub = value.sub_setting_name !== undefined ? sanitize_text_field(value.sub_setting_name) : '';
+			}
+			// Fires before updating an ePanel option in the database.
+			await do_action(wp, 'et_epanel_update_option', id, new_value);
+			if (main === 'et_automatic_updates_options' && !is_temp) {
+				updates_options[sub] = new_value;
+				// update_site_option(): update_option( …, false ) on a single site; an option added fires add_site_option_…
+				if ((await update_option_if_changed(wp, main, updates_options, 'off')) === 'updated') await option_updated(wp, main, source);
+			} else {
+				const written = await et_update_option(wp, id, new_value, is_new_global_setting, main, sub, shortname_);
+				if (written === 'updated' && is_new_global_setting) await option_updated(wp, main, source);
+			}
+		}
+		const saved_url = add_query_arg({ saved: 'true' }, redirect_url);
+		return die('1', source === 'js_disabled' ? saved_url : undefined);
+	}
+	if (action === 'reset') {
+		if (!wp_verify_nonce(wp, request_nonce(wp, post, ['_wpnonce_reset']), 'et-nojs-reset_epanel')) return wp_nonce_ays(wp, 'et-nojs-reset_epanel');
+		for (const raw of options) {
+			if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+			const value = raw as EpanelOption;
+			if (value.id === undefined || value.id === null) continue;
+			await et_delete_option(wp, value.id);
+			if (value.std !== undefined && value.std !== null) await et_update_option(wp, value.id, value.std);
+		}
+		// Reset Google Maps API Key
+		if (await update_option_if_changed(wp, 'et_google_api_settings', []) === 'updated') await option_updated(wp, 'et_google_api_settings', source);
+		// Resets WordPress custom CSS which is synced with Options Custom CSS as of WP 4.7
+		await wp_update_custom_css_post(wp, '');
+		await set_theme_mod(wp, 'et_pb_css_synced', 'no');
+		return die('1', add_query_arg({ reset: 'true' }, redirect_url));
+	}
+	return null;
+}
+
 // @ports wp-admin/admin.php 7.2 (the page hook's callback, printed between admin-header.php and admin-footer.php)
 // @ports wp-content/themes/Divi/functions.php et_pb_check_options_access 4.27.6 (load-toplevel_page_et_divi_options: here
 // at the start of the page, which can answer with wp_die)
 // @ports wp-admin/includes/plugin.php get_admin_page_title 7.2 (the Theme Options submenu item's title)
-export async function et_divi_options_page(wp: WP): Promise<Response> {
-	if (wp.req.method === 'POST') throw new Error("Divi's Theme Options save and reset without JavaScript (epanel_save_data 'js_disabled') are not ported yet.");
+// @ports wp-content/themes/Divi/functions.php et_add_divi_menu 4.27.6 (the no-JavaScript save and reset, which it runs on
+// admin_menu for this page: here first thing on the page; admin_init has not run, so Divi's updates component is not made)
+export async function et_divi_options_page(wp: WP, post: Record<string, PhpValue> = {}): Promise<Response> {
+	if (post.action !== undefined && post.action !== null && await et_pb_is_allowed(wp, 'edit_theme_options')) {
+		const nonce = (field: string, action: string) => post[field] !== undefined && post[field] !== null && !!wp_verify_nonce(wp, typeof post[field] === 'string' ? post[field] as string : null, action);
+		if (nonce('_wpnonce', 'epanel_nonce') || (post.action === 'reset' && nonce('_wpnonce_reset', 'et-nojs-reset_epanel'))) {
+			const died = await epanel_save_data(wp, 'js_disabled', post); // saves data when javascript is disabled
+			if (died) return died;
+		}
+	}
 	if (!(await et_pb_is_allowed(wp, 'theme_options'))) return wp_die(raw(esc_html("you don't have sufficient permissions to access this page")));
 	const { body, footer } = await et_build_epanel(wp);
 	return admin_page(wp, {
@@ -411,12 +624,24 @@ export async function et_divi_options_page(wp: WP): Promise<Response> {
 	});
 }
 
-// @ports wp-content/themes/Divi/epanel/core_functions.php et_epanel_save_callback 4.27.6 (not ported yet: epanel_save_data)
-add_action('wp_ajax_save_epanel', 'et_epanel_save_callback', async (wp: WP) => {
-	if (!(await current_user_can(wp, 'edit_theme_options'))) return '-1';
-	throw new Error("Divi's Theme Options save (save_epanel: epanel_save_data) is not ported yet.");
+// An ajax callback's die(): what it printed, and the status (wp_die( -1, 403 ) from check_ajax_referer).
+const ajax_die = (r: ThemeAjaxRequest, body: string, status = 200) => { r.died = { status }; return body; };
+// @ports wp-includes/pluggable.php check_ajax_referer 7.2 (the query arg: _ajax_nonce, else _wpnonce; dies with -1, 403)
+const check_ajax_referer = (wp: WP, r: ThemeAjaxRequest, action: string) => !!wp_verify_nonce(wp, request_nonce(wp, r.post, ['_ajax_nonce', '_wpnonce']), action);
+// epanel_save_data( 'ajax' ), then die(): what it answered, or nothing.
+async function epanel_save_ajax(wp: WP, r: ThemeAjaxRequest): Promise<string> {
+	const res = await epanel_save_data(wp, 'ajax', r.post);
+	return ajax_die(r, res ? await res.text() : '', res?.status ?? 200);
+}
+
+// @ports wp-content/themes/Divi/epanel/core_functions.php et_epanel_save_callback 4.27.6
+add_action('wp_ajax_save_epanel', 'et_epanel_save_callback', async (wp: WP, r: ThemeAjaxRequest) => {
+	if (!check_ajax_referer(wp, r, 'epanel_nonce')) return ajax_die(r, '-1', 403);
+	return epanel_save_ajax(wp, r);
 }, 10, THEME);
-// @ports wp-content/themes/Divi/epanel/core_functions.php et_epanel_save_temp_callback 4.27.6 (not ported yet: epanel_save_data)
-add_action('wp_ajax_save_epanel_temp', 'et_epanel_save_temp_callback', () => {
-	throw new Error("Divi's Theme Options temporary save (save_epanel_temp: epanel_save_data) is not ported yet.");
+// @ports wp-content/themes/Divi/epanel/core_functions.php et_epanel_save_temp_callback 4.27.6
+add_action('wp_ajax_save_epanel_temp', 'et_epanel_save_temp_callback', async (wp: WP, r: ThemeAjaxRequest) => {
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return ajax_die(r, '');
+	if (!check_ajax_referer(wp, r, 'et_core_save_theme_options')) return ajax_die(r, '-1', 403);
+	return epanel_save_ajax(wp, r);
 }, 10, THEME);

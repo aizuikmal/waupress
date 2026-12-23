@@ -526,8 +526,73 @@ the old Custom Background screen.
   footer's thanks), both sides read as WordPress's. Divi's nonces under `et_*` keys are normalised.
 - Viewing the page makes the reference cache wordpress.org's translations list (`_site_transient_available_translations`),
   which General Settings' language list then shows: the dump and `tests/divi-epanel.spec.ts` remove it again.
-- Still throwing: saving (`save_epanel`, `save_epanel_temp`, the no-JavaScript save and reset: 10g2), version rollback with a
-  previous version, the "support" box and taxonomy-term checkboxes, the memory-limit callback; the Code Snippets app and
+- Still throwing: version rollback with a previous version, the "support" box and taxonomy-term checkboxes, the memory-limit callback; the Code Snippets app and
   `et_common_data` on the Theme Builder and the Divi Library (their steps).
 - `tests/divi-epanel.spec.ts`: the page, every main tab and sub tab, the reset and import/export dialogs (19 screens
   ≤0.01%), and its HTML identical (`--login --brand`).
+
+## Theme Options, save and reset (10g2)
+
+- `epanel/core_functions.ts` `epanel_save_data`: the ajax save (`save_epanel`, `epanel_nonce`; `save_epanel_temp`,
+  `et_core_save_theme_options`, which writes `et_divi_<user id>`: PHP appends the user id to `$shortname` while
+  `$et_theme_options` stays the et_divi array it loaded), the no-JavaScript save and the reset (et_add_divi_menu's, on
+  admin_menu: here first thing on the page, which now gets the posted form, `PageCallback(wp, post)`). Answers as PHP dies:
+  `1` (ajax), a 302 to `?page=et_divi_options&saved=true` / `&reset=true` with body `1`, `-1` 403 for a bad ajax nonce.
+- Each box type sanitised as there; posted values are unslashed here, so where PHP uses `$_POST` still slashed
+  (`sanitize_option( 'date_format' )`, the apikey's `sanitize_text_field`, the custom CSS's `wp_strip_all_tags`) the value
+  is slashed again first. `wp_filter_nohtml_kses` = `wp_kses( …, 'strip' )` (kses.ts; named entities are all kept).
+- `et_update_option` / `et_delete_option` (custom_functions.ts) keep PHP's key order: an existing key stays where it is, a
+  new one goes last, a deleted-then-added one (the reset) moves last. An et_divi with integer-like keys throws (a JavaScript
+  object would reorder them). Writes are skipped when the value is the same (update_option's check), which also tells
+  whether `update_option_<name>` would fire: `et_automatic_updates_options` changed in an ajax request runs
+  `ET_Core_Updates::force_update_requests` (the update site transients go); `et_google_api_settings`'s
+  `et_fb_delete_builder_assets` has nothing to delete yet. update_site_option sets autoload `off`.
+- `et_epanel_update_option`: `ET_Builder_Settings::update_option_cb` (includes/builder/class-et-builder-settings.ts) clears
+  all of et-cache on every save (the two static-CSS switches always have a value); the rewrite flush on the post type
+  integration has nothing to flush here.
+- Every save sends the Custom CSS box through `wp_update_custom_css_post` (the theme's custom_css post is made on the first
+  one). The reset sets `et_pb_css_synced` to `no`; `et_sync_custom_css_options` (init) sets it back, here only on the
+  public site's requests (wp-admin has no init action yet), so after a reset theme_mods_Divi differs until a public page.
+- `tests/divi-epanel.spec.ts`, second test: switches (one a global setting), a select, a number, the color palette, a
+  no-HTML text, a code box, saved; the reloaded General / SEO / Integration screens; `et_divi`, `et_google_api_settings`,
+  `et_bfb_settings`, `et_automatic_updates_options` byte-identical and the posts it made the same; then the reset dialog,
+  the same checks. Options, transients, theme mods and posts are put back.
+- Checked here on both sites; on top of the draft:
+  - The no-JavaScript save and reset run in `admin_menu`, before `current_screen`, so `et_builder_settings_init` has not added
+    the Builder tab to their list (`without_builder_tab`); the ajax save has it (`wp_doing_ajax`).
+  - WordPress's `wp_update_custom_css_post` applies `update_custom_css_data`; Divi's `et_back_sync_custom_css_options` copies the
+    CSS into `divi_custom_css` there (so a save or reset writes it, as on the reference).
+  - `src/php.ts` reads and writes PHP objects (`O:…`, e.g. the `stdClass` Divi's migrations keep in `et_divi`): a plain object
+    with its class under a hidden key (`PHP_CLASS`), so `et_divi` round-trips byte for byte.
+  - The spec loads the reference's `themes.php?activated=true` first (Divi's one-time migrations, which write `et_divi`, run
+    there and are not ported yet), then copies its rows onto ours; on failure it names the keys that differ.
+
+## Role Editor, the page and its save (10g3)
+
+*Drafted from source, not run yet: the page throws "not dumped yet" until `npm run upstream role-editor` has written
+`includes/builder/role-editor.json`.*
+
+- The page (`admin.php?page=et_divi_role_editor`, hook `divi_page_et_divi_role_editor`): Divi's menu adds it with
+  `et_divi_role_editor_page` (includes/builder/functions.ts): `et_pb_display_role_editor`, `et_pb_generate_roles_tab`,
+  `et_pb_generate_capabilities_output` ported; the list they walk, `et_pb_all_role_options()`, is dumped as the page makes it
+  (every builder module by name, the settings tabs and types, the Support Center's and Dashboard's
+  `add_et_builder_role_options`, the theme-only options, one option per registered portability). The role lists
+  `et_core_get_roles_by_capabilities` makes are markers in the dump (`%roles:edit_theme_options%`, put in by a filter on that
+  function's hook), worked out from the site's roles (core/functions.ts). The dump is made with no saved role settings; the
+  Code Snippets' and Theme Builder's portabilities are left out for a user not allowed the Divi Library / the Theme Builder
+  (they are registered only then). A user without edit_theme_options or edit_posts throws (fewer portabilities).
+- The roles: `et_pb_get_all_roles_list` (editable roles with edit_posts, not ET Support); each switch's value is
+  `et_pb_is_allowed( $cap, $role )` (core.ts: now takes a role; `! empty()` as PHP's).
+- Assets: `et_pb_load_roles_admin` (after `et_pb_admin_scripts_styles`, as in builder/functions.php): roles_style.css,
+  roles_admin.js, `et_pb_roles_options`. The page loads the builder framework, so `et_builder`'s import/export assets and
+  dialog are there too; the Role Editor's own portability (`et_pb_roles`, Portability.ts) comes first (registered first in
+  `et_pb_register_builder_portabilities`), so etCorePortability is localized twice, as on the reference.
+- The save: ajax `et_pb_save_role_settings` (core.ts): `et_roles_nonce`, `manage_options` (each failing answers `die( -1 )`:
+  an empty 200); `et_pb_options_all` sanitised slashed (`sanitize_text_field`, then every backslash out), `json_decode`, each
+  role's string through `parse_str` (a role with no pairs gets no key); `et_pb_role_settings` added with autoload `auto` or
+  updated when it changed; `et_pb_clear_templates_cache` in et_divi; `et_fb_delete_builder_assets` (the ajax cache transient:
+  nothing in et-cache to unlink yet); `{"success":true}` as JSON (ThemeAjaxRequest's `died.json`).
+- Import and export (any context, the ajax `et_core_portability_export` / `_import`) throw "not ported yet".
+- `tests/divi-role-editor.spec.ts`: the page, each role tab, the reset and import/export dialogs, the HTML identical; then
+  switches of Editor and Author flipped (one by a section's toggle-all), saved, reloaded: screens, `et_pb_role_settings` and
+  `et_divi` byte-identical, the HTML identical. Rows put back.

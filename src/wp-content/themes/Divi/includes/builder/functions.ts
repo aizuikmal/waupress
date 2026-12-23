@@ -17,9 +17,15 @@ import { can_post } from '../../../../../wp-includes/capabilities';
 import { esc_url } from '../../../../../wp-includes/formatting';
 import { get_author_posts_url, get_permalink } from '../../../../../wp-includes/link-template';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
-import { et_pb_is_pagebuilder_used } from './core';
+import { et_builder_portability_link, et_pb_get_all_roles_list, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './core';
 import { convert_smart_quotes_and_amp, module_slugs } from './class-et-builder-element';
-import { et_get_option, et_update_option } from '../../epanel/custom_functions';
+import { et_get_option, et_update_option, php_empty, strval } from '../../epanel/custom_functions';
+import { admin_page } from '../../../../../wp-admin/admin-header';
+import { current_user_can } from '../../../../../wp-includes/capabilities';
+import { wp_roles } from '../../../../../wp-includes/user';
+import { et_core_get_roles_by_capabilities, et_core_load_main_fonts } from '../../core/functions';
+import { et_pb_roles_portability_view } from '../../core/components/Portability';
+import ROLE_EDITOR_DUMP from './role-editor.json' with { type: 'json' };
 import { get_option, set_transient, update_option } from '../../../../../wp-includes/option';
 import type { PhpValue } from '../../../../../php';
 import { et_pb_prep_code_module_for_wpautop } from './core';
@@ -103,6 +109,129 @@ export function et_pb_admin_hooks() {
 		}
 		// The block editor is on (et_core_is_gutenberg_enabled): no backend builder assets.
 	}, 10, THEME);
+	add_action('admin_enqueue_scripts', 'et_pb_load_roles_admin', et_pb_load_roles_admin, 10, THEME);
+}
+
+// ---- The Role Editor (Divi → Role Editor, admin.php?page=et_divi_role_editor) ----
+
+const ROLE_EDITOR_PAGE = 'divi_page_et_divi_role_editor'; // the page hook of add_submenu_page( 'et_divi_options', …, 'et_divi_role_editor' )
+// One option of the list (a yes/no switch) and one section, as the reference's et_pb_all_role_options() returns them
+// (role-editor.json): the role lists of `applicability` that et_core_get_roles_by_capabilities() made are markers,
+// "%roles:<capability>,…%", worked out here from this site's roles.
+type RoleOption = { name?: PhpValue; applicability?: PhpValue; capabilities?: PhpValue };
+type RoleSection = { section_title?: PhpValue; applicability?: PhpValue; options?: [string, RoleOption][] };
+const ROLE_EDITOR = ROLE_EDITOR_DUMP as unknown as { version: string; hook?: string; role_options?: [string, RoleSection][] };
+const list_of = (v: PhpValue | undefined): PhpValue[] => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
+async function applicability_of(wp: WP, v: PhpValue): Promise<PhpValue> {
+	const marker = Array.isArray(v) && v.length === 1 && typeof v[0] === 'string' ? /^%roles:(.*)%$/.exec(v[0]) : null;
+	return marker ? et_core_get_roles_by_capabilities(wp, marker[1].split(',')) : v;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_all_role_options 4.27.6 (the list as the reference makes
+// it on this page, role-editor.json: every builder module by name, the settings tabs and types, the Support Center's and
+// Dashboard's add_et_builder_role_options callbacks, the theme-only options, one option per registered portability. Of the
+// portabilities, the Code Snippets' is registered only while the user may use the Divi Library, the Theme Builder's only
+// while they may use the Theme Builder; the others for a user who can edit_theme_options and edit_posts)
+async function et_pb_all_role_options(wp: WP): Promise<[string, RoleSection][]> {
+	if (!ROLE_EDITOR.version || !ROLE_EDITOR.role_options) throw new Error("BINA's Role Editor options are not dumped yet (npm run upstream role-editor).");
+	if (!(await current_user_can(wp, 'edit_theme_options')) || !(await current_user_can(wp, 'edit_posts'))) throw new Error("BINA's Role Editor for a user who cannot edit_theme_options and edit_posts (fewer portabilities registered) is not ported yet.");
+	const registered: Record<string, boolean> = {
+		et_code_snippets_portability: await et_pb_is_allowed(wp, 'divi_library'),
+		et_theme_builder_portability: await et_pb_is_allowed(wp, 'theme_builder'),
+	};
+	const out: [string, RoleSection][] = [];
+	for (const [id, section] of ROLE_EDITOR.role_options) {
+		const options: [string, RoleOption][] = [];
+		for (const [capability, o] of section.options ?? []) {
+			if (id === 'portability' && registered[capability] === false) continue;
+			options.push([capability, 'applicability' in o ? { ...o, applicability: await applicability_of(wp, o.applicability ?? null) } : o]);
+		}
+		out.push([id, { ...section, ...('applicability' in section ? { applicability: await applicability_of(wp, section.applicability ?? null) } : {}), options }]);
+	}
+	return out;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_generate_capabilities_output 4.27.6 (once a role lacks
+// what an option needs, every later option that needs something is left out too, as there)
+async function et_pb_generate_capabilities_output(wp: WP, cap_array: [string, RoleOption][], role: string): Promise<string> {
+	let output = '';
+	if (!cap_array.length) return output;
+	let user_has_all_capabilities = true;
+	const role_obj = (await wp_roles(wp))[role]; // get_role()
+	// @ports wp-includes/class-wp-role.php WP_Role::has_cap 7.2 (no role_has_cap callbacks)
+	const has_cap = (cap: string) => {
+		if (!role_obj) throw new Error(`Divi's Role Editor: the role ${role} is not registered (PHP stops on has_cap of null).`);
+		return !php_empty((role_obj.capabilities as Record<string, PhpValue>)[cap]);
+	};
+	for (const [capability, details] of cap_array) {
+		if (!php_empty(details.applicability) && !list_of(details.applicability).includes(role)) continue;
+		// $capability_details['capabilities'] is an array of capabilities that are required to see this option.
+		if (details.capabilities !== undefined && details.capabilities !== null) {
+			if (typeof details.capabilities === 'string' && !has_cap(details.capabilities)) user_has_all_capabilities = false;
+			else if (details.capabilities && typeof details.capabilities === 'object') {
+				for (const c of list_of(details.capabilities)) if (!has_cap(strval(c))) { user_has_all_capabilities = false; break; }
+			}
+			if (!user_has_all_capabilities) continue;
+		}
+		const allowed = await et_pb_is_allowed(wp, capability, role);
+		output += `<div class="et_pb_capability_option">\n\t\t\t\t\t\t<span class="et_pb_capability_title">${esc_html(strval(details.name))}</span>\n\t\t\t\t\t\t<div class="et_pb_yes_no_button_wrapper">\n\t\t\t\t\t\t\t<div class="et_pb_yes_no_button et_pb_on_state">\n\t\t\t\t\t\t\t\t<span class="et_pb_value_text et_pb_on_value">${esc_html('Enabled')}</span>\n\t\t\t\t\t\t\t\t<span class="et_pb_button_slider"></span>\n\t\t\t\t\t\t\t\t<span class="et_pb_value_text et_pb_off_value">${esc_html('Disabled')}</span>\n\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\t\t<select name="${esc_attr(capability)}" id="${esc_attr(capability)}" class="et-pb-main-setting regular-text">\n\t\t\t\t\t\t\t\t<option value="on" ${allowed ? " selected='selected'" : ''}>Yes</option>\n\t\t\t\t\t\t\t\t<option value="off" ${!allowed ? " selected='selected'" : ''}>No</option>\n\t\t\t\t\t\t\t</select>\n\t\t\t\t\t\t</div>\n\t\t\t\t\t</div>`;
+	}
+	return output;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_generate_roles_tab 4.27.6
+async function et_pb_generate_roles_tab(wp: WP, all_role_options: [string, RoleSection][], role: string): Promise<string> {
+	let form_sections = '';
+	// generate all sections of the form for current role.
+	for (const [, capability_options] of all_role_options) {
+		if (capability_options.applicability !== undefined && capability_options.applicability !== null && !list_of(capability_options.applicability).includes(role)) continue;
+		const title = php_empty(capability_options.section_title) ? '' : `<h4 class="et_pb_roles_divider">${esc_html(strval(capability_options.section_title))} <span class="et_pb_toggle_all"></span></h4>`;
+		form_sections += `<div class="et_pb_roles_section_container">\n\t\t\t\t\t${title}\n\t\t\t\t\t<div class="et_pb_roles_options_internal">\n\t\t\t\t\t\t${await et_pb_generate_capabilities_output(wp, capability_options.options ?? [], role)}\n\t\t\t\t\t</div>\n\t\t\t\t</div>`;
+	}
+	const notice = esc_html('Using the Divi Role Editor, you can limit the types of actions that can be taken by WordPress users of different roles. This is a great way to limit the functionality available to your customers or guest authors to ensure that they only have the necessary options available to them.');
+	return `<div class="et_pb_roles_options_container et_pb_role-${esc_attr(role)}_options${role === 'administrator' ? ' active-container' : ''}">\n\t\t\t<p class="et_pb_roles_notice">${notice}</p>\n\t\t\t<form id="et_pb_${esc_attr(role)}_role" data-role_id="${esc_attr(role)}">\n\t\t\t\t${form_sections}\n\t\t\t</form>\n\t\t</div>`;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_display_role_editor 4.27.6 (what it prints)
+async function et_pb_display_role_editor(wp: WP): Promise<string> {
+	const all_role_options = await et_pb_all_role_options(wp);
+	let option_tabs = '', menu_tabs = '';
+	for (const [role, role_title] of await et_pb_get_all_roles_list(wp)) {
+		option_tabs += await et_pb_generate_roles_tab(wp, all_role_options, role);
+		menu_tabs += `<a href="#" class="et-pb-layout-buttons${role === 'administrator' ? ' et_pb_roles_active_menu' : ''}" data-open_tab="et_pb_role-${esc_attr(role)}_options" title="${esc_attr(role_title)}">\n\t\t\t\t<span>${esc_html(role_title)}</span>\n\t\t\t</a>`;
+	}
+	const portability = await et_builder_portability_link(wp, 'et_pb_roles', await et_pb_roles_portability_view(wp), { class: 'et-pb-layout-buttons et-pb-portability-button' });
+	return `<div class="et_pb_roles_main_container">\n\t\t\t<a href="#" id="et_pb_save_roles" class="button button-primary button-large">${esc_html('Save Divi Roles')}</a>\n\t\t\t<h3 class="et_pb_roles_title"><span>${esc_html('Divi Role Editor')}</span></h3>\n\t\t\t<div id="et_pb_main_container" class="post-type-page">\n\t\t\t\t<div id="et_pb_layout_controls">\n\t\t\t\t\t${menu_tabs}\n\t\t\t\t\t<a href="#" class="et-pb-layout-buttons et-pb-layout-buttons-reset" title="Reset all settings">\n\t\t\t\t\t\t<span class="icon"></span><span class="label">Reset</span>\n\t\t\t\t\t</a>\n\t\t\t\t\t${portability}\n\t\t\t\t</div>\n\t\t\t</div>\n\t\t\t<div class="et_pb_roles_container_all">\n\t\t\t\t${option_tabs}\n\t\t\t</div>\n\t\t</div>`;
+}
+
+// The Role Editor page: Divi's menu adds it with et_pb_display_role_editor as its callback (manage_options).
+// @ports wp-admin/includes/plugin.php get_admin_page_title 7.2 (the Role Editor submenu item's title)
+export async function et_divi_role_editor_page(wp: WP): Promise<Response> {
+	return admin_page(wp, {
+		title: 'Role Editor', hook_suffix: ROLE_EDITOR_PAGE, screen_id: ROLE_EDITOR_PAGE, parent_file: 'et_divi_options', submenu_file: 'et_divi_role_editor',
+		screen: { help_tabs: [], help_sidebar: '', nonce: '' },
+		body: await et_pb_display_role_editor(wp),
+	});
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_load_roles_admin 4.27.6 (ET_BUILDER_URI, ET_BUILDER_VERSION)
+async function et_pb_load_roles_admin(wp: WP, hook: string) {
+	// load scripts only on role editor page.
+	if (hook !== ROLE_EDITOR_PAGE) return; // et_pb_load_roles_admin_hook: no callbacks
+	const uri = `${wp.siteurl}/wp-content/themes/Divi/includes/builder`;
+	et_core_load_main_fonts(wp);
+	wp_register_style(wp, 'builder-roles-editor-styles', `${uri}/styles/roles_style.css`, ['et-core-admin'], ET_CORE_VERSION);
+	wp_enqueue_style(wp, 'builder-roles-editor-styles');
+	wp_register_script(wp, 'builder-roles-editor-scripts', `${uri}/scripts/roles_admin.js`, ['jquery'], ET_CORE_VERSION, true);
+	wp_enqueue_script(wp, 'builder-roles-editor-scripts');
+	wp_localize_script(wp, 'builder-roles-editor-scripts', 'et_pb_roles_options', {
+		ajaxurl: admin_url(wp, 'admin-ajax.php'),
+		et_roles_nonce: wp_create_nonce(wp, 'et_roles_nonce'),
+		modal_title: esc_html('Reset Roles'),
+		modal_message: esc_html('All of your current role settings will be set to defaults. Do you wish to proceed?'),
+		modal_yes: 'Yes', // et_builder_i18n()
+		modal_no: 'No',
+	});
 }
 
 // ---- Builder content in the_content ----

@@ -1099,6 +1099,64 @@ function epanel() {
 	console.log(`epanel.json: ${(o.options as unknown[]).length} options, ${(o.tabs as unknown[]).length} tabs; hooks the bundles add: ${JSON.stringify(o.hooks_added)}`);
 }
 
+// Divi's Role Editor page (admin.php?page=et_divi_role_editor) -> src/wp-content/themes/Divi/includes/builder/role-editor.json:
+// - `role_options`: et_pb_all_role_options() as the page makes it, the list et_pb_display_role_editor() walks for each role:
+//   [section id, {section_title, applicability?, options: [[capability, {name, applicability?, capabilities?}], …]}] pairs
+//   (JSON objects would reorder numeric keys). It names every builder module (ET_Builder_Element::get_modules_array()), the
+//   settings tabs and types (get_tabs(), get_options_categories()), what the Support Center and the Dashboard add
+//   (add_et_builder_role_options), the theme-only options and one option per registered portability. Each role list that
+//   et_core_get_roles_by_capabilities() makes is a marker, "%roles:<capability>,…%" (a filter on that function's own hook),
+//   which the port works out from the site's roles. Made with no saved role settings (pre_option_et_pb_role_settings: []), so
+//   the portabilities registered only for a user allowed the Divi Library or the Theme Builder are there; the port leaves
+//   them out for a user who is not.
+// - To check the port against: the page's admin_enqueue_scripts callbacks in the order they run (after its load- hook), the
+//   registered portabilities ([context, view, name]) and the scripts and styles queued once admin_enqueue_scripts has run.
+// Run as admin, with Divi as the theme for that run; `page` set as for epanel (wp-cli's admin context loads wp-admin/admin.php).
+const ROLE_EDITOR_PRE = `$GLOBALS['wp_filter']['admin_init'][PHP_INT_MIN][] = ['function' => function () { $_GET['page'] = 'et_divi_role_editor'; }, 'accepted_args' => 0];
+$GLOBALS['wp_filter']['muplugins_loaded'][10][] = ['function' => function () { $_SERVER['PHP_SELF'] = '/wp-admin/admin.php'; $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=et_divi_role_editor'; $GLOBALS['pagenow'] = 'admin.php'; }, 'accepted_args' => 0];
+$GLOBALS['wp_filter']['et_core_get_roles_by_capabilities'][PHP_INT_MAX][] = ['function' => fn($roles, $caps) => ['%roles:' . implode(',', (array) $caps) . '%'], 'accepted_args' => 2];
+$GLOBALS['wp_filter']['pre_option_et_pb_role_settings'][10][] = ['function' => fn() => [], 'accepted_args' => 0];`;
+const ROLE_EDITOR_PHP = `
+global $menu, $submenu, $_wp_submenu_nopriv, $_wp_menu_nopriv, $plugin_page, $hook_suffix, $pagenow;
+if ($pagenow !== 'admin.php') { fwrite(STDERR, "pagenow is $pagenow, not admin.php\\n"); exit(1); }
+$menu = $submenu = $_wp_submenu_nopriv = $_wp_menu_nopriv = [];
+do_action('admin_menu', '');
+$plugin_page = 'et_divi_role_editor';
+$hook_suffix = get_plugin_page_hook($plugin_page, 'admin.php');
+set_current_screen($hook_suffix);
+$out = ['hook' => $hook_suffix];
+$cbname = fn($cb) => is_string($cb['function']) ? $cb['function'] : (is_array($cb['function']) ? (is_object($cb['function'][0]) ? get_class($cb['function'][0]) : $cb['function'][0]) . '::' . $cb['function'][1] : 'closure');
+do_action("load-{$hook_suffix}");
+$out['admin_enqueue_scripts'] = [];
+foreach ($GLOBALS['wp_filter']['admin_enqueue_scripts']->callbacks as $p => $cbs) foreach ($cbs as $cb) $out['admin_enqueue_scripts'][] = "$p " . $cbname($cb);
+
+// The list, as [key, value] pairs.
+$out['role_options'] = [];
+foreach (et_pb_all_role_options() as $id => $section) {
+	$options = [];
+	foreach ((array) ($section['options'] ?? []) as $capability => $details) $options[] = [(string) $capability, $details];
+	$section['options'] = $options;
+	$out['role_options'][] = [(string) $id, $section];
+}
+$out['portabilities'] = [];
+foreach ((array) et_core_cache_get_group('et_core_portability') as $context => $p) $out['portabilities'][] = [(string) $context, (bool) $p->view, $p->name];
+
+// What the page queues (to check the port's order against).
+try {
+	do_action('admin_enqueue_scripts', $hook_suffix);
+	$out['queue'] = ['scripts' => array_values(wp_scripts()->queue), 'styles' => array_values(wp_styles()->queue)];
+} catch (Throwable $e) { $out['queue'] = ['error' => $e->getMessage()]; }
+echo wp_json_encode($out);`;
+function role_editor() {
+	const site = 'http://localhost:8081';
+	const text = refPhpTheme('Divi', ROLE_EDITOR_PHP, 'admin', 'admin', ROLE_EDITOR_PRE);
+	const o = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+	if (o.hook !== 'divi_page_et_divi_role_editor') throw new Error(`the Role Editor page hook is ${String(o.hook)}`);
+	const sections = o.role_options as [string, { options: unknown[] }][];
+	writeFileSync(join(ROOT, 'src/wp-content/themes/Divi/includes/builder/role-editor.json'), JSON.stringify({ version: '4.27.6', ...o }) + '\n');
+	console.log(`role-editor.json: ${sections.map(([id, s]) => `${id} ${s.options.length}`).join(', ')}; portabilities ${JSON.stringify(o.portabilities)}`);
+}
+
 // The Shortcode API against WordPress: tests/fixtures/shortcodes/cases.json through do_shortcode, shortcode_parse_atts and
 // shortcode_unautop with one test shortcode ([echo], which prints what it was given) -> tests/fixtures/shortcodes/php.json.
 // The parsed attributes are [key, value] pairs, so their order (names and positions as written) survives JSON.
@@ -1179,4 +1237,5 @@ else if (cmd === 'theme' && x) theme(x);
 else if (cmd === 'shortcodes') shortcodes();
 else if (cmd === 'divi-customizer-css') divi_customizer_css();
 else if (cmd === 'epanel') epanel();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel');
+else if (cmd === 'role-editor') role_editor();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor');

@@ -43,13 +43,13 @@ import { _404_php } from './404';
 import { comments_php } from './comments';
 import { sidebar_footer_php, sidebar_php } from './sidebar';
 
-import { not_ported, THEME } from './theme';
+import { THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
 import { et_divi_version_rollback_enable } from './core/components/VersionRollback';
 import { et_add_divi_support_center } from './core/components/SupportCenter';
 import { add_admin_submenu_item } from './onboarding/onboarding';
 import { et_theme_builder_add_admin_page } from './includes/builder/frontend-builder/theme-builder/admin';
-import { et_pb_admin_hooks, et_pb_post_format } from './includes/builder/functions';
+import { et_divi_role_editor_page, et_pb_admin_hooks, et_pb_post_format } from './includes/builder/functions';
 import './includes/builder/ab-testing'; // the builder loads before the theme's init (et_divi_activate_features)
 import './epanel/shortcodes/shortcodes';
 import './includes/builder/main-modules'; // on init, after the theme's shortcodes
@@ -368,14 +368,14 @@ add_action('admin_bar_menu', 'add_divi_customizer_admin_menu', async (wp: WP, ba
 add_filter('admin_body_class', 'et_add_wp_version', (_wp: WP, classes: string) => `${classes} et-wp-after-3_8`.replace(/^\s+/, ''), 10, THEME);
 
 // @ports wp-content/themes/Divi/functions.php et_add_divi_menu 4.27.6 (Theme Options is ePanel's page, whose hooks
-// epanel/core_functions.ts adds for that page; the no-JavaScript save throws there; the other pages come with Divi's admin
-// screens)
+// epanel/core_functions.ts adds for that page, with the no-JavaScript save and reset; the Role Editor's is et_pb_display_role_editor
+// in includes/builder/functions.ts; the other pages come with Divi's admin screens)
 add_action('admin_menu', 'et_add_divi_menu', async (wp: WP) => {
 	await add_menu_page(wp, 'Divi', 'Divi', 'edit_theme_options', 'et_divi_options', et_divi_options_page);
 	if (await et_pb_is_allowed(wp, 'edit_theme_options')) await add_submenu_page(wp, 'et_divi_options', 'Theme Options', 'Theme Options', 'edit_theme_options', 'et_divi_options');
 	await et_theme_builder_add_admin_page(wp, 'et_divi_options');
 	if (await et_pb_is_allowed(wp, 'theme_customizer')) await add_submenu_page(wp, 'et_divi_options', 'Theme Customizer', 'Theme Customizer', 'edit_theme_options', 'customize.php?et_customizer_option_set=theme');
-	await add_submenu_page(wp, 'et_divi_options', 'Role Editor', 'Role Editor', 'manage_options', 'et_divi_role_editor', not_ported('Role Editor'));
+	await add_submenu_page(wp, 'et_divi_options', 'Role Editor', 'Role Editor', 'manage_options', 'et_divi_role_editor', et_divi_role_editor_page);
 	if (await et_pb_is_allowed(wp, 'divi_library') && await current_user_can(wp, 'export')) await add_submenu_page(wp, 'et_divi_options', 'Divi Library', 'Divi Library', 'edit_theme_options', 'edit.php?post_type=et_pb_layout');
 	await add_admin_submenu_item(wp);
 }, 10, THEME);

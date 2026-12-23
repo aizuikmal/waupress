@@ -15,7 +15,7 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
  9    Site Editor, Themes, Customizer  [x]     [x]     [x]     32 screens 0.00-0.05%, theme.json engine byte-identical, HTML identical
  10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1 | 10d5 REST menus: menus, menu-items, menu-locations read+write, 33 calls identical | 10e1 Customizer pane with Divi: 14 states 0.00%, HTML identical | 10e2 Customizer preview + publish with Divi: preview HTML identical, publish 4 screens 0.00%, site HTML + Customizer CSS identical | 10e3a Customizer menus ajax (items to add, search): 20 calls identical | 10e3b Customizer menus made, previewed, published: 5 screens 0.00%, REST + HTML identical | 10e4 Customizer widgets: block added, previewed (selective refresh), published: 5 screens 0.00%, REST + HTML identical | 10f1 BINA renderer + Text: 2 pages, 4 screens 0.00%, HTML identical | 10f2 BINA batch 1 (Image, Button, Blurb, Divider, Code, CTA, Toggle, Accordion, Tabs, Testimonial): 17 pages, 34 screens 0.00%, HTML identical | 10f3 BINA batch 2 (Social Follow, Fullwidth Header, Slider, Contact Form, Menu; Blog, Gallery, Video throw): 10 pages, 20 screens 0.00%, HTML identical | 10f4a BINA batch 3 (counters, countdown, heading, icon, search, sidebar, team member, pricing tables): 20 pages, 40 screens <=0.09%, HTML identical
 
- NOW   10g2 Theme Options save and reset (10g1 pushed) | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
+ NOW   merging the helper agents' drafts (10g2+10g3 pushed); lane 2 (:8091/:8094) runs the migrations' suite | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
  NEXT  10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
  LATER Posts list: the reference prints the editor's prefetch links on edit.php?s=… with Divi (seen 10e3, not checked further) | Revisions: 3 the reference saves and ours doesn't in a full run (see decisions) | BINA modules still throwing: Audio, Gallery, Video, Video Slider, Signup, Post Slider, Fullwidth Portfolio (oEmbed, library images, [audio]) | Divi: its one-time migrations (Library, presets, email providers; they write et_divi) | Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
@@ -108,6 +108,20 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
                   Full suite: 14 failures from bina-case-post-content-1 left on the reference (its REST delete, which
                   renders the page first, does not finish there while Divi is active): the BINA spec now deletes its
                   pages after switching back to ipsum; the 14 reran green (22/22).
+
+ 2026-12-23 10g2 Drafted by a helper agent; checked here. Fixes on top: the no-JS save/reset list has no Builder tab
+                  (et_builder_settings_init runs on current_screen), update_custom_css_data + Divi's back-sync, PHP objects
+                  in serialize (et_divi's stdClass), the spec runs Divi's migrations on the reference before copying rows.
+
+ 2026-12-23 10g2 Fix: new static imports moved Divi's front-end hooks (fitvids before divi-custom-script): imports that
+                  pull in modules with top-level hooks are made inside callbacks (custom_functions, builder settings).
+ 2026-12-23 10g3 Role Editor drafted by a helper agent; dump run (npm run upstream role-editor); spec passed first run.
+ 2026-12-23 speed Aizu: "fast fast", holiday on the 25th: six helper agents draft in parallel worktrees
+                  (~/projects/waupress-wt-*), checked and merged here one at a time.
+
+ 2026-12-23 suite Two lanes now (lane 2: ~/projects/waupress-lane2, reference :8091 waupress-ref2, ours :8094). Under load a
+                  login timed out and left a tag on one site; the 24 failures it caused reran green from a reset. htmldiff
+                  now normalises userSettings' time and the editor preferences' _modified (per-browser timestamps).
 
  QUEUED FOR AIZU (deletions are never done in loop mode)
  (none)

@@ -1,10 +1,13 @@
 // Feature 10g1: Divi → Theme Options (ePanel, admin.php?page=et_divi_options) with Divi active, side by side with the
 // reference: the page as it opens (General), then each main tab and each of its sub tabs, with the et_divi values of a
-// fresh activation; and the page's HTML (tools/htmldiff.ts) identical. Saving comes with 10g2. Ipsum is put back.
+// fresh activation; and the page's HTML (tools/htmldiff.ts) identical. Ipsum is put back.
+// Feature 10g2: boxes of each kind changed and saved (ajax save_epanel), the page reloaded, then reset to the defaults (the
+// reset dialog's no-JavaScript form): the screens, and the options the save writes byte-identical. Everything put back.
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { compare, REF } from './compare';
-import { sql } from './sites';
+import { compare, OURS, REF } from './compare';
+import { d1, getRawOption, sql, wpcli } from './sites';
+import { maybe_unserialize, type PhpValue } from '../src/php';
 
 test.setTimeout(900_000);
 test.use({ actionTimeout: 30_000 });
@@ -83,6 +86,146 @@ test('Divi: Theme Options (ePanel)', async ({ browser }) => {
 	} finally {
 		// The page's et_common_data makes the reference cache wordpress.org's translations list (a site transient the set-up
 		// never has, which General Settings' language list then shows): removed, as this test's own trace.
+		sql(REF, "DELETE FROM wp_options WHERE option_name IN ('_site_transient_available_translations', '_site_transient_timeout_available_translations')");
+		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+	}
+});
+
+// ---- 10g2: save and reset ----
+
+// The options a save or a reset writes (compared), and the ones it touches besides, all put back at the end: the theme's
+// mods (the custom CSS post's id, et_pb_css_synced) and the update transients a changed et_automatic_updates_options
+// deletes (ET_Core_Updates::force_update_requests).
+const COMPARED = ['et_divi', 'et_google_api_settings', 'et_bfb_settings', 'et_automatic_updates_options'];
+const TOUCHED = [...COMPARED, 'theme_mods_Divi',
+	...['update_themes', 'update_plugins', 'et_update_themes', 'et_update_plugins'].flatMap(t => [`_site_transient_${t}`, `_site_transient_timeout_${t}`])];
+type Row = { option_value: string; autoload: string } | null;
+// Options' rows as they are, and putting them back as they were (removing the ones the test added). One wp-cli run each on
+// the reference.
+function getRows(base: string, names: string[]): Record<string, Row> {
+	if (base === REF) {
+		return JSON.parse(wpcli('eval', `global $wpdb; $out = []; foreach (json_decode(base64_decode('${Buffer.from(JSON.stringify(names)).toString('base64')}')) as $n) $out[$n] = $wpdb->get_row($wpdb->prepare("SELECT option_value, autoload FROM $wpdb->options WHERE option_name = %s", $n), ARRAY_A); echo json_encode($out);`)) as Record<string, Row>;
+	}
+	return Object.fromEntries(names.map(name => {
+		const row = d1(`SELECT option_value, autoload FROM wp_options WHERE option_name = '${name}'`)[0];
+		return [name, row ? { option_value: String(row.option_value), autoload: String(row.autoload) } : null];
+	}));
+}
+function putRows(base: string, rows: Record<string, Row>) {
+	if (base === REF) {
+		wpcli('eval', `global $wpdb; foreach (json_decode(base64_decode('${Buffer.from(JSON.stringify(rows)).toString('base64')}'), true) as $n => $row) { $wpdb->delete($wpdb->options, ['option_name' => $n]); if ($row) $wpdb->insert($wpdb->options, ['option_name' => $n, 'option_value' => $row['option_value'], 'autoload' => $row['autoload']]); } wp_cache_flush();`);
+		return;
+	}
+	for (const [name, row] of Object.entries(rows)) {
+		d1(`DELETE FROM wp_options WHERE option_name = '${name}'`);
+		if (row) d1(`INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('${name}', '${row.option_value.replace(/'/g, "''")}', '${row.autoload}')`);
+	}
+}
+// The newest post's ID; the posts a save makes after it (wp_update_custom_css_post: the theme's custom_css post and its
+// revision, when there is none yet), without their slugs (a revision's has its parent's ID, which is per site).
+const maxPostId = (base: string) => Number(base === REF ? wpcli('eval', 'global $wpdb; echo (int) $wpdb->get_var("SELECT MAX(ID) FROM $wpdb->posts");') : d1('SELECT MAX(ID) AS id FROM wp_posts')[0]?.id ?? 0);
+const newPosts = (base: string, after: number) => (base === REF
+	? JSON.parse(wpcli('eval', `global $wpdb; echo json_encode($wpdb->get_results("SELECT post_type, post_title, post_content, post_status FROM $wpdb->posts WHERE ID > ${after} ORDER BY ID", ARRAY_A));`)) as unknown[]
+	: d1(`SELECT post_type, post_title, post_content, post_status FROM wp_posts WHERE ID > ${after} ORDER BY ID`))
+	.map(r => JSON.stringify(r));
+
+// A yes/no switch (functions-init.js's .et_pb_yes_no_button next to the hidden checkbox) clicked.
+const toggle = (page: Page, id: string) => page.locator('.et-box-content', { has: page.locator(`#${id}`) }).first().locator('.et_pb_yes_no_button').click();
+// A code box (CodeMirror over the textarea, wp.codeEditor) given a value, as typing it would.
+const setCode = (page: Page, id: string, value: string) => page.evaluate(`(() => {
+	const textarea = document.getElementById(${JSON.stringify(id)});
+	const cm = textarea.nextElementSibling && textarea.nextElementSibling.CodeMirror;
+	if (cm) cm.setValue(${JSON.stringify(value)}); else textarea.value = ${JSON.stringify(value)};
+})()`);
+const tab = async (page: Page, main: string) => { await page.click(`#epanel-mainmenu a[href="${main}"]`); await page.waitForTimeout(500); };
+
+// An option byte-identical on both sites; when it is not, the message names the keys that differ.
+function same_option(name: string, when: string) {
+	const [a, o] = [getRawOption(REF, name), getRawOption(OURS, name)];
+	if (a === o) return;
+	const [va, vo] = [maybe_unserialize(a), maybe_unserialize(o)] as Record<string, PhpValue>[];
+	const keys = va && vo && typeof va === 'object' && typeof vo === 'object'
+		? [...new Set([...Object.keys(va), ...Object.keys(vo)])].filter(k => JSON.stringify(va[k]) !== JSON.stringify(vo[k])).map(k => `${k}: ${JSON.stringify(va[k])} vs ${JSON.stringify(vo[k])}`).join(' | ') || 'the key order'
+		: '';
+	expect(o, `${name} ${when}${keys ? ` (reference vs ours: ${keys})` : ''}`).toBe(a);
+}
+
+// The admin page Divi lands on after an activation, loaded logged in (its one-time migrations run there).
+async function migrated(base: string) {
+	const res = await fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
+	await fetch(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } });
+}
+
+test('Divi: Theme Options saved and reset (ePanel)', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	const before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base, TOUCHED), max: maxPostId(base) }]));
+	try {
+		// Both start from the reference's values (what the activations left may differ in keys the page does not show; the
+		// save is what this checks), once the reference has run Divi's one-time migrations (on the first admin page after an
+		// activation, themes.php?activated=true; they write et_divi, and are not ported yet).
+		await migrated(REF);
+		putRows(OURS, getRows(REF, COMPARED));
+
+		// One box of each kind changed on General, SEO and Integration, then Save Changes (ajax: save_epanel answers 1).
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await open(page, base);
+			await toggle(page, 'divi_fixed_nav'); // a yes/no switch: on -> off
+			await toggle(page, 'divi_back_to_top'); // off -> on
+			await toggle(page, 'et_use_google_fonts'); // a global setting: et_google_api_settings[use_google_fonts]
+			await page.selectOption('#divi_sidebar', 'et_left_sidebar'); // a select (its values saved)
+			await page.fill('#divi_catnum_posts', '12'); // a text box saved as a number
+			// A color: the palette's first swatch, picked in its color picker (the hidden input follows).
+			await page.click('.colorpalette-item-1');
+			const picker = page.locator('.colorpalette-colorpicker[data-index="1"] input.input-colorpalette-colorpicker');
+			await picker.fill('#123456');
+			await picker.press('Enter');
+			await picker.press('Tab');
+			await expect(page.locator('#divi_color_palette'), `${base}: the palette follows its picker`).toHaveValue(/^#123456\|/);
+			await tab(page, '#wrap-seo');
+			await page.fill('#divi_seo_home_titletext', 'Tom & Jerry <b>Home</b>'); // a text box without HTML (wp_filter_nohtml_kses)
+			await tab(page, '#wrap-integration');
+			await setCode(page, 'divi_integration_head', '<!-- head -->\n<meta name="waupress" content="10g2">'); // a textarea, as typed
+			const [response] = await Promise.all([
+				page.waitForResponse(r => r.url().includes('/wp-admin/admin-ajax.php') && (r.request().postData() ?? '').includes('action=save_epanel')),
+				page.click('#epanel-save'),
+			]);
+			expect([response.status(), await response.text()], `${base}: save_epanel's answer`).toEqual([200, '1']);
+			await page.reload();
+			await page.waitForSelector('#epanel-mainmenu', { state: 'visible' });
+			await expect(page.locator('#divi_catnum_posts'), `${base}: saved`).toHaveValue('12');
+			await expect(page.locator('#divi_sidebar'), `${base}: saved`).toHaveValue('et_left_sidebar');
+			await context.close();
+		}
+		// The reloaded page: the tabs that changed.
+		await compare(browser, 'divi-epanel-saved', (page, base) => open(page, base), { mask });
+		await compare(browser, 'divi-epanel-saved-seo', async (page, base) => { await open(page, base); await tab(page, '#wrap-seo'); }, { mask });
+		await compare(browser, 'divi-epanel-saved-integration', async (page, base) => { await open(page, base); await tab(page, '#wrap-integration'); }, { mask });
+		for (const name of COMPARED) same_option(name, 'after the save');
+		expect(newPosts(OURS, before[OURS].max), 'the posts the save made (the custom CSS)').toEqual(newPosts(REF, before[REF].max));
+
+		// Reset to Defaults, Yes: the no-JavaScript reset form, back on the page with "settings reset." (et_divi's options
+		// back to their std, et_google_api_settings emptied, the custom CSS emptied).
+		await compare(browser, 'divi-epanel-reset-done', async (page, base) => {
+			await open(page, base);
+			await page.click('#epanel-header .epanel-reset');
+			await page.waitForTimeout(600);
+			await Promise.all([page.waitForURL(/reset=true/), page.click('#epanel-reset')]);
+			await page.waitForLoadState('networkidle');
+			await page.waitForSelector('#epanel-mainmenu', { state: 'visible', timeout: 20_000 });
+			await page.mouse.move(0, 790);
+			await page.waitForTimeout(800);
+		}, { mask });
+		for (const name of COMPARED) same_option(name, 'after the reset');
+		expect(newPosts(OURS, before[OURS].max), 'the posts after the reset').toEqual(newPosts(REF, before[REF].max));
+	} finally {
+		for (const base of [REF, OURS]) {
+			putRows(base, before[base].rows);
+			sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before[base].max}`);
+			sql(base, `DELETE FROM wp_posts WHERE ID > ${before[base].max}`);
+		}
 		sql(REF, "DELETE FROM wp_options WHERE option_name IN ('_site_transient_available_translations', '_site_transient_timeout_available_translations')");
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
 	}

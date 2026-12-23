@@ -1,14 +1,18 @@
 // ← wp-content/themes/Divi/includes/builder/core.php: the builder's helpers the theme's pages ask (is this post built
 // with the builder, are its styles wrapped for a custom post type).
-import type { PhpValue } from '../../../../../php';
+import { parse_str, serialize, type PhpValue } from '../../../../../php';
 import type { WP } from '../../../../../wp-settings';
-import { get_option } from '../../../../../wp-includes/option';
+import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
+import { current_user_can } from '../../../../../wp-includes/capabilities';
+import { sanitize_text_field } from '../../../../../wp-includes/formatting';
+import { delete_transient, get_option, update_option } from '../../../../../wp-includes/option';
+import { wp_verify_nonce } from '../../../../../wp-includes/pluggable';
 import { add_action, add_filter } from '../../../../../wp-includes/plugin';
 import { add_shortcode_condition } from '../../../../../wp-includes/shortcodes';
-import { et_update_option } from '../../epanel/custom_functions';
+import { et_update_option, php_empty } from '../../epanel/custom_functions';
 import { get_post, get_post_meta, register_post_type } from '../../../../../wp-includes/post';
 import { register_taxonomy } from '../../../../../wp-includes/taxonomy';
-import { get_user_role } from '../../../../../wp-includes/user';
+import { get_editable_roles, get_user_role } from '../../../../../wp-includes/user';
 import { et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et_core_parse_google_fonts_json, et_core_use_google_fonts, type EtFont } from '../../core/functions';
 import { THEME } from '../../theme';
 
@@ -50,21 +54,108 @@ register_taxonomy(THEME, {
 });
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_get_role_settings 4.27.6
-const et_pb_get_role_settings = async (wp: WP) => (await get_option(wp, 'et_pb_role_settings', {})) as Record<string, Record<string, string>>;
+const et_pb_get_role_settings = async (wp: WP) => (await get_option(wp, 'et_pb_role_settings', {})) as Record<string, Record<string, PhpValue>>;
 
-// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_is_allowed 4.27.6 (the current user; no multisite)
-export async function et_pb_is_allowed(wp: WP, capabilities: string | string[]): Promise<boolean> {
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_is_allowed 4.27.6 (`role` empty: the current user's; no
+// multisite)
+export async function et_pb_is_allowed(wp: WP, capabilities: string | string[], role = ''): Promise<boolean> {
 	const saved = await et_pb_get_role_settings(wp);
-	const role = wp.user ? await get_user_role(wp.db, wp.user.ID) : ''; // et_pb_get_current_user_role
+	if (role === '') role = wp.user ? await get_user_role(wp.db, wp.user.ID) : ''; // et_pb_get_current_user_role
 	if (!role) return false;
 	const dangerous = ['theme_builder', 'read_dynamic_content_custom_fields'];
 	const allowlist = ['administrator', 'et_support_elevated', 'et_support'];
 	for (const capability of [capabilities].flat()) {
-		if (saved?.[role]?.[capability]) return saved[role][capability] === 'on';
+		const value = saved && typeof saved === 'object' ? (saved[role] as Record<string, PhpValue> | undefined)?.[capability] : undefined;
+		if (!php_empty(value)) return value === 'on';
 		if (dangerous.includes(capability) && !allowlist.includes(role)) return false;
 	}
 	return true;
 }
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_get_all_roles_list 4.27.6 (the editable roles that can
+// edit_posts, but not Support, as role => name; no editable_roles callbacks)
+export async function et_pb_get_all_roles_list(wp: WP): Promise<[string, string][]> {
+	const out: [string, string][] = [];
+	for (const [role, data] of Object.entries(await get_editable_roles(wp))) {
+		const edit_posts = (data.capabilities ?? {} as Record<string, unknown>)['edit_posts'] as unknown;
+		const as_int = edit_posts === true ? 1 : typeof edit_posts === 'number' ? Math.trunc(edit_posts) : typeof edit_posts === 'string' ? parseInt(edit_posts, 10) || 0 : 0; // (int)
+		if (!php_empty(edit_posts as PhpValue) && as_int === 1 && !['ET Support', 'ET Support - Elevated'].includes(data.name)) out.push([role, data.name]);
+	}
+	// fill the builder roles array with default roles if it's empty.
+	return out.length ? out : [['administrator', 'Administrator'], ['editor', 'Editor'], ['author', 'Author'], ['contributor', 'Contributor']];
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_fb_delete_builder_assets 4.27.6 (the Visual Builder's cached
+// definitions, helpers and module data, and the image caches, are not made in et-cache here yet: nothing to unlink; the
+// et_builder_ajax_cache_clear action: ET_Builder_Ajax_Cache::clear)
+// @ports wp-content/themes/Divi/includes/builder/feature/AjaxCache.php ET_Builder_Ajax_Cache::clear 4.27.6
+export async function et_fb_delete_builder_assets(wp: WP): Promise<void> {
+	await delete_transient(wp, 'et_builder_ajax_cache');
+}
+
+// PHP's parse_str( $string, $result ) on a query string: "&"-separated pairs, names and values url-decoded ("+" is a space),
+// pairs without a name skipped, spaces and dots in a name's base turned into underscores (an unclosed "[" too), at most
+// max_input_vars (1000) pairs; bracketed names nest (php.ts parse_str).
+function parse_query_string(str: string): Record<string, PhpValue> {
+	// urldecode(): each run of %XX is bytes (read as UTF-8 here)
+	const urldecode = (s: string) => s.replace(/\+/g, ' ')
+		.replace(/(?:%[0-9a-fA-F]{2})+/g, m => new TextDecoder().decode(Uint8Array.from(m.slice(1).split('%').map(h => parseInt(h, 16)))));
+	const entries: [string, string][] = [];
+	for (const pair of str.split('&')) {
+		if (entries.length >= 1000) break;
+		const eq = pair.indexOf('=');
+		let name = urldecode(eq < 0 ? pair : pair.slice(0, eq)).replace(/^ +/, '');
+		const value = eq < 0 ? '' : urldecode(pair.slice(eq + 1));
+		const bracket = name.indexOf('[');
+		const base = bracket < 0 ? name : name.slice(0, bracket);
+		if (base === '') continue;
+		if (bracket >= 0 && name.indexOf(']', bracket) < 0) throw new Error(`Divi's role settings save: the name ${name} (an unclosed "[") is not supported.`);
+		name = base.replace(/[ .]/g, '_') + (bracket < 0 ? '' : name.slice(bracket));
+		entries.push([name, value]);
+	}
+	return parse_str(entries);
+}
+// A role or capability name PHP would keep as an integer key (a JavaScript object puts those first).
+const integer_key = (k: string) => /^(0|-?[1-9]\d*)$/.test(k);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_save_role_settings 4.27.6 (die( -1 ) prints nothing;
+// wp_send_json: {"success":true}. update_option adds the option with autoload 'auto', or leaves it when it is the same)
+add_action('wp_ajax_et_pb_save_role_settings', 'et_pb_save_role_settings', async (wp: WP, r: ThemeAjaxRequest) => {
+	const nonce = r.post.et_pb_save_roles_nonce;
+	if (nonce === undefined || nonce === null || !wp_verify_nonce(wp, typeof nonce === 'string' ? nonce : null, 'et_roles_nonce')) { r.died = { status: 200 }; return ''; }
+	if (!(await current_user_can(wp, 'manage_options'))) { r.died = { status: 200 }; return ''; }
+	// handle received data and convert json string to array ($_POST is slashed there: sanitize_text_field sees the slashes,
+	// which str_replace then takes out with every other backslash; an array posted sanitizes to '').
+	const posted = r.post.et_pb_options_all;
+	const wp_slash = (s: string) => s.replace(/[\\'"\0]/g, c => (c === '\0' ? '\\0' : `\\${c}`));
+	const data_json = typeof posted === 'string' ? sanitize_text_field(wp_slash(posted)).replaceAll('\\', '') : '';
+	let data: PhpValue = null;
+	try { data = JSON.parse(data_json) as PhpValue; } catch { data = null; } // json_decode( …, true ): null when it is not JSON
+	const processed: Record<string, Record<string, PhpValue>> = {};
+	// convert settings string for each role into array and save it into et_pb_role_settings option.
+	if (!php_empty(data) && data && typeof data === 'object') { // foreach over a scalar: a warning, nothing
+		const entries = Array.isArray(data) ? data.map((v, i) => [String(i), v] as const) : Object.entries(data);
+		for (const [role, settings] of entries) {
+			if (settings !== null && typeof settings === 'object') throw new Error("Divi's role settings save: a role's settings posted as an array, where PHP stops with a TypeError (parse_str).");
+			const query = settings === null ? '' : settings === true ? '1' : settings === false ? '' : String(settings);
+			for (const [capability, value] of Object.entries(parse_query_string(query))) {
+				if (integer_key(role) || integer_key(capability)) throw new Error(`Divi's role settings save: the integer key ${integer_key(role) ? role : capability} is not supported (a JavaScript object would reorder it).`);
+				(processed[role] ??= {})[capability] = value;
+			}
+		}
+	}
+	const raw = wp.options.has('et_pb_role_settings') ? wp.options.get('et_pb_role_settings')! : (await wp.db.prepare("SELECT option_value FROM wp_options WHERE option_name = 'et_pb_role_settings'").first<{ option_value: string }>())?.option_value ?? null;
+	if (raw === null) { // add_option( …, $autoload null ): 'auto'
+		await wp.db.prepare("INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('et_pb_role_settings', ?, 'auto')").bind(serialize(processed)).run();
+		wp.options.set('et_pb_role_settings', serialize(processed));
+	} else if (raw !== serialize(processed)) await update_option(wp, 'et_pb_role_settings', processed);
+	// set the flag to reload backbone templates and make sure all the role settings applied correctly right away.
+	await et_update_option(wp, 'et_pb_clear_templates_cache', true);
+	// Delete cached definitions / helpers.
+	await et_fb_delete_builder_assets(wp);
+	r.died = { status: 200, json: true };
+	return JSON.stringify({ success: true });
+}, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_portability_link 4.27.6 (`view`: as for et_core_portability_link)
 export async function et_builder_portability_link(wp: WP, context: string, view: boolean, attributes: Record<string, string> = {}): Promise<string> {

@@ -184,7 +184,7 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 
 // @ports wp-content/themes/Divi/core/components/init.php et_core_page_resource_auto_clear 4.27.6
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (all of et-cache)
-async function remove_all_static_resources(wp: WP) {
+export async function remove_all_static_resources(wp: WP) {
 	let cursor: string | undefined;
 	do {
 		const page = await wp.env.UPLOADS.list({ prefix: 'wp-content/et-cache/', cursor });

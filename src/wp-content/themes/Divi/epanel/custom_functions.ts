@@ -1,13 +1,13 @@
 // ← wp-content/themes/Divi/epanel/custom_functions.php: Divi's options (all in the one `et_divi` option), its fallback
 // menus, the blog excerpts and the post thumbnails of its templates.
 import { esc_attr, esc_html } from '../../../../html';
-import type { PhpValue } from '../../../../php';
 import { home_url, type WP } from '../../../../wp-settings';
 import { wp_list_categories, get_categories } from '../../../../wp-includes/category-template';
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
 import { get_option, update_option } from '../../../../wp-includes/option';
-import { add_action, apply_filters } from '../../../../wp-includes/plugin';
+import { maybe_serialize, type PhpValue } from '../../../../php';
+import { add_action, add_filter, apply_filters } from '../../../../wp-includes/plugin';
 import { THEME } from '../theme';
 import { get_post, get_post_meta } from '../../../../wp-includes/post';
 import { apply_the_content, get_the_password_form, post_password_required, wp_list_pages } from '../../../../wp-includes/post-template';
@@ -37,16 +37,94 @@ export async function et_get_option(wp: WP, name: string, default_value: PhpValu
 	return apply_filters(wp, `et_get_option_et_divi_${name}`, value, `et_divi_${name}`);
 }
 
-// @ports wp-content/themes/Divi/epanel/custom_functions.php et_update_option 4.27.6 (options in one row; no global or product settings)
-export async function et_update_option(wp: WP, name: string, value: PhpValue): Promise<void> {
-	if (!theme_options.has(wp) || is_customize_preview(wp)) {
-		const v = await get_option(wp, 'et_divi', false);
-		theme_options.set(wp, v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, PhpValue> : false);
-	}
-	const options = { ...(theme_options.get(wp) || {}), [name]: value }; // false becomes an array, as PHP makes it
-	theme_options.set(wp, options);
-	await update_option(wp, 'et_divi', options);
+// update_option(), as WordPress answers it: nothing is written when the value is the same (false), an option that is not
+// there yet is added ('added': add_option's hooks, not update_option_<name>'s), else 'updated'. `autoload`: 'off' as
+// update_option( …, false ) sets it.
+// (wp-includes/option.php update_option's unchanged check; the update_option_<name> callbacks Divi has are run by the caller.)
+export async function update_option_if_changed(wp: WP, name: string, value: PhpValue, autoload?: 'off'): Promise<'added' | 'updated' | false> {
+	const raw = wp.options.has(name) ? wp.options.get(name)! : (await wp.db.prepare('SELECT option_value FROM wp_options WHERE option_name = ?').bind(name).first<{ option_value: string }>())?.option_value ?? null;
+	if (raw !== null && raw === maybe_serialize(value)) return false;
+	if (raw === null && value === false) return false; // get_option() is false already
+	if (autoload) {
+		await wp.db.prepare('INSERT INTO wp_options (option_name, option_value, autoload) VALUES (?, ?, ?) ON CONFLICT(option_name) DO UPDATE SET option_value = excluded.option_value, autoload = excluded.autoload')
+			.bind(name, maybe_serialize(value), autoload).run();
+		wp.options.set(name, maybe_serialize(value));
+	} else await update_option(wp, name, value);
+	return raw === null ? 'added' : 'updated';
 }
+
+// A PHP array as an object (a list's keys are its indexes).
+export const php_array = (v: PhpValue[] | Record<string, PhpValue>): Record<string, PhpValue> => (Array.isArray(v) ? Object.fromEntries(v.map((x, i) => [String(i), x])) : v);
+
+// global $et_theme_options, as et_update_option() and et_delete_option() read it: the et_divi array, loaded once (for
+// et_update_option, again in the Customizer's preview). A PHP array keeps its keys' order; a JavaScript object puts
+// integer-like keys first, so an et_divi with one cannot be written back in PHP's order.
+async function theme_options_for_write(wp: WP, shortname: string, reload_in_preview: boolean): Promise<Record<string, PhpValue> | false> {
+	if (!theme_options.has(wp) || (reload_in_preview && is_customize_preview(wp))) {
+		const v = await get_option(wp, `et_${shortname}`, false);
+		theme_options.set(wp, v && typeof v === 'object' ? php_array(v) : false);
+	}
+	const options = theme_options.get(wp)!;
+	if (options && Object.keys(options).some(k => /^(0|-?[1-9]\d*)$/.test(k))) throw new Error(`et_${shortname} has integer keys, whose order in PHP's array is not kept here.`);
+	return options;
+}
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_update_option 4.27.6 (options in one row, or a global setting
+// as a key of its own option; no product settings. `shortname`: global $shortname, which ePanel's temporary save changes,
+// so the row it writes is another while $et_theme_options stays the one loaded. What update_option answered.)
+export async function et_update_option(wp: WP, name: string, value: PhpValue, is_new_global_setting = false, global_setting_main_name = '', global_setting_sub_name = '', shortname = 'divi'): Promise<'added' | 'updated' | false> {
+	if (is_new_global_setting && global_setting_main_name !== '' && global_setting_sub_name !== '') {
+		const setting = await get_option(wp, global_setting_main_name, []);
+		// $global_setting has to be array otherwise setting can't be saved so it needs to be treated as empty array
+		const global_setting = setting && typeof setting === 'object' ? { ...php_array(setting) } : {};
+		global_setting[global_setting_sub_name] = value;
+		return update_option_if_changed(wp, global_setting_main_name, global_setting);
+	}
+	const options = { ...((await theme_options_for_write(wp, shortname, true)) || {}), [name]: value }; // false becomes an array, as PHP makes it
+	theme_options.set(wp, options);
+	return update_option_if_changed(wp, `et_${shortname}`, options);
+}
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_delete_option 4.27.6 (options in one row; `shortname` as for
+// et_update_option)
+export async function et_delete_option(wp: WP, name: string, shortname = 'divi'): Promise<void> {
+	const current = await theme_options_for_write(wp, shortname, false);
+	if (!current) return; // unset() on false changes nothing, and update_option( …, false ) has nothing to write
+	const options = { ...current };
+	delete options[name];
+	theme_options.set(wp, options);
+	await update_option_if_changed(wp, `et_${shortname}`, options);
+}
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_sync_custom_css_options 4.27.6 (on init: here the public
+// site's, the only requests that fire init yet)
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_back_sync_custom_css_options 4.27.6 (WordPress's custom CSS copied
+// into ePanel's divi_custom_css whenever it is saved)
+add_filter('update_custom_css_data', 'et_back_sync_custom_css_options', async (wp: WP, data: { css?: string }) => {
+	if (data && data.css !== undefined) await et_update_option(wp, 'divi_custom_css', data.css);
+	return data;
+}, 10, THEME);
+
+add_action('init', 'et_sync_custom_css_options', async (wp: WP) => {
+	// (imported here: a static import would load the Customizer's module earlier and change the order Divi's hooks are added in)
+	const { get_theme_mod, set_theme_mod, wp_get_custom_css, wp_update_custom_css_post } = await import('../../../../wp-includes/class-wp-customize-manager');
+	const legacy = await et_get_option(wp, 'divi_custom_css');
+	const legacy_custom_css = typeof legacy === 'string' ? legacy.replace(/\\(.?)/gs, (_m, c: string) => (c === '0' ? '\0' : c)) : legacy; // wp_unslash
+	// set_theme_mod(): update_option writes nothing when the value is the same
+	const synced = async () => { if ((await get_theme_mod(wp, 'et_pb_css_synced', false)) !== 'yes') await set_theme_mod(wp, 'et_pb_css_synced', 'yes'); };
+	// nothing to sync if no custom css saved in ePanel
+	if (php_empty(legacy_custom_css)) return synced();
+	const css = strval(legacy_custom_css);
+	const css_synced = await get_theme_mod(wp, 'et_pb_css_synced', 'no');
+	const wp_custom_css = await wp_get_custom_css(wp);
+	// force sync if the current custom CSS is empty
+	if (css_synced === 'yes' && wp_custom_css !== '') return;
+	// ePanel is completely synced with Customizer
+	if (wp_custom_css === css || wp_custom_css.includes(css)) return synced();
+	// merge custom css from WP customizer with ePanel custom css
+	await wp_update_custom_css_post(wp, `${css} ${wp_custom_css}`);
+	await synced();
+}, 10, THEME);
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php show_page_menu 4.27.6 (the list, as a string)
 export async function show_page_menu(wp: WP, custom_class = 'nav clearfix', add_ul_container = true, add_home_link = true, is_footer = false): Promise<string> {

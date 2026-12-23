@@ -8,7 +8,8 @@ import { wp_dequeue, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp
 import { sanitize_text_field } from '../../../../wp-includes/formatting';
 import { get_option } from '../../../../wp-includes/option';
 import { add_action, add_filter } from '../../../../wp-includes/plugin';
-import { et_get_option } from '../epanel/custom_functions';
+import { et_get_option, php_empty } from '../epanel/custom_functions';
+import { wp_roles } from '../../../../wp-includes/user';
 import { et_pb_is_pagebuilder_used } from '../includes/builder/core';
 import { THEME } from '../theme';
 import { apply_dumped_assets } from './dumped-assets';
@@ -65,6 +66,17 @@ export const et_core_get_main_fonts = (wp: WP) =>
 export function et_core_load_main_fonts(wp: WP) {
 	wp_register_style(wp, 'et-core-main-fonts', et_core_get_main_fonts(wp), [], null);
 	wp_enqueue_style(wp, 'et-core-main-fonts');
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_get_roles_by_capabilities 4.27.6 (the roles that have every one of
+// the capabilities, in wp_user_roles' order; no et_core_get_roles_by_capabilities callbacks)
+export async function et_core_get_roles_by_capabilities(wp: WP, capabilities: string[]): Promise<string[]> {
+	const roles: string[] = [];
+	for (const [role, details] of Object.entries(await wp_roles(wp))) {
+		const caps = (details.capabilities ?? {}) as Record<string, unknown>;
+		if (capabilities.every(capability => !php_empty(caps[capability] ?? false))) roles.push(role);
+	}
+	return roles;
 }
 
 // ---- Fonts ----

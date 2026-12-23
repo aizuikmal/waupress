@@ -26,6 +26,27 @@ async function et_builder_portability_view(wp: WP): Promise<boolean> {
 	return et_builder_should_load_framework(wp);
 }
 
+// The Role Editor's (et_pb_roles), registered first in et_pb_register_builder_portabilities: for a user who can
+// edit_theme_options, shown on the Role Editor page. Its assets and its dialog come before et_builder's.
+export const ET_PB_ROLES: Portability = { context: 'et_pb_roles', title: 'Import & Export Roles', name: 'Divi Role Editor Settings', type: 'options' };
+export async function et_pb_roles_portability_view(wp: WP): Promise<boolean> {
+	if (!(wp.url.pathname === '/wp-admin/admin.php' && wp.url.searchParams.get('page') === 'et_divi_role_editor')) return false;
+	if (!(await current_user_can(wp, 'edit_theme_options'))) return false;
+	return et_pb_is_allowed(wp, ['portability', 'et_pb_roles_portability']);
+}
+add_action('admin_enqueue_scripts', 'ET_Core_Portability::assets (et_pb_roles)', async (wp: WP) => {
+	if (await et_pb_roles_portability_view(wp)) portability_assets(wp);
+}, 5, THEME);
+add_action('admin_footer', 'ET_Core_Portability::modal (et_pb_roles)', async (wp: WP) => ((await et_pb_roles_portability_view(wp)) ? modal(wp, ET_PB_ROLES) : ''), 10, THEME);
+
+// @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::export 4.27.6 (not ported yet)
+// @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::import 4.27.6 (not ported yet)
+for (const action of ['et_core_portability_export', 'et_core_portability_import']) {
+	add_action(`wp_ajax_${action}`, `et_core_portability_ajax_${action.slice('et_core_portability_'.length)}`, (_wp: WP, r: { post: Record<string, unknown> }) => {
+		throw new Error(`Divi's portability ${action.slice('et_core_portability_'.length)} (${String(r.post.context ?? '')}) is not ported yet.`);
+	}, 10, THEME);
+}
+
 // @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::assets 4.27.6 (post_max_size and
 // upload_max_filesize as the reference's PHP has them: 8M and 2M)
 add_action('admin_enqueue_scripts', 'ET_Core_Portability::assets', async (wp: WP) => {

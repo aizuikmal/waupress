@@ -43,6 +43,8 @@ async function page(base: string): Promise<string> {
 		.replace(/pwbox-\d{6,}/g, 'pwbox-RAND') // a password form for a post with no ID: wp_rand()
 		.replace(/(wp_block_styles_on_demand_placeholder:)[0-9a-f]+/g, '$1RAND') // uniqid()
 		.replace(/(\/et-cache\/[^"'?]+\.css\?ver=)\d+/g, '$1TIME') // Divi's cache files: when each site wrote them
+		.replace(/(var userSettings = \{[^}]*"time":")\d+/g, '$1TIME') // utils' userSettings: the second each page was made
+		.replace(/("_modified":")\d{4}-\d\d-\d\dT[\d:.]+Z/g, '$1TIME') // the editor's saved preferences: when the browser saved them
 		.replace(/>\s*</g, '>\n<');
 }
 

@@ -6,11 +6,21 @@ export type PhpValue = null | boolean | number | string | PhpValue[] | { [key: s
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 
+// A PHP object (O:…, e.g. a stdClass Divi keeps in et_divi) is a plain object here, its public properties as its keys,
+// carrying its class name under this hidden key, so it serializes back as the same object.
+export const PHP_CLASS = Symbol.for('waupress.php_class');
+export const php_class = (v: PhpValue): string | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<symbol, string>)[PHP_CLASS] : undefined);
+
 export function serialize(v: PhpValue): string {
 	if (v === null) return 'N;';
 	if (typeof v === 'boolean') return `b:${v ? 1 : 0};`;
 	if (typeof v === 'number') return Number.isInteger(v) ? `i:${v};` : `d:${v};`;
 	if (typeof v === 'string') return `s:${enc.encode(v).length}:"${v}";`;
+	const cls = php_class(v);
+	if (cls !== undefined) {
+		const props = Object.entries(v as Record<string, PhpValue>);
+		return `O:${enc.encode(cls).length}:"${cls}":${props.length}:{${props.map(([k, x]) => serialize(k) + serialize(x)).join('')}}`;
+	}
 	const entries = Array.isArray(v) ? v.map((x, i) => [i, x] as const) : Object.entries(v);
 	const body = entries.map(([k, x]) => (typeof k === 'number' || /^(0|-?[1-9]\d*)$/.test(k) ? `i:${k};` : serialize(k)) + serialize(x)).join('');
 	return `a:${entries.length}:{${body}}`;
@@ -41,6 +51,21 @@ export function unserialize(s: string): PhpValue {
 				const keys = Object.keys(out);
 				return keys.every((key, k) => key === String(k)) ? Object.values(out) : out;
 			}
+			case 'O': {
+				// O:<length>:"<class>":<count>:{<name><value>…}; only public properties (private and protected names carry \0).
+				until(':'); i++; // the class name's length, then "
+				const cls = until('"'); i++; // skip :
+				const n = Number(until(':')); i++; // skip {
+				const out: Record<string, PhpValue> = {};
+				for (let k = 0; k < n; k++) {
+					const name = String(read());
+					if (name.includes('\0')) throw new Error(`unserialize: ${cls}'s private or protected properties are not supported`);
+					out[name] = read();
+				}
+				i++; // skip }
+				Object.defineProperty(out, PHP_CLASS, { value: cls, enumerable: false });
+				return out;
+			}
 			default: throw new Error(`unserialize: unsupported type ${type}`);
 		}
 	};
@@ -50,7 +75,7 @@ export function unserialize(s: string): PhpValue {
 // @ports wp-includes/functions.php maybe_unserialize 7.2
 export function maybe_unserialize(s: string | null): PhpValue {
 	if (s === null) return null;
-	return /^(?:N;|[bid]:[^;]*;|s:\d+:".*";|a:\d+:\{.*\})$/s.test(s.trim()) ? unserialize(s.trim()) : s;
+	return /^(?:N;|[bid]:[^;]*;|s:\d+:".*";|a:\d+:\{.*\}|O:\d+:"[^"]*":\d+:\{.*\})$/s.test(s.trim()) ? unserialize(s.trim()) : s;
 }
 
 // @ports wp-includes/functions.php maybe_serialize 7.2 (plus how MySQL stores the scalar: true '1', false/null '')

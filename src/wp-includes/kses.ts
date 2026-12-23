@@ -1,4 +1,5 @@
 // ← wp-includes/kses.php: the CSS filter WordPress runs on every style="" it builds.
+import { esc_html } from '../html';
 
 const ALLOWED = new Set(('background background-color background-image background-position background-repeat background-size background-attachment ' +
 	'background-blend-mode background-clip -webkit-background-clip -webkit-text-fill-color border border-radius border-width border-color border-style ' +
@@ -161,4 +162,47 @@ export function wp_kses_one_attr(attr: string, element: string): string {
 		if (filtered !== value) attr = attr.replace(value, filtered);
 	}
 	return lead + attr + trail;
+}
+
+// @ports wp-includes/kses.php valid_unicode 7.2
+const valid_unicode = (i: number) => i === 0x9 || i === 0xA || i === 0xD || (i >= 0x20 && i <= 0xD7FF) || (i >= 0xE000 && i <= 0xFFFD) || (i >= 0x10000 && i <= 0x10FFFF);
+// @ports wp-includes/kses.php wp_kses_normalize_entities 7.2 (every named reference is kept, not only $allowedentitynames)
+// @ports wp-includes/kses.php wp_kses_normalize_entities2 7.2
+// @ports wp-includes/kses.php wp_kses_normalize_entities3 7.2
+function wp_kses_normalize_entities(content: string): string {
+	content = content.replaceAll('&', '&amp;');
+	content = content.replace(/&amp;#(0*[1-9][0-9]{0,6});/g, (_m, i: string) =>
+		(valid_unicode(Number.parseInt(i, 10)) ? `&#${i.replace(/^0+/, '').padStart(3, '0')};` : `&amp;#${i};`));
+	content = content.replace(/&amp;#[Xx](0*[1-9A-Fa-f][0-9A-Fa-f]{0,5});/g, (_m, h: string) =>
+		(valid_unicode(Number.parseInt(h, 16)) ? `&#x${h.replace(/^0+/, '')};` : `&amp;#x${h};`));
+	return content.replace(/&amp;([A-Za-z]{2,8}[0-9]{0,2});/g, '&$1;');
+}
+// wp_kses_split's tokens: comments (normative, closing tags with invalid names, invalid declarations), then tag-like spans.
+const KSES_TOKEN = /(<!--.*?(?:-->|$)|<\/[^a-zA-Z][^>]*>|<![^>]*>)|(<[^>]*(?:>|$)|>)/g;
+// @ports wp-includes/kses.php wp_kses 7.2 (the 'strip' context, which allows no element: wp_filter_nohtml_kses; the legacy parser)
+// @ports wp-includes/kses.php wp_kses_no_null 7.2 (slash_zero kept)
+// @ports wp-includes/kses.php wp_pre_kses_less_than 7.2 (the pre_kses filter; wp_pre_kses_block_attributes, which only
+// rewrites block delimiters in comments, is not ported)
+// @ports wp-includes/kses.php wp_kses_split 7.2
+// @ports wp-includes/kses.php wp_kses_split2 7.2 (no element allowed: every tag goes)
+export function wp_kses(content: string, allowed_html: 'strip'): string {
+	content = content.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+	content = wp_kses_normalize_entities(content);
+	content = content.replace(/<[^>]*?(?:(?=<)|>|$)/g, m => (m.includes('>') ? m : esc_html(m)));
+	return content.replace(KSES_TOKEN, (token: string) => {
+		token = token.replace(/\\"/g, '"'); // wp_kses_stripslashes
+		if (!token.startsWith('<')) return '&gt;';
+		if (/^(?:<\/[^a-zA-Z][^>]*>|<![a-z][^>]*>)$/.test(token)) {
+			let inner = token.slice(2, -1), prev: string;
+			do { prev = inner; inner = wp_kses(inner, allowed_html); } while (prev !== inner);
+			return `<${token[1]}${inner}>`;
+		}
+		if (token.startsWith('<!--')) {
+			let inner = token.replaceAll('<!--', '').replaceAll('-->', ''), next: string;
+			while ((next = wp_kses(inner, allowed_html)) !== inner) inner = next;
+			if (inner === '') return '';
+			return `<!--${inner.replace(/--+/g, '-').replace(/-$/, '')}-->`;
+		}
+		return ''; // a tag (or something seriously malformed): no element is allowed
+	});
 }

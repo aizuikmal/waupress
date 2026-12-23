@@ -32,6 +32,9 @@ import { customize_dismiss_autosave_or_lock, customize_save, set_theme_mod } fro
 import { _wp_ajax_menu_quick_search, add_menu_item, menu_get_metabox } from './includes/nav-menu';
 
 type Req = { post: Record<string, PhpValue>; get: URLSearchParams };
+// What a theme's wp_ajax_<action> callback is given: the request, and `died` to set when it ends the request (die(): 200;
+// `json`: wp_send_json's, what it printed is JSON).
+export type ThemeAjaxRequest = Req & { died: { status: number; json?: boolean } | null };
 type Handler = (wp: WP, r: Req) => Promise<Response>;
 
 const text = (body: string, status = 200) =>
@@ -644,8 +647,14 @@ export async function admin_ajax(c: Context, wp: WP): Promise<Response> {
 	const action = str(post.action) || get.get('action') || '';
 	if (!action) return text('0', 400);
 	const handler = wp.user ? ACTIONS[action] : NOPRIV[action];
-	// A theme's own actions (do_action( "wp_ajax_{$action}" )); what they print, or wp_die( '0' ).
-	if (!handler && wp.user && has_action(wp, `wp_ajax_${action}`)) return text((await do_action(wp, `wp_ajax_${action}`, { post, get })) || '0');
+	// A theme's own actions (do_action( "wp_ajax_{$action}" )): what they print, then wp_die( '0' ), unless a callback ended
+	// the request itself (die(), wp_die( '-1', 403 )): it sets `died`.
+	if (!handler && wp.user && has_action(wp, `wp_ajax_${action}`)) {
+		const r: ThemeAjaxRequest = { post, get, died: null };
+		const out = await do_action(wp, `wp_ajax_${action}`, r);
+		if (r.died?.json) return new Response(out, { status: r.died.status, headers: { ...nocache_headers, 'Content-Type': 'application/json; charset=UTF-8', 'X-Robots-Tag': 'noindex' } });
+		return r.died ? text(out, r.died.status) : text(`${out}0`);
+	}
 	if (!handler) return text('0', 400);
 	return handler(wp, { post, get });
 }

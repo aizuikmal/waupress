@@ -32,6 +32,7 @@ import { auth_redirect } from './wp-includes/pluggable';
 import { bootstrap, type WP } from './wp-settings';
 import { wp_user_settings } from './wp-includes/option';
 import { set_screen_options } from './wp-admin/includes/misc';
+import { parse_request } from './php';
 import { wpLogin } from './wp-login';
 import { template_canvas } from './wp-includes/template-canvas';
 import { wp_comments_post } from './wp-comments-post';
@@ -74,7 +75,7 @@ app.get('/wp-admin/options-media.php', admin((_c, wp) => options_media_php(wp)))
 app.all('/wp-admin/options-permalink.php', admin(async (c, wp) => options_permalink_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 app.all('/wp-admin/options-privacy.php', admin(async (c, wp) => options_privacy_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 app.get('/wp-admin/themes.php', admin((_c, wp) => (new URL(_c.req.url).searchParams.has('page') ? plugin_page(wp, 'themes.php') : themes_php(wp))));
-app.all('/wp-admin/admin.php', admin((_c, wp) => plugin_page(wp, 'admin.php')));
+app.all('/wp-admin/admin.php', admin(async (c, wp) => plugin_page(wp, 'admin.php', c.req.method === 'POST' ? parse_request(await c.req.parseBody({ all: true }) as Record<string, string>) : {})));
 app.get('/wp-admin/widgets.php', admin(async (_c, wp) => widgets_php(wp)));
 app.all('/wp-admin/nav-menus.php', admin(async (c, wp) => nav_menus_php(wp, c.req.method === 'POST' ? await c.req.formData() : null)));
 app.get('/wp-admin/site-editor.php', admin((_c, wp) => site_editor_php(wp)));

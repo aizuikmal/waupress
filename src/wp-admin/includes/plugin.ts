@@ -1,5 +1,6 @@
 // ← wp-admin/includes/plugin.php: the admin menu API a theme's admin_menu callbacks use (add_menu_page,
 // add_submenu_page, add_theme_page) and the page hook names WordPress gives those pages.
+import type { PhpValue } from '../../php';
 import type { WP } from '../../wp-settings';
 import { current_user_can } from '../../wp-includes/capabilities';
 import { esc_url, sanitize_title } from '../../wp-includes/formatting';
@@ -9,7 +10,8 @@ import { admin_url } from '../../wp-settings';
 // [title, capability, slug, page title, classes, id, icon] like WordPress's $menu entries.
 export type MenuItem = [string, string, string, string, string, string?, string?];
 export type SubItem = [string, string, string, string?, string?];
-export type PageCallback = (wp: WP) => Promise<Response> | Response;
+// `post`: the form posted to the page ($_POST), {} on a GET.
+export type PageCallback = (wp: WP, post: Record<string, PhpValue>) => Promise<Response> | Response;
 
 // $menu, $submenu and the page globals for this request (wp-admin/menu.php builds them before admin_menu runs).
 export type AdminMenu = {
