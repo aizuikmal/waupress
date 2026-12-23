@@ -115,6 +115,13 @@ const DIE_STYLE = `	<style>
 
 			</style>`;
 
+// PHP's exit once a hook has sent its answer (wp_safe_redirect(); exit;): thrown, it stops the request wherever it is, and Hono's
+// error handler answers with the response (it asks an error for getResponse()), so nothing that called the hook goes on.
+export class WP_Exit extends Error {
+	constructor(readonly response: Response) { super('exit'); }
+	getResponse() { return this.response; }
+}
+
 // @ports wp-includes/functions.php _default_wp_die_handler 7.2
 // title '' = WordPress's default "WordPress › Error", with our brand.
 export function wp_die(message: Html, title = '', status = 500, back_link = false): Response {

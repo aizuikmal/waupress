@@ -208,6 +208,37 @@ function style_tag(wp: WP, h: string): string {
 	return out;
 }
 
+// @ports wp-includes/script-loader.php wp_prefetch_admin_assets 7.2 (the resources it prefetches: the roots and everything they
+// depend on, roots first, less what this screen has printed or queued with what that depends on, less handles with conditional
+// data or no URL; each URL as WP_Scripts / WP_Styles build it (get_src: the version, or the default one). A left-to-right site:
+// no right-to-left stylesheets)
+export function prefetch_resources(wp: WP, roots: Record<Kind, string[]>): { href: string; as: 'script' | 'style' }[] {
+	const resources: { href: string; as: 'script' | 'style' }[] = [];
+	for (const [kind, as] of [['scripts', 'script'], ['styles', 'style']] as const) {
+		if (!roots[kind].length) continue;
+		const expand = (start: string[]) => {
+			const expanded = new Set<string>(), handles = [...start];
+			while (handles.length) {
+				const h = handles.shift()!;
+				const r = reg(wp, kind, h);
+				if (expanded.has(h) || !r) continue;
+				expanded.add(h);
+				for (const d of r[1]) if (typeof d === 'string' && d !== '' && !expanded.has(d)) handles.push(d);
+			}
+			return expanded;
+		};
+		const on_current_screen = new Set([...expand(wp.assets[kind].queue), ...wp.assets[kind].done]);
+		for (const h of expand(roots[kind])) {
+			if (on_current_screen.has(h)) continue;
+			if ((extra_of(wp, kind, h) as Record<string, unknown>).conditional) continue;
+			const [src, , ver] = reg(wp, kind, h)!;
+			if (typeof src !== 'string' || !src) continue;
+			resources.push({ href: url(wp, src, ver === '' ? false : ver), as });
+		}
+	}
+	return resources;
+}
+
 // @ports wp-includes/script-loader.php _wp_normalize_relative_css_links 7.2
 const _wp_normalize_relative_css_links = (css: string, stylesheet_url: string) =>
 	css.replace(/(url\s*\(\s*['"]?\s*)([^'")]+)/g, (m, prefix: string, u: string) => {

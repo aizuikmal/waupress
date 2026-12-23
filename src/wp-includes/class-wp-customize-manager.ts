@@ -2,9 +2,9 @@
 // the Customizer's settings and changesets, as a block theme has them (Site Identity, Colors, Homepage Settings,
 // Additional CSS, Themes, Menus). What WordPress registers for each theme (panels, sections, controls, settings) is in
 // src/wp-admin/customize.json (npm run upstream customize); the values come from the site.
-import type { PhpValue } from '../php';
+import { maybe_serialize, type PhpValue } from '../php';
 import type { WP } from '../wp-settings';
-import { apply_filters, do_action } from './plugin';
+import { add_action, apply_filters, do_action } from './plugin';
 import { sanitize_email, sanitize_title } from './formatting';
 import { get_option, update_option } from './option';
 import type { Post } from './class-wp-query';
@@ -218,8 +218,9 @@ export const is_widget_setting = (id: string) => id.startsWith('widget_') || id.
 // @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::_multidimensional_preview_filter 7.2
 // The options whose keys are settings (`et_divi[accent_color]`), as the settings preview them: the saved value, with each
 // setting's value where one is given, else its default where the saved value has no such key. `defaults: false`: as a
-// publish saves them, the given values only (WP_Customize_Setting::update on the saved root).
-export async function previewed_option_roots(wp: WP, d: CustomizeDump, values: Record<string, PhpValue>, defaults = true): Promise<Map<string, PhpValue>> {
+// publish saves them, the given values only (WP_Customize_Setting::update on the saved root). `previewed` collects the options
+// that have a previewed setting (the ones the filter is added to).
+export async function previewed_option_roots(wp: WP, d: CustomizeDump, values: Record<string, PhpValue>, defaults = true, previewed?: Set<string>): Promise<Map<string, PhpValue>> {
 	const roots = new Map<string, PhpValue>();
 	for (const setting of d.settings) {
 		const [id, js, , fallback] = setting;
@@ -232,6 +233,7 @@ export async function previewed_option_roots(wp: WP, d: CustomizeDump, values: R
 		if (!given && !defaults) continue;
 		// needs_preview: a given value, or no saved one (isset)
 		if (!given && multidimensional_get(root, keys) !== undefined) continue;
+		previewed?.add(md[1]);
 		const value = await setting_post_value(wp, setting, values, fallback ?? null);
 		if (value === null) continue; // multidimensional_replace: nothing to set
 		if (!root || typeof root !== 'object' || (Array.isArray(root) && !root.length)) root = {}; // multidimensional( …, $create )
@@ -242,6 +244,20 @@ export async function previewed_option_roots(wp: WP, d: CustomizeDump, values: R
 	}
 	return roots;
 }
+// @ports wp-includes/class-wp-customize-manager.php WP_Customize_Manager::wp_loaded 7.2 (customize.php itself: the manager made at
+// plugins_loaded previews every setting at wp_loaded 10, before the theme's callbacks there. An option's keys with no saved value
+// (or a changeset value) are previewed, so from then on get_option() answers the option as it was when its settings registered,
+// with their defaults added, whatever the request writes. The preview frame does the same in customize-preview.ts)
+add_action('wp_loaded', 'WP_Customize_Manager::wp_loaded', async (wp: WP) => {
+	if (wp.url.pathname !== '/wp-admin/customize.php') return; // _wp_customize_include: is_admin() and customize.php
+	const d = customize_dump(wp);
+	if (!d) return;
+	const m = await customize_manager(wp, wp.url.searchParams.get('changeset_uuid'));
+	const previewed = new Set<string>();
+	const roots = await previewed_option_roots(wp, d, m.post_values, true, previewed);
+	for (const base of previewed) (wp.previewed_options ??= new Map()).set(base, maybe_serialize(roots.get(base) ?? []));
+});
+
 // @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::multidimensional_get 7.2 (undefined where the path is
 // missing: isset)
 function multidimensional_get(root: PhpValue, keys: string[]): PhpValue | undefined {

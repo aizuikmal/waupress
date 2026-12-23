@@ -7,7 +7,7 @@
   "scripts": {
     "upstream": "tsx tools/upstream.ts",
     "install-site": "tsx tools/install.ts",
-    "dev": "wrangler dev --port 8084",
+    "dev": "wrangler dev --port ${OURS_PORT:-8084}",
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "ref:up": "docker compose -f reference/compose.yml up -d && sh reference/install.sh",

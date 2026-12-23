@@ -23,11 +23,27 @@ export const strval = (v: unknown) => (v === null || v === undefined || v === fa
 
 // global $et_theme_options: the et_divi option, read once per request (every time in the Customizer's preview).
 const theme_options = new WeakMap<WP, Record<string, PhpValue> | false>();
+// is_customize_preview() as PHP answers it, for the reloads below: true wherever the Customizer's manager is made
+// (_wp_customize_include: customize.php, a request with wp_customize=on or a changeset uuid, such as the pane's ajax save), not
+// only in the preview frame. In customize.php it matters once the pane's settings preview et_divi (WP.previewed_options); in the
+// ajax save, a write after the publish (customize_save_after) must read the published option, not what was cached before.
+const customize_requests = new WeakMap<WP, boolean>();
+const customize_previewing = (wp: WP) => is_customize_preview(wp) || !!wp.previewed_options?.has('et_divi') || customize_requests.get(wp) === true;
+// Worked out first thing (Divi's earliest callback), while admin-ajax.php's posted form can still be read from a copy.
+add_action('after_setup_theme', 'et_customize_request', async (wp: WP) => {
+	const q = wp.url.searchParams;
+	let on = wp.url.pathname === '/wp-admin/customize.php' || q.get('wp_customize') === 'on' || !!q.get('customize_changeset_uuid');
+	if (!on && wp.req.method === 'POST' && wp.url.pathname === '/wp-admin/admin-ajax.php') {
+		const form = await wp.req.clone().formData().catch(() => null);
+		on = form?.get('wp_customize') === 'on' || !!form?.get('customize_changeset_uuid');
+	}
+	customize_requests.set(wp, on);
+}, -2e9, THEME);
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_get_option 4.27.6 (options in one row, as Divi keeps them;
 // no WPML ids)
 export async function et_get_option(wp: WP, name: string, default_value: PhpValue = '', force_default = false): Promise<PhpValue> {
-	if (!theme_options.has(wp) || is_customize_preview(wp)) {
+	if (!theme_options.has(wp) || customize_previewing(wp)) {
 		const v = await get_option(wp, 'et_divi', false);
 		theme_options.set(wp, v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, PhpValue> : false);
 	}
@@ -44,7 +60,10 @@ export async function et_get_option(wp: WP, name: string, default_value: PhpValu
 // (wp-includes/option.php update_option's unchanged check; the update_option_<name> callbacks Divi has are run by the caller.)
 export async function update_option_if_changed(wp: WP, name: string, value: PhpValue, autoload?: 'off'): Promise<'added' | 'updated' | false> {
 	const raw = wp.options.has(name) ? wp.options.get(name)! : (await wp.db.prepare('SELECT option_value FROM wp_options WHERE option_name = ?').bind(name).first<{ option_value: string }>())?.option_value ?? null;
-	if (raw !== null && raw === maybe_serialize(value)) return false;
+	// The old value is get_option()'s: a Customizer preview's, where one filters the option (WP.previewed_options).
+	const previewed = wp.previewed_options?.get(name);
+	if (previewed !== undefined && previewed === maybe_serialize(value)) return false;
+	if (previewed === undefined && raw !== null && raw === maybe_serialize(value)) return false;
 	if (raw === null && value === false) return false; // get_option() is false already
 	if (autoload) {
 		await wp.db.prepare('INSERT INTO wp_options (option_name, option_value, autoload) VALUES (?, ?, ?) ON CONFLICT(option_name) DO UPDATE SET option_value = excluded.option_value, autoload = excluded.autoload')
@@ -61,7 +80,7 @@ export const php_array = (v: PhpValue[] | Record<string, PhpValue>): Record<stri
 // et_update_option, again in the Customizer's preview). A PHP array keeps its keys' order; a JavaScript object puts
 // integer-like keys first, so an et_divi with one cannot be written back in PHP's order.
 async function theme_options_for_write(wp: WP, shortname: string, reload_in_preview: boolean): Promise<Record<string, PhpValue> | false> {
-	if (!theme_options.has(wp) || (reload_in_preview && is_customize_preview(wp))) {
+	if (!theme_options.has(wp) || (reload_in_preview && customize_previewing(wp))) {
 		const v = await get_option(wp, `et_${shortname}`, false);
 		theme_options.set(wp, v && typeof v === 'object' ? php_array(v) : false);
 	}
@@ -96,6 +115,15 @@ export async function et_delete_option(wp: WP, name: string, shortname = 'divi')
 	theme_options.set(wp, options);
 	await update_option_if_changed(wp, `et_${shortname}`, options);
 }
+
+// et_get_option( $name, $default, '', $force_default, false, '', '', true ) and et_update_option( $name, $value, false, '', '',
+// true ): a "product setting", kept in a row of its own (et_divi_<name>, not autoloaded) and read without a filter.
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_get_option 4.27.6 ($is_product_setting)
+export const et_get_product_setting = (wp: WP, name: string, default_value: PhpValue = '', force_default = false, shortname = 'divi') =>
+	(force_default ? get_option(wp, `et_${shortname}_${name}`, default_value) : get_option(wp, `et_${shortname}_${name}`));
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_update_option 4.27.6 ($is_product_setting: update_option( …, false ))
+export const et_update_product_setting = (wp: WP, name: string, value: PhpValue, shortname = 'divi') =>
+	update_option_if_changed(wp, `et_${shortname}_${name}`, value, 'off');
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_sync_custom_css_options 4.27.6 (on init: here the public
 // site's, the only requests that fire init yet)

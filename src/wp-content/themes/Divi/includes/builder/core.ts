@@ -9,8 +9,8 @@ import { delete_transient, get_option, update_option } from '../../../../../wp-i
 import { wp_verify_nonce } from '../../../../../wp-includes/pluggable';
 import { add_action, add_filter } from '../../../../../wp-includes/plugin';
 import { add_shortcode_condition } from '../../../../../wp-includes/shortcodes';
-import { et_update_option, php_empty } from '../../epanel/custom_functions';
-import { get_post, get_post_meta, register_post_type } from '../../../../../wp-includes/post';
+import { et_get_option, et_update_option, php_empty } from '../../epanel/custom_functions';
+import { add_post_type_support, get_post, get_post_meta, register_post_type } from '../../../../../wp-includes/post';
 import { register_taxonomy } from '../../../../../wp-includes/taxonomy';
 import { get_editable_roles, get_user_role } from '../../../../../wp-includes/user';
 import { et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et_core_parse_google_fonts_json, et_core_use_google_fonts, type EtFont } from '../../core/functions';
@@ -42,8 +42,21 @@ add_filter('wp_img_tag_add_auto_sizes', '__return_false', () => false, 10, THEME
 // two taxonomies: the labels and flags the admin menu, the toolbar and the Menus screen read)
 register_post_type(THEME, {
 	name: 'project', public: true, capability_type: 'post', hierarchical: false, has_archive: true, show_ui: true, show_in_nav_menus: true, menu_position: null,
+	supports: ['title', 'author', 'editor', 'thumbnail', 'excerpt', 'comments', 'revisions', 'custom-fields'],
 	labels: { name: 'Projects', singular_name: 'Project', add_new_item: 'Add New Project', all_items: 'All Projects', search_items: 'Search Projects' },
 });
+// Divi's other post types, registered with their screens (the Library, the Theme Builder, Code Snippets, Theme Options' library):
+// for now their features only, so their posts keep revisions as in PHP (ET_Builder_Post_Type_Layout, ET_Builder_TBItem_Library's
+// et_tb_item, ET_Code_Snippet, ET_Theme_Options, et_theme_builder_register_template_post_types' header/body/footer layouts).
+for (const [type, ...features] of [
+	['et_pb_layout', 'editor', 'excerpt', 'revisions', 'thumbnail', 'title'],
+	['et_tb_item', 'editor', 'excerpt', 'revisions', 'thumbnail', 'title'],
+	['et_code_snippet', 'editor', 'excerpt', 'revisions', 'thumbnail', 'title'],
+	['et_theme_options', 'editor', 'excerpt', 'revisions', 'thumbnail', 'title'],
+	['et_header_layout', 'title', 'editor', 'author', 'revisions', 'comments'],
+	['et_body_layout', 'title', 'editor', 'author', 'revisions', 'comments'],
+	['et_footer_layout', 'title', 'editor', 'author', 'revisions', 'comments'],
+]) add_post_type_support(THEME, type, ...features);
 register_taxonomy(THEME, {
 	name: 'project_category', object_type: ['project'], hierarchical: true, show_ui: true,
 	labels: { name: 'Project Categories', singular_name: 'Project Category', search_items: 'Search Categories', all_items: 'All Categories', menu_name: 'Categories' },
@@ -52,6 +65,41 @@ register_taxonomy(THEME, {
 	name: 'project_tag', object_type: ['project'], hierarchical: false, show_ui: true,
 	labels: { name: 'Project Tags', singular_name: 'Project Tag', search_items: 'Search Tags', all_items: 'All Tags', menu_name: 'Tags' },
 });
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_enable_inline_styles 4.27.6 (core.php runs it when it
+// loads, on Divi's first request with a new core version)
+export async function et_builder_maybe_enable_inline_styles(wp: WP) {
+	await et_update_option(wp, 'static_css_custom_css_safety_check_done', true);
+	// Dynamic import: this file loads early, its static imports must not change which modules load first.
+	const { wp_get_custom_css } = await import('../../../../../wp-includes/class-wp-customize-manager');
+	if (!(await wp_get_custom_css(wp))) return;
+	// This site has Custom CSS that existed prior to v3.0.54 which could contain syntax errors: inline styles for the builder.
+	await et_update_option(wp, 'et_pb_css_in_footer', 'on');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_email_maybe_migrate_accounts 4.27.6 (ET_Builder_Module_Signup::get_lists
+// runs it when the modules load with all their data. MailChimp keys and AWeber tokens saved by older versions, which it moves
+// into email provider accounts, are not ported yet: they throw)
+export async function et_builder_email_maybe_migrate_accounts(wp: WP) {
+	const saved = await get_option(wp, 'et_pb_builder_options');
+	// (array) get_option(): false becomes array( false ), a scalar array( <it> ).
+	const builder_options: Record<string, PhpValue> = saved && typeof saved === 'object' ? (Array.isArray(saved) ? Object.fromEntries(saved.map((v, i) => [String(i), v])) : { ...saved }) : saved === null ? {} : { 0: saved };
+	const builder_migrated = builder_options.email_provider_credentials_migrated !== undefined && builder_options.email_provider_credentials_migrated !== null;
+	const divi_migrated = (await et_get_option(wp, 'divi_email_provider_credentials_migrated', false)) !== false;
+	if (builder_migrated && divi_migrated) return;
+	const filled = (v: PhpValue | undefined) => v !== undefined && v !== null && v !== false && v !== '' && v !== '0' && v !== 0 && !(Array.isArray(v) && !v.length);
+	const credentials = [
+		[builder_options.newsletter_main_mailchimp_key, builder_options.aweber_consumer_key, builder_options.aweber_consumer_secret, builder_options.aweber_access_key, builder_options.aweber_access_secret],
+		await Promise.all(['divi_mailchimp_api_key', 'divi_aweber_consumer_key', 'divi_aweber_consumer_secret', 'divi_aweber_access_key', 'divi_aweber_access_secret'].map(n => et_get_option(wp, n))),
+	];
+	for (const [mailchimp, ...aweber] of credentials) {
+		if (filled(mailchimp) || aweber.every(filled)) throw new Error("Divi's migration of saved MailChimp / AWeber credentials into email accounts is not ported yet.");
+	}
+	await et_update_option(wp, 'et_pb_clear_templates_cache', true); // et_pb_force_regenerate_templates(): no builder assets to delete here
+	builder_options.email_provider_credentials_migrated = true;
+	await update_option(wp, 'et_pb_builder_options', builder_options);
+	await et_update_option(wp, 'divi_email_provider_credentials_migrated', true);
+}
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_get_role_settings 4.27.6
 const et_pb_get_role_settings = async (wp: WP) => (await get_option(wp, 'et_pb_role_settings', {})) as Record<string, Record<string, PhpValue>>;
@@ -172,6 +220,36 @@ export async function et_builder_portability_link(wp: WP, context: string, view:
 // admin_enqueue_scripts callback, before anything prints the shortcodes' names)
 add_shortcode_condition(THEME, (wp, tag) => !tag.startsWith('et_pb_') || wp.globals.et_builder_framework_loaded !== false);
 add_action('admin_enqueue_scripts', 'et_builder_load_framework', async (wp: WP) => { wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp); }, -1e9, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/framework.php 4.27.6 (its ajax block: an admin-ajax.php request, outside the
+// Customizer, for none of the builder's actions returns from framework.php there, so et_builder_load_framework() never runs:
+// builder/functions.php is not loaded and no wp_loaded callbacks are added; core.php, Settings.php, History.php and the Library
+// loaded before it. A heartbeat loads it when it carries data[et]. The extra lists of et_builder_load_requests (Divi Cloud, AI,
+// onboarding: each callback returns its own list) are not merged: their actions are not ported)
+const BUILDER_LOAD_REQUESTS = ['et_pb_get_backbone_template', 'et_pb_get_backbone_templates', 'et_pb_process_computed_property', 'et_fb_ajax_render_shortcode',
+	'et_fb_ajax_save', 'et_fb_get_shortcode_from_fb_object', 'et_fb_get_html_from_shortcode', 'et_fb_ajax_drop_autosave', 'et_fb_get_saved_layouts', 'et_fb_save_layout',
+	'et_fb_get_cloud_item_content', 'et_fb_update_layout', 'et_pb_execute_content_shortcodes', 'et_pb_ab_builder_data', 'et_pb_create_ab_tables', 'et_pb_update_stats_table',
+	'et_pb_ab_clear_cache', 'et_pb_ab_clear_stats', 'et_fb_prepare_shortcode', 'et_fb_process_imported_content', 'et_fb_get_saved_templates', 'et_fb_retrieve_builder_data',
+	'et_fb_update_builder_assets', 'et_pb_process_custom_font', 'et_builder_email_add_account', 'et_builder_email_remove_account', 'et_builder_email_get_lists',
+	'et_builder_save_settings', 'save_epanel', 'save_epanel_temp', 'et_builder_library_get_layout', 'et_builder_library_update_terms', 'et_builder_toggle_cloud_status',
+	'et_builder_library_save_temp_layout', 'et_builder_library_remove_temp_layout', 'et_builder_library_clear_temp_presets', 'update-theme'];
+const framework_returns = new WeakMap<WP, boolean>();
+export async function et_builder_framework_returns_early(wp: WP): Promise<boolean> {
+	if (framework_returns.has(wp)) return framework_returns.get(wp)!;
+	let returns = false;
+	if (wp.url.pathname === '/wp-admin/admin-ajax.php') {
+		// $_REQUEST (the posted form read from a copy of the request: the ajax handler reads it again)
+		const form = wp.req.method === 'POST' ? await wp.req.clone().formData().catch(() => null) : null;
+		const field = (name: string) => (form?.get(name) as string | null) ?? wp.url.searchParams.get(name);
+		if (field('wp_customize') !== 'on') { // is_customize_preview()
+			const action = field('action');
+			if (action === 'heartbeat') returns = !form || ![...form.keys()].some(k => k === 'data[et]' || k.startsWith('data[et]['));
+			else returns = field('et_load_builder_modules') !== '1' && !BUILDER_LOAD_REQUESTS.includes(action ?? '');
+		}
+	}
+	framework_returns.set(wp, returns);
+	return returns;
+}
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_should_load_framework 4.27.6 (no WP-CLI, imports,
 // WPML; the backend builder is off: et_bfb_settings is not ported)

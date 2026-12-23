@@ -10,8 +10,11 @@ export async function wp_load_alloptions(db: D1Database): Promise<Map<string, st
 	return new Map(results.map(r => [r.option_name, r.option_value]));
 }
 
-// @ports wp-includes/option.php get_option 7.2
+// @ports wp-includes/option.php get_option 7.2 (the option_{name} / default_option_{name} filters: a Customizer preview's
+// value, WP.previewed_options)
 export async function get_option(wp: WP, name: string, fallback: PhpValue = false): Promise<PhpValue> {
+	const previewed = wp.previewed_options?.get(name);
+	if (previewed !== undefined) return maybe_unserialize(previewed);
 	if (!wp.options.has(name)) {
 		const row = await wp.db.prepare('SELECT option_value FROM wp_options WHERE option_name = ?').bind(name).first<{ option_value: string }>();
 		if (!row) return fallback;

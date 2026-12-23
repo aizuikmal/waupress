@@ -29,9 +29,9 @@ import { et_pb_roles_portability_view } from '../../core/components/Portability'
 import ROLE_EDITOR_DUMP from './role-editor.json' with { type: 'json' };
 import { get_option, set_transient, update_option } from '../../../../../wp-includes/option';
 import type { PhpValue } from '../../../../../php';
-import { et_pb_prep_code_module_for_wpautop } from './core';
+import { et_builder_framework_returns_early, et_builder_should_load_framework, et_pb_prep_code_module_for_wpautop } from './core';
 import { ET_CORE_VERSION, et_core_use_google_fonts } from '../../core/functions';
-import { THEME } from '../../theme';
+import { ET_INIT, THEME } from '../../theme';
 import { google_fonts_feature } from './class-et-builder-google-fonts-feature';
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_preconnect_google_fonts 4.27.6
@@ -90,6 +90,13 @@ export function et_pb_admin_hooks() {
 		await set_transient(wp, 'et_builder_show_bfb_welcome_modal', true, 0);
 	}, 10, THEME);
 	add_action('admin_enqueue_scripts', 'et_builder_register_assets', et_builder_register_assets, -1e9, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/feature/Library.php ET_Builder_Library::__construct 4.27.6 (its admin_init callback:
+	// Library.php loads where the builder framework does)
+	add_action('admin_init', 'ET_Builder_Library::update_old_layouts', async (wp: WP) => {
+		if (!(await et_builder_should_load_framework(wp))) return;
+		const { update_old_layouts } = await import('./feature/Library'); // (Library.ts adds hooks when it loads: framework.ts loads it)
+		await update_old_layouts(wp);
+	}, 10, THEME);
 	add_action('admin_enqueue_scripts', 'et_pb_admin_scripts_styles', async (wp: WP, hook: string) => {
 		wp_register_style(wp, 'library-menu-styles', `${wp.siteurl}/wp-content/themes/Divi/includes/builder/styles/library_menu.css`, [], ET_CORE_VERSION); // ET_BUILDER_VERSION
 		wp_enqueue_style(wp, 'library-menu-styles');
@@ -455,3 +462,20 @@ export function et_pb_set_video_oembed_thumbnail_resolution(image_src: string, r
 	if (resolution === 'high' && image_src.includes('hqdefault.jpg')) throw new Error(`BINA's YouTube thumbnails in high resolution (${image_src}) are not ported yet.`);
 	return image_src;
 }
+// ---- One-time rewrite flushes (init 9) ----
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_maybe_flush_rewrite_rules 4.27.6 (flush_rewrite_rules: our
+// rewrite rules are made on each request from the permalink settings and the registered types, so only the flag is written)
+async function et_builder_maybe_flush_rewrite_rules(wp: WP, setting_name: string, value = 'done') {
+	const saved_value = await et_get_option(wp, setting_name);
+	if (saved_value && saved_value === value) return;
+	await et_update_option(wp, setting_name, value);
+}
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_maybe_flush_rewrite_rules 4.27.6 (init 9: see ET_INIT)
+// (builder/functions.php is not loaded on an ajax request framework.php returns from: et_builder_framework_returns_early)
+add_action('after_setup_theme', 'et_pb_maybe_flush_rewrite_rules', async (wp: WP) => { if (!(await et_builder_framework_returns_early(wp))) await et_builder_maybe_flush_rewrite_rules(wp, '2_5_flush_rewrite_rules'); }, ET_INIT(9), THEME);
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_maybe_flush_rewrite_rules_library 4.27.6 (init 9; post_type_exists(
+// 'et_pb_layout') is true in PHP, the Library registering it at init: the type comes here with the Library's screens)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_maybe_remove_flush_rewrite_rules_library_flag 4.27.6 (nothing
+// writes rewrite_rules here, so it never runs)
+add_action('after_setup_theme', 'et_pb_maybe_flush_rewrite_rules_library', async (wp: WP) => { if (!(await et_builder_framework_returns_early(wp))) await et_builder_maybe_flush_rewrite_rules(wp, 'et_flush_rewrite_rules_library', ET_CORE_VERSION); }, ET_INIT(9), THEME);

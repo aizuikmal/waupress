@@ -646,6 +646,7 @@ export async function admin_ajax(c: Context, wp: WP): Promise<Response> {
 	const get = wp.url.searchParams;
 	const action = str(post.action) || get.get('action') || '';
 	if (!action) return text('0', 400);
+	await do_action(wp, 'admin_init'); // admin-ajax.php fires it before the action
 	const handler = wp.user ? ACTIONS[action] : NOPRIV[action];
 	// A theme's own actions (do_action( "wp_ajax_{$action}" )): what they print, then wp_die( '0' ), unless a callback ended
 	// the request itself (die(), wp_die( '-1', 403 )): it sets `died`.

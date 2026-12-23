@@ -15,7 +15,7 @@ import { new_user_meta } from '../src/wp-includes/user';
 const ROOT = new URL('..', import.meta.url).pathname;
 const { values: a } = parseArgs({
 	options: {
-		url: { type: 'string', default: 'http://localhost:8084' },
+		url: { type: 'string', default: process.env.OURS_URL ?? 'http://localhost:8084' },
 		user: { type: 'string', default: 'admin' },
 		pass: { type: 'string', default: 'admin' },
 		email: { type: 'string', default: 'admin@example.com' },
@@ -78,5 +78,5 @@ console.log(d1(['--file', file]).split('\n').slice(-3).join('\n'));
 const vars = join(ROOT, '.dev.vars');
 if (!existsSync(vars)) writeFileSync(vars, `AUTH_KEY='${randomBytes(32).toString('hex')}'\n`);
 // Local email goes to Mailpit (started with the reference site, http://localhost:8025).
-if (!readFileSync(vars, 'utf8').includes('MAILPIT_URL')) writeFileSync(vars, readFileSync(vars, 'utf8') + "MAILPIT_URL='http://localhost:8025'\n");
+if (!readFileSync(vars, 'utf8').includes('MAILPIT_URL')) writeFileSync(vars, readFileSync(vars, 'utf8') + `MAILPIT_URL='${process.env.MAILPIT_URL ?? 'http://localhost:8025'}'\n`);
 console.log(`installed: ${a.url} as ${a.user}`);

@@ -68,6 +68,9 @@ export type WP = {
 	loaded_theme?: string;                       // the theme whose code this request runs, when not the active one (plugin.ts)
 	hooks_removed?: Map<string, Set<string>>;     // remove_action / remove_filter on this request (plugin.ts)
 	actions_done?: Map<string, number>;          // did_action()
+	// Options a Customizer preview filters (WP_Customize_Setting::_multidimensional_preview_filter on option_{name}): get_option()
+	// answers this (serialized) for the rest of the request, whatever is written meanwhile, as the filter returns its root value.
+	previewed_options?: Map<string, string>;
 	globals: Globals;
 };
 
@@ -85,11 +88,18 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false, site_icon: '', classic_template: '', loop_index: -1, emoji_detection: false, late_styles: null, before_loop: true,
 		},
 	} as Omit<WP, 'theme_json'> as WP;
+	// The logged-in user (PHP finds it on demand, so the theme's callbacks below can ask for it).
+	const auth = await wp_validate_auth_cookie(wp);
+	if (auth) { wp.user = auth.user; wp.token = auth.token; }
+	const { do_action } = await import('./wp-includes/plugin');
+	// after_setup_theme: the theme's setup, which may write (Divi's first request after an activation or an update). The
+	// theme's init callbacks that come before check_theme_switched (init 99) run there too, since init has not been fired yet.
+	await do_action(wp, 'after_setup_theme');
 	// check_theme_switched() on init: the request after a theme switch finishes it (after_switch_theme).
 	if (options.get('theme_switched') && options.get('theme_switched') !== '0') await (await import('./wp-includes/theme')).check_theme_switched(wp);
 	wp.theme_json = await wp_theme_json(wp);
-	const auth = await wp_validate_auth_cookie(wp);
-	if (auth) { wp.user = auth.user; wp.token = auth.token; }
+	// wp_loaded, the end of wp-settings.php (the public site fires init later, in template-canvas.ts).
+	await do_action(wp, 'wp_loaded');
 	return wp;
 }
 

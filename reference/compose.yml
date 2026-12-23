@@ -1,7 +1,8 @@
 # Reference: real PHP WordPress, same version as upstream.lock, for side-by-side checks.
 #   npm run ref:up        -> http://localhost:8081  (admin / admin), mail at http://localhost:8025
+# A second, independent copy (own volumes, ports): REF_COMPOSE_PROJECT, REF_PORT, MAILPIT_PORT (see tools/lane2.env).
 # Bump the image tags together with upstream.lock.
-name: waupress-ref
+name: ${REF_COMPOSE_PROJECT:-waupress-ref}
 services:
   db:
     image: mariadb:11
@@ -14,7 +15,7 @@ services:
   wp:
     image: wordpress:7.2-php8.3-apache
     depends_on: [db]
-    ports: ["127.0.0.1:8081:80"]
+    ports: ["127.0.0.1:${REF_PORT:-8081}:80"]
     environment:
       WORDPRESS_DB_HOST: db
       WORDPRESS_DB_USER: wordpress
@@ -26,7 +27,7 @@ services:
   # Catches every email from both sites (UI + API on :8025). Nothing leaves this machine.
   mailpit:
     image: axllent/mailpit:v1.27
-    ports: ["127.0.0.1:8025:8025"]
+    ports: ["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]
   cli:
     image: wordpress:cli-php8.3
     profiles: [cli]

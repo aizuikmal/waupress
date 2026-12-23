@@ -1,15 +1,16 @@
 // ← wp-content/themes/Divi/includes/builder/framework.php: the data the builder's front-end script reads, localized on
 // Divi's combined script (wp_enqueue_scripts 11).
-import type { WP } from '../../../../../wp-settings';
+import { is_admin, type WP } from '../../../../../wp-settings';
 import { wp_localize_script, wp_register_script } from '../../../../../wp-includes/class-wp-scripts';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
 import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
-import { et_pb_is_pagebuilder_used } from './core';
+import { et_builder_email_maybe_migrate_accounts, et_builder_framework_returns_early, et_builder_maybe_enable_inline_styles, et_builder_should_load_framework, et_pb_is_pagebuilder_used } from './core';
+import { ET_CORE_UPDATED } from '../../core/functions';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { get_option } from '../../../../../wp-includes/option';
 import { add_query_arg } from '../../../../../wp-includes/functions';
-import { et_get_option } from '../../epanel/custom_functions';
-import { THEME } from '../../theme';
+import { et_get_option, php_empty } from '../../epanel/custom_functions';
+import { ET_INIT, PHP_INT_MIN_PRIORITY, THEME } from '../../theme';
 // What framework.php loads, in its order (their callbacks run after functions.php's at the same priority).
 import './core';
 import './functions';
@@ -101,3 +102,44 @@ add_filter('the_content', 'et_pb_content_main_query', async (wp: WP, content: st
 	}
 	return content;
 }, 1500, THEME);
+
+// ---- The builder's one-time migrations (they write et_divi) ----
+// The global presets' classes are loaded with dynamic imports when they run: they add no hooks.
+
+// @ports wp-content/themes/Divi/et-pagebuilder/et-pagebuilder.php et_setup_builder 4.27.6 (init PHP_INT_MIN: see ET_INIT. What loading
+// framework.php does that writes: core.php's custom CSS safety check, then Settings.php and History.php, whose classes are made
+// as they load, and migrate their storage)
+add_action('after_setup_theme', 'et_setup_builder', async (wp: WP) => {
+	// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_enable_inline_styles 4.27.6 (the file-level call)
+	if (ET_CORE_UPDATED(wp) && php_empty(await et_get_option(wp, 'static_css_custom_css_safety_check_done', false))) await et_builder_maybe_enable_inline_styles(wp);
+	const { migrate_presets_storage } = await import('./feature/global-presets/Settings');
+	await migrate_presets_storage(wp);
+	const { presets_history_instance } = await import('./feature/global-presets/History');
+	await presets_history_instance(wp);
+}, ET_INIT(PHP_INT_MIN_PRIORITY), THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_add_main_elements 4.27.6 (what writes: the modules load
+// with all their data while Custom Defaults are not migrated (et_builder_framework_loaded's et_builder_should_load_all_module_data),
+// so the Email Optin module's get_lists migrates email accounts; then et_builder_ready: the Custom Defaults history (99), the
+// Custom Defaults (100); apply_attribute_migrations (101) changes the presets in memory only)
+async function et_builder_add_main_elements(wp: WP) {
+	const settings = await import('./feature/global-presets/Settings');
+	if (!(await settings.are_custom_defaults_migrated(wp))) await et_builder_email_maybe_migrate_accounts(wp);
+	const { migrate_custom_defaults_history } = await import('./feature/global-presets/History');
+	await migrate_custom_defaults_history(wp);
+	await settings.migrate_custom_defaults(wp);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_framework 4.27.6 (et_builder_init_global_settings at 9
+// and et_builder_add_main_elements at 10 on et_builder_modules_load_hook: wp_loaded in wp-admin, wp on the public site; added only
+// where the framework loads)
+// @ports wp-content/themes/Divi/includes/builder/class-et-global-settings.php et_builder_init_global_settings 4.27.6
+for (const [hook, admin] of [['wp_loaded', true], ['wp', false]] as const) {
+	const loads = async (wp: WP) => is_admin(wp) === admin && await et_builder_should_load_framework(wp) && !(await et_builder_framework_returns_early(wp));
+	add_action(hook, 'et_builder_init_global_settings', async (wp: WP) => {
+		if (!(await loads(wp))) return;
+		const { et_builder_init_global_settings } = await import('./feature/global-presets/Settings');
+		await et_builder_init_global_settings(wp);
+	}, 9, THEME);
+	add_action(hook, 'et_builder_add_main_elements', async (wp: WP) => { if (await loads(wp)) await et_builder_add_main_elements(wp); }, 10, THEME);
+}

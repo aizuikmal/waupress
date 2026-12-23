@@ -2,7 +2,7 @@
 // Both sites start with the same posts (tests/global-setup.ts) and do the same steps in the same
 // order, so new posts get the same IDs and the screens compare without masking data.
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
-import { compare, REF } from './compare';
+import { compare, OURS, REF } from './compare';
 import { setUserMeta } from './sites';
 
 test.setTimeout(240_000);
@@ -36,12 +36,12 @@ async function write(page: Page, title: string, text: string) {
 }
 // Admin's editor preferences as global-setup leaves them (Welcome Guide closed, visual editor).
 const resetPreferences = () => {
-	for (const base of [REF, 'http://localhost:8084']) setUserMeta(base, 1, 'wp_persisted_preferences', { 'core/edit-post': { welcomeGuide: false }, _modified: '2026-12-20T00:00:00.000Z' });
+	for (const base of [REF, OURS]) setUserMeta(base, 1, 'wp_persisted_preferences', { 'core/edit-post': { welcomeGuide: false }, _modified: '2026-12-20T00:00:00.000Z' });
 };
 const option = (page: Page, name: string) => page.getByRole('menuitem', { name }).or(page.getByRole('menuitemcheckbox', { name })).or(page.getByRole('menuitemradio', { name }));
 
 test('Welcome Guide on the first visit, then never again', async ({ browser }) => {
-	for (const base of [REF, 'http://localhost:8084']) setUserMeta(base, 1, 'wp_persisted_preferences', '');
+	for (const base of [REF, OURS]) setUserMeta(base, 1, 'wp_persisted_preferences', '');
 	await compare(browser, 'editor-welcome-guide', async (page, base) => {
 		await edit(page, base);
 		await page.locator('.edit-post-welcome-guide').waitFor();

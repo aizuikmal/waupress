@@ -2,8 +2,10 @@
 // itself is not in Feature 10 (no Elegant Themes account to connect).
 import type { WP } from '../../../../wp-settings';
 import { add_submenu_page } from '../../../../wp-admin/includes/plugin';
-import { get_option } from '../../../../wp-includes/option';
-import { not_ported } from '../theme';
+import { delete_transient, get_option, get_transient, set_transient } from '../../../../wp-includes/option';
+import { add_action } from '../../../../wp-includes/plugin';
+import { admin_url } from '../../../../wp-settings';
+import { not_ported, THEME } from '../theme';
 
 // @ports wp-content/themes/Divi/onboarding/onboarding.php ET_Onboarding::show_onboarding_notice_bubbles 4.27.6
 export async function show_onboarding_notice_bubbles(wp: WP): Promise<number> {
@@ -22,3 +24,23 @@ export async function add_admin_submenu_item(wp: WP) {
 	return add_submenu_page(wp, 'et_divi_options', 'Dashboard', bubbles === 0 ? 'Dashboard' : `Dashboard <span class="awaiting-mod">${bubbles}</span>`,
 		'manage_options', 'et_onboarding', not_ported('Dashboard (onboarding)'), 0);
 }
+
+// @ports wp-content/themes/Divi/onboarding/functions.php et_onboarding_trigger_redirect 4.27.6 (after_switch_theme; functions.php adds it
+// as it loads, so it is the first of Divi's callbacks there)
+// @ports wp-content/themes/Divi/onboarding/onboarding.php ET_Onboarding::redirect_to_onboarding_page 4.27.6
+// The request that finishes an activation goes on to Divi's Dashboard and exits: the after_switch_theme callbacks after it, the
+// rest of check_theme_switched (theme_switched stays set) and of the request do not run, so the next request finishes the switch.
+// The transient is stored as '1', which reads back as a string (no object cache): that next request deletes it.
+add_action('after_switch_theme', 'et_onboarding_trigger_redirect', async (wp: WP) => {
+	if (wp.options.get('stylesheet') !== 'Divi') return;
+	const redirected = await get_transient(wp, 'et_onboarding_redirect_done');
+	if (typeof redirected !== 'boolean') await delete_transient(wp, 'et_onboarding_redirect_done');
+	if (redirected) return;
+	await set_transient(wp, 'et_onboarding_redirect_done', true, 86400); // DAY_IN_SECONDS
+	const { WP_Exit } = await import('../../../../wp-includes/functions'); // (dynamic: this file loads early)
+	throw new WP_Exit(new Response(null, { status: 302, headers: { 'X-Redirect-By': 'WordPress', Location: admin_url(wp, 'admin.php?page=et_onboarding&content=disabled') } }));
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/onboarding/functions.php et_onboarding_remove_transients 4.27.6 (switch_theme, with Divi's code)
+// @ports wp-content/themes/Divi/onboarding/onboarding.php ET_Onboarding::remove_transients 4.27.6
+add_action('switch_theme', 'et_onboarding_remove_transients', (wp: WP) => delete_transient(wp, 'et_onboarding_redirect_done'), 10, THEME);

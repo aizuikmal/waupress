@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const FROM = 'http://localhost:8081', TO = process.env.OURS_URL ?? 'http://localhost:8084';
+const FROM = process.env.REF_URL ?? 'http://localhost:8081', TO = process.env.OURS_URL ?? 'http://localhost:8084';
 // Content types of the files the reference stores in wp-content/uploads (Apache's, for the extensions the tests use).
 const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', pdf: 'application/pdf', mp3: 'audio/mpeg', mp4: 'video/mp4', txt: 'text/plain' };
 const TABLES = ['options', 'users', 'usermeta', 'posts', 'postmeta', 'comments', 'commentmeta', 'terms', 'termmeta', 'term_taxonomy', 'term_relationships', 'links'];

@@ -84,7 +84,8 @@ export async function customize_preview_setup(wp: WP): Promise<Response | null> 
 	}
 	// An option's keys (`et_divi[accent_color]`): the option as its settings preview it, for this request only.
 	// (The widgets' settings preview at `wp`, WP_Customize_Widgets::customize_register, after the widgets registered.)
-	const roots = await previewed_option_roots(wp, d, m.post_values);
+	const previewed = new Set<string>();
+	const roots = await previewed_option_roots(wp, d, m.post_values, true, previewed);
 	// @ports wp-includes/class-wp-customize-setting.php WP_Customize_Setting::_preview_filter 7.2 (a theme mod, or a key of one:
 	// `nav_menu_locations[primary-menu]`, WP_Customize_Nav_Menus::intval_base10)
 	const theme_mods = d.settings.filter(([id, js]) => js.type === 'theme_mod' && id in m.post_values);
@@ -102,6 +103,9 @@ export async function customize_preview_setup(wp: WP): Promise<Response | null> 
 		wp.options.set(`theme_mods_${stylesheet}`, maybe_serialize(mods));
 	}
 	for (const [base, root] of roots) wp.options.set(base, maybe_serialize(root));
+	// The filter answers the previewed root for the rest of the request, whatever is written meanwhile (Divi's one-time
+	// migrations on the preview's first request).
+	for (const base of previewed) (wp.previewed_options ??= new Map()).set(base, maybe_serialize(roots.get(base) ?? []));
 	return null;
 }
 

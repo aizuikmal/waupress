@@ -33,8 +33,8 @@ async function customizer(page: Page, base: string) {
 }
 // After activating Divi: the reference's first login goes to Divi's onboarding (spend it), and its first wp-admin page
 // that loads the builder (themes.php, customize.php, the editor…) runs Divi's one-time migrations (the Library's), which
-// rewrite et_divi as get_option() returns it: in the Customizer that is with every setting's default (the migrations are
-// not ported here yet). So the Themes screen is opened first, where WordPress lands after activating.
+// rewrite et_divi as get_option() returns it: in the Customizer that is with every setting's default (ported too, see
+// docs/divi.md). The Themes screen is still opened first, where WordPress lands after activating.
 async function after_activation() {
 	for (const base of [REF, OURS]) {
 		const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });

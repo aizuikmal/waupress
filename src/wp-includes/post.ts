@@ -37,7 +37,9 @@ export async function update_post_term_count(wp: WP, tt_ids: number[]) {
 const post_tt_ids = async (wp: WP, id: number) =>
 	(await wp.db.prepare('SELECT term_taxonomy_id t FROM wp_term_relationships WHERE object_id = ?').bind(id).all<{ t: number }>()).results.map(r => r.t);
 
-// A status change as wp_update_post makes it: modified dates, the __trashed slug, term counts.
+// A status change as wp_update_post makes it: modified dates, the __trashed slug, term counts, and the revision
+// (wp_save_post_revision_on_insert: a post with no revision yet gets one, as wp_trash_post / wp_untrash_post go through
+// wp_update_post).
 async function set_post_status(wp: WP, post: Post, status: string) {
 	const now = current_time_mysql();
 	let name = post.post_name;
@@ -52,6 +54,7 @@ async function set_post_status(wp: WP, post: Post, status: string) {
 	await wp.db.prepare('UPDATE wp_posts SET post_status = ?, post_name = ?, post_modified = ?, post_modified_gmt = ? WHERE ID = ?')
 		.bind(status, name, now, now, post.ID).run();
 	if ((post.post_status === 'publish') !== (status === 'publish')) await update_post_term_count(wp, await post_tt_ids(wp, post.ID));
+	if (post_type_supports_revisions(wp, post.post_type)) await wp_save_post_revision(wp, post.ID);
 }
 
 // @ports wp-includes/post.php wp_trash_post 7.2
@@ -183,12 +186,25 @@ export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing
 	}
 	if ((post.post_status === 'publish') !== (next.post_status === 'publish')) await update_post_term_count(wp, await post_tt_ids(wp, id));
 	await do_action(wp, 'transition_post_status', next.post_status, post.post_status, next); // wp_transition_post_status
-	if (!doing_autosave && post_type_supports_revisions(post.post_type)) await wp_save_post_revision(wp, id);
+	if (!doing_autosave && post_type_supports_revisions(wp, post.post_type)) await wp_save_post_revision(wp, id);
 	return true;
 }
 
-// The post types registered with 'revisions' support (create_initial_post_types).
-export const post_type_supports_revisions = (type: string) => ['post', 'page', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'custom_css'].includes(type);
+// The post types registered with 'revisions' support: WordPress's (create_initial_post_types) and the active theme's.
+const CORE_REVISIONS = ['post', 'page', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'custom_css'];
+export const post_type_supports_revisions = (wp: WP, type: string) => CORE_REVISIONS.includes(type) || post_type_supports(wp, type, 'revisions');
+
+// $_wp_post_type_features for a theme's post types (register_post_type's `supports`, add_post_type_support), by theme: they hold
+// while that theme is active. A type whose other parts are not ported yet can declare its features alone.
+const theme_type_features = new Map<string, Map<string, Set<string>>>();
+// @ports wp-includes/post.php add_post_type_support 7.2 (`theme`: the theme that adds it)
+export function add_post_type_support(theme: string, type: string, ...features: string[]) {
+	if (!theme_type_features.has(theme)) theme_type_features.set(theme, new Map());
+	const by_type = theme_type_features.get(theme)!;
+	by_type.set(type, new Set([...(by_type.get(type) ?? []), ...features]));
+}
+// @ports wp-includes/post.php post_type_supports 7.2 (a theme's post types)
+export const post_type_supports = (wp: WP, type: string, feature: string) => theme_type_features.get(wp.options.get('template') ?? '')?.get(type)?.has(feature) ?? false;
 
 // @ports wp-includes/revision.php wp_save_post_revision 7.2 (on post_updated: a copy when title, content or excerpt changed)
 // @ports wp-includes/revision.php _wp_put_post_revision 7.2
@@ -444,11 +460,13 @@ export type PostTypeObject = {
 	name: string; public: boolean; capability_type: string; hierarchical?: boolean; has_archive?: boolean;
 	labels: { name: string; singular_name: string; name_admin_bar?: string; menu_name?: string; all_items?: string; add_new_item?: string; archives?: string; search_items?: string };
 	show_ui?: boolean; show_in_menu?: boolean; show_in_admin_bar?: boolean; show_in_nav_menus?: boolean; menu_position?: number | null; menu_icon?: string | null;
+	supports?: string[];
 };
 const post_types_by_theme = new Map<string, PostTypeObject[]>();
 // @ports wp-includes/post.php register_post_type 7.2 (a theme's; show_in_admin_bar defaults to show_in_menu, which
 // defaults to show_ui, which defaults to public, as does show_in_nav_menus)
 export function register_post_type(theme: string, type: PostTypeObject) {
+	if (type.supports) add_post_type_support(theme, type.name, ...type.supports); // WP_Post_Type::add_supports
 	const show_ui = type.show_ui ?? type.public;
 	const show_in_menu = type.show_in_menu ?? show_ui;
 	const labels = { menu_name: type.labels.name, all_items: type.labels.name, ...type.labels };

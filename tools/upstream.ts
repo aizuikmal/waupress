@@ -24,6 +24,7 @@ import { join, relative } from 'node:path';
 import { brand_theme_text } from '../src/brand';
 
 const ROOT = new URL('..', import.meta.url).pathname;
+const REF_SITE = process.env.REF_URL ?? 'http://localhost:8081'; // the reference site (reference/compose.yml)
 const UP = join(ROOT, '.upstream');
 const LOCK = join(ROOT, 'upstream.lock');
 
@@ -203,7 +204,7 @@ function registry() {
 		$p = new ReflectionProperty(wp_script_modules(), 'registered'); $p->setAccessible(true);
 		$o['modules'] = $p->getValue(wp_script_modules());
 		echo json_encode($o);`;
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	const [a, b] = ['admin', 'resetme'].map(u => {
 		let text = refPhp(u, php);
 		const { nonces } = JSON.parse(text) as Reg;
@@ -334,7 +335,7 @@ $out['nonces'] = ['media-form' => wp_create_nonce('media-form'), 'media-send-to-
 	'set-attachment-thumbnail' => wp_create_nonce('set-attachment-thumbnail'), 'update-post_{{post}}' => wp_create_nonce('update-post_1')];
 echo wp_json_encode($out);`;
 function editor() {
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	const [a, b] = [['admin', '[]'], ['resetme', "['other' => true]"]].map(([user, v]) => {
 		let text = refPhp(user, `$V = ${v};` + EDITOR_PHP);
 		const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
@@ -413,7 +414,7 @@ $out['speculation_rules'] = wp_get_speculation_rules();
 $p = new ReflectionProperty(wp_script_modules(), 'queue'); $p->setAccessible(true); $out['queue']['modules'] = array_values($p->getValue(wp_script_modules()));
 echo wp_json_encode($out);`;
 function frontend() {
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	const text = execFileSync('docker', ['compose', '-f', join(ROOT, 'reference/compose.yml'), 'run', '--rm', '-T', 'cli', 'wp', 'eval', FRONTEND_PHP],
 		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
 	const out = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown> & Record<'scripts' | 'styles', Record<string, unknown>>;
@@ -461,7 +462,7 @@ function media() {
 	let text = refPhp('admin', MEDIA_PHP);
 	const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
 	for (const [action, nonce] of Object.entries(nonces)) text = text.replaceAll(nonce, `{{nonce:${action}}}`);
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	const out = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
 	delete out.nonces;
 	writeFileSync(join(ROOT, 'src/wp-includes/media.json'), JSON.stringify({ version: readLock().wordpress, ...out }, null, 1) + '\n');
@@ -482,7 +483,7 @@ require_once ABSPATH . 'wp-admin/includes/class-wp-privacy-policy-content.php';
 $o['privacy_policy_content'] = WP_Privacy_Policy_Content::get_default_content();
 echo wp_json_encode($o);`;
 function settings() {
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	const out = JSON.parse(refPhp('admin', SETTINGS_PHP).replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown[]>;
 	writeFileSync(join(ROOT, 'src/wp-admin/settings.json'), JSON.stringify({ version: readLock().wordpress, ...out }, null, 1) + '\n');
 	console.log(`settings.json: ${Object.keys(out.admin_colors).length} colour schemes, ${out.translations.length} translations, ${(out.timezones as unknown as string).length} bytes of timezones`);
@@ -577,7 +578,7 @@ function theme_json() {
 		console.log(`${slug}: ${php.patterns.length} patterns, ${Object.keys(php.styles).length} styles; stylesheet ${plain.stylesheet.length} / with user styles ${user.stylesheet.length} bytes`);
 	}
 	// Absolute paths in the reference container -> paths under public/ (the 'path' of inlined styles).
-	writeFileSync(join(ROOT, 'src/wp-includes/themes.json'), JSON.stringify(manifest, null, 1).replaceAll('/var/www/html/', '/').replaceAll('http://localhost:8081', '{{siteurl}}') + '\n');
+	writeFileSync(join(ROOT, 'src/wp-includes/themes.json'), JSON.stringify(manifest, null, 1).replaceAll('/var/www/html/', '/').replaceAll(REF_SITE, '{{siteurl}}') + '\n');
 }
 
 // The REST responses that change with the active theme (its supports, template types, patterns), per theme, as a
@@ -595,7 +596,7 @@ function theme_rest() {
 			unset($rest['OPTIONS']);
 			echo wp_json_encode(['gs' => $gs, 'files' => $files, 'rest' => $rest]);`, 'cli');
 		const gs = /"gs":(\d+)/.exec(text)![1];
-		text = text.replaceAll(`global-styles\\/${gs}"`, 'global-styles\\/{{global_styles_id}}"').replaceAll('http:\\/\\/localhost:8081', '{{siteurl}}').replaceAll('http://localhost:8081', '{{siteurl}}');
+		text = text.replaceAll(`global-styles\\/${gs}"`, 'global-styles\\/{{global_styles_id}}"').replaceAll(REF_SITE.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(REF_SITE, '{{siteurl}}');
 		const { rest, files } = JSON.parse(text);
 		// The theme's templates and parts, in the order WordPress finds them on disk (the REST lists follow it).
 		manifest.themes[slug].block_template_files = files;
@@ -674,7 +675,7 @@ $out['nonces'] = ['media-form' => wp_create_nonce('media-form'), 'media-send-to-
 	'set-attachment-thumbnail' => wp_create_nonce('set-attachment-thumbnail')];
 echo wp_json_encode($out);`;
 function site_editor() {
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
 	const post_blocks = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/block-editor.json'), 'utf8')).blocks as Record<string, unknown>;
 	const out: Record<string, unknown> = {};
@@ -767,7 +768,7 @@ $out['nonces'] = ['media-form' => wp_create_nonce('media-form'), 'media-send-to-
 	'set-attachment-thumbnail' => wp_create_nonce('set-attachment-thumbnail'), 'install-plugin_classic-widgets' => wp_create_nonce('install-plugin_classic-widgets')];
 echo wp_json_encode($out);`;
 function widgets() {
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	const post_blocks = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/block-editor.json'), 'utf8')).blocks as Record<string, unknown>;
 	const [a, b] = [['admin', '[]'], ['resetme', "['other' => true]"]].map(([user, v]) => {
 		let text = refPhpTheme('Divi', `$V = ${v};` + WIDGETS_PHP, 'admin', user); // the classic theme with widgets
@@ -912,7 +913,7 @@ foreach (['wp_head', 'wp_footer'] as $h) {
 }
 echo wp_json_encode($out);`;
 function customize() {
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
 	const out: Record<string, unknown> = {};
 	mkdirSync(join(ROOT, 'tests/fixtures/customize'), { recursive: true });
@@ -1102,7 +1103,7 @@ if (!$had_translations) delete_site_transient('available_translations');
 $out['nonces'] = $GLOBALS['wau_nonces'] ?? [];
 echo wp_json_encode($out);`;
 function epanel() {
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	let text = refPhpTheme('Divi', EPANEL_PHP, 'admin', 'admin', EPANEL_PRE);
 	const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
 	for (const [token, action] of Object.entries(nonces)) text = text.replaceAll(token, `{{nonce:${action}}}`);
@@ -1164,7 +1165,7 @@ try {
 } catch (Throwable $e) { $out['queue'] = ['error' => $e->getMessage()]; }
 echo wp_json_encode($out);`;
 function role_editor() {
-	const site = 'http://localhost:8081';
+	const site = REF_SITE;
 	const text = refPhpTheme('Divi', ROLE_EDITOR_PHP, 'admin', 'admin', ROLE_EDITOR_PRE);
 	const o = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
 	if (o.hook !== 'divi_page_et_divi_role_editor') throw new Error(`the Role Editor page hook is ${String(o.hook)}`);
@@ -1225,7 +1226,7 @@ function defaults() {
 	const dated = (row: Record<string, string>) => Object.fromEntries(Object.entries(row).map(([k, v]) =>
 		[k, /_date_gmt$|_modified_gmt$/.test(k) ? '{{now_gmt}}' : /_date$|_modified$/.test(k) ? '{{now}}' : v]));
 	for (const t of ['posts', 'comments']) out[t] = out[t].map(dated);
-	const json = JSON.stringify({ version: readLock().wordpress, ...out }, null, 1).replaceAll('http://localhost:8081', '{{siteurl}}');
+	const json = JSON.stringify({ version: readLock().wordpress, ...out }, null, 1).replaceAll(REF_SITE, '{{siteurl}}');
 	writeFileSync(join(ROOT, 'schema/defaults.json'), json + '\n');
 	console.log(`schema/defaults.json: ${out.options.length} options, ${out.posts.length} posts, ${out.comments.length} comment`);
 }

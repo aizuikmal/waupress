@@ -313,6 +313,7 @@ export async function template_canvas(wp: WP): Promise<Response> {
 	if (refused) return refused;
 	await do_action(wp, 'init');
 	const { query, status } = await wp_main(wp);
+	await do_action(wp, 'wp'); // the end of WP::main
 	// @ports wp-includes/template-loader.php template_redirect 7.2 (redirect_canonical)
 	const canonical = await redirect_canonical(wp, query, wp.url.href);
 	if (canonical) return new Response(null, { status: 301, headers: { 'X-Redirect-By': 'WordPress', Location: canonical, 'Content-Type': 'text/html; charset=UTF-8' } });

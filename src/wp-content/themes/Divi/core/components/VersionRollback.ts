@@ -15,6 +15,7 @@ import { ET_CORE_URL, ET_CORE_VERSION } from '../functions';
 // turns it on, on after_setup_theme)
 export function et_divi_version_rollback_enable() {
 	add_action('admin_enqueue_scripts', 'ET_Core_VersionRollback::assets', assets, 10, THEME);
+	add_action('admin_init', 'ET_Core_VersionRollback::store_previous_version_number', store_previous_version_number, 10, THEME); // when the theme is replaced by hand
 	add_action('after_switch_theme', 'ET_Core_VersionRollback::store_previous_version_number', store_previous_version_number, 10, THEME);
 }
 

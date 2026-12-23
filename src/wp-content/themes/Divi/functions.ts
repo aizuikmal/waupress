@@ -44,7 +44,7 @@ import { _404_php } from './404';
 import { comments_php } from './comments';
 import { sidebar_footer_php, sidebar_php } from './sidebar';
 
-import { THEME } from './theme';
+import { ET_INIT, not_ported, THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
 import { et_divi_version_rollback_enable } from './core/components/VersionRollback';
 import { et_add_divi_support_center } from './core/components/SupportCenter';
@@ -92,6 +92,30 @@ add_action('admin_notices', 'et_theme_epanel_reminder', async (wp: WP) => {
 // Not Divi's: BINA's marks where Divi draws its glyphs (admin menu icon, Theme Options title), while branding is on
 // (src/brand.ts). Last on admin_head, so nothing prints after it.
 add_action('admin_head', 'waupress_brand_theme_css', (wp: WP) => (brand_theme_on(wp) ? brand_theme_admin_css() : ''), Number.MAX_SAFE_INTEGER, THEME);
+// ---- WooCommerce's image sizes, set once (Divi 1.3) ----
+
+// @ports wp-content/themes/Divi/functions.php et_divi_woocommerce_image_dimensions 4.27.6
+async function et_divi_woocommerce_image_dimensions(wp: WP) {
+	const { update_option } = await import('../../../wp-includes/option'); // (dynamic: this file's static imports keep the load order)
+	await update_option(wp, 'shop_catalog_image_size', { width: '400', height: '400', crop: 1 });
+	await update_option(wp, 'shop_single_image_size', { width: '510', height: '9999', crop: 0 });
+	await update_option(wp, 'shop_thumbnail_image_size', { width: '157', height: '157', crop: 1 });
+}
+const activated_page = (wp: WP) => wp.url.pathname === '/wp-admin/themes.php' && wp.url.searchParams.has('activated');
+// The file-level block of functions.php on themes.php?activated (where WordPress lands after an activation): the cache notice
+// marked as seen for this version (when functions.php loads, before after_setup_theme), and the image sizes on init 1 (see ET_INIT).
+add_action('after_setup_theme', 'et_pb_cache_notice', async (wp: WP) => {
+	if (!activated_page(wp)) return;
+	const { update_option } = await import('../../../wp-includes/option');
+	await update_option(wp, 'et_pb_cache_notice', { [et_get_theme_version()]: 'ignore' }); // Prevent Cache Warning From Being Displayed On First Install
+}, -1e9, THEME);
+add_action('after_setup_theme', 'et_divi_woocommerce_image_dimensions', async (wp: WP) => { if (activated_page(wp)) await et_divi_woocommerce_image_dimensions(wp); }, ET_INIT(1), THEME);
+// @ports wp-content/themes/Divi/functions.php et_divi_check_woocommerce_images 4.27.6
+add_action('admin_init', 'et_divi_check_woocommerce_images', async (wp: WP) => {
+	if ((await et_get_option(wp, 'divi_1_3_images')) === 'checked') return;
+	await et_divi_woocommerce_image_dimensions(wp);
+	await et_update_option(wp, 'divi_1_3_images', 'checked');
+}, 10, THEME);
 
 // ---- The front end's fonts, scripts and stylesheet (wp_enqueue_scripts) ----
 

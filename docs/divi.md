@@ -664,3 +664,67 @@ so the side-by-side proofs keep comparing against the reference's "Divi" until i
   (Feature 10h's screens), the meta boxes and Role Editor / Library screens when ported, the Theme Builder header CSS
   (drafted), images (`images/logo.png` is still served; only our default-logo `src` changes), and "Powered by WordPress"
   in the footer credits (the CMS brand, not the theme's).
+  - The spec loads `themes.php?activated=true` on both sites first (Divi's one-time migrations, which write `et_divi`, run
+    there), checks `et_divi` softly, then copies the reference's rows onto ours; on failure it names the keys that differ.
+
+## Divi's one-time migrations
+
+What Divi writes on its first requests after an activation (or a new core version), in PHP's order, and where the port runs it.
+Our bootstrap now fires `after_setup_theme` (after the user is known), then finishes a theme switch, then fires `wp_loaded`;
+the admin pages fire `admin_init` after `wp_user_settings` (admin-ajax.php before its action), the public site fires `wp` after
+`WP::main`. Divi's init callbacks that run before `check_theme_switched` (init 99) run at the end of `after_setup_theme`, at
+`ET_INIT(<init priority>)` (`core/functions.ts`), since our init comes later or not at all.
+
+1. **after_setup_theme:** on `themes.php?activated`, `et_pb_cache_notice` = `{4.27.6: ignore}`; `et_core_version` (4.27.6, which
+   makes the request "core updated"); `et_core_init`: `et_core_page_resource_remove_all` = 1, and for a user who can edit posts
+   all of et-cache is removed and the flag deleted (a visitor leaves it for the next editor's request).
+2. **init PHP_INT_MIN (framework.php loading):** core updated: `static_css_custom_css_safety_check_done` (and `et_pb_css_in_footer`
+   = on if the theme has custom CSS); Settings.php: `presets_storage_migrated_flag`; History.php: `builder_global_presets_history_migrated`,
+   then `et_divi_builder_presets_history_meta` = `{index: -1, size: 0}` (autoload off).
+3. **init 1** (on `themes.php?activated`): `shop_catalog_image_size`, `shop_single_image_size`, `shop_thumbnail_image_size`.
+4. **init 9:** `2_5_flush_rewrite_rules` = done, `et_flush_rewrite_rules_library` = 4.27.6 (the flush itself has nothing to do here).
+5. **init 99:** `check_theme_switched` (after_switch_theme: the version numbers, `divi_skip_font_subset_force`,
+   `et_pb_clear_templates_cache`, `et_bfb_settings`).
+6. **wp_loaded (wp-admin) / wp (public), where the framework loads:** at 9, the Module Customizer's migration: `builder_custom_defaults`
+   = an empty stdClass, `customizer_settings_migrated_flag`, `builder_custom_defaults_unmigrated` = false; at 10, the modules load with
+   all their data, so the Email Optin module migrates email accounts: `et_pb_clear_templates_cache`, `et_pb_builder_options` =
+   `{0: false, email_provider_credentials_migrated: true}` (PHP's `(array) false`), `divi_email_provider_credentials_migrated`; then
+   et_builder_ready 100: `et_divi_builder_global_presets_ng` = an empty stdClass (autoload off), `custom_defaults_migrated_flag`.
+7. **admin_init:** `divi_1_3_images` = checked (with the three WooCommerce sizes again); where the framework loads, the Library's
+   `update_old_layouts`: theme mod `et_updated_layouts_built_for_post_types` = yes, `et_pb_layouts_updated`, `library_removed_legacy_layouts`.
+8. **admin_notices:** `divi_2_4_documentation_message` (10d4).
+
+Two things decide which request writes what (checked against the reference's key order in lane 2):
+
+- **The onboarding redirect.** Divi's first after_switch_theme callback (`et_onboarding_trigger_redirect`, added as functions.php
+  loads) sends the request that finishes the activation to `admin.php?page=et_onboarding&content=disabled` and exits, whatever the
+  request (themes.php?activated, a login, a public page): steps 1-4 have run, the rest of after_switch_theme and of
+  `check_theme_switched` has not, so `theme_switched` stays and the next request finishes the switch. It sets the transient
+  `et_onboarding_redirect_done`, which reads back as '1' and so is deleted by that next request (switch_theme deletes it too).
+  Ported (`onboarding/onboarding.ts`; `WP_Exit` in wp-includes/functions.ts, answered by Hono's error handler); the onboarding
+  page itself still throws "not ported yet", after admin_init.
+- **Ajax requests.** framework.php returns early on an admin-ajax.php request outside the Customizer that is none of the
+  builder's actions (a heartbeat without `data[et]`): et_builder_load_framework() never runs, so neither do step 4 nor step 6,
+  while the Library (loaded by core.php before) still runs at admin_init. So the Dashboard's widget ajax writes the Library's
+  flags before the first page that loads the builder writes step 6 (`et_builder_framework_returns_early`, includes/builder/core.ts).
+
+A Customizer request (customize.php, `wp_customize=on` as in the ajax save, a changeset uuid) re-reads `et_divi` on each
+`et_get_option` / `et_update_option`, as `is_customize_preview()` is true there: the save's `customize_save_after` write
+(`et_pb_clear_templates_cache`) keeps what was just published.
+
+Not ported (each throws): legacy presets or presets history to move, a Module Customizer setting saved in `et_divi` (a key with
+`-`), Custom Defaults with settings, saved MailChimp/AWeber credentials, any Divi Library layout to update or delete. Not written:
+`rewrite_rules` (made per request), the `et_core_path` / `et_core_version` transients (a server path), et-cache's DONOTCACHEPAGE
+file, the onboarding.
+
+**When customize.php is the first builder page.** WordPress makes the Customizer's manager on customize.php too, and at
+`wp_loaded` 10 (before Divi's callbacks there) previews every `et_divi[…]` setting with no saved value: from then on
+`get_option( 'et_divi' )` answers the option as it was when the settings registered, with each missing setting's default added
+in registration order, whatever is written meanwhile (`_multidimensional_preview_filter` returns its root value), and
+`is_customize_preview()` is true, so `et_get_option` / `et_update_option` re-read it each time. Each later migration then writes
+that root plus its own key: the email accounts', `custom_defaults_migrated_flag`, `divi_1_3_images` (if missing),
+`et_pb_layouts_updated` and `library_removed_legacy_layouts` each replace the one before, and `et_divi` ends as the root, every
+default (147 keys) and `library_removed_legacy_layouts`; the lost flags are written again by the next request, their
+migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-customize-manager.ts) and the preview frame
+(customize-preview.ts) put the previewed root in `WP.previewed_options`, which `get_option()` answers first; Divi's
+`et_get_option` re-reads there and its unchanged-value check compares with it.

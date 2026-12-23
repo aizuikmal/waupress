@@ -32,6 +32,7 @@ import { auth_redirect } from './wp-includes/pluggable';
 import { bootstrap, type WP } from './wp-settings';
 import { wp_user_settings } from './wp-includes/option';
 import { set_screen_options } from './wp-admin/includes/misc';
+import { do_action } from './wp-includes/plugin';
 import { parse_request } from './php';
 import { wpLogin } from './wp-login';
 import { template_canvas } from './wp-includes/template-canvas';
@@ -44,12 +45,13 @@ app.all('/wp-comments-post.php', async c => wp_comments_post(c, await bootstrap(
 app.all('/wp-login.php', async c => wpLogin(c, await bootstrap(c.env, c.req.raw)));
 
 app.get('/wp-admin', c => c.redirect('/wp-admin/', 301));
-// Admin pages: logged in, then admin_init's wp_user_settings(), then the page.
+// Admin pages: logged in, then admin_init (wp_user_settings(), then the theme's callbacks), then the page.
 const admin = (page: (c: Context, wp: WP) => Promise<Response>) => async (c: Context) => {
 	const wp = await bootstrap(c.env, c.req.raw);
 	const login = auth_redirect(wp);
 	if (login) return login;
 	await wp_user_settings(wp);
+	await do_action(wp, 'admin_init');
 	return (await set_screen_options(c, wp)) ?? page(c, wp);
 };
 

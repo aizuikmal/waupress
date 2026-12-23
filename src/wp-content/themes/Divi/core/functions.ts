@@ -8,7 +8,7 @@ import { get_post, wp_get_attachment_metadata } from '../../../../wp-includes/po
 import { WP_VERSION } from '../../../../wp-admin/admin-header';
 import { wp_dequeue, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../wp-includes/class-wp-scripts';
 import { sanitize_text_field } from '../../../../wp-includes/formatting';
-import { get_option } from '../../../../wp-includes/option';
+import { get_option, update_option } from '../../../../wp-includes/option';
 import { add_action, add_filter } from '../../../../wp-includes/plugin';
 import { et_get_option, php_empty } from '../epanel/custom_functions';
 import { wp_roles } from '../../../../wp-includes/user';
@@ -18,6 +18,37 @@ import { apply_dumped_assets } from './dumped-assets';
 import EPANEL_DUMP from '../epanel/epanel.json' with { type: 'json' };
 
 export const ET_CORE_VERSION = '4.27.6';
+
+// ---- Divi's first request after an activation or an update ----
+//
+// Order on that request in PHP: et_setup_theme (after_setup_theme 10: et_core_maybe_set_updated), et_core_init
+// (after_setup_theme 9999999), the builder's loading (init PHP_INT_MIN: framework.php's one-time migrations) and its init 1
+// and 9 callbacks, then check_theme_switched (init 99: after_switch_theme), wp_loaded (wp-admin) or wp (the public site), and
+// admin_init. Our bootstrap has no init before it finishes a theme switch, so it fires after_setup_theme right before, and
+// the init callbacks that come before check_theme_switched run at the end of after_setup_theme, at ET_INIT( <their init
+// priority> ) (theme.ts), in the same order.
+
+// defined( 'ET_CORE_UPDATED' ): this request is the first with a new core version (or the first one at all).
+const core_updated = new WeakSet<WP>();
+export const ET_CORE_UPDATED = (wp: WP) => core_updated.has(wp);
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_maybe_set_updated 4.27.6 (et_core_setup calls it, from et_setup_theme)
+add_action('after_setup_theme', 'et_core_maybe_set_updated', async (wp: WP) => {
+	if ((await get_option(wp, 'et_core_version', '')) === ET_CORE_VERSION) return;
+	await update_option(wp, 'et_core_version', ET_CORE_VERSION);
+	core_updated.add(wp);
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/core/components/init.php et_core_init 4.27.6 (after_setup_theme 9999999, et_new_core_setup adds
+// it; the spam providers, cache directory and compatibility warnings make no rows; the rewrite flush at shutdown has nothing
+// to do: our rewrite rules are made on each request; DONOTCACHEPAGE: no page cache here)
+add_action('after_setup_theme', 'et_core_init', async (wp: WP) => {
+	if (ET_CORE_UPDATED(wp)) await update_option(wp, 'et_core_page_resource_remove_all', true);
+	if (!(await get_option(wp, 'et_core_page_resource_remove_all'))) return;
+	// Dynamic import: PageResource.ts adds hooks when it loads, which must keep their place (framework.ts loads it).
+	const { remove_static_resources } = await import('./components/PageResource');
+	await remove_static_resources(wp, true);
+}, 9999999, THEME);
 
 // ET_CORE_URL: the core's folder in the theme.
 export const ET_CORE_URL = (wp: WP) => `${wp.siteurl}/wp-content/themes/Divi/core/`;

@@ -193,5 +193,17 @@ export async function remove_all_static_resources(wp: WP) {
 	} while (cursor);
 }
 add_action('switch_theme', 'et_core_page_resource_auto_clear', remove_all_static_resources, 10, THEME);
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::remove_static_resources 4.27.6 (for 'all'
+// posts and owners: a user who can edit posts (not cron), all of et-cache; the post meta caches it deletes are not kept here, the
+// builder's feature caches only once its classes have loaded (not yet at after_setup_theme, its only caller here), and the
+// remove-all flag goes when forced)
+export async function remove_static_resources(wp: WP, force = false) {
+	// Dynamic imports: this file loads early, its static imports must not change which modules load first.
+	const { current_user_can } = await import('../../../../../wp-includes/capabilities');
+	if (!(await current_user_can(wp, 'edit_posts'))) return;
+	await remove_all_static_resources(wp);
+	const { delete_option } = await import('../../../../../wp-includes/option');
+	if (force) await delete_option(wp, 'et_core_page_resource_remove_all');
+}
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::customize_save_after_cb 4.27.6
 add_action('customize_save_after', 'ET_Core_PageResource::customize_save_after_cb', remove_all_static_resources, 10, THEME);

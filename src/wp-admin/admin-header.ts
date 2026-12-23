@@ -6,7 +6,7 @@ import { esc_attr } from '../html';
 import { esc_url } from '../wp-includes/formatting';
 import { wp_admin_bar_render } from '../wp-includes/admin-bar';
 import { current_user_can } from '../wp-includes/capabilities';
-import { wp_dependencies_unique_hosts, wp_register, print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
+import { prefetch_resources, wp_dependencies_unique_hosts, wp_register, print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
 import { get_option, get_user_setting } from '../wp-includes/option';
 import { remove_query_arg, wp_removable_query_args } from '../wp-includes/functions';
 import { add_action, add_late_action, apply_filters, do_action } from '../wp-includes/plugin';
@@ -121,6 +121,66 @@ let emojiLoader = '';
 // added its callbacks: a late action, so the ones a theme adds later still, on its page's load- hook, run after it)
 add_late_action('admin_enqueue_scripts', 'wp_enqueue_emoji_styles', (wp: WP) => { wp_enqueue_style(wp, 'wp-emoji-styles'); });
 
+// @ports wp-includes/script-loader.php wp_prefetch_admin_assets 7.2 (admin_head, after wp_admin_viewport_meta: from the Dashboard
+// and the post lists, the block editor's stylesheets, for a user who can edit that type's posts; the login screen's branch runs
+// only when a plugin hooks it there. use_block_editor_for_post_type: WordPress's types, and a theme's that support the editor
+// (Divi's are shown in REST), then its filter)
+async function wp_prefetch_admin_assets(wp: WP, page: AdminPage): Promise<string> {
+	const base = page.hook_suffix === 'index.php' ? 'dashboard' : page.hook_suffix === 'edit.php' ? 'edit' : '';
+	if (!base) return '';
+	const post_type = base === 'edit' && page.typenow ? page.typenow : 'post';
+	const { post_type_supports, theme_post_types } = await import('../wp-includes/post');
+	const core = ['post', 'page', 'attachment', 'wp_block', 'wp_navigation'];
+	if (!core.includes(post_type) && !theme_post_types(wp).some(t => t.name === post_type)) return ''; // get_post_type_object()
+	if (!(await current_user_can(wp, post_type === 'page' ? 'edit_pages' : 'edit_posts'))) return ''; // $post_type_object->cap->edit_posts
+	const block_editor = ['post', 'page', 'wp_block'].includes(post_type) || (!core.includes(post_type) && post_type_supports(wp, post_type, 'editor'));
+	if (!block_editor || !(await apply_filters(wp, 'use_block_editor_for_post_type', true, post_type))) return '';
+	const resources = await apply_filters(wp, 'wp_prefetch_admin_assets', prefetch_resources(wp, {
+		scripts: [], styles: ['wp-edit-post', 'wp-block-directory', 'wp-format-library', 'editor-buttons', 'media-views', 'imgareaselect'],
+	}), add_query_arg_post_type(wp, post_type));
+	const unique = new Map<string, string>();
+	for (const { href, as } of resources) {
+		const escaped = /^https?:/i.test(href) ? esc_url(href) : '';
+		if (escaped && as && !unique.has(escaped)) unique.set(escaped, as);
+	}
+	if (!unique.size) return '';
+	return [...unique].map(([href, as]) => `<link rel='prefetch' href='${href}' as='${esc_attr(as)}' />\n`).join('') + `<script>\n( ${PREFETCH_JS} )();\n//# sourceURL=wp_prefetch_admin_assets\n</script>\n`;
+}
+const add_query_arg_post_type = (wp: WP, post_type: string) => `${admin_url(wp, 'post-new.php')}?post_type=${post_type}`;
+// The fallback for browsers without rel=prefetch (Safari): the page's prefetch links fetched once it has loaded.
+const PREFETCH_JS = `/**
+ * Prefetches the page's rel=prefetch links with fetch() in browsers that do not support rel=prefetch.
+ *
+ * @link https://caniuse.com/link-rel-prefetch
+ */
+() => {
+	if ( document.createElement( 'link' ).relList?.supports?.( 'prefetch' ) ) {
+		return;
+	}
+
+	const prefetch = () => {
+		for ( const link of /** @type {NodeListOf<HTMLLinkElement>} */ ( document.querySelectorAll( 'link[rel~="prefetch"][href]' ) ) ) {
+			fetch( link.href, { mode: 'no-cors', credentials: 'include', priority: 'low' } )
+				.then( ( response ) => response.blob() )
+				.catch( () => {} );
+		}
+	};
+
+	const schedule = () => {
+		if ( 'requestIdleCallback' in window ) {
+			window.requestIdleCallback( prefetch );
+		} else {
+			setTimeout( prefetch, 0 );
+		}
+	};
+
+	if ( 'complete' === document.readyState ) {
+		schedule();
+	} else {
+		window.addEventListener( 'load', schedule, { once: true } );
+	}
+}`;
+
 export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	const user = wp.user!;
 	wp.admin_color = String((await wp.db.prepare("SELECT meta_value FROM wp_usermeta WHERE user_id = ? AND meta_key = 'admin_color'").bind(user.ID).first<{ meta_value: string }>())?.meta_value || 'modern');
@@ -196,7 +256,7 @@ ${await do_action(wp, 'admin_head')}<script>var _wpColorScheme = ${JSON.stringif
 			window.history.replaceState( null, null, document.getElementById( 'wp-admin-canonical' ).href + window.location.hash );
 		}
 	</script>
-${await wp_site_icon(wp)}	<meta name="viewport" content="width=device-width,initial-scale=1.0">${page.admin_head ?? ''}</head>
+${await wp_site_icon(wp)}	<meta name="viewport" content="width=device-width,initial-scale=1.0">${await wp_prefetch_admin_assets(wp, page)}${page.admin_head ?? ''}</head>
 <body class="wp-admin wp-core-ui no-js ${esc_attr(body_class)}">
 <script>
 document.body.className = document.body.className.replace( 'no-js', 'js' );

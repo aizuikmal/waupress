@@ -161,10 +161,11 @@ test('Divi: Theme Options saved and reset (ePanel)', async ({ browser }) => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base, TOUCHED), max: maxPostId(base) }]));
 	try {
-		// Both start from the reference's values (what the activations left may differ in keys the page does not show; the
-		// save is what this checks), once the reference has run Divi's one-time migrations (on the first admin page after an
-		// activation, themes.php?activated=true; they write et_divi, and are not ported yet).
+		// Divi's one-time migrations (on the first admin page after an activation, themes.php?activated=true) write et_divi on
+		// both sites: checked (softly), then both start from the reference's values all the same (the save is what this checks).
 		await migrated(REF);
+		await migrated(OURS);
+		expect.soft(getRawOption(OURS, 'et_divi'), "et_divi after the activation (Divi's one-time migrations)").toBe(getRawOption(REF, 'et_divi'));
 		putRows(OURS, getRows(REF, COMPARED));
 
 		// One box of each kind changed on General, SEO and Integration, then Save Changes (ajax: save_epanel answers 1).

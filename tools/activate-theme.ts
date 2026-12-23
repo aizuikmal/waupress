@@ -3,7 +3,7 @@
 export {};
 const [slug] = process.argv.slice(2);
 if (!slug) throw new Error('usage: activate-theme.ts <stylesheet>');
-for (const base of ['http://localhost:8081', 'http://localhost:8084']) {
+for (const base of [process.env.REF_URL ?? 'http://localhost:8081', process.env.OURS_URL ?? 'http://localhost:8084']) {
 	const jar = new Map<string, string>();
 	const send = async (url: string, init: RequestInit = {}) => {
 		const res = await fetch(url, { ...init, redirect: 'manual', headers: { ...(init.headers ?? {}), cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') } });
