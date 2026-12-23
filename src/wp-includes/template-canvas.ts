@@ -37,7 +37,7 @@ import '../wp-content/themes/ipsum/functions';
 import themes from './themes.json' with { type: 'json' };
 import { wp_get_global_settings, wp_get_global_stylesheet, wp_styles_for_blocks } from './global-styles-and-settings';
 import { get_fonts_from_theme_json, wp_print_font_faces } from './fonts';
-import { extra_of, type Entry } from './class-wp-scripts';
+import { extra_of, wp_dependencies_unique_hosts, type Entry } from './class-wp-scripts';
 import './blocks/index';
 
 const F = front as unknown as { theme: string; speculation_rules: unknown };
@@ -250,6 +250,9 @@ add_action('wp_head', 'wp_post_preview_js', wp => (query_of(wp).is_preview && wp
 // @ports wp-includes/block-template.php _block_template_render_title_tag 7.2 (a block template's title tag, after the priority-1 callbacks above)
 add_action('wp_head', '_block_template_render_title_tag', async wp => (block(wp) ? `<title>${await wp_get_document_title(wp, query_of(wp))}</title>\n` : ''), 1);
 add_action('wp_head', 'wp_maybe_inline_styles', async wp => { await wp_maybe_inline_styles(wp); }, 1);
+// @ports wp-includes/general-template.php wp_resource_hints 7.2 (wp_head 2: dns-prefetch for the other hosts of what is queued
+// so far; no wp_resource_hints filters)
+add_action('wp_head', 'wp_resource_hints', wp => wp_dependencies_unique_hosts(wp).map(host => `<link rel='dns-prefetch' href='//${host}' />\n`).join(''), 2);
 add_action('wp_head', 'feed_links', wp => feed_links(wp), 2);
 // @ports wp-includes/formatting.php print_emoji_detection_script 7.2 (the loader prints in the footer; a theme can take it out)
 add_action('wp_head', 'print_emoji_detection_script', wp => { wp.globals.emoji_detection = true; }, 7);

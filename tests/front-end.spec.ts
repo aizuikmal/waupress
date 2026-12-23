@@ -23,10 +23,13 @@ async function login(page: Page, base: string) {
 async function view(page: Page, url: string) {
 	await page.goto(url);
 	await page.evaluate('document.fonts.ready');
+	// (twice: under load the first re-measure can still land 1px short, on either site — 91px for 92px on the 404 heading)
 	const size = page.viewportSize()!;
-	await page.setViewportSize({ width: size.width + 1, height: size.height });
-	await page.setViewportSize(size);
-	await page.waitForTimeout(500);
+	for (let i = 0; i < 2; i++) {
+		await page.setViewportSize({ width: size.width + 1, height: size.height });
+		await page.setViewportSize(size);
+		await page.waitForTimeout(500);
+	}
 }
 
 test('every kind of page', async ({ browser }) => {

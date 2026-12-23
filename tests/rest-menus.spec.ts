@@ -51,7 +51,11 @@ test('REST menus: menus, menu items and menu locations, read and written', async
 		// two sites' own auto-increment ids may differ.
 		answers.forEach((a, i) => { const id = (a.json as { id?: number } | null)?.id; if (a.status === 201 && id) made[[REF, OURS][i]].push(id); });
 		for (const [i, base] of [REF, OURS].entries()) {
-			made[base].forEach((id, k) => { answers[i].text = answers[i].text.replace(new RegExp(`(?<![\\d.])${id}(?!\\d)`, 'g'), `#${k + 1}`); });
+			// (not on the first line: the HTTP status, which an id such as 201 would match)
+			const nl = answers[i].text.indexOf('\n'), head = nl < 0 ? answers[i].text : answers[i].text.slice(0, nl);
+			let rest = nl < 0 ? '' : answers[i].text.slice(nl);
+			made[base].forEach((id, k) => { rest = rest.replace(new RegExp(`(?<![\\d.])${id}(?!\\d)`, 'g'), `#${k + 1}`); });
+			answers[i].text = head + rest;
 		}
 		const [a, b] = answers, label = `${String(++n).padStart(2, '0')}-${name}`;
 		if (a.text !== b.text) { writeFileSync(`${out}/${label}.ref.txt`, a.text); writeFileSync(`${out}/${label}.ours.txt`, b.text); }

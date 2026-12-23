@@ -701,8 +701,8 @@ Two things decide which request writes what (checked against the reference's key
   request (themes.php?activated, a login, a public page): steps 1-4 have run, the rest of after_switch_theme and of
   `check_theme_switched` has not, so `theme_switched` stays and the next request finishes the switch. It sets the transient
   `et_onboarding_redirect_done`, which reads back as '1' and so is deleted by that next request (switch_theme deletes it too).
-  Ported (`onboarding/onboarding.ts`; `WP_Exit` in wp-includes/functions.ts, answered by Hono's error handler); the onboarding
-  page itself still throws "not ported yet", after admin_init.
+  Ported (`onboarding/onboarding.ts`; `WP_Exit` in wp-includes/functions.ts, answered by Hono's error handler); the Dashboard
+  it lands on is below (10g6).
 - **Ajax requests.** framework.php returns early on an admin-ajax.php request outside the Customizer that is none of the
   builder's actions (a heartbeat without `data[et]`): et_builder_load_framework() never runs, so neither do step 4 nor step 6,
   while the Library (loaded by core.php before) still runs at admin_init. So the Dashboard's widget ajax writes the Library's
@@ -728,3 +728,46 @@ default (147 keys) and `library_removed_legacy_layouts`; the lost flags are writ
 migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-customize-manager.ts) and the preview frame
 (customize-preview.ts) put the previewed root in `WP.previewed_options`, which `get_option()` answers first; Divi's
 `et_get_option` re-reads there and its unchanged-value check compares with it.
+
+## Divi Dashboard and Support Center, reduced (10g6)
+
+- `onboarding/onboarding.ts`: the Dashboard (`admin.php?page=et_onboarding`, the Divi menu's first item): `<div id="et-onboarding">`
+  and the onboarding app, `ET_Onboarding::load_js` run as the page's load- hook (`admin_page`'s new `load`, after common and
+  admin-bar are queued, as wp-admin/admin.php runs it), `et_onboarding_data` made here; the app's strings and Divi's React swap
+  come from a reference dump (`npm run upstream divi-dashboard` -> `onboarding/dashboard.json`; the page throws until it runs).
+- On the Dashboard the Theme Builder's `et_theme_builder_enqueue_scripts` (theme-builder/admin.ts) adds the Theme Builder,
+  Library, Cloud and AI apps' data: one dumped step, with the site's name, tagline, host and Elegant Themes account filled in;
+  Theme Builder templates, layout terms, a Divi Cloud token, Role Editor settings or the AI app's defaults set throw.
+  `et_common_data` prints there too (the same as on Theme Options).
+- Its load-time ajax: `et_onboarding_get_overview_status` (published counts), `et_onboarding_get_result_list` (the pages the
+  onboarding made), `et_onboarding_get_account_status` (the cached account data, else `wp_send_json_error()`: the reference's
+  answer when Elegant Themes cannot be reached; never asked here). Theme ajax can now end as `wp_send_json` does.
+- The landing after an activation: see "The onboarding redirect" above.
+- `core/components/SupportCenter.ts`: the Support Center page (System Status, the hosting card, Remote Access, documentation,
+  Safe Mode, logs) and its assets. Server values (`SERVER`) are this environment's as PHP would report them (no PHP: memory
+  128M, 30 s, upload 2M / post 8M as WauPress takes them, no must-use plugins, so Safe Mode shows its permissions error);
+  with an Elegant Themes account the cards that would ask them show what the reference shows when it cannot. Ajax: Remote
+  Access's on-load `deactivate` check, the hosting card's dismissal.
+- `tests/divi-dashboard.spec.ts`: the landing, the two pages' screens (the Support Center's server values and YouTube player
+  masked), their load-time ajax answers, and their HTML (`htmldiff --login --brand`, `--server` on the Support Center).
+
+## The post editor with Divi (10h4)
+
+- Found in the source: with WordPress 7.2 a builder page still opens in the block editor (Divi's "Edit With The Divi Builder"
+  placeholder); the backend builder's classic screen and its `?et_bfb=1` frame only come with Divi's "Enable Classic Editor"
+  switch (`ET_Builder_Classic_Editor`: `use_block_editor_for_post_type` false). `et_bfb_settings` on still matters on post.php:
+  `et_builder_bfb_enabled()` brings the Code Snippets and AI apps and `et_common_data`, and keeps the builder framework from
+  loading for a builder page.
+- WordPress: `edit-form-blocks.ts` fires `enqueue_block_editor_assets` (a theme's styles placed after wp-edit-post) and the meta
+  box actions, renders the boxes (`add_meta_box` / `remove_meta_box` / `do_block_editor_meta_boxes` in includes/template.ts),
+  and reads the editor's data per theme and post type (`npm run upstream editor-theme <slug>` -> `block-editor-themes.json`).
+  post.php / post-new.php ask `use_block_editor_for_post`; the classic screen and the meta box loader (saving boxes) throw.
+- Divi: the Page Settings box (functions.ts, swapped for `et_settings_meta_box_gutenberg` by BlockEditorIntegration.ts), the
+  integration's bundle, Cloud app, AI app and init-time library from `npm run upstream divi-editor` (feature/block-editor-integration.json,
+  the post's values filled in), page-settings-metabox.js, admin_post_settings.js, `et_core_load_main_styles`; the BFB frame
+  throws through `et_fb_app_data_stub` (frontend-builder/bfb-template.ts, 10h1).
+- Saving (10h4, draft): post.php's `editpost` for posts and pages (`edit_post_form`: the block editor's meta box loader with its
+  `meta-box-loader-nonce`, and the classic form's fields; `redirect_post`'s 302), `$_POST` kept for save_post callbacks
+  (`wp.globals.post_data`); `wp_insert_post` / `wp_update_post` now fire `save_post_{type}`, `save_post`, `wp_insert_post`. Divi:
+  `et_divi_post_settings_save_details` (the Page Settings fields written or deleted) and `ET_Core_PageResource::save_post_cb`
+  (the post's et-cache files from R2, its four meta caches, DONOTCACHEPAGE) on every save, REST ones included.

@@ -45,6 +45,7 @@ export type Globals = {
 	block_editor_screen?: { block_theme: boolean };      // get_current_screen()->is_block_editor() on an admin page
 	parent_file?: string; submenu_file?: string;         // the admin menu entries a page opens ($parent_file, $submenu_file), for the filters on them
 	customize_rendered?: { sidebars: string[]; widgets: string[] }; // WP_Customize_Widgets' tally of what the preview printed
+	post_data?: Record<string, import('./php').PhpValue>; // $_POST, for the hooks that read it (save_post callbacks during post.php's editpost)
 };
 export type LateStyles = { placeholder: string; core: string; other: string; global: string; late: string };
 

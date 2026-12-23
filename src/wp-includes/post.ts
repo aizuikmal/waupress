@@ -1,7 +1,7 @@
 // ← wp-includes/post.php: changing posts (status, trash, delete) and their meta.
 import { maybe_serialize, maybe_unserialize, type PhpValue } from '../php';
 import type { WP } from '../wp-settings';
-import { do_action } from './plugin';
+import { add_action, do_action } from './plugin';
 import type { Post } from './class-wp-query';
 import { sanitize_title } from './formatting';
 import { current_time_mysql, wp_ext2type, wp_upload_dir } from './functions';
@@ -152,8 +152,22 @@ export type PostUpdate = Partial<Pick<Post, 'post_title' | 'post_content' | 'pos
 const ZERO_DATE = '0000-00-00 00:00:00';
 const FLOATING = ['draft', 'pending', 'auto-draft'];
 
+// @ports wp-includes/post.php _publish_post_hook 7.2 (on publish_post: a post published or updated while published; no XML-RPC,
+// no import; the to_ping list and the do_pings event are not ported)
+add_action('transition_post_status', '_publish_post_hook', async (wp: WP, new_status: string, _old: string, post: Post) => {
+	if (new_status !== 'publish' || post.post_type !== 'post') return; // "{$new_status}_{$post->post_type}"
+	const unique = async (key: string) => {
+		if (!(await wp.db.prepare('SELECT 1 FROM wp_postmeta WHERE post_id = ? AND meta_key = ?').bind(post.ID, key).first())) await add_post_meta(wp, post.ID, key, '1');
+	};
+	if (!['', '0'].includes(String(wp.options.get('default_pingback_flag') ?? ''))) await unique('_pingme');
+	await unique('_encloseme');
+}, 5);
+
 // @ports wp-includes/post.php wp_update_post 7.2 (wp_insert_post's rules for an existing post)
 // doing_autosave: an autosave of the author's own draft updates the post without keeping a revision.
+// A post in `inserting` (a REST create: a draft row, then these rules) is saved as a new post: no revision, and
+// save_post's $update false (wp_save_post_revision_on_insert: no revision for a new post).
+export const inserting = new WeakMap<WP, number>();
 export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing_autosave = false): Promise<boolean> {
 	const post = await get_post(wp, id);
 	if (!post) return false;
@@ -192,7 +206,13 @@ export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing
 	}
 	if ((post.post_status === 'publish') !== (next.post_status === 'publish')) await update_post_term_count(wp, await post_tt_ids(wp, id));
 	await do_action(wp, 'transition_post_status', next.post_status, post.post_status, next); // wp_transition_post_status
-	if (!doing_autosave && post_type_supports_revisions(wp, post.post_type)) await wp_save_post_revision(wp, id);
+	const update = inserting.get(wp) !== id;
+	if (update && !doing_autosave && post_type_supports_revisions(wp, post.post_type)) await wp_save_post_revision(wp, id);
+	// save_post_{$post_type}, save_post, wp_insert_post: the post as saved
+	const saved = (await get_post(wp, id))!;
+	await do_action(wp, `save_post_${saved.post_type}`, id, saved, update);
+	await do_action(wp, 'save_post', id, saved, update);
+	await do_action(wp, 'wp_insert_post', id, saved, update);
 	return true;
 }
 
@@ -236,6 +256,16 @@ export async function wp_save_post_revision(wp: WP, id: number, autosave = false
 	const rid = res.meta.last_row_id;
 	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(`${wp.siteurl}/?p=${rid}`, rid).run();
 	return rid;
+}
+
+// @ports wp-includes/revision.php wp_get_post_autosave 7.2 (the user's autosave revision of a post, or null)
+export const wp_get_post_autosave = (wp: WP, id: number, user_id = 0) =>
+	wp.db.prepare(`SELECT * FROM wp_posts WHERE post_parent = ? AND post_type = 'revision' AND post_status = 'inherit' AND post_name IN (?, ?)${user_id ? ' AND post_author = ?' : ''} ORDER BY ID DESC LIMIT 1`)
+		.bind(...[id, `${id}-autosave-v1`, `${id}-autosave`, ...(user_id ? [user_id] : [])]).first<Post>();
+// @ports wp-includes/revision.php wp_delete_post_revision 7.2 (the revision row and its meta; no delete hooks)
+export async function wp_delete_post_revision(wp: WP, revision_id: number) {
+	await wp.db.prepare("DELETE FROM wp_posts WHERE ID = ? AND post_type = 'revision'").bind(revision_id).run();
+	await wp.db.prepare('DELETE FROM wp_postmeta WHERE post_id = ?').bind(revision_id).run();
 }
 
 // @ports wp-includes/revision.php wp_get_latest_revision_id_and_total_count 7.2
@@ -448,11 +478,15 @@ export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 		.bind(p.post_author ?? wp.user?.ID ?? 0, now, date_gmt, p.post_content ?? '', p.post_title ?? '', p.post_excerpt ?? '', status, comment, ping,
 			name, now, now, p.post_parent ?? 0, p.menu_order ?? 0, p.post_type).run();
 	const id = res.meta.last_row_id;
-	// The guid is get_permalink(): for a theme's post type its permalink (get_post_permalink), as WordPress stores it.
+	if (p.post_type === 'page') wp.pages.set(id, { name, parent: p.post_parent ?? 0 });
+	// The guid is get_permalink(): a post's or page's (a published page's pretty URL, a draft's ?page_id= / ?p=), a theme's post
+	// type's permalink (get_post_permalink), as WordPress stores it; other types as before.
 	let guid = `${wp.siteurl}/?p=${id}`;
-	if (theme_post_types(wp).some(t => t.name === p.post_type)) {
+	if (p.post_type === 'post' || p.post_type === 'page' || theme_post_types(wp).some(t => t.name === p.post_type)) {
 		const { get_permalink } = await import('./link-template'); // (link-template.ts imports this file)
-		guid = get_permalink(wp, { ID: id, post_name: name, post_type: p.post_type, post_status: status, post_date: now, post_author: p.post_author ?? wp.user?.ID ?? 0, post_parent: p.post_parent ?? 0 });
+		const row = p.post_type === 'post' || p.post_type === 'page' ? await get_post(wp, id) : null;
+		guid = row ? get_permalink(wp, row)
+			: get_permalink(wp, { ID: id, post_name: name, post_type: p.post_type, post_status: status, post_date: now, post_author: p.post_author ?? wp.user?.ID ?? 0, post_parent: p.post_parent ?? 0 });
 	}
 	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(guid, id).run();
 	for (const [taxonomy, terms] of Object.entries(p.tax_input ?? {})) {
@@ -462,9 +496,14 @@ export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 		await update_post_term_count(wp, tts);
 	}
 	for (const [key, value] of Object.entries(p.meta_input ?? {})) await update_post_meta(wp, id, key, value);
-	if (p.post_type === 'page') wp.pages.set(id, { name, parent: p.post_parent ?? 0 });
 	const inserted = await get_post(wp, id);
-	if (inserted) await do_action(wp, 'transition_post_status', status, 'new', inserted); // wp_transition_post_status
+	if (inserted) {
+		await do_action(wp, 'transition_post_status', status, 'new', inserted); // wp_transition_post_status
+		// save_post_{$post_type}, save_post, wp_insert_post: a new post
+		await do_action(wp, `save_post_${inserted.post_type}`, id, inserted, false);
+		await do_action(wp, 'save_post', id, inserted, false);
+		await do_action(wp, 'wp_insert_post', id, inserted, false);
+	}
 	return id;
 }
 

@@ -60,12 +60,13 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	};
 	generate_responsive_css(wp, align_values, '%%order_class%%', '', render_slug, '', 'alignment');
 	if (!title_text || title_text === '0') title_text = await post_featured_image_title_text(wp);
+	const icon_hover_selector = icon_element_selector.replace(icon_element_classname, `${icon_element_classname}:hover`);
 	// Font Icon Style.
-	await generate_styles(wp, el, { utility_arg: 'icon_font_family', render_slug, base_attr_name: 'font_icon', important: true, selector: icon_element_selector, processor: 'process_extended_icon' });
+	await generate_styles(wp, el, { utility_arg: 'icon_font_family', render_slug, base_attr_name: 'font_icon', important: true, selector: icon_element_selector, hover_selector: icon_hover_selector, processor: 'process_extended_icon' });
 	// Font Icon Color Style.
-	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: icon_element_selector, css_property: 'color', render_slug, type: 'color' });
+	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: icon_element_selector, css_property: 'color', render_slug, type: 'color', hover_selector: icon_hover_selector });
 	// Font Icon Size Style.
-	await generate_styles(wp, el, { base_attr_name: 'icon_width', selector: icon_element_selector, css_property: 'font-size', render_slug, type: 'range' });
+	await generate_styles(wp, el, { base_attr_name: 'icon_width', selector: icon_element_selector, css_property: 'font-size', render_slug, type: 'range', hover_selector: icon_hover_selector });
 	let output = await render_element(wp, multi_view, { content: '{{font_icon}}', attrs: { class: icon_element_classname } });
 	const box_shadow_overlay_wrap_class = box_shadow_style !== 'none' ? 'has-box-shadow-overlay' : '';
 	const box_shadow_overlay_element = box_shadow_style !== 'none' ? '<div class="box-shadow-overlay"></div>' : '';
@@ -83,7 +84,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // color, read per request).
 add_shortcode('et_pb_icon', async (wp, atts, content) => _render(wp, 'et_pb_icon', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { font_icon: null, icon_color: null, align: ['left', 'center', 'right'], url: null, url_new_window: ['on', 'off'], title_text: null },
+	allowed: { font_icon: null, icon_color: null, icon_width: null, align: ['left', 'center', 'right'], url: null, url_new_window: ['on', 'off'], title_text: null },
+	// The color and size go through generate_styles: their tablet, phone and hover values print.
+	responsive: ['icon_color', 'icon_width'], hover: ['icon_color', 'icon_width'],
 	defaults: {
 		font_icon: '&#x21;||divi', icon_color: await et_builder_accent_color(wp), icon_width: '96px', title_text: '', url: '', url_new_window: 'off', align: 'center',
 		animation_style: '', box_shadow_style: 'none', module_id: '',

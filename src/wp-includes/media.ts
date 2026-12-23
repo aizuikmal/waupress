@@ -20,6 +20,13 @@ import editor_data from './block-editor.json' with { type: 'json' };
 export type Size = { width: number; height: number; crop: boolean | [string, string] };
 
 // @ports wp-includes/media.php wp_get_registered_image_subsizes 7.2 (the core sizes from the options, then the added ones)
+// A theme's add_image_size() calls (its functions.php's, made as it loads: a function of the request, which can read options).
+const theme_image_sizes = new Map<string, (wp: WP) => [string, Size][]>();
+// @ports wp-includes/media.php add_image_size 7.2 (a theme's sizes, after WordPress's own additional ones)
+export function add_theme_image_sizes(theme: string, sizes: (wp: WP) => [string, Size][]) { theme_image_sizes.set(theme, sizes); }
+// The active theme's added sizes, in the order it added them.
+export const theme_image_subsizes = (wp: WP): [string, Size][] => theme_image_sizes.get(wp.options.get('template') ?? '')?.(wp) ?? [];
+
 export function wp_get_registered_image_subsizes(wp: WP): Record<string, Size> {
 	const opt = (k: string) => Number(wp.options.get(k) ?? 0);
 	const sizes: Record<string, Size> = {
@@ -29,6 +36,7 @@ export function wp_get_registered_image_subsizes(wp: WP): Record<string, Size> {
 		large: { width: opt('large_size_w'), height: opt('large_size_h'), crop: false },
 	};
 	for (const [name, s] of Object.entries(media_data.additional_image_sizes as Record<string, Size>)) sizes[name] = { width: s.width, height: s.height, crop: s.crop };
+	for (const [name, s] of theme_image_subsizes(wp)) sizes[name] = s;
 	for (const [name, s] of Object.entries(sizes)) if (!s.width && !s.height) delete sizes[name];
 	return sizes;
 }
@@ -409,10 +417,12 @@ export async function wp_enqueue_media(wp: WP, args: { post?: Post; is_block_edi
 	}
 	wp_enqueue_script(wp, 'media-editor');
 	wp_enqueue_media_frame_upload(wp, args.is_block_editor);
-	wp_localize_script(wp, 'media-views', '_wpMediaViewsL10n', { ...media_data.strings, settings });
+	// The post type's labels (insert_into_item, uploaded_to_this_item): a page's.
+	const labels = args.post?.post_type === 'page' ? { insertIntoPost: 'Insert into page', uploadedToThisPost: 'Uploaded to this page' } : {};
+	wp_localize_script(wp, 'media-views', '_wpMediaViewsL10n', { ...media_data.strings, ...labels, settings });
 	wp_enqueue_script(wp, 'media-audiovideo');
 	wp_enqueue_style(wp, 'media-views');
-	wp_enqueue_script(wp, 'mce-view', 'image-edit');
+	if (wp.url.pathname.startsWith('/wp-admin/')) wp_enqueue_script(wp, 'mce-view', 'image-edit'); // is_admin()
 	wp_enqueue_style(wp, 'imgareaselect');
 	wp_plupload_default_settings(wp);
 }

@@ -127,3 +127,59 @@ export async function get_post_states(wp: WP, post: Post, opts: { sticky_posts?:
 export function _post_states(states: string[]): string {
 	return states.length ? ' &mdash; ' + states.map((s, i) => `<span class='post-state'>${s}${i < states.length - 1 ? ', ' : ''}</span>`).join('') : '';
 }
+
+// ---- Meta boxes ($wp_meta_boxes, per request) ----
+
+type MetaBox = { id: string; title: string; callback: (wp: WP, object: unknown, box: MetaBox) => Promise<string> | string; args: Record<string, unknown> | null } | false;
+type MetaBoxes = Record<string, Record<string, Record<string, Record<string, MetaBox>>>>; // [screen][context][priority][id]
+const wp_meta_boxes = new WeakMap<WP, MetaBoxes>();
+const PRIORITIES = ['high', 'core', 'default', 'low'];
+
+// @ports wp-admin/includes/template.php add_meta_box 7.2 (a screen id; a box already in another context or priority moves)
+export function add_meta_box(wp: WP, id: string, title: string, callback: Exclude<MetaBox, false>['callback'], screen: string, context = 'advanced', priority = 'default', callback_args: Record<string, unknown> | null = null) {
+	const boxes = wp_meta_boxes.get(wp) ?? {};
+	wp_meta_boxes.set(wp, boxes);
+	const page = (boxes[screen] ??= {});
+	page[context] ??= {};
+	for (const a_context of Object.keys(page)) {
+		for (const a_priority of PRIORITIES) {
+			if (!page[a_context][a_priority] || !(id in page[a_context][a_priority])) continue;
+			// A core box that was removed is not added again.
+			if ((priority === 'core' || priority === 'sorted') && page[a_context][a_priority][id] === false) return;
+			if (priority === 'sorted') throw new Error('Meta boxes in an order the user chose are not ported yet.');
+			// An ID can be in only one priority and one context.
+			if (priority !== a_priority || context !== a_context) delete page[a_context][a_priority][id];
+		}
+	}
+	(page[context][priority] ??= {})[id] = { id, title, callback, args: callback_args };
+}
+
+// @ports wp-admin/includes/template.php remove_meta_box 7.2
+export function remove_meta_box(wp: WP, id: string, screen: string, context: string) {
+	const boxes = wp_meta_boxes.get(wp) ?? {};
+	wp_meta_boxes.set(wp, boxes);
+	const page = ((boxes[screen] ??= {})[context] ??= {});
+	for (const priority of PRIORITIES) (page[priority] ??= {})[id] = false;
+}
+
+// @ports wp-admin/includes/template.php do_meta_boxes 7.2 (the block editor's: no hidden boxes, no user order yet)
+// What one context prints, and its boxes as the_block_editor_meta_boxes lists them for setAvailableMetaBoxesPerLocation.
+export async function do_block_editor_meta_boxes(wp: WP, screen: string, context: string, object: unknown): Promise<{ html: string; list: { id: string; title: string }[] }> {
+	const uid = wp.user!.ID;
+	const { get_user_meta } = await import('../../wp-includes/user');
+	if (await get_user_meta(wp.db, uid, `meta-box-order_${screen}`)) throw new Error('Meta boxes in an order the user chose are not ported yet.');
+	const closed = Object.values((await get_user_meta(wp.db, uid, `closedpostboxes_${screen}`)) || {}) as string[];
+	const list: { id: string; title: string }[] = [];
+	let html = `<div id="${esc_attr(context)}-sortables" class="meta-box-sortables">`;
+	for (const priority of ['high', 'sorted', 'core', 'default', 'low']) {
+		for (const box of Object.values(wp_meta_boxes.get(wp)?.[screen]?.[context]?.[priority] ?? {})) {
+			if (box === false || !box.title) continue;
+			if (box.args?.__back_compat_meta_box) continue; // just here for back compat: not shown in the block editor
+			if (box.args && '__block_editor_compatible_meta_box' in box.args && !box.args.__block_editor_compatible_meta_box) throw new Error('A meta box declared incompatible with the block editor is not ported yet.');
+			list.push({ id: box.id, title: box.title });
+			const aria = box.title.replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags
+			html += postbox(box, await box.callback(wp, object, box), closed.includes(box.id), false, aria);
+		}
+	}
+	return { html: `${html}</div>`, list };
+}

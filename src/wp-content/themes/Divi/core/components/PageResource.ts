@@ -88,6 +88,23 @@ async function unified_styles_output(wp: WP, post: Post): Promise<string> {
 	return customizer ? `<style id="${esc_attr(`${keys[0][0]}-cached-inline-styles`)}">${customizer.replace(/<[^>]*>/g, '')}</style>` : '';
 }
 
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::_maybe_create_static_resources 4.27.6 (a
+// resource written where it is output, head-late; the file rewritten when its CSS changes, as for the global Customizer CSS)
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::_enqueue_style 4.27.6 (after
+// wp_print_scripts: the link printed; no et_core_page_resource_tag filters here, Critical CSS is off in the Visual Builder)
+// A builder page in the Visual Builder: et_divi_add_customizer_css's resource is "unified-vb" (et-core-unified-vb-<id>), with the
+// Customizer's CSS only: the builder's own styles manager is not set up there (ET_Builder_Element::set_style skips it when
+// et_fb_is_enabled()). Its file is written in the head and linked from the first view on.
+async function unified_vb_styles_output(wp: WP, post: Post): Promise<string> {
+	if (await et_builder_should_wrap_styles(wp)) throw new Error("BINA's unified styles of a custom post type (unified-cpt-vb) are not ported yet.");
+	const data = await customizer_css_resource_data(wp);
+	if (!data) return ''; // no data: moved on to the footer, empty there too
+	const filename = `et-core-unified-vb-${post.ID}`;
+	const key = `wp-content/et-cache/${post.ID}/${filename}.min.css`;
+	const version = await et_cache_file(wp, key, data);
+	return `<link rel="stylesheet" id="${esc_attr(`${filename}-cached-inline-styles`)}" href="${esc_url(`${wp.siteurl}/${key}?ver=${version}`)}" />`;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::set_advanced_styles 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::filter_page_resource_data 4.27.6
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::footer_output_cb 4.27.6
@@ -126,6 +143,8 @@ add_action('wp_footer', 'ET_Core_PageResource::footer_output_cb', async (wp: WP)
 // Divi writes the file once and serves it until the cache is cleared; here the CSS is made on every request and the
 // file rewritten when it changes, so it is never stale.
 add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP) => {
+	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
+	const in_vb = await (await import('../../includes/builder/frontend-builder/init')).ET_FB_ENABLED(wp);
 	const q = wp.globals.wp_query!;
 	const post = wp.globals.post;
 	const post_preview = q.is_preview || wp.url.searchParams.has('et_pb_preview_nonce');
@@ -140,8 +159,9 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	const builder_in_footer = (await et_get_option(wp, 'et_pb_css_in_footer', 'off')) === 'on';
 	// et_divi_add_customizer_css: a builder page's Customizer CSS goes in its unified styles (et_core_is_builder_used_on_current_request).
 	const unified_styles = is_singular && !!post && !forced_inline && !builder_in_footer && await et_pb_is_pagebuilder_used(wp, post.ID);
+	if (unified_styles && in_vb) return unified_vb_styles_output(wp, post!);
 	if (unified_styles) return unified_styles_output(wp, post!);
-	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}-global`; // et-{owner}-{slug}-{post_id}
+	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}${in_vb ? '-vb' : ''}-global`; // et-{owner}-{slug}-{post_id}
 	const slug = `${filename}-cached-inline-styles`;
 	const data = await customizer_css_resource_data(wp);
 	// _maybe_enqueue_static_resources, then _maybe_output_inline_resources: the linked files first.
@@ -159,7 +179,8 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	// A singular page's builder styles (et-core-unified-<id>, priority 40), with Critical CSS on: the above-the-fold
 	// part printed inline, the deferred part (empty) left out. Divi prints them once their et-cache files exist,
 	// from a page's second view on; without builder modules both are empty.
-	if (is_singular && post && !builder_inline && !builder_in_footer && await et_builder_is_critical_enabled(wp)) {
+	// (not in the Visual Builder: its builder styles manager is not set up there)
+	if (is_singular && post && !in_vb && !builder_inline && !builder_in_footer && await et_builder_is_critical_enabled(wp)) {
 		// The page's unified style files in et-cache (the styles and their deferred part): made (empty) on the first view,
 		// printed from the next one on, and gone when Divi clears the page's files: everything (switch_theme,
 		// customize_save_after), or the post's own when it is saved (save_post_cb: another post_modified_gmt).
@@ -205,5 +226,49 @@ export async function remove_static_resources(wp: WP, force = false) {
 	const { delete_option } = await import('../../../../../wp-includes/option');
 	if (force) await delete_option(wp, 'et_core_page_resource_remove_all');
 }
+
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (one post,
+// every owner and slug: the files the globs name, from R2; the post's meta caches; DONOTCACHEPAGE. No cache plugins here)
+async function remove_post_static_resources(wp: WP, post_id: number) {
+	const dir = 'wp-content/et-cache';
+	const g = (pattern: string) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*')}$`);
+	const id = String(post_id);
+	const globs = [
+		`${dir}/et-*-*`, `${dir}/${id}/et-*-**`,
+		`${dir}/*/et-*-*-*tb-${id}*`, `${dir}/*/*/et-*-*-*tb-${id}*`, `${dir}/*/*/*/et-*-*-*tb-${id}*`,
+		`${dir}/*/et-*-*-*tb-for-${id}*`, `${dir}/*/*/et-*-*-*tb-for-${id}*`, `${dir}/*/*/*/et-*-*-*tb-for-${id}*`,
+		`${dir}/taxonomy/*/*/et-*-dynamic*`, `${dir}/author/*/et-*-dynamic*`, `${dir}/archive/et-*-dynamic*`, `${dir}/search/et-*-dynamic*`,
+		`${dir}/notfound/et-*-dynamic*`, `${dir}/home/et-*-dynamic*`,
+		`${dir}/*/et-*-*-*wpe-${id}*`, `${dir}/*/*/et-*-*-*wpe-${id}*`, `${dir}/*/*/*/et-*-*-*wpe-${id}*`,
+	].map(g);
+	let cursor: string | undefined;
+	do {
+		const page = await wp.env.UPLOADS.list({ prefix: `${dir}/`, cursor });
+		const doomed = page.objects.map(o => o.key).filter(k => globs.some(r => r.test(k)));
+		if (doomed.length) await wp.env.UPLOADS.delete(doomed);
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	const { delete_post_meta } = await import('../../../../../wp-includes/post');
+	for (const key of ['et_enqueued_post_fonts', '_et_dynamic_cached_shortcodes', '_et_dynamic_cached_attributes', '_et_builder_module_features_cache']) await delete_post_meta(wp, post_id, key);
+	await wp.env.UPLOADS.put(`${dir}/DONOTCACHEPAGE`, ''); // the next request is not cached
+	const { do_action } = await import('../../../../../wp-includes/plugin');
+	await do_action(wp, 'et_core_static_resources_removed', post_id);
+}
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::save_post_cb 4.27.6 (a Divi Library
+// layout that is a global module, row or section clears every page's resources: all of et-cache, as remove_static_resources)
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::remove_static_resources 4.27.6 (not during an
+// autosave; a user who can edit posts)
+add_action('save_post', 'ET_Core_PageResource::save_post_cb', async (wp: WP, post_id: number, post: Post) => {
+	const { current_user_can } = await import('../../../../../wp-includes/capabilities');
+	if (!(await current_user_can(wp, 'edit_posts'))) return;
+	// A global module, row or section of the Divi Library: every post's resources (its content is in their styles)
+	if (post.post_type === 'et_pb_layout') {
+		const slugs = async (taxonomy: string) => (await wp.db.prepare(`SELECT t.slug FROM wp_term_relationships r JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id
+			JOIN wp_terms t ON t.term_id = tt.term_id WHERE r.object_id = ? AND tt.taxonomy = ?`).bind(post_id, taxonomy).all<{ slug: string }>()).results.map(r => r.slug);
+		const scope = await slugs('scope'), types = await slugs('layout_type');
+		if (scope.includes('global') && types.some(t => ['module', 'row', 'section'].includes(t))) return remove_all_static_resources(wp);
+	}
+	await remove_post_static_resources(wp, post_id);
+}, 10, THEME);
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::customize_save_after_cb 4.27.6
 add_action('customize_save_after', 'ET_Core_PageResource::customize_save_after_cb', remove_all_static_resources, 10, THEME);

@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/main-structure-elements.php: the builder's structure elements. Sections, rows
-// and columns are ported with their default settings (a regular or fullwidth section, a row, a column of a given type);
-// specialty sections, inner rows and columns, backgrounds, spacing, dividers and the other design options throw "not
-// ported yet" (class-et-builder-element.ts checks the attributes).
+// and columns are ported with their default settings (a regular, fullwidth or specialty section, a row, an inner row, a
+// column or inner column of a given type); backgrounds, spacing, dividers, the specialty columns' own settings and the other
+// design options throw "not ported yet" (class-et-builder-element.ts checks the attributes).
 import type { WP } from '../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../html';
 import { add_shortcode, do_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
@@ -16,10 +16,31 @@ const STRUCTURE = { is_structure_element: true };
 // ET_Builder_Element::contains( $content, array( 'et_pb_menu', 'et_pb_fullwidth_menu' ) )
 const contains_menu = (content: string) => content.includes('[et_pb_menu') || content.includes('[et_pb_fullwidth_menu');
 
-// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::render 4.27.6 (a regular
-// or fullwidth section with default settings: no background, video, parallax, inner shadow, divider or positioning)
+// The column globals of a specialty section ($et_pb_rendering_specialty_section, $et_specialty_column_type,
+// $et_pb_all_column_settings_inner), per request.
+type SpecialtyState = { rendering_specialty_section: boolean; specialty_column_type: string; all_column_settings_inner: Record<string, { keep_column_padding_mobile: string; et_pb_columns_counter: number }> };
+const specialty_state = (wp: WP): SpecialtyState => {
+	const g = builder_state(wp).globals;
+	return (g.specialty ??= { rendering_specialty_section: false, specialty_column_type: '', all_column_settings_inner: {} }) as SpecialtyState;
+};
+
+// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::render 4.27.6 (a regular,
+// fullwidth or specialty section with default settings: no background, video, parallax, inner shadow, divider, positioning,
+// custom gutter, equal columns or the specialty columns' own backgrounds, paddings and CSS; $et_pb_rendering_column_content
+// is never set in Divi 4.27.6: a regular row)
 async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: string, function_name: string): Promise<string> {
 	const specialty = el.props.specialty;
+	const state = builder_state(wp);
+	const sp = specialty_state(wp);
+	let et_pb_all_column_settings_backup: typeof state.all_column_settings | null = null;
+	if (specialty === 'on') {
+		et_pb_all_column_settings_backup = structuredClone(state.all_column_settings);
+		// $internal_columns_settings_array with default settings: the columns keep their mobile padding.
+		state.all_column_settings.regular_row = { keep_column_padding_mobile: 'on', et_pb_columns_counter: 0 };
+		sp.rendering_specialty_section = true;
+	} else {
+		sp.rendering_specialty_section = false;
+	}
 	// CSS Filters.
 	add_classname(el, generate_css_filters(function_name));
 	if (el.props.fullwidth === 'on') add_classname(el, 'et_pb_fullwidth_section');
@@ -30,16 +51,48 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 	// Save module classes into variable BEFORE processing the content with `do_shortcode()`.
 	const module_classes = module_classname(el);
 	const top = '', bottom = '', muti_view_attributes = '';
-	return `<div${module_id(el)} class="${module_classes}"${get_module_data_attributes(el)} ${muti_view_attributes}>
+	const gutter_class = '', gutter_hover_data = '';
+	const output = `<div${module_id(el)} class="${module_classes}"${get_module_data_attributes(el)} ${muti_view_attributes}>
 				${top}
 				${get_parallax_image_background(el)}
 				${video_background(el)}
 				${background_pattern(el)}
 				${background_mask(el)}
-				${''}
+				${specialty === 'on' ? `<div class="et_pb_row${gutter_class}"${gutter_hover_data}>` : ''}
 				${await do_shortcode(wp, et_pb_fix_shortcodes(content))}
-				${''}
+				${specialty === 'on' ? '</div>' : ''}
 				${bottom}
+			</div>`;
+	// reset the global column settings to make sure they are not affected by internal content.
+	if (et_pb_all_column_settings_backup) state.all_column_settings = et_pb_all_column_settings_backup;
+	return output;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Row_Inner::render 4.27.6 (default
+// settings: no custom gutter, padding, equal columns, background or global row)
+async function row_inner_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: string, function_name: string): Promise<string> {
+	const sp = specialty_state(wp);
+	const et_pb_all_column_settings_backup = structuredClone(sp.all_column_settings_inner);
+	sp.all_column_settings_inner.regular_row = { keep_column_padding_mobile: el.props.column_padding_mobile, et_pb_columns_counter: 0 };
+	const gutter_hover_data = '';
+	const parallax_image = get_parallax_image_background(el);
+	const background_video = video_background(el);
+	// CSS Filters.
+	add_classname(el, generate_css_filters(function_name));
+	// Remove automatically added classnames.
+	remove_classname(el, 'et_pb_module');
+	if (contains_menu(content)) add_classname(el, 'et_pb_row--with-menu');
+	const module_classes = module_classname(el);
+	const inner_content = await do_shortcode(wp, et_pb_fix_shortcodes(content));
+	const content_dependent_classname = inner_content.trim() === '' ? ' et_pb_row_empty' : '';
+	// reset the global column settings to make sure they are not affected by internal content.
+	sp.all_column_settings_inner = et_pb_all_column_settings_backup;
+	return `<div${module_id(el)} class="${module_classes}${content_dependent_classname}"${gutter_hover_data}>
+				${inner_content}
+				${parallax_image}
+				${background_video}
+				${background_pattern(el)}
+				${background_mask(el)}
 			</div>`;
 }
 
@@ -79,12 +132,17 @@ async function row_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: st
 const php_float_strval = (n: number) => String(Number(n.toPrecision(14)));
 
 // @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Column::render 4.27.6 (a column of a
-// regular row with default settings: no background, padding, custom CSS or parallax)
+// regular row, a specialty section's column or an inner column, with default settings: no background, padding, custom CSS or
+// parallax, the specialty section's column settings at their defaults)
 async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: string, function_name: string): Promise<string> {
 	const state = builder_state(wp);
-	const type = el.props.type;
-	const current_row_position = 'regular_row'; // $et_pb_rendering_column_content_row is false outside a specialty section
-	const settings = state.all_column_settings[current_row_position];
+	const sp = specialty_state(wp);
+	let type = el.props.type;
+	const is_specialty_column = function_name !== 'et_pb_column_inner' && sp.rendering_specialty_section;
+	const current_row_position = 'regular_row'; // $et_pb_rendering_column_content_row is never set in Divi 4.27.6
+	const holder = function_name === 'et_pb_column_inner' ? sp.all_column_settings_inner : state.all_column_settings;
+	const settings = holder[current_row_position];
+	if (is_specialty_column) sp.specialty_column_type = type;
 	const array_index = settings?.et_pb_columns_counter ?? 0;
 	const custom_css_id = '';
 	// et_pb_columns_counter should be updated for all columns to calculate the last column correctly.
@@ -97,11 +155,22 @@ async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content:
 		state.column_completion = array_index === 0 ? column_progress : state.column_completion + column_progress;
 	}
 	const is_last_column = php_float_strval(state.column_completion) === '1';
-	const video = video_background(el).trim();
-	const parallax_image = get_parallax_image_background(el);
+	// An inner column's type, as a fraction of its specialty column.
+	if (function_name === 'et_pb_column_inner') {
+		if (type === '1_1') type = '4_4';
+		sp.specialty_column_type = el.props.saved_specialty_column_type !== '' ? el.props.saved_specialty_column_type : sp.specialty_column_type;
+		const map: Record<string, Record<string, string>> = { '1_2': { '1_2': '1_4', '1_3': '1_6' }, '2_3': { '1_3': '2_9', '1_2': '1_3', '1_4': '1_6' }, '3_4': { '1_2': '3_8', '1_3': '1_4' } };
+		type = map[sp.specialty_column_type]?.[type] ?? type;
+	}
+	// (a specialty column's video and parallax come from the section's column settings: none with their defaults)
+	const video = is_specialty_column ? '' : video_background(el).trim();
+	const parallax_image = is_specialty_column ? '' : get_parallax_image_background(el);
 	// Remove automatically added classname.
 	remove_classname(el, 'et_pb_module');
 	add_classname(el, `et_pb_column_${type}`, 1);
+	// A specialty column's custom class: ' ' . the section's module_class_<n> (empty with default settings: a class of one space).
+	if (is_specialty_column) add_classname(el, ' ');
+	if (is_specialty_column && el.props.specialty_columns !== '') add_classname(el, 'et_pb_specialty_column');
 	// CSS Filters.
 	add_classname(el, generate_css_filters(function_name));
 	if (video !== '') add_classname(el, ['et_pb_section_video', 'et_pb_preload']);
@@ -122,12 +191,17 @@ async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content:
 }
 
 // The shortcodes (ET_Builder_Element::__construct registers each element's _render), with the attributes BINA renders.
-const VB = { fb_built: ['1'], fullwidth: ['on', 'off'] };
+const VB = { fb_built: ['1'], fullwidth: ['on', 'off'], specialty: ['on', 'off'] };
 add_shortcode('et_pb_section', (wp, atts, content) => _render(wp, 'et_pb_section', atts, content ?? '', section_render,
 	{ ...STRUCTURE, allowed: VB, defaults: { fullwidth: 'off', specialty: 'off', module_id: '' } }), THEME);
+add_shortcode('et_pb_row_inner', (wp, atts, content) => _render(wp, 'et_pb_row_inner', atts, content ?? '', row_inner_render,
+	{ ...STRUCTURE, allowed: { column_structure: null }, defaults: { column_padding_mobile: '', module_id: '' } }), THEME);
 add_shortcode('et_pb_row', (wp, atts, content) => _render(wp, 'et_pb_row', atts, content ?? '', row_render,
 	// column_structure: the Visual Builder's layout picker; render() does not read it.
 	{ ...STRUCTURE, allowed: { column_structure: null }, defaults: { column_padding_mobile: '', module_id: '' } }), THEME);
 const COLUMN_TYPES = ['4_4', '1_2', '1_3', '2_3', '1_4', '3_4', '1_5', '2_5', '3_5', '4_5', '1_6', '5_6', '3_8', '5_8'];
-add_shortcode('et_pb_column', (wp, atts, content) => _render(wp, 'et_pb_column', atts, content ?? '', column_render,
-	{ ...STRUCTURE, allowed: { type: COLUMN_TYPES }, defaults: { type: '4_4' } }), THEME);
+const COLUMN = { ...STRUCTURE, allowed: { type: [...COLUMN_TYPES, '1_1'], specialty_columns: ['2', '3'], saved_specialty_column_type: COLUMN_TYPES },
+	defaults: { type: '4_4', specialty_columns: '', saved_specialty_column_type: '' } };
+add_shortcode('et_pb_column', (wp, atts, content) => _render(wp, 'et_pb_column', atts, content ?? '', column_render, COLUMN), THEME);
+// ET_Builder_Column's additional shortcode slug: the inner column, rendered by the same class.
+add_shortcode('et_pb_column_inner', (wp, atts, content) => _render(wp, 'et_pb_column_inner', atts, content ?? '', column_render, { ...COLUMN, slug: 'et_pb_column' }), THEME);

@@ -1,5 +1,5 @@
 // Dev aid: fetch the same URL from the reference and from ours and show where the HTML differs.
-//   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all] [--chrome] [--brand]
+//   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all] [--chrome] [--brand] [--server] [--editor]
 // With the theme's branding on (BRAND_THEME=1, src/brand.ts; no flag needed: the public pages carry it too) both pages go
 // through the same rename, so post content naming Divi stays alike; a rename ours missed is listed after the diff.
 // --chrome sends a Chromium user agent (the media screens then set up in-browser image processing).
@@ -29,7 +29,8 @@ async function cookie(base: string): Promise<string> {
 async function page(base: string): Promise<string> {
 	const headers: Record<string, string> = flags.includes('--login') ? { cookie: await cookie(base) } : {};
 	if (flags.includes('--chrome')) headers['user-agent'] = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
-	const res = await fetch(base + path, { headers, redirect: 'manual' });
+	// OURS_PATH: another path on ours (a page whose id differs between the sites).
+	const res = await fetch(base + (base === OURS && process.env.OURS_PATH ? process.env.OURS_PATH : path), { headers, redirect: 'manual' });
 	const loc = res.headers.get('location');
 	const text = `${res.status}${loc ? ` -> ${loc}` : ''}\n${await res.text()}`;
 	const host = base.replace(/^https?:\/\//, '');
@@ -45,13 +46,22 @@ async function page(base: string): Promise<string> {
 	const theme_branded = !THEME_BRAND ? branded : brand_theme_text(branded)
 		.replace(/<style id="bina-brand-css">[\s\S]*?<\/style>\n?/, '')
 		.replace(/(<img src=")[^"]*(" width="\d+" height="\d+" alt="[^"]*" id="logo")/, '$1LOGO$2');
-	return theme_branded.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
+	// --server: what Divi's Support Center reports about each server (its System Status rows for the server's PHP settings and
+	// writable folders, in the summary and in the plain report, and the report's time) reads as SERVER / TIME on both sides.
+	const served = !flags.includes('--server') ? theme_branded : theme_branded
+		.replace(/(<div class="et-epanel-box et_system_status_row et_system_status_)\w+(">\s*<div class="et-box-title setting">\s*<h3>(?:Writable [^<]*|PHP: [^<]*)<\/h3>[\s\S]*?<span class="actual">)[^<]*(<\/span>\s*<span class="description">)[\s\S]*?(<\/span>)/g, '$1SERVER$2SERVER$3SERVER$4')
+		.replace(/^[ !~?] ((?:Writable |PHP: )[^\n]*)\n {2}[^\n]*$/gm, 'S $1\n  SERVER')
+		.replace(/(\n:: )\d{4}-\d\d-\d\d @ \d\d:\d\d:\d\d \w+/, '$1TIME');
+	// --editor: the block editor's post lock (the time this request took it) reads as LOCK on both sides.
+	const edited = !flags.includes('--editor') ? served : served.replace(/("activePostLock":")\d+:\d+"/g, '$1LOCK"');
+	return edited.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
 		.replace(/(name="(?:_wp_unfiltered_html_comment_disabled|_ajax_linking_nonce|screenoptionnonce)" value=")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/(name="_wpnonce-et-pb-contact-form-submitted-\d+" value=")[0-9a-f]{10}/g, '$1NONCE') // Divi's contact forms
 		.replace(/(name="(?:_wpnonce(?:_reset|_add-tag)?|_inline_edit)" value=")[0-9a-f]{10}/g, '$1NONCE') // Divi's Theme Options form
+		.replace(/(name="[\w-]*nonce" value=")[0-9a-f]{10}/g, '$1NONCE') // a form's other nonce fields (the editor's meta box forms)
 		.replace(/("(?:saveDomainToken|et_[a-z0-9_]+)":")[0-9a-f]{10}"/g, '$1NONCE"') // Divi's apps (their nonces under et_* keys)
-		.replace(/("(?:sendToEditor|setAttachmentThumbnail|update|delete|edit|import|export|cancel|presets|save|preview|switch_themes|dismiss_autosave_or_lock|override_lock|trash|update-widget|customize-menus)":")[0-9a-f]{10}"/g, '$1NONCE"')
+		.replace(/("(?:sendToEditor|setAttachmentThumbnail|update|updates|delete|edit|import|export|cancel|presets|save|preview|switch_themes|dismiss_autosave_or_lock|override_lock|trash|update-widget|customize-menus)":")[0-9a-f]{10}"/g, '$1NONCE"')
 		.replace(/(createNonceMiddleware\( ")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/("(?:hash|instance_hash_key)":")[0-9a-f]{32}"/g, '$1HASH"') // a widget instance's wp_hash: each site's own salt
 		.replace(/"([0-9a-f]{32})":\{/g, "\"HASH\":{").replace(/("args_hmac":"|nav_menu_instance\[)[0-9a-f]{32}/g, "$1HASH") // a menu's preview args: wp_hash too

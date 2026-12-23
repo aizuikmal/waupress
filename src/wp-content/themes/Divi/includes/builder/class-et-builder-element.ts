@@ -12,14 +12,18 @@
 import type { WP } from '../../../../../wp-settings';
 import { add_filter } from '../../../../../wp-includes/plugin';
 import { THEME } from '../../theme';
+import { php_class, type PhpValue } from '../../../../../php';
 import { esc_attr, esc_html } from '../../../../../html';
 import { get_option } from '../../../../../wp-includes/option';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { esc_url } from '../../../../../wp-includes/formatting';
-import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_replace_code_content_entities, et_pb_fix_shortcodes } from './functions';
+import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_replace_code_content_entities, et_fb_process_shortcode, et_pb_fix_shortcodes } from './functions';
 import { generate_responsive_css, get_property_values } from './module/helpers/ResponsiveOptions';
 import { process_extended_icon } from './module/helpers/StyleProcessor';
+import { et_pb_check_and_convert_icon_raw_value, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
+import { vb_dump } from './frontend-builder/dump';
+import * as hover_options from './module/helpers/HoverOptions';
 
 // A module instance while it renders ($this): its slug (the module class's: et_pb_toggle renders et_pb_accordion_item),
 // its unprocessed attributes, props, classes, processed content, and its styles' priority (a child module's is 11).
@@ -136,15 +140,17 @@ const LAST_MIGRATION = '4.22.2';
 // The attributes every element may carry with their default (no-op) values; each element adds its own.
 const COMMON_DEFAULTS: Record<string, string[] | null> = {
 	_builder_version: null,     // checked against the migrations
-	_module_preset: ['default'],
+	_module_preset: null,       // a global preset's id (its settings are merged first), or "default"
 	global_colors_info: ['{}'],
-	hover_enabled: ['0'],
+	hover_enabled: ['0', '1'],
 	sticky_enabled: ['0'],
 };
 
 // What BINA renders: the element's attributes are its defaults. Anything else is a feature not ported yet.
-async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts, allowed: Record<string, string[] | null>) {
+async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts, allowed: Record<string, string[] | null>, options: Pick<ModuleOptions, 'responsive' | 'hover'> = {}) {
 	for (const [name, value] of attrs) {
+		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover)$/.exec(name);
+		if (variant && (variant[2].startsWith('__') ? options.hover : options.responsive)?.includes(variant[1])) continue;
 		const values = name in allowed ? allowed[name] : name in COMMON_DEFAULTS ? COMMON_DEFAULTS[name] : undefined;
 		if (values === undefined || (values !== null && !values.includes(value))) throw new Error(`BINA's [${slug}] attribute ${name}="${value}" is not ported yet.`);
 	}
@@ -152,11 +158,81 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 	if (!/^\d+(\.\d+)*$/.test(version) || version_compare(version, LAST_MIGRATION) < 0) {
 		throw new Error(`BINA's settings migrations ([${slug}] saved by builder version "${version}") are not ported yet.`);
 	}
-	// _maybe_add_global_presets_settings(): a module type with presets gets their settings.
-	const type = slug;
-	const presets = await get_option(wp, 'et_divi_builder_global_presets_ng', {});
-	const has_presets = typeof presets === 'string' ? presets.includes(`s:${type.length}:"${type}";`) : !!presets && typeof presets === 'object' && type in presets;
-	if (has_presets) throw new Error(`BINA's global presets ([${slug}]) are not ported yet.`);
+}
+
+// ---- Global presets ----
+
+type PresetTree = Record<string, { default?: string; presets?: Record<string, { settings?: Record<string, string> }> }>;
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::_normalize_global_presets 4.27.6
+// (global colors in a preset throw in get_module_presets_settings)
+// ET_Builder_Global_Presets_Settings::$_settings: the et_divi_builder_global_presets_ng option (a product setting), as
+// Divi stores it (objects: json_decode()'s stdClass). A module's entry or a preset that is a PHP array has no ->presets /
+// ->settings to read (isset() on an array's property), so it is not a preset; settings keep their scalar values.
+const presets_of = async (wp: WP): Promise<PresetTree> => {
+	const v = await get_option(wp, 'et_divi_builder_global_presets_ng', {});
+	const tree: PresetTree = {};
+	if (!v || typeof v !== 'object') return tree;
+	const is_object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !!php_class(x as PhpValue);
+	for (const [module, structure] of Object.entries(v as Record<string, unknown>)) {
+		if (!is_object(structure) || structure.presets === undefined || structure.presets === null) continue;
+		const presets: NonNullable<PresetTree[string]['presets']> = {};
+		const list = structure.presets && typeof structure.presets === 'object' ? Object.entries(structure.presets as Record<string, unknown>) : [];
+		for (const [preset_id, preset] of list) {
+			presets[preset_id] = {};
+			if (!is_object(preset) || preset.settings === undefined || preset.settings === null) continue;
+			const raw = preset.settings && typeof preset.settings === 'object' ? Object.entries(preset.settings as Record<string, unknown>) : [];
+			const settings = raw.filter(([, x]) => !(x && typeof x === 'object'));
+			if (settings.some(([k]) => k === '')) continue; // (an empty key: the preset is left without settings)
+			presets[preset_id].settings = Object.fromEntries(settings.map(([k, x]) => [k, x as string]));
+		}
+		tree[module] = { presets, ...(typeof structure.default === 'string' ? { default: structure.default } : {}) };
+	}
+	return tree;
+};
+
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::maybe_convert_module_type 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::_convert_section_type 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::_convert_column_type 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::_convert_slide_type 4.27.6
+// (no fullwidth sliders yet: a slide is et_pb_slide; a column's specialty section from $et_pb_parent_section_type, here
+// the section being rendered)
+function maybe_convert_module_type(wp: WP, type: string, attrs: ShortcodeAtts): string {
+	if (type === 'et_pb_section') return attrs.get('fullwidth') === 'on' ? 'et_pb_section_fullwidth' : attrs.get('specialty') === 'on' ? 'et_pb_section_specialty' : 'et_pb_section';
+	if (type === 'et_pb_column_inner') return 'et_pb_column';
+	if (type === 'et_pb_column') {
+		const specialty = (builder_state(wp).globals.specialty as { rendering_specialty_section?: boolean } | undefined)?.rendering_specialty_section;
+		return specialty || (attrs.get('specialty_columns') ?? '') !== '' ? 'et_pb_column_specialty' : 'et_pb_column';
+	}
+	return type;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::get_module_presets_settings 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::get_module_preset_id 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::get_module_default_preset_id 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::maybe_set_global_colors 4.27.6
+// (global colors in a preset throw)
+export async function get_module_presets_settings(wp: WP, module_slug: string, attrs: ShortcodeAtts): Promise<Record<string, string>> {
+	const tree = (await presets_of(wp))[module_slug];
+	const asked = attrs.get('_module_preset');
+	const preset_id = asked && tree?.presets?.[asked] ? asked : (tree?.default ?? '_initial');
+	const settings = { ...(tree?.presets?.[preset_id]?.settings ?? {}) };
+	const gc = settings.global_colors_info;
+	if (gc && gc !== '{}' && gc !== '[]') throw new Error(`BINA's global colors in a preset ([${module_slug}]) are not ported yet.`);
+	return Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, String(v ?? '')]));
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_maybe_add_global_presets_settings 4.27.6
+// (the public site: the preset's settings under the element's own attributes, array_merge's order)
+async function maybe_add_global_presets_settings(wp: WP, render_slug: string, attrs: ShortcodeAtts): Promise<ShortcodeAtts> {
+	const type = maybe_convert_module_type(wp, render_slug, attrs);
+	const preset = await get_module_presets_settings(wp, type, attrs);
+	if (type === 'et_pb_social_media_follow_network' && attrs.get('social_network') && attrs.get('background_color') && preset.background_color && attrs.get('background_color') !== preset.background_color) {
+		throw new Error("BINA's preset background color of a social network (its default color per network) is not ported yet.");
+	}
+	const merged: ShortcodeAtts = new Map();
+	for (const [k, v] of Object.entries(preset)) merged.set(k, attrs.has(k) ? attrs.get(k)! : v);
+	for (const [k, v] of attrs) if (!merged.has(k)) merged.set(k, v);
+	return merged;
 }
 
 // How a module renders: the attributes it accepts (null: any value) and its defaults ($this->props), and the parts of
@@ -169,6 +245,10 @@ export type ModuleOptions = {
 	child?: boolean;            // $this->type === 'child'
 	use_raw_content?: boolean;  // $this->use_raw_content (the Code module)
 	global_defaults?: Record<string, string>; // the props' ET_Global_Settings values (not text_orientation)
+	// The settings whose tablet and phone values (_tablet, _phone, _last_edited) and hover values (__hover, __hover_enabled)
+	// the module renders (through generate_styles): their attributes take any value.
+	responsive?: string[];
+	hover?: string[];
 	before_render?: (wp: WP, el: Element) => void | Promise<void>;
 	// The styles the module's advanced fields set with its default settings (process_additional_options).
 	process_additional_options?: (wp: WP, el: Element, render_slug: string) => void | Promise<void>;
@@ -178,7 +258,15 @@ export type ModuleOptions = {
 // (front end, default settings: see the top of this file)
 export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts, content: string, render: Render, options: ModuleOptions): Promise<string> {
 	set_order_class(wp, render_slug);
-	await check_default_settings(wp, render_slug, attrs, options.allowed);
+	// The Visual Builder's shortcode object (et_fb_process_shortcode): the element as builder data instead of HTML.
+	const fb = fb_processing(wp);
+	if (fb) {
+		// (no presets merged in the Visual Builder: render_as_builder_data leaves out the values that are the preset's)
+		await check_default_settings(wp, render_slug, new Map([...attrs].filter(([k]) => k !== '_i' && k !== '_address')), options.allowed, options);
+		return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug) as unknown as string;
+	}
+	attrs = await maybe_add_global_presets_settings(wp, render_slug, attrs);
+	await check_default_settings(wp, render_slug, attrs, options.allowed, options);
 	// et_is_ab_testing_active( $post_id ): the main post's A/B test.
 	const post_id = wp.globals.post?.ID ?? 0;
 	if (post_id && (await get_post_meta(wp, post_id, '_et_pb_use_ab_testing')) === 'on') throw new Error("BINA's A/B testing is not ported yet.");
@@ -204,6 +292,8 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	}
 	el.props.content = el.content;
 	await options.process_additional_options?.(wp, el, render_slug);
+	// (process_additional_options' last step, after the module's own advanced fields)
+	await process_hover_transitions(wp, el, render_slug);
 	// Automatically add slug as classname for module that uses other module's shortcode callback.
 	if (el.slug !== render_slug) add_classname(el, el.slug);
 	// Automatically add default classnames.
@@ -213,6 +303,184 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 
 // ET_Builder_Element::get_module_slugs_by_post_type(): every builder shortcode (main-modules.ts registers them).
 export const module_slugs: string[] = [];
+
+// ---- The Visual Builder's shortcode object ----
+
+// global $et_fb_processing_shortcode_object, with what et_fb_process_shortcode() passes the shortcode's callback beyond the
+// shortcode API's arguments ($parent_address and $parent_type; no global modules or Theme Builder areas here).
+export type FbContext = { parent_address: string; parent_type: string };
+const fb_contexts = new WeakMap<WP, FbContext | null>();
+export const fb_processing = (wp: WP): FbContext | null => fb_contexts.get(wp) ?? null;
+export const set_fb_processing = (wp: WP, context: FbContext | null) => { fb_contexts.set(wp, context); };
+
+// What render_as_builder_data() returns: the element as the Visual Builder's app reads it.
+export type BuilderData = Record<string, unknown>;
+
+// What generate_element_address() keeps that the builder data reads: the module item index (a child module's position in its
+// module), per request.
+const module_item_index = new WeakMap<WP, number>();
+
+// html_entity_decode() as PHP 8 does it (HTML 4.01 entities; ENT_QUOTES by default, ENT_COMPAT for builder content): numeric
+// entities, the named ones Divi's content and attributes carry; another named entity throws.
+const HTML401: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: '\u00a0', hellip: '\u2026', lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d', ndash: '\u2013', mdash: '\u2014', copy: '\u00a9', reg: '\u00ae', trade: '\u2122', laquo: '\u00ab', raquo: '\u00bb', middot: '\u00b7', bull: '\u2022', larr: '\u2190', rarr: '\u2192' };
+function php_html_entity_decode(s: string, quotes: 'quotes' | 'compat' = 'quotes'): string {
+	return s.replace(/&(#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (m, e: string) => {
+		if (e[0] === '#') {
+			const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+			if (code === 39 && quotes === 'compat') return m; // single quotes only with ENT_QUOTES
+			if (!code || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) || (code >= 0x80 && code <= 0x9f)) return m;
+			return String.fromCodePoint(code);
+		}
+		if (e === 'apos') return m; // not an HTML 4.01 entity
+		const c = HTML401[e];
+		if (c === undefined) throw new Error(`BINA's entity &${e}; in builder data is not ported yet (html_entity_decode's full table).`);
+		return c;
+	});
+}
+
+// The parents' props their items read in the Visual Builder (see render_as_builder_data), per request.
+const vb_parent_props = new WeakMap<WP, Map<string, string>>();
+const php_str_value = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : String(v));
+
+// get_default_props()'s values every element has besides its fields (in its order).
+const DEFAULT_PROPS_EXTRAS: Record<string, string> = {
+	disabled: 'off', disabled_on: '', global_module: '', temp_global_module: '', global_parent: '', temp_global_parent: '', saved_tabs: '',
+	ab_subject: '', ab_subject_id: '', ab_goal: '', locked: '', template_type: '', inline_fonts: '', collapsed: '', global_colors_info: '{}', display_conditions: '',
+};
+
+// et_fb_prepare_tag()'s aliases: the module whose component renders another's.
+const FB_TAG_ALIASES: Record<string, string> = { et_pb_accordion_item: 'et_pb_toggle' };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_as_builder_data 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::has_line_breaks 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_element_address 4.27.6
+// (the module item index only: the address comes from et_fb_process_shortcode)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_prepare_tag 4.27.6
+// (the module class's properties and fields from the dump, frontend-builder/dump.ts; no global modules (their attributes are
+// refused by _render's check), presets or Theme Builder areas. In PHP _render also runs the module's option processing first,
+// whose styles are not output in the Visual Builder: left out here.)
+async function render_as_builder_data(wp: WP, render_slug: string, atts: ShortcodeAtts, content: string, fb: FbContext, this_slug: string): Promise<BuilderData> {
+	const dump = vb_dump();
+	const module = dump.modules[this_slug]; // $this
+	if (!module) throw new Error(`BINA's [${this_slug}] in the Visual Builder is not ported yet (not in the dump).`);
+	// A module rendered by another's callback: the rendering module's fields and properties where PHP reads them from it.
+	// (self::get_module( $render_slug ): none for an additional shortcode slug, the inner column)
+	const rendering = render_slug !== this_slug ? dump.modules[render_slug] : undefined;
+	const fields = { ...module.fields, ...(rendering?.fields ?? {}) };
+	let { parent_type } = fb;
+	const { parent_address } = fb;
+	let function_name_processed = FB_TAG_ALIASES[render_slug] ?? render_slug;
+	let output_render_slug = render_slug;
+	if (parent_type === 'et_pb_specialty_column' && render_slug === 'et_pb_row') output_render_slug = function_name_processed = 'et_pb_row_inner';
+	if (parent_type === 'et_pb_row_inner' && render_slug === 'et_pb_column') output_render_slug = function_name_processed = 'et_pb_column_inner';
+	const real_parent_type = parent_type;
+	// generate_element_address(): a child module counts within its module; any other element starts the count again.
+	const is_child_module = dump.modules[render_slug]?.type === 'child' && !render_slug.includes('_column');
+	module_item_index.set(wp, is_child_module ? (module_item_index.get(wp) ?? -1) + 1 : -1);
+	// The module's preset (global_presets_manager->get_module_presets_settings): a value that is the preset's is left out.
+	const module_preset_settings = await get_module_presets_settings(wp, maybe_convert_module_type(wp, this_slug, atts), atts);
+	// $this->props as _render makes them: get_default_props() (each field's default_on_front, else default, then the extras every
+	// element has), resolve_conditional_defaults() (a default that depends on another setting; the suffixed attributes added),
+	// shortcode_atts() with the element's attributes, and every value a string (_decode_double_quotes runs str_replace on each).
+	const props = new Map<string, unknown>();
+	for (const [key, [, def, default_on_front]] of Object.entries(fields)) props.set(key, default_on_front !== null ? default_on_front : def !== null ? def : '');
+	for (const [key, value] of Object.entries(DEFAULT_PROPS_EXTRAS)) props.set(key, value);
+	for (const [key, value] of props) {
+		if (Array.isArray(value) && value.length === 2 && value[0]) {
+			if (value[1] && typeof value[1] === 'object') {
+				const conditional = value[1] as Record<string, unknown>;
+				const default_key = atts.has(String(value[0])) ? atts.get(String(value[0]))! : Object.keys(conditional)[0];
+				props.set(key, conditional[default_key] ?? null);
+			} else if (value[0] === 'filter') throw new Error(`BINA's filtered defaults ([${render_slug}] ${key}) in the Visual Builder are not ported yet.`);
+		}
+	}
+	for (const [key, value] of atts) if (/(__hover|__hover_enabled|__sticky|__sticky_enabled|_last_edited|_tablet|_phone)$/.test(key)) props.set(key, value);
+	for (const key of props.keys()) if (atts.has(key)) props.set(key, atts.get(key)!);
+	// What the modules' before_render() writes into the props that the builder data shows: the Pricing Tables' and the Slider's
+	// sticky_transition handed to their items (PricingTables::before_render / PricingTablesItem::before_render, Slider's
+	// $et_pb_slider / SliderItem::before_render).
+	const parents = vb_parent_props.get(wp) ?? new Map<string, string>();
+	vb_parent_props.set(wp, parents);
+	if (render_slug === 'et_pb_pricing_tables' || render_slug === 'et_pb_slider') parents.set(render_slug, php_str_value(props.get('sticky_transition') ?? 'on'));
+	if (render_slug === 'et_pb_pricing_table') props.set('sticky_transition', parents.get('et_pb_pricing_tables') ?? 'on');
+	if (render_slug === 'et_pb_slide' && parents.get('et_pb_slider')) props.set('sticky_transition', parents.get('et_pb_slider'));
+	const php_str = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : typeof v === 'object' ? v : String(v));
+	// Each value left out when it is its default (or the preset's).
+	const attrs: Record<string, string> = {};
+	for (const [key, raw] of props) {
+		const prop = php_str(raw);
+		if (typeof prop !== 'string') throw new Error(`BINA's composite settings ([${render_slug}] ${key}) in the Visual Builder are not ported yet.`);
+		const field = fields[key];
+		const shortcode_attr_value = prop;
+		let value = prop;
+		if (value !== 'default') {
+			if (key in module_preset_settings && atts.has(key)) value = atts.get(key) === module_preset_settings[key] ? '' : atts.get(key)!;
+			else if (field && Array.isArray(field[1])) {
+				// A 'preset' type default: the value the setting it follows gives it.
+				const [preset_attribute_name, preset_values] = field[1] as [string, Record<string, string>];
+				if (preset_attribute_name === 'filter') throw new Error(`BINA's filtered defaults ([${render_slug}] ${key}) in the Visual Builder are not ported yet.`);
+				const preset_default = fields[preset_attribute_name]?.[1] ?? 'none';
+				const preset_attribute_value = props.has(preset_attribute_name) ? php_str(props.get(preset_attribute_name)) : preset_default;
+				if (preset_attribute_value && preset_attribute_value !== '0' && value === (preset_values?.[String(preset_attribute_value)] ?? '')) value = '';
+			} else if (field && ((field[1] !== null && value === field[1]) || (field[2] !== null && value === field[2]))) value = '';
+		} else if (key !== '_module_preset') value = '';
+		if (key === 'disabled' && shortcode_attr_value === 'off') value = '';
+		if ((render_slug === 'et_pb_column' || render_slug === 'et_pb_column_inner') && key === 'type') value = shortcode_attr_value;
+		const string_props = Object.fromEntries([...atts]);
+		let include = value !== '';
+		if (value === '' && hover_options.get_field_base_name(key) !== key && hover_options.is_enabled(hover_options.get_field_base_name(key), string_props)) include = true;
+		const responsive_base = key.replace(/(.*)(_tablet|_phone)$/, '$1');
+		if (value === '' && responsive_base !== key && (atts.get(`${responsive_base}_last_edited`) ?? '').split('|')[0] === 'on') include = true;
+		if (!include) continue;
+		attrs[key] = field?.[0] === 'select_icon' && et_pb_maybe_extended_icon(value) ? await et_pb_check_and_convert_icon_raw_value(wp, value) : php_html_entity_decode(value);
+	}
+	if (attrs.global_colors_info) attrs.global_colors_info = attrs.global_colors_info.replaceAll('%91', '[').replaceAll('%93', ']').replaceAll('%22', '"');
+	const component_path = function_name_processed.replace('et_pb_', '').replaceAll('_', '-');
+	const _i = Number(atts.get('_i') ?? 0);
+	const address = atts.get('_address') ?? '0';
+	const vb_support = module.is_structure_element ? 'on' : module.vb_support;
+	// $this->content, as _render keeps it while the shortcode object is built.
+	let processed_content = et_pb_fix_shortcodes(content, module.use_raw_content);
+	// The parent type sent down the tree.
+	if (render_slug === 'et_pb_section') parent_type = attrs.specialty === 'on' ? 'et_pb_specialty_section' : 'et_pb_section';
+	else if (parent_type === 'et_pb_specialty_section' && render_slug === 'et_pb_column') parent_type = 'et_pb_specialty_column';
+	else parent_type = render_slug;
+	if (parent_type === 'et_pb_specialty_section') processed_content = et_pb_maybe_fix_specialty_columns(processed_content);
+	const is_global_code = function_name_processed === 'et_pb_code' || function_name_processed === 'et_pb_fullwidth_code';
+	const prepared_raw: BuilderData[] | string = module.has_content_field || is_global_code
+		? processed_content
+		: await et_fb_process_shortcode(wp, processed_content, address, parent_type);
+	let prepared: unknown = prepared_raw;
+	const has_line_breaks = typeof prepared_raw === 'string' && prepared_raw.trim().split(/\r\n*\n/).filter(Boolean).length > 1;
+	if (typeof prepared_raw === 'string' && ((vb_support !== 'on' && !has_line_breaks) || is_global_code)) prepared = php_html_entity_decode(prepared_raw, 'compat');
+	// (isset(): a property PHP holds as null counts as unset; this module's own titles fall back to '')
+	const module_type = rendering?.type ?? module.type;
+	const own = (v: string | null) => v ?? '';
+	const object: BuilderData = {
+		_i, _order: _i, address, child_slug: module.child_slug, parent_slug: real_parent_type, vb_support, parent_address,
+		shortcode_index: is_child_module ? module_item_index.get(wp)! : builder_state(wp).module_order.get(function_name_processed) ?? -1,
+		type: output_render_slug, theme_builder_suffix: '', wp_editor_suffix: '', component_path, main_css_element: module.main_css_element,
+		attrs: Object.keys(attrs).length ? attrs : {}, content: prepared,
+		is_module_child: module_type === 'child', is_structure_element: module.is_structure_element,
+		is_specialty_placeholder: atts.get('template_type') === 'section' && atts.get('specialty') === 'on' && !content.trim(),
+		is_official_module: module.is_official_module,
+		child_title_var: rendering?.child_title_var ?? own(module.child_title_var),
+		child_title_fallback_var: rendering?.child_title_fallback_var ?? own(module.child_title_fallback_var),
+		advanced_setting_title_text: rendering?.advanced_setting_title_text ?? own(module.advanced_setting_title_text),
+		wrapper_settings: module.wrapper_settings,
+	};
+	if (module.module_items_config !== undefined) object.module_items_config = module.module_items_config;
+	return object;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::et_pb_maybe_fix_specialty_columns 4.27.6
+// (content its pattern does not match passes unchanged; a match goes to et_pb_fix_specialty_columns, not ported: throws)
+function et_pb_maybe_fix_specialty_columns(content: string): string {
+	if (/(\[et_pb_(row |row_inner) .*?\].*\[\/et_pb_(row |row_inner)\])/is.test(content)) {
+		throw new Error("BINA's specialty section rows (et_pb_fix_specialty_columns) in the Visual Builder are not ported yet.");
+	}
+	return content;
+}
 
 // ---- The module styles ----
 
@@ -331,15 +599,51 @@ export type GenerateStylesArgs = {
 // (the desktop value: hover and sticky values come from attributes not ported yet, so they set no styles; the one
 // processor of the ported modules, process_extended_icon)
 export async function generate_styles(wp: WP, el: Element, args: GenerateStylesArgs): Promise<void> {
-	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, css_property: '', ...args };
-	if (!a.responsive) return;
-	const values = get_property_values(el.props, a.base_attr_name);
-	if (a.processor === 'process_extended_icon') {
-		return process_extended_icon(wp, a.selector, values, { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '' });
+	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, hover: true, css_property: '',
+		hover_selector: '', hover_pseudo_selector_location: 'order_class', ...args };
+	// Responsive Options.
+	if (a.responsive) {
+		const values = get_property_values(el.props, a.base_attr_name);
+		if (a.processor === 'process_extended_icon') {
+			await process_extended_icon(wp, a.selector, values, { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '' });
+		} else {
+			// Append important tag to responsive's additional css.
+			const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
+			generate_responsive_css(wp, values, a.selector, a.css_property, a.render_slug, additional_css, a.type, a.priority);
+		}
 	}
-	// Append important tag to responsive's additional css.
-	const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
-	generate_responsive_css(wp, values, a.selector, a.css_property, a.render_slug, additional_css, a.type, a.priority);
+	// Hover Option.
+	if (a.hover) {
+		const hover_value = hover_options.get_value(a.base_attr_name, el.props);
+		const hover_selector = a.hover_selector !== '' ? a.hover_selector
+			: a.hover_pseudo_selector_location === 'order_class' ? hover_options.add_hover_to_order_class(a.selector) : hover_options.add_hover_to_selectors(a.selector);
+		if (a.processor && hover_value) throw new Error(`BINA's hover values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
+		if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
+	}
+	// Sticky Option: sticky values are refused by _render's check.
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_hover_transitions 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_hover_transitions 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_transition_style 4.27.6
+// (the module's transition fields from the Visual Builder dump; the transition duration, easing and delay at their defaults
+// (300ms ease 0ms: their attributes are refused by _render's check), so the same on every device; no sticky)
+async function process_hover_transitions(wp: WP, el: Element, function_name: string) {
+	if (!Object.entries(el.props).some(([k, v]) => k.endsWith('__hover_enabled') && v.startsWith('on'))) return; // (nothing to transition)
+	const module = vb_dump().modules[el.slug];
+	if (!module?.transitions) throw new Error(`BINA's hover transitions of [${el.slug}] are not ported yet (not in the dump).`);
+	const transitions: string[] = [], selectors: string[] = [];
+	for (const [prop_name, css_props] of Object.entries(module.transitions)) {
+		if (prop_name === 'background') {
+			if (!hover_options.get_value('background_color', el.props) && !hover_options.get_value('background_image', el.props)) continue;
+		} else if (!el.props[`${prop_name}__hover`]) continue;
+		if (!hover_options.is_enabled(prop_name, el.props)) continue;
+		transitions.push(...Object.keys(css_props));
+		for (const selector of Object.values(css_props)) selectors.push(...(Array.isArray(selector) ? selector : [selector]));
+	}
+	if (!transitions.length) return;
+	const style = `transition: ${[...new Set(transitions)].map(p => `${esc_attr(p)} 300ms ease 0ms`).join(', ')};`;
+	set_style(wp, function_name, { selector: [...new Set(selectors)].join(', '), declaration: esc_html(style) });
 }
 
 // ---- Advanced fields that print with default settings (process_additional_options) ----

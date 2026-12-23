@@ -76,6 +76,45 @@ export async function edit_post(wp: WP, post: Post, d: Fields): Promise<string |
 	return null;
 }
 
+// @ports wp-admin/includes/post.php edit_post 7.2 (the post editor's form: the block editor's meta box form, posted by its meta
+// box loader with the post's comment and ping status and author; the classic form's title, content, excerpt, slug, parent,
+// order, template and password. Post formats, dates, custom fields and taxonomy boxes posted from a form are not ported yet)
+// @ports wp-admin/includes/post.php _wp_get_allowed_postdata 7.2
+export async function edit_post_form(wp: WP, d: Fields): Promise<number> {
+	const id = Number(d.post_ID) || 0;
+	const post = await get_post(wp, id);
+	if (!post) throw new Error(`edit_post: no post ${id}.`);
+	if (!(await can_post(wp, post, 'edit'))) throw new Error(post.post_type === 'page' ? 'Sorry, you are not allowed to edit this page.' : 'Sorry, you are not allowed to edit this post.');
+	for (const k of ['visibility', 'post_format', 'edit_date', 'aa', 'meta', 'deletemeta', 'metakeyinput', 'metakeyselect', 'tax_input', 'post_category', 'newcategory']) {
+		if (d[k] !== undefined && d[k] !== '' && d[k] !== null) throw new Error(`edit_post with ${k} from a form is not ported yet.`);
+	}
+	let status = d.post_status !== undefined && d.post_status !== '' ? String(d.post_status).toLowerCase().replace(/[^a-z0-9_-]/g, '') : undefined; // sanitize_key
+	if (status === 'inherit') status = undefined;
+	// _wp_translate_postdata's buttons, then no status: the previous one (an auto-draft becomes a draft)
+	if (d.save !== undefined && d.save !== '') status = 'draft';
+	if (d.saveasprivate !== undefined && d.saveasprivate !== '') status = 'private';
+	if (d.publish !== undefined && d.publish !== '' && status !== 'private') status = 'publish';
+	if (d.advanced !== undefined && d.advanced !== '') status = 'draft';
+	if (d.pending !== undefined && d.pending !== '') status = 'pending';
+	const fields: Fields = { ...d, post_status: status ?? (post.post_status === 'auto-draft' ? 'draft' : post.post_status) };
+	if (d.content !== undefined) fields.post_content = d.content;
+	if (d.excerpt !== undefined) fields.post_excerpt = d.excerpt;
+	if (d.parent_id !== undefined) fields.post_parent = Number(d.parent_id) || 0;
+	if (d.post_author_override) fields.post_author = Number(d.post_author_override);
+	const update = await translate_postdata(wp, post, fields);
+	if (typeof update === 'string') throw new Error(update);
+	if (fields.post_content !== undefined) update.post_content = str(fields.post_content);
+	if (fields.post_excerpt !== undefined) update.post_excerpt = str(fields.post_excerpt);
+	await update_post_meta(wp, id, '_edit_last', wp.user!.ID);
+	await wp_update_post(wp, id, update);
+	const { wp_set_post_lock } = await import('../../wp-includes/post');
+	await wp_set_post_lock(wp, id);
+	if ((await current_user_can(wp, 'edit_others_posts')) && (await current_user_can(wp, 'publish_posts'))) {
+		if (d.sticky) await stick_post(wp, id); else await unstick_post(wp, id);
+	}
+	return id;
+}
+
 // @ports wp-admin/includes/post.php bulk_edit_posts 7.2 (author, template, comments, pings, status, sticky)
 export async function bulk_edit_posts(wp: WP, d: Fields, ids: number[]): Promise<{ updated: number; skipped: number; locked: number }> {
 	const shared: Fields = { ...d, post_status: str(d._status) === '-1' ? '' : d._status ?? '' };

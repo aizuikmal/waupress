@@ -77,9 +77,9 @@ add_action('admin_enqueue_scripts', 'et_core_register_admin_assets', et_core_reg
 
 // @ports wp-content/themes/Divi/core/functions.php et_code_snippets_admin_enqueue_scripts 4.27.6 (the Code Snippets app,
 // ET_Code_Snippets_App::load_js, as the reference registers it: epanel.json on Theme Options; on the Divi Library list, after
-// the Divi Cloud app (ET_Cloud_App::load_js): library.json, npm run upstream divi-library. The Theme Builder and the backend
-// builder come with their own steps)
-add_action('admin_enqueue_scripts', 'et_code_snippets_admin_enqueue_scripts', (wp: WP, hook_suffix: string) => {
+// the Divi Cloud app (ET_Cloud_App::load_js): library.json, npm run upstream divi-library; with the backend builder on, the
+// editor's own step (BlockEditorIntegration.ts). The Theme Builder comes with its own step)
+add_action('admin_enqueue_scripts', 'et_code_snippets_admin_enqueue_scripts', async (wp: WP, hook_suffix: string) => {
 	const is_templates_page = wp.url.searchParams.get('page') === 'et_theme_builder';
 	const is_layouts_library_page = wp.url.pathname === '/wp-admin/edit.php' && wp.url.searchParams.get('post_type') === 'et_pb_layout';
 	if (is_templates_page) throw new Error("BINA's Code Snippets app on the Theme Builder is not ported yet.");
@@ -89,13 +89,44 @@ add_action('admin_enqueue_scripts', 'et_code_snippets_admin_enqueue_scripts', (w
 		apply_dumped_assets(wp, dump.code_snippets);
 		return;
 	}
-	if (hook_suffix !== 'toplevel_page_et_divi_options') return;
+	if (hook_suffix !== 'toplevel_page_et_divi_options') {
+		// et_builder_bfb_enabled(): the backend builder is on (post.php, post-new.php): the same app there
+		const { et_builder_bfb_enabled } = await import('../includes/builder/core');
+		if (!(await et_builder_bfb_enabled(wp))) return;
+		// (the editor's pages: their own step, from the editor's dump)
+		const { et_code_snippets_editor_step } = await import('../includes/builder/feature/BlockEditorIntegration');
+		if (['/wp-admin/post.php', '/wp-admin/post-new.php'].includes(wp.url.pathname)) return et_code_snippets_editor_step(wp);
+		throw new Error("BINA's Code Snippets app with the backend builder in wp-admin's ajax is not ported yet.");
+	}
 	apply_dumped_assets(wp, EPANEL_DUMP.code_snippets);
 }, 10, THEME);
 
 // @ports wp-content/themes/Divi/core/functions.php et_save_to_cloud_modal 4.27.6
 add_action('admin_footer', 'et_save_to_cloud_modal', (wp: WP) =>
 	(wp.url.pathname === '/wp-admin/edit.php' && wp.url.searchParams.get('post_type') === 'et_pb_layout' ? '\t\t<div id="et-cloud-app--layouts"></div>\n\t' : ''), 10, THEME);
+// @ports wp-content/themes/Divi/core/functions.php et_code_snippets_vb_enqueue_scripts 4.27.6 (ET_Code_Snippets_App::load_js in
+// the Visual Builder, as the reference registers it there: its dump's step). Divi's core adds it after functions.php's own
+// wp_enqueue_scripts callbacks (after et_divi_customizer_styles): functions.ts adds it there.
+export function et_code_snippets_vb_hooks() {
+	add_action('wp_enqueue_scripts', 'et_code_snippets_vb_enqueue_scripts', async (wp: WP) => {
+		// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
+		if (!(await (await import('../includes/builder/frontend-builder/init')).et_core_is_fb_enabled(wp))) return;
+		apply_dumped_assets(wp, (await import('../includes/builder/frontend-builder/dump')).vb_dump().steps.code_snippets);
+	}, 10, THEME);
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_load_main_styles 4.27.6 (added in wp-admin by et_core_init; the editor's
+// pages)
+add_action('admin_enqueue_scripts', 'et_core_load_main_styles', (wp: WP, hook: string) => {
+	if (hook === 'post.php' || hook === 'post-new.php') wp_enqueue_style(wp, 'et-core-admin');
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/core/functions.php et_ai_admin_enqueue_scripts 4.27.6 (in BlockEditorIntegration.ts, with the
+// editor's dump; loaded here, as this file loads early)
+add_action('admin_enqueue_scripts', 'et_ai_admin_enqueue_scripts', async (wp: WP) => {
+	const { et_ai_admin_enqueue_scripts } = await import('../includes/builder/feature/BlockEditorIntegration');
+	await et_ai_admin_enqueue_scripts(wp);
+}, 10, THEME);
 
 // @ports wp-content/themes/Divi/core/functions.php et_core_is_inline_stylesheet_enabled 4.27.6 (Divi, not the builder plugin)
 export const et_core_is_inline_stylesheet_enabled = async (wp: WP) => (await et_get_option(wp, 'divi_inline_stylesheet', 'on')) === 'on';
@@ -337,6 +368,13 @@ export function et_get_safe_localization(string: string): string {
 	return out + string.slice(last);
 }
 
+// @ports wp-content/themes/Divi/core/functions.php et_core_get_et_account 4.27.6 (get_site_option: a single site's options)
+export async function et_core_get_et_account(wp: WP): Promise<{ et_username: PhpValue; et_api_key: PhpValue; status: PhpValue }> {
+	const options = await get_option(wp, 'et_automatic_updates_options', []);
+	const o = options && typeof options === 'object' && !Array.isArray(options) ? options as Record<string, PhpValue> : {};
+	return { et_username: o.username ?? '', et_api_key: o.api_key ?? '', status: await get_option(wp, 'et_account_status', 'not_active') };
+}
+
 // ---- Ajax answers ----
 
 // wp_json_encode() of PHP values: a Map is a PHP array (a list when its keys are 0..n-1 in order, else an object in its key order,
@@ -366,6 +404,7 @@ export const wp_send_json_error = (r: ThemeAjaxRequest, data?: unknown) => wp_se
 export async function et_core_security_check(wp: WP, r: ThemeAjaxRequest, user_can: string, nonce_action = '', nonce_key = ''): Promise<boolean> {
 	if (!nonce_key) nonce_key = nonce_action.includes('_nonce') ? nonce_action : `${nonce_action}_nonce`;
 	const nonce = r.post[nonce_key] as PhpValue | undefined;
+	if (/^\d+(\.\d+)?$/.test(user_can)) return false; // numeric capabilities are not accepted
 	if (nonce_action !== '' && (nonce === undefined || nonce === '' || nonce === '0')) return false;
 	if (user_can === '' && nonce_action === '') return false;
 	if (user_can !== '' && !(await current_user_can(wp, user_can))) return false;

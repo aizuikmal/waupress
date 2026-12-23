@@ -60,6 +60,10 @@ const SHORTCODE_ASSETS = ('et_pb_section et_pb_row et_pb_column et_pb_row_inner 
 	+ 'et_pb_wc_checkout_billing et_pb_wc_checkout_shipping et_pb_wc_checkout_additional_info et_pb_wc_checkout_order_details '
 	+ 'et_pb_wc_checkout_payment_info').split(' ');
 
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/dynamic-assets.php et_check_if_particular_value_is_on 4.27.6
+// (of the content's specialty="…" attributes)
+const et_check_if_particular_value_is_on = (content: string) => [...content.matchAll(/specialty="\w+"/g)].some(m => [...m[0].matchAll(/"([^"]+)"/g)].some(v => v[1] === 'on'));
+
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_early_shortcodes 4.27.6
 // (no global modules: their attribute is not ported)
 function get_early_shortcodes(content: string): string[] {
@@ -69,8 +73,9 @@ function get_early_shortcodes(content: string): string[] {
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_shortcode_assets_list 4.27.6
 // (the used modules' files: the structure elements and the ported modules; no et_required_module_assets filters)
-function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Assets {
+function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[], specialty_used = false): Assets {
 	const file = (f: string) => `${et_get_dynamic_assets_path(wp)}/css/${f}.css`;
+	const specialty_suffix = specialty_used ? '_specialty' : '';
 	const css = (...files: string[]) => ({ css: files.map(file) });
 	const assets_list: Record<string, Asset> = {
 		et_pb_section: css('section', 'row'), // Some fullwidth section modules use the et_pb_row class.
@@ -84,8 +89,8 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Asse
 		et_pb_button: css('button', 'buttons'),
 		et_pb_code: css('code'),
 		// Divi lists buttons.css under the key 0, not 'css': read (and so not read again for this part) but not printed.
-		// forms.css twice: the second is forms{specialty suffix}.css, the same file without specialty sections (they throw).
-		et_pb_contact_form: css('contact_form', 'forms', 'forms', 'fields', 'buttons'),
+		// forms.css twice: the second is forms{specialty suffix}.css (the same file without specialty sections).
+		et_pb_contact_form: css('contact_form', 'forms', `forms${specialty_suffix}`, 'fields', 'buttons'),
 		et_pb_comments: css('comments', 'comments_shared', 'buttons'),
 		et_pb_cta: { ...css('cta'), other: [file('buttons')] },
 		et_pb_divider: css('divider'),
@@ -101,7 +106,7 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Asse
 		et_pb_gallery: css('gallery', 'overlay', 'grid_items', 'slider_base', 'slider_controls', 'magnific_popup'),
 		et_pb_image: css('image', 'overlay'),
 		// forms.css twice, as the Contact Form's.
-		et_pb_login: css('login', 'forms', 'forms', 'fields', 'buttons'),
+		et_pb_login: css('login', 'forms', `forms${specialty_suffix}`, 'fields', 'buttons'),
 		et_pb_map: css('map'),
 		et_pb_menu: css('menus', 'menu', 'header_animations', 'header_shared'),
 		et_pb_portfolio: css('portfolio', 'grid_items', 'overlay'),
@@ -256,8 +261,8 @@ async function et_pb_are_widgets_used(wp: WP): Promise<boolean> {
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_global_assets_list 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_gutters_asset_list 4.27.6
-// (no presets, no specialty sections, no WooCommerce or PageNavi, no lightbox, animation or sticky attributes: the icons,
-// the post formats, the posts, the gutters (with grid items), the Circle Counter's animations)
+// (no WooCommerce or PageNavi, no lightbox, animation or sticky attributes: the icons, the post formats, the posts, the gutters
+// (with grid items, the specialty files when a section of the page is one), the Circle Counter's animations)
 async function get_global_assets_list(wp: WP, content: string): Promise<Assets> {
 	const q = wp.globals.wp_query!;
 	const post = wp.globals.post;
@@ -287,12 +292,19 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 	if (content.split('use_custom_gutter').length - 1 > content_gutters.length && !content_gutters.includes(3)) content_gutters.push(3);
 	let widths: (number | string)[] = [...new Set([...content_gutters, ...defaults].map(String))];
 	if (widths.includes('3')) widths = ['3', ...widths.filter(w => w !== '3')];
-	// get_gutters_asset_list(): with grid items (a Sidebar module), each gutter's grid items file after it (no specialty sections).
+	// get_gutters_asset_list(): with grid items (a Sidebar module), each gutter's grid items file after it; specialty sections
+	// anywhere on the page (et_check_if_particular_value_is_on) use the _specialty files.
 	const grid_items_used = ['et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_portfolio', 'et_pb_gallery', 'et_pb_wc_gallery', 'et_pb_blog', 'et_pb_sidebar', 'et_pb_shop']
 		.some(d => s.early_shortcodes.includes(d));
+	const sp = et_check_if_particular_value_is_on(s.all_content) ? '_specialty' : '';
+	// (each width's file, then its _specialty file: the same key and file again without specialty sections)
 	for (const w of widths.map(w => String(w).replaceAll('0', '1'))) { // str_replace( 0, 1, … )
 		list.set(`et_divi_gutters${w}`, css(`gutters${w}`));
-		if (grid_items_used) list.set(`et_divi_gutters${w}_grid_items`, css(`gutters${w}_grid_items`));
+		list.set(`et_divi_gutters${w}${sp}`, css(`gutters${w}${sp}`));
+		if (grid_items_used) {
+			list.set(`et_divi_gutters${w}_grid_items`, css(`gutters${w}_grid_items`));
+			list.set(`et_divi_gutters${w}${sp}_grid_items`, css(`gutters${w}${sp}_grid_items`));
+		}
 	}
 	// Load animation assets if any module uses animations (the animation_style attribute is not ported yet).
 	if (s.early_shortcodes.includes('et_pb_circle_counter')) list.set('animations', css('animations'));
@@ -431,7 +443,7 @@ async function dynamic_css(wp: WP): Promise<{ critical: string | null; rest: str
 	const s = await state(wp);
 	const content = s.all_content;
 	const global_assets_list = await get_global_assets_list(wp, content);
-	const shortcode_assets_list = get_shortcode_assets_list(wp, s.early_shortcodes);
+	const shortcode_assets_list = get_shortcode_assets_list(wp, s.early_shortcodes, et_check_if_particular_value_is_on(s.all_content));
 	if (!content || !(await et_builder_is_critical_enabled(wp))) {
 		return { critical: null, rest: await assets_css(wp, new Map([...global_assets_list, ...shortcode_assets_list]), new Set()) };
 	}

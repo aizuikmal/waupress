@@ -12,7 +12,7 @@ import { apply_filters_sync } from './plugin';
 import { theme_shortcode_tags } from './shortcodes';
 
 export type Entry = [src: string | boolean, deps: string[], ver: string | false | null, args: unknown, extra: Extra];
-type Extra = { data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; fetchpriority?: string; dynamic?: string[]; module_dependencies?: { id: string }[]; path?: string; inlined_src?: string };
+type Extra = { translations?: string; data?: string; before?: (string | false)[]; after?: (string | false)[]; group?: number; strategy?: string; fetchpriority?: string; dynamic?: string[]; module_dependencies?: { id: string }[]; path?: string; inlined_src?: string };
 type Kind = 'scripts' | 'styles';
 type Module = { src: string; version: string | false | null; dependencies: { id: string; import?: string }[]; in_footer?: boolean; fetchpriority?: string };
 const FRONT = front as unknown as { theme: string; registered: Record<Kind, Record<string, Entry>> };
@@ -41,6 +41,18 @@ const reg = (wp: WP, kind: Kind, h: string): Entry | undefined => wp.assets.regi
 // A script as registered ($wp_scripts->registered[ $handle ]), or undefined.
 export const wp_registered_script = (wp: WP, h: string) => reg(wp, 'scripts', h);
 export const extra_of = (wp: WP, kind: Kind, h: string): Extra => ({ ...reg(wp, kind, h)![4], ...wp.assets.override[kind].get(h) });
+
+// @ports wp-includes/functions.wp-scripts.php wp_script_is 7.2 ('enqueued': queued, or a dependency of something queued)
+export function wp_script_is_enqueued(wp: WP, handle: string): boolean {
+	const seen = new Set<string>();
+	const walk = (h: string): boolean => {
+		if (h === handle) return true;
+		if (seen.has(h)) return false;
+		seen.add(h);
+		return (reg(wp, 'scripts', h)?.[1] ?? []).some(walk);
+	};
+	return wp.assets.scripts.queue.some(walk);
+}
 
 // @ports wp-includes/functions.wp-scripts.php wp_register_script 7.2 (a handle the registry does not have)
 export const wp_register = (wp: WP, kind: Kind, handle: string, entry: Entry) => { wp.assets.registered[kind].set(handle, entry); };
@@ -136,7 +148,11 @@ function all_deps(wp: WP, kind: Kind, queue: string[]): { order: string[]; group
 const url = (wp: WP, src: string, ver: string | false | null) => {
 	const base = src.startsWith('/') ? wp.siteurl + src : src.replace('{{siteurl}}', wp.siteurl);
 	const v = ver === false ? REG.default_version : ver;
-	return v === null ? base : `${base}${base.includes('?') ? '&' : '?'}ver=${encodeURIComponent(v)}`;
+	if (v === null) return base;
+	// add_query_arg(): a fragment (from the first '#', as in an escaped "&#038;" left in a src) stays at the end
+	const hash = base.indexOf('#');
+	const [head, frag] = hash < 0 ? [base, ''] : [base.slice(0, hash), base.slice(hash)];
+	return `${head}${head.includes('?') ? '&' : '?'}ver=${encodeURIComponent(v)}${frag}`;
 };
 // Registry placeholders: {{siteurl}} and {{nonce:<action>}}.
 const fill = (wp: WP, s: string) => s.replaceAll('{{siteurl}}', wp.siteurl)
@@ -150,6 +166,8 @@ const DYNAMIC: Record<string, { data?: (wp: WP) => string; after?: (wp: WP) => s
 	// @ports wp-includes/script-loader.php wp_just_in_time_script_localization 7.2 (mce-view: the registered shortcodes)
 	'mce-view': { data: wp => `var mceViewL10n = ${JSON.stringify({ shortcodes: SHORTCODES(wp) })};` },
 	'word-count': { data: wp => `var wordCountL10n = ${JSON.stringify({ type: 'words', shortcodes: SHORTCODES(wp) })};` },
+	// wp_just_in_time_script_localization (autosave: AUTOSAVE_INTERVAL, the blog's id)
+	'autosave': { data: () => `var autosaveL10n = ${JSON.stringify({ autosaveInterval: '60', blog_id: '1' })};` },
 	// @ports wp-includes/script-loader.php wp_default_scripts 7.2 (userSettings, userProfileL10n, persistence)
 	'utils': { data: wp => `var userSettings = ${JSON.stringify({ url: '/', uid: String(uid(wp)), time: String(Math.floor(Date.now() / 1000)), secure: '' })};` },
 	'user-profile': { data: wp => { const id = parseInt(wp.url.searchParams.get('user_id') ?? '', 10) || 0; return `var userProfileL10n = ${JSON.stringify({ user_id: String(id), nonce: wp_create_nonce(wp, `reset-password-for-${id}`) })};`; } },
@@ -167,12 +185,16 @@ function script_tag(wp: WP, h: string): string {
 	const data = [extra.data ? fill(wp, extra.data) : dyn?.data?.(wp) ?? '', wp.assets.data.get(h) ?? ''].filter(Boolean).join('\n');
 	const before = [...(extra.before ?? []).filter(Boolean) as string[], ...(wp.assets.before.get(h) ?? [])];
 	const after = [...(extra.after ?? []).filter(Boolean) as string[], ...(dyn?.after ? [dyn.after(wp)] : []), ...(wp.assets.after.get(h) ?? [])];
+	const extra_block = data ? block(`${h}-js-extra`, data) : '';
 	let out = '';
-	if (data) out += block(`${h}-js-extra`, data);
+	// WP_Scripts::print_translations (wp_set_script_translations): as a dump recorded it (inside the tag script_loader_tag gets)
+	if (extra.translations) out += block(`${h}-js-translations`, fill(wp, extra.translations));
 	if (before.length) out += block(`${h}-js-before`, before.map(c => fill(wp, c)).join('\n'));
+	let src_attr = '';
 	if (typeof src === 'string' && src) {
 		// wp_get_script_tag: the attributes in name order.
-		const attrs: Record<string, string | true> = { src: esc_url(url(wp, src, ver)), id: `${h}-js` }; // (do_item: esc_url( $src ))
+		src_attr = url(wp, src, ver); // (esc_url_raw( get_src() ): what script_loader_tag gets)
+		const attrs: Record<string, string | true> = { src: esc_url(src_attr), id: `${h}-js` }; // (do_item: esc_url( $src ))
 		if (extra.strategy) { attrs[extra.strategy] = true; attrs['data-wp-strategy'] = extra.strategy; }
 		const valid = (p: unknown) => (['high', 'low', 'auto'].includes(String(p)) ? String(p) : 'auto');
 		const own = valid(extra.fetchpriority);
@@ -186,7 +208,8 @@ function script_tag(wp: WP, h: string): string {
 		out += `<script ${Object.keys(attrs).sort().map(k => (attrs[k] === true ? k : `${k}="${esc_attr(attrs[k] as string)}"`)).join(' ')}></script>\n`;
 	}
 	if (after.length) out += block(`${h}-js-after`, after.map(c => fill(wp, c)).join('\n'));
-	return out;
+	// script_loader_tag: the localized data prints first, the filter gets the inline scripts and the tag of a script with a src.
+	return extra_block + (src_attr ? apply_filters_sync(wp, 'script_loader_tag', out, h, src_attr) : out);
 }
 
 // @ports wp-includes/class-wp-styles.php WP_Styles::do_item 7.2

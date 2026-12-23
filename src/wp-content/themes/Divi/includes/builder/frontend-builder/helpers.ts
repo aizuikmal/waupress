@@ -1,0 +1,117 @@
+// ← wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php: ETBuilderBackendDynamic, the data the Visual Builder's
+// app boots from besides the cached files (assets.ts): the page, the user, the nonces and the page's shortcode object.
+//
+// et_fb_get_dynamic_backend_helpers() reads some 60 things from the site (the page settings fields and values, taxonomies,
+// role, product tour, conditional tags, global presets, dynamic content fields, the AI options, …). Most of them are the
+// site's, not the page's: they come from the reference as the dump made them for its own builder page (dump.ts `dynamic`),
+// where that page's own values (ID, title, slug, dates, content, the URL it was opened at) are placeholders filled here, and
+// the user's and the time's values are set here. The spec compares the whole blob with the reference's.
+import type { WP } from '../../../../../../wp-settings';
+import { esc_html } from '../../../../../../html';
+import type { Post } from '../../../../../../wp-includes/class-wp-query';
+import { get_terms_query } from '../../../../../../wp-includes/taxonomy';
+import { et_get_option, strval } from '../../../epanel/custom_functions';
+import { fill_dumped } from '../../../core/dumped-assets';
+import { wp_localize_script } from '../../../../../../wp-includes/class-wp-scripts';
+import { et_fb_disable_product_tour, et_fb_get_builder_shortcode_object } from '../functions';
+import { vb_dump } from './dump';
+
+// Characters a title or slug would be escaped differently in (esc_attr, esc_html, JSON): the dump's page has none.
+const NEEDS_ESCAPING = /[&<>"'\\/\u0080-￿]/;
+
+// The WP_Post object as wp_json_encode() prints the global $post (filter "raw"; the counts and the author as strings).
+function post_meta(post: Post): Record<string, unknown> {
+	return {
+		ID: post.ID, post_author: String(post.post_author), post_date: post.post_date, post_date_gmt: post.post_date_gmt, post_content: post.post_content,
+		post_title: post.post_title, post_excerpt: post.post_excerpt, post_status: post.post_status, comment_status: post.comment_status,
+		ping_status: post.ping_status, post_password: post.post_password, post_name: post.post_name,
+		to_ping: '', pinged: '', // (not read here: no trackbacks)
+		post_modified: post.post_modified, post_modified_gmt: post.post_modified_gmt,
+		post_content_filtered: '', post_parent: post.post_parent, guid: post.guid, menu_order: post.menu_order, post_type: post.post_type,
+		post_mime_type: post.post_mime_type, comment_count: String(post.comment_count), filter: 'raw',
+	};
+}
+
+// gmdate( 'Y-m-d H:i', current_time( 'timestamp' ) + 30 days ): the Countdown Timer's default end, in the site's time.
+function countdown_default(wp: WP): string {
+	const offset = Number(wp.options.get('gmt_offset') ?? 0) || 0;
+	return new Date(Date.now() + offset * 3600_000 + 30 * 86400_000).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_is_product_tour_enabled 4.27.6 (in the Visual Builder; no
+// et_builder_product_tour_status_override filters)
+// The tour shows until the user has seen it (et_fb_disable_product_tour turns it off for them) or it is off for everyone.
+async function et_builder_is_product_tour_enabled(wp: WP): Promise<boolean> {
+	const settings = await et_get_option(wp, 'product_tour_status', []);
+	const global = strval(await et_get_option(wp, 'et_pb_product_tour_global', 'on')) === 'on';
+	const user = settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[String(wp.user?.ID ?? 0)] : undefined;
+	return global && (user === undefined || user === 'on');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_taxonomy_terms 4.27.6 (no et_fb_taxonomies
+// filters)
+// Every taxonomy's terms, empty ones too (count left out), for the taxonomies that have any: the site's own, not the dump's.
+// The taxonomies in get_taxonomies() order: getTaxonomyLabels' keys (et_fb_get_taxonomy_labels() walks the same list).
+async function et_fb_get_taxonomy_terms(wp: WP, taxonomies: string[]): Promise<Record<string, unknown[]>> {
+	const result: Record<string, unknown[]> = {};
+	for (const taxonomy of taxonomies) {
+		const terms = await get_terms_query(wp, { taxonomy });
+		if (terms.length) result[taxonomy] = terms.map(t => ({ term_id: t.term_id, name: t.name, slug: t.slug, term_group: t.term_group, term_taxonomy_id: t.term_taxonomy_id, taxonomy: t.taxonomy, description: t.description, parent: t.parent, filter: 'raw' }));
+	}
+	return result;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_dynamic_backend_helpers 4.27.6 (the dump's
+// helpers, the page's and user's values filled in; a page or post opened in the Visual Builder, not a layout, a 404, an
+// archive or the blog page)
+async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Record<string, unknown>> {
+	const q = wp.globals.wp_query!;
+	if (!q.is_singular) throw new Error("BINA's Visual Builder outside a single post or page is not ported yet.");
+	if (post.post_type !== 'page') throw new Error(`BINA's Visual Builder data for the post type "${post.post_type}" is not ported yet (the dump is a page's).`);
+	for (const v of [post.post_title, post.post_name]) if (NEEDS_ESCAPING.test(v)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
+	const current_url = wp.url.href;
+	// The product tour is turned off on the app's launch, so it won't start next time; this view still shows it (the
+	// status is et_builder_is_product_tour_enabled()'s, kept from before).
+	const tour_enabled = await et_builder_is_product_tour_enabled(wp);
+	if (tour_enabled) await et_fb_disable_product_tour(wp);
+	const json_inner = (s: string) => JSON.stringify(s).slice(1, -1);
+	// The dump's page as this page: its values in the JSON text (as strings and numbers, the URL it was opened at in its forms).
+	const text = JSON.stringify(vb_dump().dynamic)
+		.replaceAll('"{{page:id:int}}"', String(post.ID)).replaceAll('{{page:id}}', String(post.ID))
+		.replaceAll('{{page:title}}', json_inner(post.post_title)).replaceAll('{{page:name}}', json_inner(post.post_name))
+		.replaceAll('{{page:date}}', post.post_date).replaceAll('{{page:date_gmt}}', post.post_date_gmt)
+		.replaceAll('{{page:modified}}', post.post_modified).replaceAll('{{page:modified_gmt}}', post.post_modified_gmt)
+		.replaceAll('"{{page:date_u:int}}"', String(Math.floor(Date.parse(`${post.post_date_gmt.replace(' ', 'T')}Z`) / 1000)))
+		.replaceAll('{{current_url}}', json_inner(current_url))
+		.replaceAll('{{current_url_esc}}', json_inner(current_url.replaceAll('&', '&#038;')))
+		.replaceAll('{{current_url_enc}}', json_inner(encodeURIComponent(current_url))); // rawurlencode(): the same for a URL's characters
+	const helpers = fill_dumped(wp, JSON.parse(text)) as Record<string, unknown>;
+	// The page itself, and what the user and the time decide.
+	helpers.postMeta = post_meta(post);
+	helpers.getTaxonomies = await et_fb_get_taxonomy_terms(wp, Object.keys(helpers.getTaxonomyLabels as Record<string, unknown>));
+	helpers.productTourStatus = tour_enabled ? 'on' : 'off';
+	helpers.currentUserDisplayName = wp.user?.display_name ?? '';
+	const set = (path: string[], value: unknown) => {
+		let o = helpers as Record<string, unknown>;
+		for (const k of path.slice(0, -1)) o = (o[k] ??= {}) as Record<string, unknown>;
+		o[path[path.length - 1]] = value;
+	};
+	set(['defaults', 'et_pb_countdown_timer', 'date_time'], countdown_default(wp));
+	set(['i18n', 'modules', 'login', 'loginAs'], `Login as ${esc_html(wp.user?.display_name ?? '')}`);
+	return helpers;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_backend_helpers 4.27.6 (the new loading method:
+// the cached files are enqueued; no ?custom_page_id; et_fb_backend_helpers filters: et_fb_backend_helpers_boot, already in the
+// dump's helpers as "boot")
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/assets.php et_fb_backend_helpers_boot 4.27.6
+export async function et_fb_backend_helpers(wp: WP) {
+	const post = wp.globals.post;
+	if (!post) throw new Error("BINA's Visual Builder without a post is not ported yet.");
+	const helpers = await et_fb_get_dynamic_backend_helpers(wp, post);
+	// array_merge( dynamic helpers, et_fb_get_builder_shortcode_object() ): the dump's helpers keep the key in its place.
+	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post);
+	if (!('shortcode_object' in helpers)) throw new Error('The Visual Builder dump has no shortcode_object.');
+	helpers.shortcode_object = shortcode_object;
+	wp_localize_script(wp, 'et-dynamic-asset-helpers', 'ETBuilderBackendDynamic', helpers);
+}

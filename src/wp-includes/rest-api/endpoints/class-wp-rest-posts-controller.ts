@@ -10,13 +10,13 @@ import type { Post } from '../../class-wp-query';
 import { current_time_mysql } from '../../functions';
 import { get_attachment_link, get_permalink } from '../../link-template';
 import {
-	get_page_template_slug, get_post, get_post_meta, is_sticky, stick_post, unstick_post, update_post_meta,
+	get_page_template_slug, get_post, get_post_meta, inserting, is_sticky, stick_post, unstick_post, update_post_meta,
 	wp_delete_post, wp_get_latest_revision_id_and_total_count, wp_set_post_terms, wp_trash_post, wp_update_post, type PostUpdate,
 } from '../../post';
 import { apply_the_content, block_version, get_post_class, get_the_excerpt, wpautop } from '../../post-template';
 import { wptexturize } from '../../formatting';
 import {
-	collection_links, filter_response_by_context, get_item_schema, rest_authorization_required_code, rest_ensure_response, rest_error,
+	collection_links, filter_response_by_context, get_item_schema, get_theme_item_schema, rest_authorization_required_code, rest_ensure_response, rest_error,
 	rest_get_date_with_gmt, rest_is_field_included, rest_url, mysql_to_rfc3339, wp_parse_id_list, wp_parse_list,
 	type Link, type WP_REST_Request, type WP_REST_Response,
 } from '../../rest-api';
@@ -98,7 +98,10 @@ async function rendered_excerpt(wp: WP, post: Post): Promise<string> {
 	const was = wp.globals.post;
 	wp.globals.post = post;
 	// Reached only when the password check passed (can_access_password_content): the excerpt of the content.
-	try { return wpautop(wptexturize(await get_the_excerpt(wp, { ...post, post_password: '' })).replace(/&(?![a-zA-Z#][a-zA-Z0-9]*;)/g, '&#038;')); } finally { wp.globals.post = was; }
+	// block_core_post_excerpt_excerpt_length: in wp-admin (is_admin(), e.g. the editor's preloaded requests) the Post Excerpt
+	// block's filter sets 101 words; a /wp-json request keeps excerpt_length's 55
+	const length = wp.url.pathname.startsWith('/wp-admin/') ? 101 : undefined;
+	try { return wpautop(wptexturize(await get_the_excerpt(wp, { ...post, post_password: '' }, length)).replace(/&(?![a-zA-Z#][a-zA-Z0-9]*;)/g, '&#038;')); } finally { wp.globals.post = was; }
 }
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-posts-controller.php WP_REST_Posts_Controller::prepare_item_for_response 7.2
@@ -106,7 +109,7 @@ async function rendered_excerpt(wp: WP, post: Post): Promise<string> {
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-posts-controller.php WP_REST_Posts_Controller::get_available_actions 7.2
 export async function prepare_item_for_response(wp: WP, post: Post, ctx: string, fields: string[] = []): Promise<WP_REST_Response> {
 	const base = base_of(post.post_type);
-	const schema = get_item_schema(`/wp/v2/${base}`)!;
+	const schema = (get_theme_item_schema(wp, `/wp/v2/${base}`) ?? get_item_schema(`/wp/v2/${base}`))!; // the active theme's additions (its post meta)
 	const want = (f: string) => !!schema.properties?.[f.split('.')[0]] && (!fields.length || rest_is_field_included(f, fields));
 	const can_edit = await can_post(wp, post, 'edit');
 	const protected_ok = !post.post_password || (ctx === 'edit' && can_edit);
@@ -326,9 +329,15 @@ async function update_item(wp: WP, req: WP_REST_Request): Promise<WP_REST_Respon
 	const { taxonomies } = TYPES[base_of(post.post_type)];
 	if (req.has('categories') && taxonomies.categories) await wp_set_post_terms(wp, post.ID, 'category', wp_parse_id_list(p.categories));
 	if (req.has('tags') && taxonomies.tags) await wp_set_post_terms(wp, post.ID, 'post_tag', wp_parse_id_list(p.tags), true);
+	// rest_insert_{$this->post_type}: the post as saved, before its meta is written
+	const { apply_filters, do_action } = await import('../../plugin');
+	await do_action(wp, `rest_insert_${post.post_type}`, await get_post(wp, post.ID), req, false);
 	if (p.meta && typeof p.meta === 'object') {
 		for (const [k, v] of Object.entries(p.meta)) {
-			if (v === null || v === '') await wp.db.prepare('DELETE FROM wp_postmeta WHERE post_id = ? AND meta_key = ?').bind(post.ID, k).run();
+			// WP_REST_Meta_Fields::update_value: null resets (deletes) the field; any other value, '' too, is stored
+			if (v === null) await wp.db.prepare('DELETE FROM wp_postmeta WHERE post_id = ? AND meta_key = ?').bind(post.ID, k).run();
+			// update_metadata(): the update_post_metadata filter can answer instead (a theme's, during a REST update)
+			else if ((await apply_filters(wp, 'update_post_metadata', null, post.ID, k, v)) !== null) continue;
 			else await update_post_meta(wp, post.ID, k, v);
 		}
 	}
@@ -359,7 +368,19 @@ async function create_item(wp: WP, req: WP_REST_Request): Promise<WP_REST_Respon
 	const id = res.meta.last_row_id;
 	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(`${wp.siteurl}/?p=${id}`, id).run();
 	req.params.id = String(id);
-	const out = await update_item(wp, req);
+	inserting.set(wp, id);
+	let out: WP_REST_Response;
+	try { out = await update_item(wp, req); } finally { inserting.delete(wp); }
+	if ((out.status ?? 200) < 300) {
+		// wp_insert_post(): a new post's modified time is its date, and its guid the permalink it has once inserted (with its
+		// final status: a published page's pretty URL); the draft row made here took ?p= first. (Blocks and navigation keep
+		// ?p=, what get_permalink gives them.)
+		const made = (await get_post(wp, id))!;
+		const guid = type === 'post' || type === 'page' ? get_permalink(wp, made) : made.guid;
+		await wp.db.prepare('UPDATE wp_posts SET post_modified = post_date, post_modified_gmt = post_date_gmt, guid = ? WHERE ID = ?').bind(guid, id).run();
+		if (made.post_date_gmt === ZERO) await wp.db.prepare('UPDATE wp_posts SET post_modified_gmt = ? WHERE ID = ?').bind(made.post_modified_gmt, id).run();
+		out = await prepare_item_for_response(wp, (await get_post(wp, id))!, 'edit');
+	}
 	out.status = 201;
 	out.headers.Location = rest_url(wp, `wp/v2/${str(req.params.base)}/${id}`);
 	return out;

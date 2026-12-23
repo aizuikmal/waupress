@@ -31,6 +31,16 @@ export function add_shortcode(tag: string, callback: ShortcodeCallback, theme = 
 export const theme_shortcode_tags = (wp: WP) => [...registry].filter(([tag, r]) => r.theme && r.theme === (wp.options.get('stylesheet') ?? '') && registered(wp, tag, r.theme)).map(([tag]) => tag);
 // array_keys( $shortcode_tags ): every shortcode registered on this request.
 export const shortcode_tag_names = (wp: WP) => [...shortcode_tags(wp).keys()];
+// The registration order a theme's code has in PHP when its port registers in another order (Divi's modules are registered by
+// et_builder_add_main_elements in one list; here each module's file registers its own): the tags moved to the end, in order.
+export function reorder_shortcodes(tags: string[]) {
+	for (const tag of tags) {
+		const r = registry.get(tag);
+		if (r) { registry.delete(tag); registry.set(tag, r); }
+	}
+}
+// $shortcode_tags[ $tag ]: a registered shortcode's callback on this request (Divi's et_fb_process_shortcode calls it directly).
+export const shortcode_callback = (wp: WP, tag: string): ShortcodeCallback | undefined => shortcode_tags(wp).get(tag);
 // @ports wp-includes/shortcodes.php shortcode_exists 7.2
 export const shortcode_exists = (wp: WP, tag: string) => shortcode_tags(wp).has(tag);
 

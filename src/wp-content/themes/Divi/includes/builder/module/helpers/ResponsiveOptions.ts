@@ -1,6 +1,5 @@
 // ← wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php: ET_Builder_Module_Helper_ResponsiveOptions,
-// a setting's desktop, tablet and phone values and the CSS for them. Ported for settings without responsive values (the
-// _tablet, _phone and _last_edited attributes are not ported yet): the desktop value only.
+// a setting's desktop, tablet and phone values (its _tablet, _phone and _last_edited attributes) and the CSS for them.
 import type { WP } from '../../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../../html';
 import { get_media_query, set_style } from '../../class-et-builder-element';
@@ -8,21 +7,50 @@ import { et_builder_process_range_value } from '../../functions';
 
 export type DeviceValues = Partial<Record<'desktop' | 'tablet' | 'phone' | 'desktop_only', string | Record<string, string>>>;
 
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get 4.27.6
+const get = (attrs: Record<string, string>, name: string, default_value = '', force_return = false) => {
+	const value = attrs[name] ?? default_value;
+	return force_return ? (value !== '' ? value : default_value) : value;
+};
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_field_base_name 4.27.6
+export const get_field_base_name = (name: string) => name.replace(/(.*)(_tablet|_phone)$/, '$1');
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_device_name 4.27.6
+const get_device_name = (name: string) => { const m = /(tablet|phone)$/.exec(name); return m ? m[1] : 'desktop'; };
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_responsive_status 4.27.6
+export const get_responsive_status = (last_edited: string | undefined) => !!last_edited && last_edited.split('|')[0] === 'on';
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::is_responsive_enabled 4.27.6
+export const is_responsive_enabled = (attrs: Record<string, string>, name: string) => get_responsive_status(attrs[`${name}_last_edited`]);
+
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_default_value 4.27.6
+function get_default_value(attrs: Record<string, string>, name: string, default_value = ''): string {
+	const base_name = get_field_base_name(name);
+	const device = get_device_name(name);
+	if (device === 'desktop') return default_value;
+	const desktop_value = get(attrs, base_name, default_value, true);
+	if (device === 'tablet') return desktop_value;
+	return get(attrs, `${base_name}_tablet`, desktop_value, true);
+}
+
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_any_value 4.27.6
-// (desktop: the value unless it is the default given)
-export function get_any_value(attrs: Record<string, string>, name: string, default_value = '', force_return = false): string {
-	const current_value = attrs[name] ?? '';
-	if (force_return) return current_value !== '' && current_value !== '0' ? current_value : default_value;
-	return current_value === default_value ? '' : current_value;
+// (a device's value unless it is the previous device's or the default given)
+export function get_any_value(attrs: Record<string, string>, name: string, default_value = '', force_return = false, device = 'desktop'): string {
+	if (device !== 'desktop') name = `${get_field_base_name(name)}_${device}`;
+	const current_value = get(attrs, name, '');
+	const prev_value = get_default_value(attrs, name, default_value);
+	if (force_return) return current_value !== '' && current_value !== '0' ? current_value : prev_value;
+	return current_value === prev_value ? '' : current_value;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_property_values 4.27.6
-// (responsive values are not ported: tablet and phone keep the default)
 export function get_property_values(attrs: Record<string, string>, name: string, default_value = '', force_return = false): Record<'desktop' | 'tablet' | 'phone', string> {
 	default_value = esc_attr(default_value);
 	const values = { desktop: default_value, tablet: default_value, phone: default_value };
 	if (!Object.keys(attrs).length || name === '') return values;
 	values.desktop = esc_html(get_any_value(attrs, name, default_value, force_return));
+	if (is_responsive_enabled(attrs, name)) {
+		values.tablet = esc_html(get_any_value(attrs, `${name}_tablet`, default_value, force_return));
+		values.phone = esc_html(get_any_value(attrs, `${name}_phone`, default_value, force_return));
+	}
 	return values;
 }
 

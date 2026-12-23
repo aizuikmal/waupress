@@ -1,9 +1,12 @@
 // ← wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php: what the builder adds around the block
-// editor. Here the posts lists' parts: the "Edit With Divi" row link, the Divi entry of the Add New menu, the "Divi" post
-// state. The links open the Visual Builder (Feature 10h).
+// editor: the posts lists' parts (the "Edit With Divi" row link, the Divi entry of the Add New menu, the "Divi" post state;
+// the links open the Visual Builder, Feature 10h) and, on post.php / post-new.php, Divi's block editor bundle (the "Use Divi
+// Builder" / "Edit With The Divi Builder" placeholder and its data, the Cloud app) and its Page Settings box. The bundle's
+// registrations and data come from a reference dump (npm run upstream divi-editor -> feature/block-editor-integration.json),
+// with the post's own values filled in.
 import type { WP } from '../../../../../../wp-settings';
 import type { Post } from '../../../../../../wp-includes/class-wp-query';
-import { esc_attr } from '../../../../../../html';
+import { esc_attr, esc_html } from '../../../../../../html';
 import { draft_or_post_title } from '../../../../../../wp-admin/includes/class-wp-posts-list-table';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { add_query_arg } from '../../../../../../wp-includes/functions';
@@ -13,6 +16,13 @@ import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
 import { admin_url } from '../../../../../../wp-settings';
 import { THEME } from '../../../theme';
 import { brand_theme } from '../../../../../../brand';
+import type { PhpValue } from '../../../../../../php';
+import { get_post_meta } from '../../../../../../wp-includes/post';
+import * as dumped_assets from '../../../core/dumped-assets';
+import { apply_dumped_assets, fill_values, localized_json, type DumpedAssets } from '../../../core/dumped-assets';
+import { et_core_get_et_account } from '../../../core/functions';
+import dump from './block-editor-integration.json' with { type: 'json' };
+import { et_builder_classic_editor_register_actions } from './ClassicEditor';
 import { et_pb_is_allowed, et_pb_is_pagebuilder_used } from '../core';
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_builder_post_types 4.27.6 (the defaults that are
@@ -58,3 +68,147 @@ add_action('admin_print_scripts-edit.php', 'ET_GB_Block_Editor_Integration::add_
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::display_post_states 4.27.6
 add_filter('display_post_states', 'ET_GB_Block_Editor_Integration::display_post_states', async (wp: WP, states: string[], post: Post) =>
 	(await et_pb_is_pagebuilder_used(wp, post.ID) ? [...states.filter(s => s !== 'Gutenberg'), brand_theme(wp, 'Divi')] : states), 10, THEME);
+
+// ---- The editor (post.php, post-new.php) ----
+
+// What the reference dump holds: per post type, Divi's enqueue_block_editor_assets step (`gutenberg`) and the AI app's
+// (`ai`, et_ai_admin_enqueue_scripts while the backend builder is on); `init`: what et_builder_load_library() registers and
+// queues on the editor's pages (at init, before anything else is queued).
+export type DiviEditorDump = { version: string; init: DumpedAssets; types: Record<string, { gutenberg: DumpedAssets; code_snippets: DumpedAssets; ai: DumpedAssets; footer: [number, string, string][] }>; hooks_added: Record<string, unknown>; admin_enqueue_scripts: string[] };
+export const DIVI_EDITOR = dump as unknown as DiviEditorDump;
+export function divi_editor_dump(type: string) {
+	if (!DIVI_EDITOR.version) throw new Error("BINA's block editor integration is not dumped yet (npm run upstream divi-editor).");
+	const d = DIVI_EDITOR.types[type];
+	if (!d) throw new Error(`BINA's block editor integration for a ${type} is not ported yet.`);
+	return d;
+}
+// The dump's {{post}} (in nonce actions made for the post) as this post's ID.
+const with_post = (delta: DumpedAssets, id: number) => JSON.parse(JSON.stringify(delta).replaceAll('{{post}}', String(id))) as DumpedAssets;
+const is_editing_page = (wp: WP) => ['/wp-admin/post.php', '/wp-admin/post-new.php'].includes(wp.url.pathname);
+// The post the editor edits (the global $post there).
+const editor_post = (wp: WP) => wp.globals.post as unknown as Post;
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_fb_get_vb_url 4.27.6 (et_fb_get_builder_url for the VB: the post's link)
+const et_fb_get_vb_url = (wp: WP, post: Post) => add_query_arg({ et_fb: '1', PageSpeed: 'off' }, get_permalink(wp, post));
+
+// @ports wp-content/themes/Divi/includes/block-editor-integration.php et_divi_gb_content_widths 4.27.6 (the et_gb_content_widths filter)
+async function et_divi_gb_content_widths(wp: WP, post_id: number) {
+	const { et_get_option, php_empty } = await import('../../../epanel/custom_functions');
+	const content_width = Math.abs(parseInt(String(await et_get_option(wp, 'content_width', '1080')), 10) || 0); // absint
+	const use_sidebar_width = await et_get_option(wp, 'use_sidebar_width', false);
+	const sidebar_width = !php_empty(use_sidebar_width) ? parseInt(String(await et_get_option(wp, 'sidebar_width', 20.875)), 10) || 0 : 20.875;
+	const has_sidebar = Math.abs(Math.trunc((content_width / 100) * (100 - (sidebar_width + 5.5))));
+	const saved = await get_post_meta(wp, post_id, '_et_gb_content_width') as PhpValue;
+	return { current: saved ? saved : has_sidebar, default: has_sidebar, min: 320, max: 2880, et_no_sidebar: content_width, et_left_sidebar: has_sidebar, et_right_sidebar: has_sidebar, et_full_width_page: 2880 };
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::enqueue_block_editor_assets 4.27.6
+add_action('enqueue_block_editor_assets', 'ET_GB_Block_Editor_Integration::enqueue_block_editor_assets', async (wp: WP) => {
+	if (!is_editing_page(wp)) return;
+	const post = editor_post(wp);
+	const d = divi_editor_dump(post.post_type);
+	const values: Record<string, string> = {
+		post_id: localized_json(post.ID), post_type: localized_json(post.post_type), vb_url: localized_json(et_fb_get_vb_url(wp, post)),
+		builder_used: localized_json(await et_pb_is_pagebuilder_used(wp, post.ID)),
+		content_widths: localized_json(await et_divi_gb_content_widths(wp, post.ID)),
+		et_account: localized_json(await et_core_get_et_account(wp)),
+	};
+	apply_dumped_assets(wp, fill_values(wp, with_post(d.gutenberg, post.ID), values));
+	footer_due.add(wp);
+	// Where the builder's framework is not loaded (a builder page with the backend builder on) its shortcodes are not registered:
+	// mceViewL10n (from the editor's dump, made with them) without them.
+	if (wp.globals.et_builder_framework_loaded === false) {
+		const { extra_of, wp_override_extra } = await import('../../../../../../wp-includes/class-wp-scripts');
+		const data = extra_of(wp, 'scripts', 'mce-view').data;
+		const m = data && /^var mceViewL10n = (.*);$/s.exec(data);
+		if (m) {
+			const l10n = JSON.parse(m[1]) as { shortcodes: string[] };
+			l10n.shortcodes = l10n.shortcodes.filter(tag => !tag.startsWith('et_pb_'));
+			wp_override_extra(wp, 'scripts', 'mce-view', { data: `var mceViewL10n = ${JSON.stringify(l10n)};` });
+		}
+	}
+	// wp_enqueue_registered_block_scripts_and_styles (WordPress's, right after at 10): the editor styles of the block types
+	// the step registered (the Divi Layout block's and the placeholder's)
+	const { wp_enqueue_style } = await import('../../../../../../wp-includes/class-wp-scripts');
+	wp_enqueue_style(wp, 'et-block-layout-editor', 'et-block-placeholder-editor');
+}, 4, THEME);
+
+// What the callbacks the integration's step adds to admin_footer print (dump; by their priority, then as added; here all
+// at 10, after the theme's other footer callbacks).
+const footer_due = new WeakSet<WP>();
+add_action('admin_footer', 'ET_GB_Block_Editor_Integration (dumped admin_footer callbacks)', (wp: WP) => {
+	if (!footer_due.has(wp)) return '';
+	const { fill_dumped } = dumped_assets;
+	return [...divi_editor_dump(editor_post(wp).post_type).footer].map(([p, , h], i) => ({ p, i, h })).sort((a, b) => a.p - b.p || a.i - b.i).map(x => fill_dumped(wp, x.h.replaceAll('{{post}}', String(editor_post(wp).ID)))).join('');
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::init_hooks 4.27.6
+// (et_builder_load_library() on the editing pages, and the rest of what init leaves registered and queued there, from the
+// dump: wp-admin has no init action yet, so it is applied before anything else on the editor's first add_meta_boxes call,
+// its queue put first, where init's is)
+add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::init_hooks (init)', (wp: WP) => {
+	if (!is_editing_page(wp)) return;
+	divi_editor_dump(editor_post(wp).post_type);
+	const init = DIVI_EDITOR.init;
+	apply_dumped_assets(wp, { ...init, queue: { scripts: [], styles: [] } });
+	for (const kind of ['scripts', 'styles'] as const) wp.assets[kind].queue = [...init.queue[kind].filter(h => !wp.assets[kind].queue.includes(h)), ...wp.assets[kind].queue];
+}, -1e9, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::add_meta_boxes 4.27.6
+// (_is_block_editor_page: posts and pages open in the block editor here)
+add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::add_meta_boxes', async (wp: WP, post_type: string) => {
+	if (!et_builder_enabled_for_post_type(post_type) || !(await et_pb_is_allowed(wp, 'page_options'))) return;
+	const { remove_meta_box, add_meta_box } = await import('../../../../../../wp-admin/includes/template');
+	const { et_single_settings_meta_box } = await import('../../../functions');
+	remove_meta_box(wp, 'et_settings_meta_box', post_type, 'side');
+	add_meta_box(wp, 'et_settings_meta_box_gutenberg', esc_html(brand_theme(wp, 'Divi Page Settings')), et_single_settings_meta_box, post_type, 'side', 'high');
+}, 10, THEME);
+
+// et_code_snippets_admin_enqueue_scripts on the editor's pages (the backend builder on): the Code Snippets app as the dump has
+// it there (ET_Code_Snippets_App::load_js; no React swap on these pages)
+export function et_code_snippets_editor_step(wp: WP) {
+	const post = editor_post(wp);
+	apply_dumped_assets(wp, fill_values(wp, with_post(divi_editor_dump(post.post_type).code_snippets, post.ID), {}));
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_ai_admin_enqueue_scripts 4.27.6 (the backend builder on: post.php and
+// post-new.php; ET_AI_App::load_js from the dump, with the post's title and type and, for a page, the site's name and tagline)
+export async function et_ai_admin_enqueue_scripts(wp: WP) {
+	const { et_builder_bfb_enabled } = await import('../core');
+	if (!(await et_builder_bfb_enabled(wp)) || !(await et_pb_is_allowed(wp, 'divi_ai'))) return;
+	if (!is_editing_page(wp)) throw new Error("BINA's AI app in wp-admin's ajax is not ported yet.");
+	const post = editor_post(wp);
+	const d = divi_editor_dump(post.post_type);
+	const { apply_the_title } = await import('../../../../../../wp-includes/post-template');
+	const tagline = wp.options.get('blogdescription') ?? '';
+	const page = post.post_type === 'page';
+	const values: Record<string, string> = {
+		page_name: localized_json(apply_the_title(post.post_title)), post_type: localized_json(post.post_type),
+		blogname: localized_json(page ? wp.options.get('blogname') ?? '' : ''),
+		site_description: localized_json(page && tagline !== 'Just another WordPress site' ? tagline : ''),
+		et_account: localized_json(await et_core_get_et_account(wp)),
+	};
+	apply_dumped_assets(wp, fill_values(wp, with_post(d.ai, post.ID), values));
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::rest_insert_page 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::update_post_metadata 4.27.6
+// (a REST update of a page: Divi's two meta keys are not written when their value is the one stored, '' for none)
+const rest_page_update = new WeakSet<WP>();
+add_action('rest_insert_page', 'ET_GB_Block_Editor_Integration::rest_insert_page', (wp: WP) => { rest_page_update.add(wp); }, 10, THEME);
+add_filter('update_post_metadata', 'ET_GB_Block_Editor_Integration::update_post_metadata', async (wp: WP, result: unknown, object_id: number, meta_key: string, meta_value: unknown) => {
+	if (!rest_page_update.has(wp) || !['_et_pb_use_builder', '_et_pb_old_content'].includes(meta_key)) return result;
+	return (await get_post_meta(wp, object_id, meta_key)) === meta_value ? true : result; // get_metadata( …, true ) === $meta_value
+}, 10, THEME);
+
+// et_builder_load_framework() decides at init whether the builder's modules load; wp-admin has no init action yet, and the
+// editor's media settings (mceViewL10n's shortcodes) are made before admin_enqueue_scripts: decided here, on the first filter
+// post.php and post-new.php run (use_block_editor_for_post_type).
+add_filter('use_block_editor_for_post_type', 'et_builder_load_framework (post.php)', async (wp: WP, use: boolean) => {
+	const { et_builder_should_load_framework } = await import('../core');
+	wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp);
+	return use;
+}, -1e9, THEME);
+
+// ET_Builder_Classic_Editor::instance(): its actions (on init at 20, after the builder has loaded).
+et_builder_classic_editor_register_actions();

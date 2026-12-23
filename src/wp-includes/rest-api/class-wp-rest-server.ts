@@ -8,6 +8,7 @@ import { current_user_can } from '../capabilities';
 import { wp_create_nonce, wp_verify_nonce } from '../pluggable';
 import { CREATABLE, READABLE, registered_response, rest_ensure_response, rest_error, route, rest_filter_response_fields, rest_url, wp_parse_list, type Link, type Route, type WP_REST_Request, type WP_REST_Response } from '../rest-api';
 import { get_user_global_styles_post_id } from '../class-wp-theme-json-resolver';
+import { theme_image_subsizes } from '../media';
 import { routes as attachments } from './endpoints/class-wp-rest-attachments-controller';
 import { routes as autosaves } from './endpoints/class-wp-rest-autosaves-controller';
 import { routes as comments } from './endpoints/class-wp-rest-comments-controller';
@@ -45,13 +46,14 @@ async function get_index(wp: WP) {
 	});
 }
 
-// @ports wp-includes/media.php wp_get_registered_image_subsizes 7.2 (the default sizes)
+// @ports wp-includes/media.php wp_get_registered_image_subsizes 7.2 (the default sizes, then the active theme's)
 function wp_get_registered_image_subsizes(wp: WP) {
 	const n = (k: string) => Number(wp.options.get(k)) || 0;
-	const out: Record<string, { width: number; height: number; crop: boolean }> = {};
+	const out: Record<string, { width: number; height: number; crop: boolean | [string, string] }> = {};
 	for (const s of ['thumbnail', 'medium', 'medium_large', 'large']) out[s] = { width: n(`${s}_size_w`), height: n(`${s}_size_h`), crop: s === 'thumbnail' && wp.options.get('thumbnail_crop') === '1' };
 	out['1536x1536'] = { width: 1536, height: 1536, crop: false };
 	out['2048x2048'] = { width: 2048, height: 2048, crop: false };
+	for (const [name, s] of theme_image_subsizes(wp)) out[name] = s;
 	return out;
 }
 

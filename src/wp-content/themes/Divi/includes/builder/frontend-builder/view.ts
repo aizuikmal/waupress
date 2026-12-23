@@ -1,0 +1,72 @@
+// ← wp-content/themes/Divi/includes/builder/frontend-builder/view.php: what the Visual Builder changes on the page it opens
+// on: the app's mount point in place of the content, the body class, the preboot script in the head, and the app's assets
+// in the footer (assets.ts). Added by et_builder_load_frontend_builder() (init.ts); each callback checks ET_FB_ENABLED.
+import type { WP } from '../../../../../../wp-settings';
+import { esc_attr } from '../../../../../../html';
+import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
+import { THEME } from '../../../theme';
+import { et_pb_is_pagebuilder_used } from '../core';
+import { et_fb_enqueue_assets } from './assets';
+import { ET_FB_ENABLED, et_builder_bfb_enabled, not_ported_builder_types } from './init';
+
+// et_fb_app_boot()'s static $instances.
+const instances = new WeakMap<WP, number>();
+
+export function register_view_hooks() {
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_app_boot 4.27.6 (not a Theme Builder layout;
+	// not ?is_new_page; the main query's content; no et_fb_app_preloader_class filters but the backend builder's)
+	add_filter('the_content', 'et_fb_app_boot', async (wp: WP, content: string) => {
+		if (!(await ET_FB_ENABLED(wp))) return content;
+		if (wp.url.searchParams.get('is_new_page') === '1') throw new Error("BINA's Visual Builder on a new page (?is_new_page) is not ported yet.");
+		const post = wp.globals.post;
+		if (!post || !(await et_pb_is_pagebuilder_used(wp, post.ID))) return content;
+		// et_bfb_app_preloader_class: no class in the backend builder's frame.
+		const preloader = (await et_builder_bfb_enabled(wp)) ? '' : 'et-fb-page-preloading';
+		const klass = preloader !== '' ? ` class="${esc_attr(preloader)}"` : '';
+		// is_main_query(): the main loop's content (Divi's modules that loop their own posts do not run the_content here).
+		const n = (instances.get(wp) ?? 0) + 1;
+		instances.set(wp, n);
+		if (n > 1) throw new Error("BINA's Visual Builder with more than one app on the page (et_fb_fallback_content) is not ported yet.");
+		return `<div id="et-fb-app"${klass}></div>`;
+	}, 1, THEME);
+
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_add_body_class 4.27.6 (no RTL; not a Cloud item)
+	add_filter('body_class', 'et_fb_add_body_class', async (wp: WP, classes: string[]) => {
+		if (!(await ET_FB_ENABLED(wp))) return classes;
+		await not_ported_builder_types(wp);
+		if (wp.url.searchParams.has('cloudItem')) throw new Error("BINA's Divi Cloud item editor is not ported yet.");
+		return [...classes, 'et-fb'];
+	}, 10, THEME);
+
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_builder_inject_preboot_script 4.27.6 (no ET_DEBUG,
+	// no extension being debugged; build/preboot.js as the theme ships it)
+	add_action('wp_head', 'et_builder_inject_preboot_script', async (wp: WP) => {
+		if (!(await ET_FB_ENABLED(wp))) return '';
+		await not_ported_builder_types(wp);
+		const res = await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-content/themes/Divi/includes/builder/frontend-builder/build/preboot.js`));
+		if (!res.ok) throw new Error("Divi's frontend-builder/build/preboot.js is missing (npm run upstream theme vendor/Divi.zip).");
+		const preboot = JSON.stringify({ debug: false, is_BFB: false, is_TB: false });
+		return `
+		<script id='et-builder-preboot'>
+			var et_fb_preboot = ${preboot};
+
+			// Disable Google Tag Manager
+			window.dataLayer = [{'gtm.blacklist': ['google', 'nonGoogleScripts', 'customScripts', 'customPixels', 'nonGooglePixels']}];
+
+			${await res.text()}
+		</script>
+	`;
+	}, 0, THEME);
+
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_wp_footer 4.27.6 (the audio shortcode filters
+	// it removes are not added here)
+	add_action('wp_footer', 'et_fb_wp_footer', async (wp: WP) => {
+		if (!(await ET_FB_ENABLED(wp))) return '';
+		await et_fb_enqueue_assets(wp);
+		return '';
+	}, 10, THEME);
+
+	// view.php's other callbacks change nothing on the pages ported so far: et_fb_wp_nav_menu (et_core_fix_unclosed_html_tags: the
+	// menus printed here have no unclosed tags), et_fb_dynamic_sidebar_ob_start / _after_ob_get_clean (force_balance_tags on
+	// balanced widget output), et_builder_maybe_include_bfb_template (the backend builder's frame: not_ported_builder_types).
+}

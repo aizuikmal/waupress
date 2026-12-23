@@ -584,7 +584,13 @@ function theme_json() {
 // The REST responses that change with the active theme (its supports, template types, patterns), per theme, as a
 // REST request makes them (no admin includes loaded) -> themes.json (rest). The user's global styles id is a placeholder.
 const THEME_REST_PATHS = ['/wp/v2/themes?context=edit&status=active', '/wp/v2/themes?status=active', '/wp/v2/block-patterns/patterns', '/wp/v2/block-patterns/categories', ['/wp/v2/media', 'OPTIONS'],
-	['/wp/v2/menus', 'OPTIONS'], ['/wp/v2/menu-items', 'OPTIONS'], ['/wp/v2/menu-locations', 'OPTIONS']];
+	['/wp/v2/menus', 'OPTIONS'], ['/wp/v2/menu-items', 'OPTIONS'], ['/wp/v2/menu-locations', 'OPTIONS'],
+	// What the block editor preloads that a theme changes (its post types and taxonomies, post formats, post meta in the schemas)
+	'/wp/v2/types?context=view', '/wp/v2/types?context=edit', '/wp/v2/taxonomies?context=view', '/wp/v2/taxonomies?context=edit', '/wp/v2/taxonomies?context=edit&per_page=100',
+	'/wp/v2/types/post?context=edit', '/wp/v2/types/page?context=edit',
+	'/wp/v2/entity-actions?kind=postType&name=post', '/wp/v2/entity-fields?kind=postType&name=post', '/wp/v2/entity-actions?kind=postType&name=page', '/wp/v2/entity-fields?kind=postType&name=page',
+	'/wp/v2/view-config?kind=postType&name=post&_fields=form', '/wp/v2/view-config?kind=postType&name=page&_fields=form',
+	['/wp/v2/posts', 'OPTIONS'], ['/wp/v2/pages', 'OPTIONS'], ['/wp/v2/blocks', 'OPTIONS']];
 function theme_rest() {
 	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
 	for (const slug of Object.keys(manifest.themes)) {
@@ -611,7 +617,8 @@ function theme_rest() {
 		}
 		// A schema the theme changes (Divi's post meta in the media schema); the others are in registered.json.
 		const registered = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/rest-api/registered.json'), 'utf8'));
-		for (const path of Object.keys(rest)) if (path.startsWith('OPTIONS ') && JSON.stringify(rest[path]) === JSON.stringify(registered[path])) delete rest[path];
+		// (likewise a GET response the theme leaves as WordPress's own)
+		for (const path of Object.keys(rest)) if (path !== '/wp/v2/themes?context=edit&status=active' && path !== '/wp/v2/themes?status=active' && !path.startsWith('/wp/v2/block-patterns') && JSON.stringify(rest[path]) === JSON.stringify(registered[path])) delete rest[path];
 		manifest.themes[slug].rest = rest;
 		console.log(`${slug}: ${Object.keys(manifest.themes[slug].rest).length} REST responses`);
 	}
@@ -1240,6 +1247,505 @@ function divi_library() {
 	console.log(`library.json: hooks the Code Snippets step adds: ${JSON.stringify(o.hooks_added)}`);
 }
 
+// Divi's Visual Builder opened on a page (/<page>/?et_fb=1&PageSpeed=off, as admin) -> src/wp-content/themes/Divi/includes/builder/
+// frontend-builder/visual-builder.json (read by its dump.ts, which says what each part is for). The run makes its own builder page
+// (title, slug and dates no other value shares, so the port can put a page's own in their place), opens it as the Visual Builder
+// does on the `wp` action (wp() with ?et_fb=1, so ET_FB_ENABLED is decided as on a request), runs the page's
+// wp_enqueue_scripts without Divi's two Visual Builder callbacks, then those two and et_fb_enqueue_assets (wp_footer) step by
+// step, recording what each registers, changes and queues. The product tour is off for the user first (a first view turns it
+// off: the spec compares the second). ETBuilderBackendDynamic is taken from the et_fb_backend_helpers filter, last.
+// Everything the run writes is put back: the page, et_divi, the et-cache files et_fb_get_dynamic_asset() wrote.
+// Nonces: wp_create_nonce is defined before WordPress loads (pluggable.php then keeps it), one token per action -> {{nonce:<action>}}.
+const VB_PAGE = { title: 'WauvbDumpTitle', name: 'wauvb-dump-page', date: '2001-02-03 04:05:06', modified: '2001-02-03 04:05:07',
+	content: '[et_pb_section fb_built="1" _builder_version="4.27.6" _module_preset="default"][et_pb_row _builder_version="4.27.6" _module_preset="default"][et_pb_column type="4_4" _builder_version="4.27.6" _module_preset="default"][et_pb_text _builder_version="4.27.6" _module_preset="default"]<p>WauvbDumpContent</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]' };
+const VB_URI = `/${VB_PAGE.name}/?et_fb=1&PageSpeed=off`;
+const VB_PRE = `$_GET['et_fb'] = $_REQUEST['et_fb'] = '1'; $_GET['PageSpeed'] = $_REQUEST['PageSpeed'] = 'off';
+$_SERVER['HTTP_HOST'] = '${REF_SITE.replace(/^https?:\/\//, '')}'; $_SERVER['REQUEST_URI'] = '${VB_URI}';
+function wp_create_nonce($action = -1) { $n = substr(md5('waupress|' . $action), 0, 10); $GLOBALS['wau_nonces'][$n] = (string) $action; return $n; }`;
+const VB_PHP = `
+global $wpdb, $content_width;
+// Divi's functions.php sets $content_width at file scope, which wp-cli's include leaves local: as a request has it (oEmbed sizes).
+if (empty($content_width)) $content_width = 1080;
+$page = json_decode(base64_decode('${Buffer.from(JSON.stringify(VB_PAGE)).toString('base64')}'), true);
+$et_divi = get_option('et_divi');
+$cache_dir = ET_Core_PageResource::get_cache_directory();
+$cache_before = glob("$cache_dir/*/*.js") ?: [];
+$id = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => $page['title'], 'post_name' => $page['name'], 'post_content' => $page['content'], 'post_date' => $page['date'], 'post_date_gmt' => $page['date']]);
+if (!$id || is_wp_error($id)) { fwrite(STDERR, "could not make the dump page\\n"); exit(1); }
+$out = ['nonces' => []];
+try {
+	update_post_meta($id, '_et_pb_use_builder', 'on');
+	$wpdb->update($wpdb->posts, ['post_modified' => $page['modified'], 'post_modified_gmt' => $page['modified']], ['ID' => $id]);
+	clean_post_cache($id);
+	$tour = et_get_option('product_tour_status', []);
+	$tour = is_array($tour) ? $tour : [];
+	$tour[get_current_user_id()] = 'off';
+	et_update_option('product_tour_status', $tour);
+	$_SERVER['REQUEST_URI'] = '${VB_URI}';
+	wp(['page_id' => $id]);
+	if (!defined('ET_FB_ENABLED') || !ET_FB_ENABLED) { fwrite(STDERR, "the Visual Builder is not enabled on the dump page\\n"); exit(1); }
+	$out['page'] = ['id' => $id, 'date_u' => (int) get_post_time('U', false, $id)]; // get_the_time( 'U' )
+
+	$cbname = fn($cb) => is_string($cb['function']) ? $cb['function'] : (is_array($cb['function']) ? (is_object($cb['function'][0]) ? get_class($cb['function'][0]) : $cb['function'][0]) . '::' . $cb['function'][1] : 'closure');
+	$snap = function () {
+		$o = [];
+		foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, $r->extra];
+		return $o;
+	};
+	$queue = fn() => ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+	$callbacks = function () { $o = []; foreach ($GLOBALS['wp_filter'] as $hook => $h) foreach ($h->callbacks as $p => $cbs) foreach ($cbs as $cid => $cb) $o["$hook|$p|$cid"] = [$hook, $p, $cb]; return $o; };
+	// One step's registrations (new handles whole, handles registered again with another file whole), changed extra fields, queued handles.
+	$step = function (callable $fn) use ($snap, $queue, $callbacks, $cbname) {
+		$before = $snap(); $q0 = $queue(); $c0 = $callbacks();
+		$fn();
+		$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+		foreach ($snap() as $k => $hs) foreach ($hs as $h => [$src, $deps, $ver, $args, $e]) {
+			$was = $before[$k][$h] ?? null;
+			if (!$was) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) []]; $was = [null, null, null, null, []]; }
+			elseif ([$src, $deps, $ver, $args] !== array_slice($was, 0, 4)) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) $e]; continue; }
+			foreach ($e as $f => $v) if (($was[4][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+		}
+		$q = $queue();
+		$hooks = []; $added = array_diff_key($callbacks(), $c0);
+		foreach ($added as [$hook, $p, $cb]) $hooks[$hook][] = "$p " . $cbname($cb);
+		return [['registered' => $registered, 'extra' => $extra, 'queue' => ['scripts' => array_values(array_diff($q['scripts'], $q0['scripts'])), 'styles' => array_values(array_diff($q['styles'], $q0['styles']))]], (object) $hooks, $added];
+	};
+
+	// The page's wp_enqueue_scripts as far as Divi's Visual Builder callbacks, then those two, then the footer's et_fb_enqueue_assets.
+	remove_action('wp_enqueue_scripts', 'et_builder_enqueue_assets_head', 99999999);
+	remove_action('wp_enqueue_scripts', 'et_builder_enqueue_assets_main', 99999999);
+	remove_action('wp_enqueue_scripts', 'et_code_snippets_vb_enqueue_scripts');
+	do_action('wp_enqueue_scripts');
+	// The Code Snippets app of the Visual Builder (wp_enqueue_scripts 10; React 16 swapped in there).
+	[$out['steps']['code_snippets'], $out['hooks_added']['code_snippets']] = $step('et_code_snippets_vb_enqueue_scripts');
+	// et_common_global_js_vars() at wp_head, as the public site prints it in the Visual Builder (its languages are the install's
+	// cached translations list, removed again if this run made it).
+	$had_translations = get_site_transient('available_translations') !== false;
+	ob_start(); et_common_global_js_vars(); $out['common_data'] = ob_get_clean();
+	if (!$had_translations) delete_site_transient('available_translations');
+	wp_enqueue_media(); // ported (media.ts): its effects are not part of the step
+	[$out['steps']['assets_head'], $out['hooks_added']['assets_head']] = $step('et_builder_enqueue_assets_head');
+	[$out['steps']['assets_main'], $out['hooks_added']['assets_main']] = $step('et_builder_enqueue_assets_main');
+	$dynamic = null;
+	add_filter('et_fb_backend_helpers', function ($h) use (&$dynamic) { $dynamic = $h; return $h; }, PHP_INT_MAX);
+	[$out['steps']['enqueue_assets'], $out['hooks_added']['enqueue_assets'], $added] = $step('et_fb_enqueue_assets');
+	if ($dynamic === null) { fwrite(STDERR, "et_fb_backend_helpers did not run\\n"); exit(1); }
+	// ETBuilderBackendDynamic is made per page (helpers.ts); the cached files' URLs (their names carry when they were written) as placeholders.
+	unset($out['steps']['enqueue_assets']['extra']['scripts']['et-dynamic-asset-helpers']['data']);
+	foreach (['helpers', 'definitions'] as $prefix) {
+		$key = "et-dynamic-asset-$prefix";
+		if (!isset($out['steps']['enqueue_assets']['registered']['scripts']->{$key})) { fwrite(STDERR, "$key was not registered (no cached $prefix)\\n"); exit(1); }
+		$out['steps']['enqueue_assets']['registered']['scripts']->{$key}[0] = "{{et_cache:$prefix}}";
+	}
+	$out['app_only_deps'] = array_values(et_fb_app_only_bundle_deps());
+	// What the footer callbacks the steps added print (to show what is left to port; the auth check is ported).
+	$footer = [];
+	foreach ($added as [$hook, $p, $cb]) if (in_array($hook, ['wp_footer', 'wp_print_footer_scripts'], true) && $cbname($cb) !== 'et_fb_output_wp_auth_check_html') $footer[] = [$p, $hook, $cb];
+	usort($footer, fn($a, $b) => $a[0] <=> $b[0]);
+	ob_start(); foreach ($footer as [$p, $hook, $cb]) { echo "<!-- $hook $p " . $cbname($cb) . " -->"; call_user_func($cb['function']); } $out['footer'] = ob_get_clean();
+
+	// The dynamic helpers, the dump page's own values marked: the shortcode object and the post object are made per page.
+	$dynamic['shortcode_object'] = '{{shortcode_object}}';
+	$dynamic['postMeta'] = '{{postMeta}}';
+	$out['dynamic'] = wp_json_encode($dynamic);
+	// The cached files, as et_fb_get_dynamic_asset() wrote them for the page in et_fb_enqueue_assets (before the shortcode object is
+	// built: that expands the modules' option templates, which the definitions would then print expanded).
+	// (the file the page links: written now, or the one the reference already had and serves)
+	foreach (['helpers', 'definitions'] as $prefix) {
+		$src = wp_scripts()->registered["et-dynamic-asset-$prefix"]->src;
+		$file = $cache_dir . '/' . get_user_locale() . '/' . basename(parse_url($src, PHP_URL_PATH));
+		if (!is_file($file)) { fwrite(STDERR, "no $prefix file at $file\n"); exit(1); }
+		$out['files']['page'][$prefix] = file_get_contents($file);
+	}
+
+	// What render_as_builder_data() reads from each module class.
+	// (bound to ET_Builder_Element's scope: its private properties are not visible from a module class's)
+	$private = function ($o, $p) { return Closure::bind(function () use ($p) { return property_exists($this, $p) ? $this->$p : null; }, $o, ET_Builder_Element::class)(); };
+	$GLOBALS['et_fb_processing_shortcode_object'] = true;
+	foreach (ET_Builder_Element::get_modules() as $slug => $m) {
+		$unprocessed = is_array($m->fields_unprocessed) && $m->fields_unprocessed ? $m->fields_unprocessed : $m->get_complete_fields();
+		if (!is_array($unprocessed)) { $out['modules_unloaded'][] = $slug; continue; } // (a module whose fields are not loaded here)
+		$fields = [];
+		foreach ($m->process_fields($unprocessed) as $k => $f) if (is_array($f)) $fields[$k] = [$f['type'] ?? '', array_key_exists('default', $f) ? $f['default'] : null, array_key_exists('default_on_front', $f) ? $f['default_on_front'] : null];
+		// (the properties as PHP holds them: null where a module sets none, as the builder data prints them)
+		$entry = ['type' => $m->type, 'child_slug' => $m->child_slug, 'vb_support' => $m->vb_support, 'main_css_element' => $m->main_css_element,
+			'is_structure_element' => !empty($m->is_structure_element), 'is_official_module' => $private($m, '_is_official_module'),
+			'child_title_var' => $m->child_title_var ?? null, 'child_title_fallback_var' => $private($m, 'child_title_fallback_var'),
+			'advanced_setting_title_text' => $private($m, 'advanced_setting_title_text'), 'use_raw_content' => (bool) $m->use_raw_content,
+			'has_content_field' => array_key_exists('content', $unprocessed),
+			'wrapper_settings' => (function () use ($slug) { return $this->get_wrapper_settings($slug); })->call($m), 'fields' => (object) $fields];
+		$items = $private($m, 'module_items_config');
+		if ($items !== null) $entry['module_items_config'] = $items;
+		// The fields et_pb_process_computed_property() can compute, by the callback's name.
+		$computed = [];
+		foreach ($m->process_fields($unprocessed) as $k => $f) if (is_array($f) && isset($f['computed_callback'])) $computed[$k] = is_array($f['computed_callback']) ? (is_object($f['computed_callback'][0]) ? get_class($f['computed_callback'][0]) : $f['computed_callback'][0]) . '::' . $f['computed_callback'][1] : (is_string($f['computed_callback']) ? $f['computed_callback'] : 'closure');
+		$entry['computed'] = (object) $computed;
+		// What a hover value transitions (get_transition_fields_css_props(): prop => [css property => selector(s)]), for the front end.
+		$entry['transitions'] = (object) array_map(fn($p) => (object) $p, $m->get_transition_fields_css_props());
+		$out['modules'][$slug] = $entry;
+	}
+	$GLOBALS['et_fb_processing_shortcode_object'] = false;
+
+	// What et_fb_ajax_save() reads: the page settings fields (et_builder_update_settings), the app preferences, the font icon
+	// fields of et_fb_process_to_shortcode() per post type.
+	$keep = fn($f, $keys) => array_intersect_key($f, array_flip($keys));
+	foreach (ET_Builder_Settings::get_fields() as $k => $f) $out['page_settings_fields'][] = [$k, (object) $keep($f, ['type', 'default', 'meta_key', 'post_field', 'taxonomy_name', 'post_type', 'save_post', 'range_settings'])];
+	foreach (et_fb_app_preferences_settings() as $k => $f) $out['app_preferences'][] = [$k, (object) $keep($f, ['type', 'default', 'max_length'])];
+	$out['unsynced_preferences'] = array_values(et_fb_unsynced_preferences());
+	$out['font_icon_fields']['page'] = (object) ET_Builder_Element::get_font_icon_fields('page');
+} finally {
+	wp_delete_post($id, true);
+	update_option('et_divi', $et_divi);
+	foreach (array_diff(glob("$cache_dir/*/*.js") ?: [], $cache_before) as $f) @unlink($f);
+}
+$out['nonces'] = $GLOBALS['wau_nonces'] ?? [];
+echo wp_json_encode($out);`;
+function visual_builder() {
+	const site = REF_SITE, host = REF_SITE.replace(/^https?:\/\//, '');
+	const raw = refPhpTheme('Divi', VB_PHP, 'frontend', 'admin', VB_PRE);
+	const { nonces, page } = JSON.parse(raw) as { nonces: Record<string, string>; page: { id: number; date_u: number } };
+	const o = JSON.parse(raw) as Record<string, any>;
+	// The cached files: no nonce may be in them (Divi serves them to every user until they change), the site URL without its protocol.
+	for (const [pt, files] of Object.entries(o.files as Record<string, Record<string, string>>)) for (const [prefix, text] of Object.entries(files)) {
+		const token = Object.keys(nonces).find(t => text.includes(t));
+		if (token) throw new Error(`a nonce (${nonces[token]}) in the cached ${prefix} file for ${pt}`);
+		files[prefix] = text.replaceAll(`http:${'\\/\\/'}${host}`, '{{siteurl_noproto}}').replaceAll(`${'\\/\\/'}${host}`, '{{siteurl_noproto}}');
+		if (files[prefix].includes(host)) throw new Error(`the site's host left in the cached ${prefix} file for ${pt}`);
+	}
+	// The dynamic helpers: the URL the page was opened at (in each form it prints in), the page's own values, then the site URL.
+	const url = `${site}${VB_URI}`;
+	let dyn = String(o.dynamic);
+	const json = (s: string) => JSON.stringify(s).slice(1, -1).replaceAll('/', '\\/'); // wp_json_encode(): escaped slashes
+	dyn = dyn.replaceAll(json(url), '{{current_url}}').replaceAll(json(url.replaceAll('&', '&#038;')), '{{current_url_esc}}')
+		.replaceAll(json(encodeURIComponent(url)), '{{current_url_enc}}'); // rawurlencode() / urlencode(): the same for this URL
+	dyn = dyn.replaceAll(VB_PAGE.title, '{{page:title}}').replaceAll(VB_PAGE.name, '{{page:name}}')
+		.replaceAll(VB_PAGE.modified, '{{page:modified}}').replaceAll(VB_PAGE.date, '{{page:date}}')
+		.replace(new RegExp(`"(postId|id|ID|post_id|postID|thumbnailId)":${page.id}(?=[,}])`, 'g'), '"$1":"{{page:id:int}}"')
+		.replace(new RegExp(`"(postId|id|ID|post_id|postID)":"${page.id}"`, 'g'), '"$1":"{{page:id}}"')
+		.replace(new RegExp(`([?&](?:#038;)?(?:post|p|page_id)=)${page.id}(?![0-9])`, 'g'), '$1{{page:id}}')
+		.replace(new RegExp(`"date":${page.date_u}(?=[,}])`, 'g'), '"date":"{{page:date_u:int}}"')
+		.replace(new RegExp(`(et_pb_split_track id=\\\\")${page.id}(\\\\")`, 'g'), '$1{{page:id}}$2') // pageSettingsValues' A/B shortcode
+		.replace(new RegExp(`"test_id":${page.id}(?=[,}])`, 'g'), '"test_id":"{{page:id:int}}"'); // abTesting
+	for (const [token, action] of Object.entries(nonces)) dyn = dyn.replaceAll(token, `{{nonce:${action}}}`);
+	dyn = dyn.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}');
+	// What may still be the dump page's: shown, for the port to make (a lone number is often something else).
+	for (const m of dyn.matchAll(new RegExp(`.{0,60}(?<![0-9])${page.id}(?![0-9]).{0,30}`, 'g'))) console.log(`dump page id ${page.id} left in the helpers? ${m[0]}`);
+	if (dyn.includes(host) || dyn.includes('WauvbDump')) throw new Error('the dump host or page left in the dynamic helpers');
+	o.dynamic = JSON.parse(dyn);
+	// The steps: nonces, then the site URL.
+	let steps = JSON.stringify(o.steps);
+	for (const [token, action] of Object.entries(nonces)) steps = steps.replaceAll(token, `{{nonce:${action}}}`);
+	steps = steps.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')
+		.replaceAll(VB_PAGE.title, '{{page:title}}').replaceAll(VB_PAGE.name, '{{page:name}}'); // (et_ai_data's page_name)
+	if (steps.includes(host)) throw new Error("the site's host left in the steps");
+	o.steps = JSON.parse(steps);
+	let common_data = String(o.common_data);
+	for (const [token, action] of Object.entries(nonces)) common_data = common_data.replaceAll(token, `{{nonce:${action}}}`);
+	o.common_data = common_data.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl_json}}');
+	if (String(o.common_data).includes(host)) throw new Error("the site's host left in et_common_data");
+	let footer = String(o.footer);
+	for (const [token, action] of Object.entries(nonces)) footer = footer.replaceAll(token, `{{nonce:${action}}}`);
+	o.footer = footer.replaceAll(site, '{{siteurl}}');
+	o.modules = JSON.parse(JSON.stringify(o.modules).replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}'));
+	delete o.nonces; delete o.page;
+	const file = join(ROOT, 'src/wp-content/themes/Divi/includes/builder/frontend-builder/visual-builder.json');
+	writeFileSync(file, JSON.stringify({ version: '4.27.6', dumped: true, ...o }) + '\n');
+	console.log(`visual-builder.json: ${Object.keys(o.modules).length} modules; files ${Object.entries(o.files as Record<string, Record<string, string>>).map(([pt, f]) => `${pt} ${f.helpers.length}+${f.definitions.length} bytes`).join(', ')}; hooks the steps add: ${JSON.stringify(o.hooks_added)}`);
+	if (o.footer) console.log(`the steps' footer callbacks print (not ported):\n${String(o.footer).slice(0, 2000)}`);
+}
+
+// Divi's Dashboard (admin.php?page=et_onboarding, the onboarding app) -> src/wp-content/themes/Divi/onboarding/dashboard.json,
+// for a site with no Elegant Themes account (the reference has none, and no network for Divi's API):
+// - `i18n`: the onboarding app's strings (ET_Onboarding::get_onboarding_helpers()['i18n']); the rest of its data is ported.
+// - `react`: what et_fb_enqueue_react() changes (Divi's React 16 registered over WordPress's), which ET_Onboarding::load_js runs.
+// - `load`, `hooks_added.load`: the whole of the page's load- hook (ET_Onboarding::load_js), for checking the port against.
+// - `theme_builder`: what et_theme_builder_enqueue_scripts registers, queues and changes on this page (the Theme Builder,
+//   Library, Cloud and AI apps' data: the big blobs), run after load_js as admin_enqueue_scripts does; the values in it that
+//   come from the site are placeholders the port fills in: {{json:blogname}} and {{json:site_description}} (the AI app's
+//   site name and tagline), {{json:et_account}} (et_core_get_et_account()), {{json:site_domain}}; the site URL as
+//   {{siteurl}} (and {{siteurl_json}} where a script's data escapes its slashes), nonces as {{nonce:<action>}}.
+//   `theme_builder_inputs`: the AI app's et_get_option() values the dump was taken with (the port throws when they differ).
+// - `footer`: what the callbacks these steps add to admin_footer print, as [priority, callback, html] in the order added
+//   (wp_print_media_templates' html left empty: the port prints its own); `hooks_added` per step, and the page's
+//   admin_enqueue_scripts callbacks in order (after its load- hook), to check the port's hook order against.
+// Run as admin, with Divi as the theme for that run; `page` is set in the first admin_init callback (see the epanel dump).
+const DASHBOARD_PRE = EPANEL_PRE.replaceAll('et_divi_options', 'et_onboarding');
+const DASHBOARD_PHP = `
+global $menu, $submenu, $_wp_submenu_nopriv, $_wp_menu_nopriv, $plugin_page, $hook_suffix, $pagenow;
+if ($pagenow !== 'admin.php') { fwrite(STDERR, "pagenow is $pagenow, not admin.php\\n"); exit(1); }
+$menu = $submenu = $_wp_submenu_nopriv = $_wp_menu_nopriv = [];
+do_action('admin_menu', '');
+$plugin_page = 'et_onboarding';
+$hook_suffix = get_plugin_page_hook($plugin_page, 'admin.php');
+set_current_screen($hook_suffix);
+$out = ['hook' => $hook_suffix];
+$had_translations = get_site_transient('available_translations') !== false;
+$cbname = fn($cb) => is_string($cb['function']) ? $cb['function'] : (is_array($cb['function']) ? (is_object($cb['function'][0]) ? get_class($cb['function'][0]) : $cb['function'][0]) . '::' . $cb['function'][1] : 'closure');
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, $r->extra];
+	return $o;
+};
+$queue = fn() => ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+$callbacks = function () { $o = []; foreach ($GLOBALS['wp_filter'] as $hook => $h) foreach ($h->callbacks as $p => $cbs) foreach ($cbs as $id => $cb) $o["$hook|$p|$id"] = [$hook, $p, $cb]; return $o; };
+$step = function (callable $fn) use ($snap, $queue, $callbacks, $cbname) {
+	$before = $snap(); $q0 = $queue(); $c0 = $callbacks();
+	$fn();
+	$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+	foreach ($snap() as $k => $hs) foreach ($hs as $h => [$src, $deps, $ver, $args, $e]) {
+		$was = $before[$k][$h] ?? null;
+		if (!$was) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) []]; $was = [null, null, null, null, []]; }
+		elseif ([$src, $deps, $ver, $args] !== array_slice($was, 0, 4)) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) $e]; continue; }
+		foreach ($e as $f => $v) if (($was[4][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+	}
+	$q = $queue();
+	$added = array_diff_key($callbacks(), $c0);
+	$hooks = [];
+	foreach ($added as [$hook, $p, $cb]) $hooks[$hook][] = "$p " . $cbname($cb);
+	return [['registered' => $registered, 'extra' => (object) $extra, 'queue' => ['scripts' => array_values(array_diff($q['scripts'], $q0['scripts'])), 'styles' => array_values(array_diff($q['styles'], $q0['styles']))]], (object) $hooks, $added];
+};
+$footer = function ($added) use ($cbname) {
+	$o = [];
+	foreach ($added as [$hook, $p, $cb]) {
+		if ($hook !== 'admin_footer') continue;
+		$name = $cbname($cb);
+		if ($name === 'wp_print_media_templates') { $o[] = [$p, $name, '']; continue; }
+		ob_start(); call_user_func($cb['function'], ''); $o[] = [$p, $name, ob_get_clean()];
+	}
+	return $o;
+};
+[$out['react'], $out['hooks_added']['react']] = $step(fn() => et_fb_enqueue_react());
+[$out['load'], $out['hooks_added']['load'], $added_load] = $step(fn() => do_action("load-{$hook_suffix}"));
+$out['admin_enqueue_scripts'] = [];
+foreach ($GLOBALS['wp_filter']['admin_enqueue_scripts']->callbacks as $p => $cbs) foreach ($cbs as $cb) $out['admin_enqueue_scripts'][] = "$p " . $cbname($cb);
+$helpers = ET_Onboarding::get_onboarding_helpers();
+foreach ($helpers['i18n'] as $group => $strings) foreach ($strings as $k => $v) if (is_int($k)) { fwrite(STDERR, "i18n.$group has an integer key ($k)\\n"); exit(1); }
+$out['i18n'] = $helpers['i18n'];
+// wp-cli always loads the builder's framework, and with it the Divi Library, whose filter takes its own taxonomies out of
+// the Theme Builder's settings; this page does not load the framework: the filter is not there.
+remove_all_filters('et_theme_builder_template_settings_options_term_pages');
+[$tb, $out['hooks_added']['theme_builder'], $added_tb] = $step(fn() => et_theme_builder_enqueue_scripts());
+$out['footer'] = array_merge($footer($added_load), $footer($added_tb));
+// The site's own values in the Theme Builder step's data, as placeholders.
+$enc = fn($v) => wp_json_encode($v, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES);
+$tagline = get_bloginfo('description');
+$home = wp_parse_url(get_site_url());
+$swap = [
+	'"site_name":' . $enc(get_bloginfo('name')) => '"site_name":{{json:blogname}}',
+	'"site_description":' . $enc($tagline !== __('Just another WordPress site') ? $tagline : '') => '"site_description":{{json:site_description}}',
+	'"site_domain":' . $enc(untrailingslashit($home['host'])) => '"site_domain":{{json:site_domain}}',
+	$enc(et_core_get_et_account()) => '{{json:et_account}}',
+];
+$walk = function ($v) use (&$walk, $swap) {
+	if (is_string($v)) return strtr($v, $swap);
+	if (is_array($v)) return array_map($walk, $v);
+	if (is_object($v)) { $o = new stdClass(); foreach ($v as $k => $x) $o->$k = $walk($x); return $o; }
+	return $v;
+};
+$out['theme_builder'] = $walk($tb);
+$out['theme_builder_inputs'] = [];
+foreach (['et_ai_layout_heading_font', 'et_ai_layout_body_font', 'et_ai_layout_heading_font_color', 'et_ai_layout_body_font_color', 'et_ai_layout_primary_color',
+	'et_ai_layout_secondary_color', 'et_ai_layout_site_description', 'font_color', 'header_color', 'body_font', 'heading_font'] as $name) $out['theme_builder_inputs'][$name] = et_get_option($name, '');
+// (The apps' language lists cache wordpress.org's translations list: removed again if this run made it.)
+if (!$had_translations) delete_site_transient('available_translations');
+$out['nonces'] = $GLOBALS['wau_nonces'] ?? [];
+echo wp_json_encode($out);`;
+function divi_dashboard() {
+	const site = REF_SITE;
+	let text = refPhpTheme('Divi', DASHBOARD_PHP, 'admin', 'admin', DASHBOARD_PRE);
+	const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
+	for (const [token, action] of Object.entries(nonces)) text = text.replaceAll(token, `{{nonce:${action}}}`);
+	// The site URL: as wp_json_encode writes it in this output (escaped slashes), and inside a script's data that escaped its
+	// own slashes (written twice escaped here).
+	text = text.replaceAll(site.replaceAll('/', '\\\\\\/'), '{{siteurl_json}}').replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}');
+	const o = JSON.parse(text) as Record<string, unknown>;
+	delete o.nonces;
+	if (o.hook !== 'divi_page_et_onboarding') throw new Error(`the Dashboard's page hook is ${String(o.hook)}`);
+	writeFileSync(join(ROOT, 'src/wp-content/themes/Divi/onboarding/dashboard.json'), JSON.stringify({ version: '4.27.6', ...o }) + '\n');
+	console.log(`dashboard.json: hooks the steps add: ${JSON.stringify(o.hooks_added)}`);
+}
+
+// The block editor's data for a theme other than the reference's active one, per post type -> src/wp-includes/block-editor-themes.json
+// (themes.<slug>.post / .page; edit-form-blocks.ts reads it while that theme is active): EDITOR_PHP run with <slug> as the
+// theme for that run, on post 1 and on the first page, the theme's own admin_enqueue_scripts callbacks taken out (the port runs
+// its own). Nonces are fixed tokens ({{nonce:<action>}}); run as admin only (a
+// theme's editor data can depend on its own role settings, which the second-user check of `editor` would see as per-user).
+//   npm run upstream editor-theme Divi
+// The first page (by ID, not trashed or an auto-draft), read straight from the table: it is also needed before init.
+const FIRST_PAGE = `(int) $GLOBALS['wpdb']->get_var("SELECT ID FROM " . $GLOBALS['wpdb']->posts . " WHERE post_type = 'page' AND post_status NOT IN ('trash', 'auto-draft') ORDER BY ID LIMIT 1")`;
+const NONCE_PRE = `function wp_create_nonce($action = -1) { $n = substr(md5('waupress|' . $action), 0, 10); $GLOBALS['wau_nonces'][$n] = (string) $action; return $n; }`;
+function editor_theme(slug: string) {
+	const site = REF_SITE;
+	const out: Record<string, unknown> = {};
+	for (const type of ['post', 'page']) {
+		const pick = type === 'post' ? '1' : FIRST_PAGE;
+		// The theme's own admin_enqueue_scripts callbacks are the port's (each ported or dumped as its own step): taken out. Its
+		// block editor callbacks stay (the block types it registers there are in the editor's settings); the port applies its
+		// own step for the post after this dump's changes.
+		const strip = `foreach (['admin_enqueue_scripts'] as $__h) { if (empty($GLOBALS['wp_filter'][$__h])) continue; foreach ($GLOBALS['wp_filter'][$__h]->callbacks as $__p => $__cbs) foreach ($__cbs as $__cb) { $__f = $__cb['function']; try { $__r = is_array($__f) ? new ReflectionMethod($__f[0], $__f[1]) : (is_string($__f) && str_contains($__f, '::') ? new ReflectionMethod($__f) : new ReflectionFunction($__f)); if (str_starts_with((string) $__r->getFileName(), get_template_directory())) remove_action($__h, $__f, $__p); } catch (Throwable $__e) {} } }`;
+		const php = `$V = []; $__id = ${pick}; if (!$__id) { fwrite(STDERR, "no ${type} to dump\\n"); exit(1); }` + strip + EDITOR_PHP
+			.replace("$post = get_post(1); $post_type = 'post'; $post_type_object = get_post_type_object('post');", `$post = get_post($__id); $post_type = '${type}'; $post_type_object = get_post_type_object('${type}');`)
+			.replace("$typenow = 'post';", `$typenow = '${type}';`).replace("set_current_screen('post');", `set_current_screen('${type}');`)
+			.replace("echo wp_json_encode($out);", "$out['post_id'] = $__id; $out['wau_nonces'] = $GLOBALS['wau_nonces'] ?? []; echo wp_json_encode($out);");
+		// (on post.php from the start: a theme decides at init whether it is on an editing page, as Divi's integration does)
+		const on_post_php = `$GLOBALS['wp_filter']['muplugins_loaded'][10][] = ['function' => function () { $_SERVER['PHP_SELF'] = '/wp-admin/post.php'; $GLOBALS['pagenow'] = 'post.php'; }, 'accepted_args' => 0];`;
+		let text = refPhpTheme(slug, php, 'admin', 'admin', NONCE_PRE + on_post_php);
+		const { wau_nonces, post_id } = JSON.parse(text) as { wau_nonces: Record<string, string>; post_id: number };
+		for (const [token, action] of Object.entries(wau_nonces)) text = text.replaceAll(token, `{{nonce:${action.replace(new RegExp(`_${post_id}$`), '_{{post}}')}}}`);
+		text = text.replaceAll(`\\"post\\":{\\"id\\":${post_id},`, '\\"post\\":{\\"id\\":{{post}},');
+		const gs = /"gs_id":(\d+)/.exec(text)?.[1];
+		if (gs) text = text.replaceAll(`global-styles\\/${gs}"`, 'global-styles\\/{{global_styles_id}}"');
+		// wp-cli's PHP has no HEIC support in its image editor; the web server's PHP (which the pages come from) has it.
+		text = text.replaceAll(',\\"heic_upload_error\\":true', '');
+		const o = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+		for (const k of ['nonces', 'gs_id', 'rest', 'wau_nonces', 'post_id']) delete o[k];
+		// (mceViewL10n's shortcodes are as wp-cli has them: with the builder's modules, which it always loads; a page that does not
+		// load them takes them out, BlockEditorIntegration.ts)
+		if (o.theme !== slug) throw new Error(`the editor dump ran with ${String(o.theme)}, not ${slug}`);
+		out[type] = o;
+	}
+	const file = join(ROOT, 'src/wp-includes/block-editor-themes.json');
+	const all = JSON.parse(readFileSync(file, 'utf8')) as { version: string; themes: Record<string, unknown> };
+	all.version = readLock().wordpress;
+	all.themes[slug] = out;
+	writeFileSync(file, JSON.stringify(all) + '\n');
+	console.log(`block-editor-themes.json: ${slug} (post, page)`);
+}
+
+// Divi's parts of the block editor screen (post.php) -> src/wp-content/themes/Divi/includes/builder/feature/block-editor-integration.json,
+// per post type (post 1; the first page), each run as post.php?post=<id>&action=edit from the start (Divi decides at init
+// that it is on an editing page: ET_Builder_Block_Editor_Integration::init_hooks), as admin, Divi the theme for the run:
+// - `init`: what is registered, changed and queued by the time the page's own code runs (et_builder_load_library() at init,
+//   and the rest of init), as the difference from script-loader.json; WordPress's own queued handles left out.
+// - `types.<type>.gutenberg`: ET_Builder_Block_Editor_Integration::enqueue_block_editor_assets (the "Use Divi Builder"
+//   bundle and its data, the Cloud app); `types.<type>.ai`: et_ai_admin_enqueue_scripts() (the backend builder is on after an
+//   activation: the AI app; et_bfb_settings is taken as an activation leaves it). The post's own values are holes the port fills: {{json:post_id}}, {{json:post_type}},
+//   {{json:vb_url}}, {{json:builder_used}}, {{json:content_widths}} (Divi's et_gb_content_widths), {{json:et_account}}, and in the AI app's data
+//   {{json:page_name}}, {{json:blogname}}, {{json:site_description}}; the site URL {{siteurl}} / {{siteurl_json}}, nonces
+//   {{nonce:<action>}}.
+// - `footer`: what the callbacks these steps add to admin_footer print; `hooks_added`; the admin_enqueue_scripts callbacks in order.
+function divi_editor_php(type: string) {
+	const pick = type === 'post' ? '1' : FIRST_PAGE;
+	return {
+		pre: NONCE_PRE + `
+$GLOBALS['wp_filter']['muplugins_loaded'][10][] = ['function' => function () { $_SERVER['PHP_SELF'] = '/wp-admin/post.php'; $GLOBALS['pagenow'] = 'post.php'; $_GET['action'] = 'edit'; }, 'accepted_args' => 0];
+$GLOBALS['wp_filter']['pre_option_et_bfb_settings'][10][] = ['function' => fn() => ['enable_bfb' => 'on', 'toggle_bfb' => 'on'], 'accepted_args' => 0];
+$GLOBALS['wp_filter']['plugins_loaded'][PHP_INT_MIN][] = ['function' => function () { $_GET['post'] = $_REQUEST['post'] = (string) ${pick}; $_SERVER['REQUEST_URI'] = '/wp-admin/post.php?post=' . $_GET['post'] . '&action=edit'; }, 'accepted_args' => 0];`,
+		php: `
+global $post, $post_type, $hook_suffix, $pagenow, $typenow;
+if ($pagenow !== 'post.php' || empty($_GET['post'])) { fwrite(STDERR, "not on post.php\\n"); exit(1); }
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, $r->extra];
+	return $o;
+};
+$queue = fn() => ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+$out = ['init' => ['all' => $snap(), 'queue' => $queue()]];
+$post = get_post((int) $_GET['post']); setup_postdata($post); $post_type = $typenow = $post->post_type; $hook_suffix = 'post.php';
+set_current_screen($post_type); get_current_screen()->is_block_editor(true);
+$cbname = fn($cb) => is_string($cb['function']) ? $cb['function'] : (is_array($cb['function']) ? (is_object($cb['function'][0]) ? get_class($cb['function'][0]) : $cb['function'][0]) . '::' . $cb['function'][1] : 'closure');
+$callbacks = function () { $o = []; foreach ($GLOBALS['wp_filter'] as $hook => $h) foreach ($h->callbacks as $p => $cbs) foreach ($cbs as $id => $cb) $o["$hook|$p|$id"] = [$hook, $p, $cb]; return $o; };
+$step = function (callable $fn) use ($snap, $queue, $callbacks, $cbname) {
+	$before = $snap(); $q0 = $queue(); $c0 = $callbacks();
+	$fn();
+	$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+	foreach ($snap() as $k => $hs) foreach ($hs as $h => [$src, $deps, $ver, $args, $e]) {
+		$was = $before[$k][$h] ?? null;
+		if (!$was) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) []]; $was = [null, null, null, null, []]; }
+		elseif ([$src, $deps, $ver, $args] !== array_slice($was, 0, 4)) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) $e]; continue; }
+		foreach ($e as $f => $v) if (($was[4][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+	}
+	$q = $queue();
+	$added = array_diff_key($callbacks(), $c0);
+	$hooks = [];
+	foreach ($added as [$hook, $p, $cb]) $hooks[$hook][] = "$p " . $cbname($cb);
+	return [['registered' => $registered, 'extra' => (object) $extra, 'queue' => ['scripts' => array_values(array_diff($q['scripts'], $q0['scripts'])), 'styles' => array_values(array_diff($q['styles'], $q0['styles']))]], (object) $hooks, $added];
+};
+$footer = function ($added) use ($cbname) {
+	$o = [];
+	foreach ($added as [$hook, $p, $cb]) { if ($hook !== 'admin_footer') continue; ob_start(); call_user_func($cb['function'], ''); $o[] = [$p, $cbname($cb), ob_get_clean()]; }
+	return $o;
+};
+$integration = null;
+foreach ($GLOBALS['wp_filter']['enqueue_block_editor_assets']->callbacks[4] ?? [] as $cb) if (is_array($cb['function']) && $cb['function'][0] instanceof ET_Builder_Block_Editor_Integration) $integration = $cb['function'][0];
+if (!$integration) { fwrite(STDERR, "Divi's enqueue_block_editor_assets is not hooked\\n"); exit(1); }
+$out['admin_enqueue_scripts'] = [];
+foreach ($GLOBALS['wp_filter']['admin_enqueue_scripts']->callbacks as $p => $cbs) foreach ($cbs as $cb) $out['admin_enqueue_scripts'][] = "$p " . $cbname($cb);
+$had_translations = get_site_transient('available_translations') !== false;
+[$gutenberg, $out['hooks_added']['gutenberg'], $added_g] = $step(fn() => $integration->enqueue_block_editor_assets());
+[$code_snippets, $out['hooks_added']['code_snippets']] = $step(fn() => et_code_snippets_admin_enqueue_scripts('post.php'));
+[$ai, $out['hooks_added']['ai'], $added_ai] = $step(fn() => et_ai_admin_enqueue_scripts());
+$out['footer'] = array_merge($footer($added_g), $footer($added_ai));
+if (!$had_translations) delete_site_transient('available_translations');
+// The post's own values, as holes.
+$enc = fn($v) => wp_json_encode($v, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES);
+$tagline = get_bloginfo('description');
+$is_page = 'page' === $post->post_type;
+$updates = get_site_option('et_automatic_updates_options', []);
+$account = ['et_username' => $updates['username'] ?? '', 'et_api_key' => $updates['api_key'] ?? '', 'status' => get_site_option('et_account_status', 'not_active')];
+$swap = [
+	'"helpers":{"postID":' . $enc($post->ID) . ',"postType":' . $enc($post->post_type) . ',' => '"helpers":{"postID":{{json:post_id}},"postType":{{json:post_type}},',
+	'"vbUrl":' . $enc(et_fb_get_vb_url()) => '"vbUrl":{{json:vb_url}}',
+	'"builderUsed":' . $enc(et_pb_is_pagebuilder_used($post->ID)) => '"builderUsed":{{json:builder_used}}',
+	'"contentWidths":' . $enc(apply_filters('et_gb_content_widths', ['default' => null, 'current' => get_post_meta($post->ID, '_et_gb_content_width', true), 'min' => 320, 'max' => 2880])) => '"contentWidths":{{json:content_widths}}',
+	'"page_name":' . $enc(get_the_title()) . ',"post_type":' . $enc(get_post_type()) => '"page_name":{{json:page_name}},"post_type":{{json:post_type}}',
+	'"site_name":' . $enc($is_page ? get_bloginfo('name') : '') => '"site_name":{{json:blogname}}',
+	'"site_description":' . $enc($is_page && $tagline !== __('Just another WordPress site') ? $tagline : '') => '"site_description":{{json:site_description}}',
+	$enc($account) => '{{json:et_account}}',
+];
+$walk = function ($v) use (&$walk, $swap) {
+	if (is_string($v)) return strtr($v, $swap);
+	if (is_array($v)) return array_map($walk, $v);
+	if (is_object($v)) { $o = new stdClass(); foreach ($v as $k => $x) $o->$k = $walk($x); return $o; }
+	return $v;
+};
+$out['gutenberg'] = $walk($gutenberg); $out['ai'] = $walk($ai); $out['code_snippets'] = $walk($code_snippets);
+// The scripts' translations (wp_set_script_translations: WP_Scripts->textdomain, not an extra field), as printed.
+$out['translations'] = [];
+foreach (wp_scripts()->registered as $h => $r) if (!empty($r->textdomain)) { $t = wp_scripts()->print_translations($h, false); if ($t) $out['translations'][$h] = $t; }
+$out['post_id'] = $post->ID;
+$out['wau_nonces'] = $GLOBALS['wau_nonces'] ?? [];
+echo wp_json_encode($out);`,
+	};
+}
+function divi_editor() {
+	const site = REF_SITE;
+	const core = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/script-loader.json'), 'utf8')) as Record<'scripts' | 'styles', Record<string, [unknown, unknown, unknown, unknown, Record<string, unknown>]>>;
+	const result: Record<string, unknown> = { version: '4.27.6', types: {} };
+	for (const type of ['post', 'page']) {
+		const { pre, php } = divi_editor_php(type);
+		let text = refPhpTheme('Divi', php, 'admin', 'admin', pre);
+		const { wau_nonces, post_id } = JSON.parse(text) as { wau_nonces: Record<string, string>; post_id: number };
+		for (const [token, action] of Object.entries(wau_nonces)) text = text.replaceAll(token, `{{nonce:${action.replace(new RegExp(`_${post_id}$`), '_{{post}}')}}}`);
+		text = text.replaceAll(site.replaceAll('/', '\\\\\\/'), '{{siteurl_json}}').replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}');
+		const o = JSON.parse(text) as Record<string, any>;
+		// The translations go with the step that registered their script, as an extra field the port prints.
+		for (const [h, t] of Object.entries((o.translations ?? {}) as Record<string, string>)) {
+			for (const step of [o.gutenberg, o.ai, o.code_snippets]) if (step.registered.scripts[h]) ((step.extra.scripts ??= {})[h] ??= {}).translations = t;
+		}
+		(result.types as Record<string, unknown>)[type] = { gutenberg: o.gutenberg, code_snippets: o.code_snippets, ai: o.ai, footer: o.footer };
+		result.hooks_added = { ...(result.hooks_added as object ?? {}), [type]: o.hooks_added };
+		result.admin_enqueue_scripts = o.admin_enqueue_scripts;
+		// init: the registry at the start as the difference from WordPress's own; its queue without admin-bar's.
+		const init = { registered: { scripts: {}, styles: {} } as Record<string, Record<string, unknown>>, extra: { scripts: {}, styles: {} } as Record<string, Record<string, Record<string, unknown>>>, queue: { scripts: [] as string[], styles: [] as string[] } };
+		for (const k of ['scripts', 'styles'] as const) {
+			for (const [h, [src, deps, ver, args, ex]] of Object.entries(o.init.all[k] as Record<string, [unknown, unknown, unknown, unknown, Record<string, unknown>]>)) {
+				const known = core[k][h];
+				if (!known) { init.registered[k][h] = [src, deps, ver, args, ex]; continue; }
+				for (const [f, v] of Object.entries(ex ?? {})) {
+					if (known[4]?.dynamic && (known[4].dynamic as string[]).includes(f)) continue;
+					if (JSON.stringify(known[4]?.[f]) !== JSON.stringify(v)) (init.extra[k][h] ??= {})[f] = v;
+				}
+			}
+			init.queue[k] = (o.init.queue[k] as string[]).filter(h => !core[k][h]); // WordPress's own (common, admin-bar) come with every admin page
+		}
+		if (type === 'post') result.init = init;
+		else if (JSON.stringify(result.init) !== JSON.stringify(init)) console.log('note: the init registry differs between a post and a page (the post\'s kept)');
+	}
+	writeFileSync(join(ROOT, 'src/wp-content/themes/Divi/includes/builder/feature/block-editor-integration.json'), JSON.stringify(result) + '\n');
+	console.log(`block-editor-integration.json: hooks the steps add: ${JSON.stringify(result.hooks_added)}`);
+}
+
 // The Shortcode API against WordPress: tests/fixtures/shortcodes/cases.json through do_shortcode, shortcode_parse_atts and
 // shortcode_unautop with one test shortcode ([echo], which prints what it was given) -> tests/fixtures/shortcodes/php.json.
 // The parsed attributes are [key, value] pairs, so their order (names and positions as written) survives JSON.
@@ -1322,4 +1828,8 @@ else if (cmd === 'divi-customizer-css') divi_customizer_css();
 else if (cmd === 'epanel') epanel();
 else if (cmd === 'role-editor') role_editor();
 else if (cmd === 'divi-library') divi_library();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library');
+else if (cmd === 'visual-builder') visual_builder();
+else if (cmd === 'divi-dashboard') divi_dashboard();
+else if (cmd === 'editor-theme' && x) editor_theme(x);
+else if (cmd === 'divi-editor') divi_editor();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library | visual-builder | divi-dashboard | editor-theme <slug> | divi-editor');

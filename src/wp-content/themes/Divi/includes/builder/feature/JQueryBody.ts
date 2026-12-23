@@ -19,11 +19,13 @@ const has_jquery_content = (content: string) => /\(jQuery|jQuery\.|jQuery\)/.tes
 // The answer is kept for the request (a static in PHP).
 const should_move = new WeakMap<WP, boolean>();
 // @ports wp-content/themes/Divi/includes/builder/feature/JQueryBody.php ET_Builder_JQuery_Body::should_move_jquery 4.27.6
-// (the public site; the builder and its previews are not ported yet)
+// (the public site and the Visual Builder; the builder's previews are not ported yet)
 async function should_move_jquery(wp: WP): Promise<boolean> {
 	if (!should_move.has(wp)) {
 		const allowed = await apply_filters(wp, 'et_builder_enable_jquery_body', true, await get_all_content(wp));
-		should_move.set(wp, allowed !== false && !is_customize_preview(wp) && (await et_get_option(wp, 'divi_enable_jquery_body', 'on')) === 'on');
+		// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
+		const in_vb = await (await import('../frontend-builder/init')).et_fb_is_enabled(wp);
+		should_move.set(wp, allowed !== false && !is_customize_preview(wp) && !in_vb && (await et_get_option(wp, 'divi_enable_jquery_body', 'on')) === 'on');
 	}
 	return should_move.get(wp)!;
 }

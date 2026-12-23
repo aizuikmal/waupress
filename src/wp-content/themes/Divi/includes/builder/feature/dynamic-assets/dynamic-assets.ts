@@ -7,12 +7,14 @@ import { et_get_option } from '../../../../epanel/custom_functions';
 const query_of = (wp: WP) => wp.globals.wp_query!;
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/dynamic-assets.php et_is_dynamic_front_end_request 4.27.6
-// (a public page: not a feed (no trackbacks here), the Customizer's preview, a post preview or paged blog posts in full; the builder is not
-// ported yet)
+// (a public page: not a feed (no trackbacks here), the Customizer's preview, a post preview, the Visual Builder or paged blog
+// posts in full)
 export async function et_is_dynamic_front_end_request(wp: WP): Promise<boolean> {
 	const q = query_of(wp);
-	return !q.is_feed && !is_customize_preview(wp) && !q.is_preview
-		&& !(q.is_paged && (await et_get_option(wp, 'divi_blog_style', 'off')) === 'on');
+	if (q.is_feed || is_customize_preview(wp) || q.is_preview) return false;
+	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
+	if (await (await import('../../frontend-builder/init')).et_fb_is_enabled(wp)) return false;
+	return !(q.is_paged && (await et_get_option(wp, 'divi_blog_style', 'off')) === 'on');
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/dynamic-assets.php et_should_generate_dynamic_assets 4.27.6

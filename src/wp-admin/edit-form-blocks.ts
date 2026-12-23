@@ -5,7 +5,7 @@
 import { esc_attr, esc_html } from '../html';
 import { esc_url } from '../wp-includes/formatting';
 import { current_user_can } from '../wp-includes/capabilities';
-import { wp_add_inline_script, wp_dequeue, wp_enqueue_script, wp_enqueue_script_module, wp_override_extra, wp_register, type Entry } from '../wp-includes/class-wp-scripts';
+import { wp_add_inline_script, wp_dequeue, wp_enqueue_script, wp_enqueue_script_module, wp_enqueue_style, wp_override_extra, wp_register, type Entry } from '../wp-includes/class-wp-scripts';
 import { wp_enqueue_media, wp_set_up_cross_origin_isolation } from '../wp-includes/media';
 import type { Post } from '../wp-includes/class-wp-query';
 import { get_user_global_styles_post_id } from '../wp-includes/class-wp-theme-json-resolver';
@@ -16,7 +16,10 @@ import { wp_check_post_lock, wp_set_post_lock } from '../wp-includes/post';
 import { ACTIVE_THEME } from '../wp-includes/rest-api';
 import { rest_preload_api_request } from '../wp-includes/rest-api/class-wp-rest-server';
 import { get_user_by, get_user_meta } from '../wp-includes/user';
-import editor from '../wp-includes/block-editor.json' with { type: 'json' };
+import editor_default from '../wp-includes/block-editor.json' with { type: 'json' };
+import editor_themes from '../wp-includes/block-editor-themes.json' with { type: 'json' };
+import { do_action } from '../wp-includes/plugin';
+import { do_block_editor_meta_boxes } from './includes/template';
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
 import { print_default_editor_scripts, wp_link_dialog } from './includes/editor-footer';
@@ -24,7 +27,7 @@ import { print_default_editor_scripts, wp_link_dialog } from './includes/editor-
 type Extra = Record<string, unknown>;
 const REST_BASES: Record<string, string> = { post: 'posts', page: 'pages', wp_block: 'blocks' };
 // wp_json_encode( …, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES )
-const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003C').replace(/>/g, '\\u003E');
+const json = (v: unknown) => JSON.stringify(v).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).replace(/</g, '\\u003C').replace(/>/g, '\\u003E'); // non-ASCII as \\u escapes, as wp_json_encode() writes it
 
 // @ports wp-includes/general-template.php user_can_richedit 7.2
 function user_can_richedit(wp: WP, rich_editing: string): boolean {
@@ -33,10 +36,30 @@ function user_can_richedit(wp: WP, rich_editing: string): boolean {
 	return /Gecko\/|Chrome\/|Edg\/|AppleWebKit\/|Opera|OPR\//.test(ua) && !/Lynx/i.test(ua);
 }
 
+// What WordPress builds for the editor from its registries and the active theme: block-editor.json for the theme it was
+// dumped with (npm run upstream editor), block-editor-themes.json for the others, per post type (npm run upstream editor-theme <slug>).
+type EditorData = typeof editor_default;
+function editor_data(wp: WP, type: string): EditorData {
+	const theme = wp.options.get('stylesheet') ?? '';
+	if (theme === editor_default.theme) return editor_default;
+	const dumped = (editor_themes as unknown as { themes: Record<string, Record<string, EditorData>> }).themes[theme]?.[type];
+	if (!dumped) throw new Error(`The block editor's data for the theme ${theme} (${type}) is not dumped yet (npm run upstream editor-theme ${theme}).`);
+	return dumped;
+}
+
 // @ports wp-admin/edit-form-blocks.php 7.2
+// @ports wp-admin/includes/meta-boxes.php register_and_do_post_meta_boxes 7.2 (the actions; WordPress's own boxes are only
+// there for back compat in the block editor and are not shown, so they are not added)
+// @ports wp-admin/includes/post.php the_block_editor_meta_boxes 7.2
 export async function edit_form_blocks(wp: WP, post: Post, page: { title: string; hook_suffix: string; submenu_file: string }): Promise<Response> {
+	const editor = editor_data(wp, post.post_type);
+	wp.globals.post = post as typeof wp.globals.post; // global $post (post.php sets it up)
 	const type = post.post_type, base = REST_BASES[type] ?? 'posts';
+	const theme = wp.options.get('stylesheet') ?? ACTIVE_THEME; // get_stylesheet()
 	const rest_path = `/wp/v2/${base}/${post.ID}`;
+	// What wp-admin/admin.php has queued before post.php runs: common, and the toolbar's script and style (admin_init).
+	wp_enqueue_script(wp, 'common', 'admin-bar');
+	wp_enqueue_style(wp, 'admin-bar');
 	wp_enqueue_script(wp, 'heartbeat', 'wp-edit-post');
 
 	// Preload common data.
@@ -47,7 +70,7 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 		'/wp/v2/types?context=view', '/wp/v2/taxonomies?context=view', `${rest_path}?context=edit`, `/wp/v2/types/${type}?context=edit`, '/wp/v2/users/me',
 		['/wp/v2/media', 'OPTIONS'], ['/wp/v2/pages', 'OPTIONS'], ['/wp/v2/blocks', 'OPTIONS'], ['/wp/v2/templates', 'OPTIONS'],
 		`${rest_path}/autosaves?context=edit`, '/wp/v2/settings', ['/wp/v2/settings', 'OPTIONS'],
-		`/wp/v2/global-styles/themes/${ACTIVE_THEME}?context=view`, `/wp/v2/global-styles/themes/${ACTIVE_THEME}/variations?context=view`,
+		`/wp/v2/global-styles/themes/${theme}?context=view`, `/wp/v2/global-styles/themes/${theme}/variations?context=view`,
 		'/wp/v2/themes?context=edit&status=active', [`/wp/v2/global-styles/${gs}`, 'OPTIONS'], `/wp/v2/global-styles/${gs}?context=${can_edit_theme ? 'edit' : 'view'}`,
 		'/wp/v2/block-patterns/categories',
 		'/?_fields=description,generate_animated_image_subsizes,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front',
@@ -97,24 +120,43 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 	await wp_set_up_cross_origin_isolation(wp);
 	await wp_enqueue_media(wp, { post, is_block_editor: true });
 	wp_dequeue(wp, 'styles', ['media-views', 'imgareaselect']); // the page lists them in its own order
-	wp_enqueue_script(wp, 'editor', 'quicktags', 'wplink', 'jquery-ui-autocomplete', 'media-upload', 'wp-block-styles', 'wp-block-directory', 'wp-format-library');
-	wp_enqueue_script_module(wp, '@wordpress/latex-to-mathml/loader');
+	wp_enqueue_script(wp, 'editor', 'quicktags', 'wplink', 'jquery-ui-autocomplete', 'media-upload');
+	// (the dump's registrations and changes first: a theme's own steps below, made for this post, come after them)
 	const extras = JSON.parse(JSON.stringify(editor.extra).replaceAll('{{post}}', String(post.ID))) as Record<'scripts' | 'styles', Record<string, Extra>>;
 	for (const kind of ['scripts', 'styles'] as const) {
 		for (const [h, entry] of Object.entries(editor.registered[kind])) wp_register(wp, kind, h, entry as Entry);
-		for (const [h, fields] of Object.entries(extras[kind])) wp_override_extra(wp, kind, h, fields);
+		for (const [h, fields] of Object.entries(extras[kind])) {
+			// A script this request localized itself (wp_enqueue_media's _wpMediaViewsL10n): its own data, not the dump's as well.
+			const { data: _dumped, ...rest } = fields as Extra;
+			wp_override_extra(wp, kind, h, (kind === 'scripts' && wp.assets.data.has(h) ? rest : fields) as Extra);
+		}
 	}
+	// do_action( 'enqueue_block_editor_assets' ): a theme's callbacks (before WordPress's own, which queue the block styles,
+	// directory and format library); the styles they queue go where PHP has them, after wp-edit-post.
+	const styles_before = new Set(wp.assets.styles.queue);
+	await do_action(wp, 'enqueue_block_editor_assets');
+	const theme_styles = wp.assets.styles.queue.filter(h => !styles_before.has(h));
+	wp_dequeue(wp, 'styles', theme_styles);
+	wp_enqueue_script(wp, 'wp-block-styles', 'wp-block-directory', 'wp-format-library');
+	// register_and_do_post_meta_boxes()
+	await do_action(wp, 'add_meta_boxes', type, post);
+	await do_action(wp, `add_meta_boxes_${type}`, post);
+	for (const context of ['normal', 'advanced', 'side']) await do_action(wp, 'do_meta_boxes', type, context, post);
+	wp_enqueue_script_module(wp, '@wordpress/latex-to-mathml/loader');
 
 	const init = `( function() {
 	window._wpLoadBlockEditor = new Promise( function( resolve ) {
 		wp.domReady( function() {
-			resolve( wp.editPost.initializeEditor( 'editor', "${type}", ${post.ID}, ${json(settings)}, ${json(initial_edits)} ) );
+			resolve( wp.editPost.initializeEditor( 'editor', "${type}", ${post.ID}, ${json(settings)}, ${Object.keys(initial_edits).length ? json(initial_edits) : "[]"} ) );
 		} );
 	} );
 } )();`;
 	wp_add_inline_script(wp, 'wp-edit-post', init);
+	const meta_boxes: Record<string, { html: string; list: { id: string; title: string }[] }> = {};
+	for (const location of ['side', 'normal', 'advanced']) meta_boxes[location] = await do_block_editor_meta_boxes(wp, type, location, post);
+	const per_location = Object.fromEntries(Object.entries(meta_boxes).map(([k, v]) => [k, v.list]));
 	wp_add_inline_script(wp, 'wp-edit-post', `window._wpLoadBlockEditor.then( function() {
-		wp.data.dispatch( 'core/edit-post' ).setAvailableMetaBoxesPerLocation( {"side":[],"normal":[],"advanced":[]} );
+		wp.data.dispatch( 'core/edit-post' ).setAvailableMetaBoxesPerLocation( ${json(per_location)} );
 	} );`);
 	wp_add_inline_script(wp, 'heartbeat', REFRESH_METABOX_NONCES);
 
@@ -123,7 +165,7 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 	const sortables = (location: string) => `		<form class="metabox-location-${location}" onsubmit="return false;">
 			<div id="poststuff" class="sidebar-open">
 				<div id="postbox-container-2" class="postbox-container">
-					<div id="${location}-sortables" class="meta-box-sortables"></div>				</div>
+					${meta_boxes[location].html}				</div>
 			</div>
 		</form>
 	`;
@@ -153,11 +195,16 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 		<div class="notice notice-error"><p>The block editor requires JavaScript. Please enable JavaScript in your browser settings, or install the <a href="${admin_url(wp, `update.php?action=install-plugin&#38;plugin=classic-editor&#38;_wpnonce=${wp_create_nonce(wp, 'install-plugin_classic-editor')}`)}">Classic Editor plugin</a>.</p></div>	</div>
 </div>
 `;
+	// admin-header.php: on post.php (not post-new.php) the title names the post (get_the_title())
+	const { apply_the_title } = await import('../wp-includes/post-template');
+	let post_title = page.hook_suffix === 'post.php' ? apply_the_title(post.post_title) : '';
+	if (post_title && post.post_password) post_title = `Protected: ${post_title}`;
+	else if (post_title && post.post_status === 'private') post_title = `Private: ${post_title}`;
 	return admin_page(wp, {
-		title: page.title, hook_suffix: page.hook_suffix, screen_id: type, parent_file: type === 'post' ? 'edit.php' : `edit.php?post_type=${type}`,
+		title: post_title ? `${page.title} &#8220;${post_title}&#8221;` : page.title, hook_suffix: page.hook_suffix, screen_id: type, parent_file: type === 'post' ? 'edit.php' : `edit.php?post_type=${type}`,
 		submenu_file: page.submenu_file, typenow: type,
 		screen: { help_tabs: [], help_sidebar: '', nonce: '' },
-		scripts: [], styles: ['media-views', 'imgareaselect', 'buttons', 'editor-buttons', 'wp-edit-post', 'wp-block-directory', 'wp-format-library', 'global-styles-css-custom-properties', 'wp-block-library'],
+		scripts: [], styles: ['media-views', 'imgareaselect', 'buttons', 'editor-buttons', 'wp-edit-post', ...theme_styles, 'wp-block-directory', 'wp-format-library', 'global-styles-css-custom-properties', 'wp-block-library'],
 		body,
 		admin_footer: editor.media_templates.replaceAll('{{siteurl}}', wp.siteurl),
 		after_scripts: A11Y_MODULE_HTML + print_default_editor_scripts() + '				' + wp_link_dialog(wp),

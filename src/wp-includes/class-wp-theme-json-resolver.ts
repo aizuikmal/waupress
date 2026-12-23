@@ -10,6 +10,7 @@ import manifest from './themes.json' with { type: 'json' };
 import { array_replace_recursive, empty, is_array, isset, WP_Theme_JSON, type BlockStyle, type ThemeJsonEnv } from './class-wp-theme-json';
 import { get_all_registered } from './class-wp-block-type-registry';
 import { _wp_array_set, _wp_to_kebab_case, current_time_mysql } from './functions';
+import { sanitize_title } from './formatting';
 
 type Tree = any;
 type Installed = { block_styles: Record<string, Record<string, BlockStyle>> | []; supports: Record<string, unknown>; style_files: string[] };
@@ -243,7 +244,7 @@ export function merged_data(r: ResolvedThemeJson, origin: 'default' | 'blocks' |
 // @ports wp-includes/class-wp-theme-json-resolver.php WP_Theme_JSON_Resolver::get_user_global_styles_post_id 7.2
 export async function get_user_global_styles_post_id(wp: WP, stylesheet = wp.options.get('stylesheet') ?? ''): Promise<number> {
 	const name = `wp-global-styles-${encodeURIComponent(stylesheet)}`;
-	const found = await wp.db.prepare("SELECT p.ID FROM wp_posts p JOIN wp_term_relationships r ON r.object_id = p.ID JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id JOIN wp_terms t ON t.term_id = tt.term_id WHERE p.post_type = 'wp_global_styles' AND p.post_status = 'publish' AND tt.taxonomy = 'wp_theme' AND t.slug = ? ORDER BY p.post_date DESC LIMIT 1")
+	const found = await wp.db.prepare("SELECT p.ID FROM wp_posts p JOIN wp_term_relationships r ON r.object_id = p.ID JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id JOIN wp_terms t ON t.term_id = tt.term_id WHERE p.post_type = 'wp_global_styles' AND p.post_status = 'publish' AND tt.taxonomy = 'wp_theme' AND t.name = ? ORDER BY p.post_date DESC LIMIT 1")
 		.bind(stylesheet).first<{ ID: number }>();
 	if (found) return found.ID;
 	if (!wp.user) return 0;
@@ -253,9 +254,10 @@ export async function get_user_global_styles_post_id(wp: WP, stylesheet = wp.opt
 		.bind(wp.user.ID, now, now, '{"version": 3, "isGlobalStylesUserThemeJSON": true }', name, now, now).run();
 	const id = res.meta.last_row_id;
 	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(`${wp.siteurl}/?p=${id}`, id).run();
-	let term = await wp.db.prepare("SELECT tt.term_taxonomy_id tt FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = 'wp_theme' AND t.slug = ?").bind(stylesheet).first<{ tt: number }>();
+	let term = await wp.db.prepare("SELECT tt.term_taxonomy_id tt FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = 'wp_theme' AND t.name = ?").bind(stylesheet).first<{ tt: number }>();
 	if (!term) {
-		const t = await wp.db.prepare('INSERT INTO wp_terms (name, slug, term_group) VALUES (?, ?, 0)').bind(stylesheet, stylesheet).run();
+		// wp_set_post_terms( …, array( $stylesheet ), 'wp_theme' ): a new term named after the theme, its slug sanitize_title()'d
+		const t = await wp.db.prepare('INSERT INTO wp_terms (name, slug, term_group) VALUES (?, ?, 0)').bind(stylesheet, sanitize_title(stylesheet)).run();
 		const tt = await wp.db.prepare("INSERT INTO wp_term_taxonomy (term_id, taxonomy, description, parent, count) VALUES (?, 'wp_theme', '', 0, 0)").bind(t.meta.last_row_id).run();
 		term = { tt: tt.meta.last_row_id };
 	}

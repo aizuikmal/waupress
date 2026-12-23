@@ -40,6 +40,7 @@ export type AdminPage = {
 	styles?: string[];        // the page's own style handles
 	late_scripts?: string[];  // queued while the page body prints (editors, dialogs)
 	late?: () => Promise<string>; // runs after the head has printed (wp_enqueue_media in a page body); returns footer HTML
+	load?: () => Promise<void>;   // the page hook's load-{$page_hook} callbacks (wp-admin/admin.php): after common and admin-bar are queued, before colors, utils and admin_enqueue_scripts
 	body: string;             // what the page prints inside #wpbody-content
 	admin_footer?: string;    // printed by the page's admin_footer hooks
 	head?: string;            // printed by the page's admin_head hooks (before the head scripts)
@@ -120,6 +121,24 @@ let emojiLoader = '';
 // @ports wp-admin/admin-footer.php 7.2
 // @ports wp-includes/formatting.php wp_enqueue_emoji_styles 7.2 (admin-filters.php hooks it after the theme's functions.php has
 // added its callbacks: a late action, so the ones a theme adds later still, on its page's load- hook, run after it)
+// @ports wp-includes/script-loader.php wp_localize_jquery_ui_datepicker 7.2 (admin_enqueue_scripts at 1000; en_US's names. A
+// page whose dumped data already carries it is left alone)
+add_action('admin_enqueue_scripts', 'wp_localize_jquery_ui_datepicker', async (wp: WP) => {
+	const { wp_script_is_enqueued, extra_of } = await import('../wp-includes/class-wp-scripts');
+	if (!wp_script_is_enqueued(wp, 'jquery-ui-datepicker')) return;
+	if ((extra_of(wp, 'scripts', 'jquery-ui-datepicker').after ?? []).some(a => typeof a === 'string' && a.includes('jQuery.datepicker.setDefaults'))) return;
+	let format = String(await get_option(wp, 'date_format', 'F j, Y'));
+	for (const [from, to] of [['d', 'dd'], ['j', 'd'], ['l', 'DD'], ['z', 'o'], ['F', 'MM'], ['M', 'M'], ['n', 'm'], ['m', 'mm'], ['Y', 'yy'], ['y', 'y']]) format = format.replaceAll(from, to);
+	const defaults = JSON.stringify({
+		closeText: 'Close', currentText: 'Today',
+		monthNames: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+		monthNamesShort: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+		nextText: 'Next', prevText: 'Previous',
+		dayNames: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], dayNamesShort: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], dayNamesMin: ['S', 'M', 'T', 'W', 'T', 'F', 'S'],
+		dateFormat: format, firstDay: Math.abs(parseInt(String(await get_option(wp, 'start_of_week', '1')), 10) || 0), isRTL: false,
+	}).replace(/</g, '\\u003C').replace(/>/g, '\\u003E');
+	wp_add_inline_script(wp, 'jquery-ui-datepicker', `jQuery(function(jQuery){jQuery.datepicker.setDefaults(${defaults});});`);
+}, 1000);
 add_late_action('admin_enqueue_scripts', 'wp_enqueue_emoji_styles', (wp: WP) => { wp_enqueue_style(wp, 'wp-emoji-styles'); });
 
 // @ports wp-includes/script-loader.php wp_prefetch_admin_assets 7.2 (admin_head, after wp_admin_viewport_meta: from the Dashboard
@@ -193,8 +212,11 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	const adminpage = page.hook_suffix.replace(/[^a-z0-9_-]+/gi, '-');
 
 	// Everything every admin page loads (admin-header.php, admin_enqueue_scripts defaults).
-	wp_enqueue_style(wp, 'admin-bar', ...(page.styles ?? []), 'colors', 'wp-view-transitions-admin');
-	wp_enqueue_script(wp, 'common', 'admin-bar', ...(page.scripts ?? []), 'utils', 'svg-painter');
+	wp_enqueue_style(wp, 'admin-bar');
+	wp_enqueue_script(wp, 'common', 'admin-bar');
+	if (page.load) await page.load(); // do_action( "load-{$page_hook}" )
+	wp_enqueue_style(wp, ...(page.styles ?? []), 'colors', 'wp-view-transitions-admin');
+	wp_enqueue_script(wp, ...(page.scripts ?? []), 'utils', 'svg-painter');
 	wp_add_inline_style(wp, 'admin-bar', '@media print { #wpadminbar { display:none; } }');
 	wp_register(wp, 'styles', 'wp-emoji-styles', [false, [], false, 'all', {}]); // wp_enqueue_emoji_styles registers it on the fly
 	wp_add_inline_style(wp, 'wp-emoji-styles', EMOJI_CSS);
@@ -319,7 +341,7 @@ if ( typeof wpOnload === 'function' ) {
 }
 
 // @ports wp-includes/functions.php wp_auth_check_html 7.2
-const wp_auth_check_html = (wp: WP) => `	<div id="wp-auth-check-wrap" class="hidden">
+export const wp_auth_check_html = (wp: WP) => `	<div id="wp-auth-check-wrap" class="hidden">
 	<div id="wp-auth-check-bg"></div>
 	<div id="wp-auth-check">
 	<button type="button" class="wp-auth-check-close button-link"><span class="screen-reader-text">

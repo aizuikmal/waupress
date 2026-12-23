@@ -11,6 +11,21 @@ import { wp_dashboard_quick_press } from './includes/dashboard';
 import { get_default_post_to_edit } from './includes/post';
 import { edit_form_blocks } from './edit-form-blocks';
 import { edit_form_advanced } from './edit-form-advanced';
+import { parse_request } from '../php';
+import { apply_filters } from '../wp-includes/plugin';
+import type { Post } from '../wp-includes/class-wp-query';
+
+// @ports wp-includes/post.php use_block_editor_for_post_type 7.2 (posts and pages: shown in REST, supporting the editor)
+// @ports wp-includes/post.php use_block_editor_for_post 7.2 (the meta box loader, which saves the block editor's meta boxes
+// through the classic form, is not ported yet)
+async function use_block_editor_for_post(wp: WP, post: Post): Promise<boolean> {
+	if (wp.url.searchParams.has('meta-box-loader')) throw new Error("The block editor's meta box loader (saving meta boxes) is not ported yet.");
+	const for_type = await apply_filters(wp, 'use_block_editor_for_post_type', true, post.post_type);
+	return apply_filters(wp, 'use_block_editor_for_post', for_type, post);
+}
+// The classic editor's screen (edit-form-advanced.php for posts and pages): not ported yet. (A theme turns it on: Divi's
+// "Enable Classic Editor" option, under which its Backend Builder lives.)
+const classic_editor = (post: Post): Response => { throw new Error(`WordPress's classic editor for a ${post.post_type} (edit-form-advanced.php) is not ported yet.`); };
 
 // @ports wp-admin/post-new.php 7.2 (posts and pages)
 export async function post_new_php(wp: WP): Promise<Response> {
@@ -19,6 +34,7 @@ export async function post_new_php(wp: WP): Promise<Response> {
 	if (!(await current_user_can(wp, type === 'page' ? 'edit_pages' : 'edit_posts')))
 		return wp_die(h`<h1>You need a higher level of permission.</h1><p>Sorry, you are not allowed to create posts as this user.</p>`, '', 403);
 	const post = (await get_post(wp, await get_default_post_to_edit(wp, type)))!;
+	if (!(await use_block_editor_for_post(wp, post))) return classic_editor(post);
 	return edit_form_blocks(wp, { ...post, post_title: '' }, { title: type === 'page' ? 'Add Page' : 'Add Post', hook_suffix: 'post-new.php', submenu_file: type === 'page' ? 'post-new.php?post_type=page' : 'post-new.php' });
 }
 
@@ -28,6 +44,32 @@ export const wp_redirect = (wp: WP, location: string) => {
 	for (const ck of wp.cookies) headers.append('Set-Cookie', ck);
 	return new Response(null, { status: 302, headers });
 };
+
+// @ports wp-admin/post.php editpost 7.2 (posts and pages: the block editor's meta box form, the classic form)
+// @ports wp-admin/includes/post.php redirect_post 7.2 (no custom fields form)
+async function editpost(wp: WP, c: Context, form: Record<string, string | File>): Promise<Response> {
+	const data = parse_request(await c.req.parseBody({ all: true }) as Record<string, string>);
+	void form;
+	wp.globals.post_data = data; // $_POST, for the save_post callbacks
+	const { edit_post_form } = await import('./includes/post');
+	const post_id = await edit_post_form(wp, data);
+	// Session cookie flag that the post was saved.
+	const saving = (wp.req.headers.get('cookie') ?? '').split(';').map(x => x.trim()).find(x => x.startsWith('wp-saving-post='));
+	if (saving && decodeURIComponent(saving.slice('wp-saving-post='.length)) === `${post_id}-check`) {
+		wp.cookies.push(`wp-saving-post=${post_id}-saved; expires=${new Date(Date.now() + 86400_000).toUTCString()}; Max-Age=86400; path=/wp-admin${wp.url.protocol === 'https:' ? '; secure' : ''}`);
+	}
+	if (typeof data.addmeta === 'string' && data.addmeta || typeof data.deletemeta === 'string' && data.deletemeta) throw new Error("The classic editor's custom fields form is not ported yet.");
+	const saved = (await get_post(wp, post_id))!;
+	let location: string;
+	if (data.save !== undefined || data.publish !== undefined) {
+		const status = saved.post_status;
+		const message = status === 'pending' ? 8 : status === 'future' ? 9 : status === 'draft' ? 10 : data.publish !== undefined ? 6 : 1;
+		location = `${admin_url(wp, `post.php?post=${post_id}&action=edit`)}&message=${message}`; // add_query_arg( 'message', …, get_edit_post_link( $post_id, 'url' ) )
+	} else {
+		location = `${admin_url(wp, `post.php?post=${post_id}&action=edit`)}&message=4`;
+	}
+	return wp_redirect(wp, await apply_filters(wp, 'redirect_post_location', location, post_id));
+}
 
 const html = (body: string) => new Response(body, { headers: { 'Content-Type': 'text/html; charset=UTF-8' } });
 
@@ -54,6 +96,7 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 			if (post.post_type === 'attachment') return edit_form_advanced(wp, post);
 			if (post.post_status === 'trash') return wp_die(h`You cannot edit this item because it is in the Trash. Please restore it and try again.`, '', 409);
 			const page = post.post_type === 'page';
+			if (!(await use_block_editor_for_post(wp, post))) return classic_editor(post);
 			return edit_form_blocks(wp, post, { title: page ? 'Edit Page' : 'Edit Post', hook_suffix: 'post.php', submenu_file: page ? 'edit.php?post_type=page' : 'edit.php' });
 		}
 		// @ports wp-admin/post.php trash 7.2
@@ -76,7 +119,10 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 		// @ports wp-admin/includes/post.php edit_post 7.2 (attachments)
 		// @ports wp-admin/post.php redirect_post 7.2
 		case 'editpost': {
+			// The block editor's meta box loader: WP_Screen::get asks use_block_editor_for_post(), which checks its nonce.
+			if (wp.url.searchParams.has('meta-box-loader') && !wp_verify_nonce(wp, wp.url.searchParams.get('meta-box-loader-nonce'), 'meta-box-loader')) return wp_nonce_ays(wp, '');
 			if (!wp_verify_nonce(wp, req('_wpnonce'), `update-post_${post_id}`)) return wp_nonce_ays(wp, '');
+			if (post && ['post', 'page'].includes(post.post_type)) return editpost(wp, c, form);
 			if (!post || post.post_type !== 'attachment') return wp_die(h`Invalid post type.`, '', 400);
 			if (!(await can_post(wp, post, 'edit'))) return wp_die(h`Sorry, you are not allowed to edit this post.`, '', 403);
 			const update: PostUpdate = { post_title: req('post_title'), post_excerpt: req('excerpt'), post_content: req('content') };

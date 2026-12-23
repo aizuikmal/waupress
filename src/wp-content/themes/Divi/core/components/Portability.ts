@@ -24,7 +24,7 @@ const ET_BUILDER: Portability = { context: 'et_builder', title: 'Import & Export
 async function et_builder_portability_view(wp: WP): Promise<boolean> {
 	if (!(await current_user_can(wp, 'edit_posts'))) return false;
 	if (!(await et_pb_is_allowed(wp, ['portability', 'et_builder_portability']))) return false;
-	return et_builder_should_load_framework(wp);
+	return et_builder_should_load_framework(wp, true);
 }
 
 // The Role Editor's (et_pb_roles), registered first in et_pb_register_builder_portabilities: for a user who can

@@ -5,7 +5,7 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
-import { sql } from './sites';
+import { getRawOption, sql } from './sites';
 
 test.setTimeout(2_400_000); // one test for every page: ~100 pages, logged out and in
 test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
@@ -141,27 +141,54 @@ const CASES: Record<string, string> = {
 	'bina-case-image-3': wrap(`[et_pb_image src="{{media:32:medium}}" alt="The harbour" ${V}][/et_pb_image]`),
 	'bina-case-fullwidth-header-3': wrap_fullwidth(`[et_pb_fullwidth_header title="Over the harbour" background_image="{{media:32}}" ${V}][/et_pb_fullwidth_header]`),
 	'bina-case-slider-3': wrap(`[et_pb_slider ${V}][et_pb_slide heading="On a photo" background_image="{{media:32}}" ${V}]<p>The slide's background image.</p>[/et_pb_slide][/et_pb_slider]`),
+	// Widened for 10h3: a specialty section (its first column holds an inner row: one inner column, then two), tablet / phone and
+	// hover values (the Icon's size and color), a global preset (PRESETS below: the button's alignment from its preset).
+	'bina-case-specialty-1': `[et_pb_section fb_built="1" specialty="on" ${V}][et_pb_column type="1_2" specialty_columns="2" ${V}][et_pb_row_inner ${V}][et_pb_column_inner saved_specialty_column_type="1_2" ${V}][et_pb_text ${V}]<p>Inside the specialty column.</p>[/et_pb_text][/et_pb_column_inner][/et_pb_row_inner][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>The plain column beside it.</p>[/et_pb_text][/et_pb_column][/et_pb_section]`,
+	'bina-case-specialty-2': `[et_pb_section fb_built="1" specialty="on" ${V}][et_pb_column type="1_4" ${V}][et_pb_text ${V}]<p>A narrow column first.</p>[/et_pb_text][/et_pb_column][et_pb_column type="3_4" specialty_columns="3" ${V}][et_pb_row_inner column_structure="1_2,1_2" ${V}][et_pb_column_inner type="1_2" saved_specialty_column_type="3_4" ${V}][et_pb_text ${V}]<p>Inner one.</p>[/et_pb_text][/et_pb_column_inner][et_pb_column_inner type="1_2" saved_specialty_column_type="3_4" ${V}][et_pb_text ${V}]<p>Inner two.</p>[/et_pb_text][/et_pb_column_inner][/et_pb_row_inner][/et_pb_column][/et_pb_section]` + wrap(`[et_pb_text ${V}]<p>A regular section after.</p>[/et_pb_text]`),
+	'bina-case-responsive-hover-1': wrap(`[et_pb_icon font_icon="&#xe08e;||divi||400" icon_color="#0b1f3a" icon_color__hover="#e02b20" icon_color__hover_enabled="on|hover" icon_width="64px" icon_width_tablet="48px" icon_width_phone="32px" icon_width_last_edited="on|phone" ${V}][/et_pb_icon]`),
+	'bina-case-preset-1': wrap(`[et_pb_button button_url="https://example.com/" button_text="From a preset" _builder_version="4.27.6" _module_preset="bina-preset-1"][/et_pb_button][et_pb_button button_url="https://example.com/" button_text="Default preset" ${V}][/et_pb_button]`),
+};
+
+// The global presets the cases use (et_divi_builder_global_presets_ng on both sites, put back after): a Button preset.
+const PRESETS = { et_pb_button: { default: '_initial', presets: { 'bina-preset-1': { name: 'BINA preset', created: 1766000000000, updated: 1766000000000, version: '4.27.6', settings: { button_alignment: 'right' } } } } };
+// PHP's serialize() of objects, strings and integers.
+// (each object as a stdClass, as Divi stores the presets: json_decode()'s objects; Divi reads no preset out of an array)
+const php_serialize = (v: unknown): string => {
+	if (typeof v === 'number') return `i:${v};`;
+	if (typeof v === 'string') return `s:${Buffer.byteLength(v)}:"${v}";`;
+	const entries = Object.entries(v as Record<string, unknown>);
+	return `O:8:"stdClass":${entries.length}:{${entries.map(([k, x]) => php_serialize(k) + php_serialize(x)).join('')}}`;
+};
+const PRESET_OPTION = 'et_divi_builder_global_presets_ng';
+const set_option_row = (base: string, value: string | null) => {
+	sql(base, `DELETE FROM wp_options WHERE option_name = '${PRESET_OPTION}'`);
+	if (value !== null) sql(base, `INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('${PRESET_OPTION}', '${value.replace(/'/g, "''")}', 'off')`);
 };
 // slug -> the page's featured image (featured_media)
 const FEATURED: Record<string, number> = { 'bina-case-post-title-3': 32, 'bina-case-post-title-4': 32, 'bina-case-fullwidth-post-title-3': 36 };
+
+// fetch(), once more when the connection drops (a loaded machine: a kept-alive socket closes under the request).
+async function fetch_retry(url: string, init?: RequestInit): Promise<Response> {
+	try { return await fetch(url, init); } catch { await new Promise(r => setTimeout(r, 2000)); return fetch(url, init); }
+}
 
 type Session = { cookie: string; nonce: string };
 // {{media:<id>}} and {{media:<id>:<size>}} in a case's content: that attachment's URL on the site (the full image, or a size).
 async function media_urls(base: string, s: Session, content: string): Promise<string> {
 	for (const [placeholder, id, size] of [...content.matchAll(/\{\{media:(\d+)(?::([\w-]+))?\}\}/g)]) {
-		const media = (await (await fetch(`${base}/wp-json/wp/v2/media/${id}?context=edit&_fields=source_url,media_details`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as
+		const media = (await (await fetch_retry(`${base}/wp-json/wp/v2/media/${id}?context=edit&_fields=source_url,media_details`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as
 			{ source_url: string; media_details: { sizes: Record<string, { source_url: string }> } };
 		content = content.replaceAll(placeholder, size ? media.media_details.sizes[size].source_url : media.source_url);
 	}
 	return content;
 }
 async function session(base: string): Promise<Session> {
-	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch_retry(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login();
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
-	await fetch(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } }); // Divi's one-time migrations (see divi-customizer.spec)
-	return { cookie, nonce: await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
+	await fetch_retry(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } }); // Divi's one-time migrations (see divi-customizer.spec)
+	return { cookie, nonce: await (await fetch_retry(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
 }
 
 // The page's HTML on both sites (tools/htmldiff.ts), identical once the ids of the pages this test made are numbered
@@ -171,7 +198,7 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 	if (out.startsWith('identical:')) return;
 	const lines = (sign: string, base: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => {
 		let line = l.slice(1);
-		Object.values(made).forEach((ids, i) => { line = line.replace(new RegExp(`(?<![\\d])${ids[base]}(?![\\d]|%|px|em|rem|vw|vh)`, 'g'), `#${i + 1}`); }); // (not a CSS length: width: 100%)
+		Object.values(made).forEach((ids, i) => { line = line.replace(new RegExp(`(?<![\\d])${ids[base]}(?![\\d]|%|px|em|rem|vw|vh|ms|s\\b)`, 'g'), `#${i + 1}`); }); // (not a CSS length or time: width: 100%, 300ms)
 		return line;
 	});
 	expect(lines('+', OURS), out).toEqual(lines('-', REF));
@@ -180,23 +207,25 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 test('BINA pages: the structure elements and the batch-1 to batch-4 modules', async ({ browser }) => {
 	// This test's pages are deleted while Divi is not the theme: a REST delete renders the page first (its `previous`), and on
 	// the reference a Post Content module rendering its own page that way never returns, so the page would stay.
-	const remove = async (base: string, s: Session, id: number) => { await fetch(`${base}/wp-json/wp/v2/pages/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
+	const remove = async (base: string, s: Session, id: number) => { await fetch_retry(`${base}/wp-json/wp/v2/pages/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
 	// This test's own pages a run stopped part-way left behind (a page made on one site only is not in `made`): removed first.
 	for (const base of [REF, OURS]) {
 		const s = await session(base);
-		const left = (await (await fetch(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; slug: string }[];
+		const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; slug: string }[];
 		for (const page of left.filter(page => page.slug.startsWith('bina-case-'))) await remove(base, s, page.id);
 	}
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 	const made: Record<string, Record<string, number>> = {};
+	const presets_before = { [REF]: getRawOption(REF, PRESET_OPTION), [OURS]: getRawOption(OURS, PRESET_OPTION) };
+	for (const base of [REF, OURS]) set_option_row(base, php_serialize(PRESETS));
 	try {
 		// BINA_CASES=<regex>: only the cases whose slug matches (while working on a module).
 		for (const [slug, content] of Object.entries(CASES).filter(([slug]) => new RegExp(process.env.BINA_CASES ?? '').test(slug))) {
 			made[slug] = {};
 			for (const base of [REF, OURS]) {
 				const s = sessions[base];
-				const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
+				const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
 					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
 					body: JSON.stringify({ title: slug, slug, content: await media_urls(base, s, content), status: 'publish', date_gmt: '2026-12-01T10:00:00', ...(FEATURED[slug] ? { featured_media: FEATURED[slug] } : {}) }),
 				});
@@ -223,6 +252,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 			}
 		}
 	} finally {
+		for (const base of [REF, OURS]) set_option_row(base, presets_before[base]);
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
 		for (const ids of Object.values(made)) for (const [base, id] of Object.entries(ids)) await remove(base, sessions[base], id);
 	}

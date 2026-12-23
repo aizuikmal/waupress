@@ -20,7 +20,12 @@ export class ET_Builder_Google_Fonts_Feature extends ET_Builder_Global_Feature_B
 	}
 
 	// @ports wp-content/themes/Divi/includes/builder/class-et-builder-google-fonts-feature.php ET_Builder_Google_Fonts_Feature::is_option_enabled 4.27.6
+	// @ports wp-content/themes/Divi/includes/builder/class-et-builder-global-feature-base.php ET_Builder_Global_Feature_Base::enabled 4.27.6
+	// @ports wp-content/themes/Divi/includes/builder/conditions.php et_builder_is_frontend 4.27.6 (not the builder, wp-admin or a
+	// layout block preview; ajax and cron requests do not print fonts)
 	async is_option_enabled(sub_option = ''): Promise<boolean> {
+		const q = this.wp.url.searchParams;
+		if (q.has('et_fb') || q.has('et_bfb') || q.has('et_block_layout_preview') || this.wp.url.pathname.startsWith('/wp-admin/')) return false;
 		return apply_filters(this.wp, 'et_builder_google_fonts_is_enabled', (await et_get_option(this.wp, `divi_${sub_option}`, 'on')) === 'on', sub_option);
 	}
 

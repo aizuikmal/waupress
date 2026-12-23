@@ -16,7 +16,7 @@ import { WP_Terms_List_Table } from './includes/class-wp-terms-list-table';
 import { term_message } from './edit-tags';
 import { current_user_can_term, get_taxonomy, get_term, wp_delete_term, wp_insert_term, wp_update_term } from '../wp-includes/taxonomy';
 import { get_transient, set_transient } from '../wp-includes/option';
-import { do_action, has_action } from '../wp-includes/plugin';
+import { apply_filters, do_action, has_action } from '../wp-includes/plugin';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { get_user_by, get_user_meta, retrieve_password, update_user_meta } from '../wp-includes/user';
 import { WP_Session_Tokens } from '../wp-includes/class-wp-session-tokens';
@@ -125,7 +125,12 @@ const heartbeat: Handler = async (wp, r) => {
 		await wp_refresh_nonces(wp, response, data);
 		if (state === false) return json({ ...response, nonces_expired: true });
 	}
-	if (Object.keys(data).length) await heartbeat_received(wp, response, data);
+	if (Object.keys(data).length) {
+		await heartbeat_received(wp, response, data);
+		// The rest of the heartbeat_received filter: a theme's callbacks (Divi's Visual Builder autosave), after WordPress's
+		// ($screen_id, then the request's fields, which PHP callbacks read from $_POST).
+		Object.assign(response, await apply_filters(wp, 'heartbeat_received', response, data, str(r.post.screen_id), r.post));
+	}
 	response['wp-auth-check'] = true;
 	response.server_time = Math.floor(Date.now() / 1000);
 	return json(response);

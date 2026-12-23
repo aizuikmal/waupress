@@ -3,7 +3,7 @@
 // what they print comes with the BINA modules (10f), so content using one fails loudly instead of showing the raw tag.
 // Sections, rows, columns and the batch-1, batch-2, batch-3 (10f4a, 10f4b) and batch-4 modules are ported (main-structure-elements.ts,
 // module/*.ts).
-import { add_shortcode } from '../../../../../wp-includes/shortcodes';
+import { add_shortcode, reorder_shortcodes } from '../../../../../wp-includes/shortcodes';
 import { THEME } from '../../theme';
 import { module_slugs } from './class-et-builder-element';
 import './main-structure-elements';
@@ -56,7 +56,7 @@ import './module/Gallery';
 import './module/PostSlider';
 import './module/FullwidthPortfolio';
 
-const PORTED = ['et_pb_section', 'et_pb_row', 'et_pb_column', 'et_pb_text', 'et_pb_image', 'et_pb_button', 'et_pb_blurb', 'et_pb_divider', 'et_pb_code', 'et_pb_cta',
+const PORTED = ['et_pb_section', 'et_pb_row', 'et_pb_row_inner', 'et_pb_column', 'et_pb_column_inner', 'et_pb_text', 'et_pb_image', 'et_pb_button', 'et_pb_blurb', 'et_pb_divider', 'et_pb_code', 'et_pb_cta',
 	'et_pb_toggle', 'et_pb_accordion_item', 'et_pb_accordion', 'et_pb_tabs', 'et_pb_tab', 'et_pb_testimonial',
 	'et_pb_social_media_follow', 'et_pb_social_media_follow_network', 'et_pb_fullwidth_header', 'et_pb_slider',
 	'et_pb_slide', 'et_pb_contact_form', 'et_pb_contact_field', 'et_pb_menu', 'et_pb_number_counter', 'et_pb_circle_counter', 'et_pb_counters', 'et_pb_counter',
@@ -85,11 +85,11 @@ const NEEDS: Record<string, string> = {
 	et_pb_signup: "the email providers' APIs and accounts (Mailchimp and the others: the lists it subscribes to), out of scope",
 	et_pb_signup_custom_field: 'the Email Optin module (its providers\' custom fields)',
 	et_pb_fullwidth_slider: "the Slider's slides in a fullwidth section (et_pb_slide inside et_pb_fullwidth_slider)",
-	et_pb_row_inner: 'inner rows (specialty sections)',
-	et_pb_column_inner: 'inner columns (specialty sections)',
 };
 for (const tag of MODULES) {
 	if (PORTED.includes(tag)) continue;
 	add_shortcode(tag, () => { throw new Error(`BINA's [${tag}] module is not ported yet${NEEDS[tag] ? ` (${NEEDS[tag]})` : ''}.`); }, THEME);
 }
 module_slugs.push(...MODULES);
+// $shortcode_tags in et_builder_add_main_elements' order (the ported modules registered theirs as their files loaded).
+reorder_shortcodes(MODULES);

@@ -267,7 +267,10 @@ export async function et_builder_framework_returns_early(wp: WP): Promise<boolea
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_should_load_framework 4.27.6 (no WP-CLI, imports,
 // WPML; the backend builder is off: et_bfb_settings is not ported)
-export async function et_builder_should_load_framework(wp: WP): Promise<boolean> {
+// `portability`: the answer the et_builder portability's `view` gets. On a builder page with the backend builder on, the
+// reference loads no builder modules (no shortcodes in mceViewL10n) yet shows the builder's import/export dialog: the view
+// is worked out without the backend builder's exception (as seen on the reference; the PHP reason is not pinned down).
+export async function et_builder_should_load_framework(wp: WP, portability = false): Promise<boolean> {
 	const path = wp.url.pathname;
 	if (!path.startsWith('/wp-admin/')) return true;
 	const pagenow = path.slice('/wp-admin/'.length) || 'index.php';
@@ -280,13 +283,33 @@ export async function et_builder_should_load_framework(wp: WP): Promise<boolean>
 	const post_type = post_id ? (await get_post(wp, post_id))?.post_type : undefined;
 	const is_edit_library_page = ['edit.php', 'post.php', 'post-new.php'].includes(pagenow) && (q.get('post_type') === 'et_pb_layout' || post_type === 'et_pb_layout');
 	const is_extra_builder = post_type === 'layout';
-	const is_edit_page_not_bfb = ['post-new.php', 'post.php'].includes(pagenow);
+	const bfb_settings = await get_option(wp, 'et_bfb_settings', false);
+	const is_bfb = (await et_pb_is_allowed(wp, 'use_visual_builder')) && !!bfb_settings && typeof bfb_settings === 'object' && (bfb_settings as Record<string, PhpValue>).enable_bfb === 'on';
+	const is_bfb_used = (await get_post_meta(wp, post_id, '_et_pb_use_builder')) === 'on' && is_bfb;
+	const is_edit_page_not_bfb = ['post-new.php', 'post.php'].includes(pagenow) && (portability || !is_bfb_used);
 	const page = q.get('page');
 	const is_role_editor_page = pagenow === 'admin.php' && page === 'et_divi_role_editor';
 	const is_theme_builder_page = pagenow === 'admin.php' && page === 'et_theme_builder';
 	const is_import_page = pagenow === 'admin.php' && q.get('import') === 'wordpress';
 	const is_edit_layout_category_page = pagenow === 'edit-tags.php' && ['layout_category', 'layout_tag', 'layout_pack'].includes(q.get('taxonomy') ?? '');
 	return is_edit_library_page || is_role_editor_page || is_edit_layout_category_page || is_import_page || is_edit_page_not_bfb || is_extra_builder || is_theme_builder_page;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_bfb_activated 4.27.6
+export async function et_builder_bfb_activated(wp: WP): Promise<boolean> {
+	const settings = await get_option(wp, 'et_bfb_settings', false);
+	return !!settings && typeof settings === 'object' && (settings as Record<string, PhpValue>).enable_bfb === 'on';
+}
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_bfb_enabled 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_filter_bfb_enabled 4.27.6 (the theme's filter on it)
+export async function et_builder_bfb_enabled(wp: WP): Promise<boolean> {
+	let enabled = await et_builder_bfb_activated(wp);
+	const admin = wp.url.pathname.startsWith('/wp-admin/');
+	const pagenow = wp.url.pathname.slice('/wp-admin/'.length) || 'index.php';
+	if (admin && !['post.php', 'post-new.php', 'admin-ajax.php'].includes(pagenow)) enabled = false;
+	else if (!admin && !wp.url.searchParams.has('et_bfb')) enabled = false;
+	else if (!(await et_pb_is_allowed(wp, 'use_visual_builder'))) enabled = false;
+	return enabled;
 }
 
 // ---- Fonts ----
@@ -358,7 +381,7 @@ export const et_builder_get_layout_opening_wrapper = async (wp: WP) =>
 export const et_builder_get_layout_closing_wrapper = () => '\n\t\t</div>\n\t</div>\n\t';
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_builder_content_wrapper 4.27.6 (no Theme Builder
-// layouts, not the Visual Builder or the builder plugin)
+// layouts or the builder plugin)
 add_filter('the_content', 'et_builder_add_builder_content_wrapper', async (wp: WP, content: string) => {
 	const post = wp.globals.post;
 	const post_id = post?.ID ?? 0;
@@ -368,8 +391,10 @@ add_filter('the_content', 'et_builder_add_builder_content_wrapper', async (wp: W
 	if (!(await et_pb_is_pagebuilder_used(wp, post_id)) && !is_bfb_new_page) return content;
 	if (!wp.globals.wp_query?.is_singular && !is_bfb_new_page) return content;
 	content = await et_builder_get_layout_opening_wrapper(wp) + content + et_builder_get_layout_closing_wrapper();
-	// et_builder_add_outer_content_wrap: a custom post type's builder content.
-	if (await et_builder_post_is_of_custom_post_type(wp, wp.globals.wp_query?.is_singular ? post_id : 0)) {
+	// et_builder_add_outer_content_wrap: a custom post type's builder content, or the Visual Builder.
+	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
+	const in_vb = await (await import('./frontend-builder/init')).et_core_is_fb_enabled(wp);
+	if (in_vb || await et_builder_post_is_of_custom_post_type(wp, wp.globals.wp_query?.is_singular ? post_id : 0)) {
 		content = et_builder_get_builder_content_opening_wrapper() + content + et_builder_get_builder_content_closing_wrapper();
 	}
 	return content;
@@ -549,3 +574,93 @@ add_action('wp_ajax_et_pb_add_new_layout', 'et_pb_add_new_layout', async (wp: WP
 	const { apply_filters } = await import('../../../../../wp-includes/plugin');
 	return ajax_die(r, await et_pb_submit_layout(wp, await apply_filters(wp, 'et_pb_new_layout_args', args)));
 }, 10, THEME);
+// ---- The Visual Builder's autosave (heartbeat) ----
+
+type HeartbeatData = Record<string, PhpValue>;
+const hb_rec = (v: PhpValue | undefined): HeartbeatData => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const hb_str = (v: PhpValue | undefined) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+// A request cookie's value ($_COOKIE).
+const cookie_of = (wp: WP, name: string) => {
+	for (const part of (wp.req.headers.get('cookie') ?? '').split(/;\s*/)) {
+		const i = part.indexOf('=');
+		if (i > 0 && decodeURIComponent(part.slice(0, i)) === name) return decodeURIComponent(part.slice(i + 1));
+	}
+	return '';
+};
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_fb_autosave 4.27.6 (the author's own unlocked draft is updated, else the
+// user's autosave revision; edit_post's other fields are not posted by the Visual Builder)
+async function et_fb_autosave(wp: WP, post_data: HeartbeatData): Promise<number | Error> {
+	const { get_post: post_of, wp_check_post_lock, wp_update_post, wp_save_post_revision, wp_get_post_autosave, wp_delete_post_revision } = await import('../../../../../wp-includes/post');
+	// (imported here: functions.ts adds hooks when it loads, after this file)
+	const { et_fb_current_user_can_save, et_fb_process_to_shortcode } = await import('./functions');
+	const { wp_verify_nonce } = await import('../../../../../wp-includes/pluggable');
+	const { sanitize_text_field } = await import('../../../../../wp-includes/formatting');
+	const post_id = Math.trunc(Number(hb_str(post_data.post_id))) || 0;
+	if (!wp_verify_nonce(wp, hb_str(post_data.et_fb_autosave_nonce) || null, 'et_fb_autosave_nonce')) return new Error('Error while saving.');
+	const post = await post_of(wp, post_id);
+	if (!post || !(await et_fb_current_user_can_save(wp, post_id))) return new Error('Sorry, you are not allowed to edit this item.');
+	// (the heartbeat's data is unslashed already: no stripslashes() needed, as in PHP)
+	const shortcode_data = JSON.parse(hb_str(post_data.content) || 'null') as PhpValue;
+	const content = await et_fb_process_to_shortcode(wp, shortcode_data, { post_type: sanitize_text_field(hb_str(post_data.post_type)) });
+	const status = post.post_status === 'auto-draft' ? 'draft' : post.post_status;
+	if (hb_str(post_data.post_title) !== '' || hb_str(post_data.excerpt) !== '') throw new Error("BINA's Visual Builder autosave of other post fields (edit_post) is not ported yet.");
+	if (!(await wp_check_post_lock(wp, post.ID)) && wp.user?.ID === post.post_author && (post.post_status === 'auto-draft' || post.post_status === 'draft')) {
+		// edit_post( wp_slash( $post_data ) ): the draft itself.
+		await wp_update_post(wp, post.ID, { post_content: content, post_status: status }, true);
+		return post.ID;
+	}
+	// wp_create_post_autosave(): one per user, replaced (the same content as the post: no new autosave, the old one deleted).
+	const old = await wp_get_post_autosave(wp, post.ID, wp.user?.ID ?? 0);
+	const ws = (v: string) => v.replace(/\s+/g, ' ');
+	if (old) await wp_delete_post_revision(wp, old.ID);
+	if (ws(content) === ws(post.post_content)) return 0;
+	return (await wp_save_post_revision(wp, post.ID, true, { post_content: content })) ?? 0;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_autosave_builder_settings 4.27.6 (A/B testing keys throw)
+async function et_pb_autosave_builder_settings(wp: WP, post_id: number, builder_settings: HeartbeatData): Promise<boolean> {
+	if (!Object.keys(builder_settings).length) return false;
+	if ('et_pb_use_ab_testing' in builder_settings || 'et_pb_ab_subjects' in builder_settings) throw new Error("BINA's A/B testing settings autosave is not ported yet.");
+	const { update_post_meta } = await import('../../../../../wp-includes/post');
+	const key = `_et_builder_settings_autosave_${wp.user?.ID ?? 0}`;
+	const saved = await get_post_meta(wp, post_id, key);
+	// wp_parse_args( new, saved ): the saved keys first, the new values over them, new keys last.
+	const merged = saved && typeof saved === 'object' && !Array.isArray(saved) ? { ...saved, ...builder_settings } : builder_settings;
+	await update_post_meta(wp, post_id, key, merged);
+	return true;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_fb_heartbeat_autosave 4.27.6
+add_filter('heartbeat_received', 'et_fb_heartbeat_autosave', async (wp: WP, response: HeartbeatData, data: HeartbeatData, _screen_id: string, post_fields: HeartbeatData = {}) => {
+	const { current_user_can, can_post } = await import('../../../../../wp-includes/capabilities');
+	if (!(await current_user_can(wp, 'edit_posts'))) return response;
+	const autosave = hb_rec(data.et_fb_autosave);
+	if (!Object.keys(autosave).length) return response;
+	const post_id = Math.abs(parseInt(hb_str(autosave.post_id), 10) || 0);
+	const post = post_id ? await get_post(wp, post_id) : null;
+	if (!post || !(await can_post(wp, post, 'edit'))) return response;
+	const et = hb_rec(data.et);
+	const has_focus = hb_str(post_fields.has_focus) === 'true'; // $_POST['has_focus']
+	const force_autosave = hb_str(et.force_autosave) === 'true';
+	const editor_1 = hb_str(et.built_by) === 'fb' ? 'fb' : 'bb';
+	const editor_2 = editor_1 === 'fb' ? 'bb' : 'fb';
+	const autosavable = !!cookie_of(wp, `et-editing-post-${post_id}-${editor_1}`) && !cookie_of(wp, `et-editor-available-post-${post_id}-${editor_2}`);
+	if (!has_focus && !force_autosave && !autosavable) {
+		response.et_fb_autosave = { success: false, message: 'Not saved, editor out of focus' };
+		return response;
+	}
+	const saved = await et_fb_autosave(wp, autosave);
+	const builder_settings = hb_rec(autosave.builder_settings);
+	if (!(saved instanceof Error) && Object.keys(builder_settings).length) {
+		response.et_pb_autosave_builder_settings = { success: await et_pb_autosave_builder_settings(wp, post_id, builder_settings), message: 'Builder settings synced' };
+	}
+	if (saved instanceof Error) response.et_fb_autosave = { success: false, message: saved.message };
+	else if (!saved) response.et_fb_autosave = { success: false, message: 'Error while saving.' };
+	else {
+		const { current_time_mysql, mysql2date } = await import('../../../../../wp-includes/functions');
+		const offset = Number(wp.options.get('gmt_offset') ?? 0) || 0;
+		response.et_fb_autosave = { success: true, message: `Draft saved at ${mysql2date('g:i:s a', current_time_mysql(offset))}.` };
+	}
+	return response;
+}, 499, THEME);

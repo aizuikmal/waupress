@@ -103,7 +103,8 @@ export async function update_old_layouts(wp: WP) {
 
 // @ports wp-content/themes/Divi/includes/builder/feature/Library.php ET_Builder_Library::wp_hook_admin_enqueue_scripts 4.27.6
 add_action('admin_enqueue_scripts', 'ET_Builder_Library::wp_hook_admin_enqueue_scripts', async (wp: WP, _hook: string, typenow = '') => {
-	if (!(await library_loaded(wp))) return;
+	// (also on the editor's pages, where ET_GB_Block_Editor_Integration::init_hooks loads the Library itself)
+	if (!(await library_loaded(wp)) && !['/wp-admin/post.php', '/wp-admin/post-new.php'].includes(wp.url.pathname)) return;
 	et_core_load_main_fonts(wp);
 	wp_register_style(wp, 'et-builder-notification-popup-styles', `${ET_BUILDER_URI(wp)}/styles/notification_popup_styles.css`, [], ET_CORE_VERSION);
 	wp_enqueue_style(wp, 'et-builder-notification-popup-styles');

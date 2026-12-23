@@ -14,7 +14,8 @@ import { get_post_meta } from '../../../wp-includes/post';
 import { wp_nav_menu } from '../../../wp-includes/nav-menu-template';
 import { post_password_required } from '../../../wp-includes/post-template';
 import { add_theme_support } from '../../../wp-includes/theme';
-import { set_content_width } from '../../../wp-includes/media';
+import { add_theme_image_sizes, set_content_width } from '../../../wp-includes/media';
+import { maybe_unserialize } from '../../../php';
 import { is_active_sidebar } from '../../../wp-includes/widgets';
 import { et_get_option, et_update_option, php_empty, strval } from './epanel/custom_functions';
 import { comments_open } from '../../../wp-includes/comment-template';
@@ -22,7 +23,7 @@ import { sanitize_text_field } from '../../../wp-includes/formatting';
 import {
 	wp_add_inline_style, wp_dequeue, wp_deregister_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
 } from '../../../wp-includes/class-wp-scripts';
-import { et_core_use_google_fonts, ksort } from './core/functions';
+import { et_code_snippets_vb_hooks, et_core_use_google_fonts, ksort } from './core/functions';
 import {
 	et_builder_get_custom_fonts, et_builder_get_font_weight_list, et_builder_get_google_fonts, et_builder_get_websafe_fonts, et_builder_post_is_of_custom_post_type,
 	et_builder_should_wrap_styles, et_pb_is_allowed, et_pb_is_pagebuilder_used,
@@ -30,7 +31,7 @@ import {
 import { google_fonts_feature } from './includes/builder/class-et-builder-google-fonts-feature';
 import { brand_theme, brand_theme_admin_css, brand_theme_on } from '../../../brand';
 import { et_use_dynamic_css } from './includes/builder/feature/dynamic-assets/dynamic-assets';
-import './common/admin'; // et_common_data in the admin head
+import { et_common_wp_head_hooks } from './common/admin'; // et_common_data in the admin head
 import './includes/functions/sidebars';
 import './includes/functions/sanitization';
 import { footer_php } from './footer';
@@ -48,8 +49,9 @@ import { ET_INIT, not_ported, THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
 import { et_divi_version_rollback_enable } from './core/components/VersionRollback';
 import { et_add_divi_support_center } from './core/components/SupportCenter';
-import { add_admin_submenu_item } from './onboarding/onboarding';
-import { et_theme_builder_add_admin_page } from './includes/builder/frontend-builder/theme-builder/admin';
+import { add_admin_submenu_item, onboarding_scripts } from './onboarding/onboarding';
+import { et_theme_builder_add_admin_page, et_theme_builder_enqueue_scripts } from './includes/builder/frontend-builder/theme-builder/admin';
+import { et_bfb_frame_hooks } from './includes/builder/frontend-builder/bfb-template';
 import { et_divi_role_editor_page, et_pb_admin_hooks, et_pb_post_format } from './includes/builder/functions';
 import './includes/builder/ab-testing'; // the builder loads before the theme's init (et_divi_activate_features)
 import './epanel/shortcodes/shortcodes';
@@ -60,6 +62,26 @@ export { THEME };
 // @ports wp-content/themes/Divi/functions.php et_setup_theme 4.27.6 (menus and theme supports)
 // @ports wp-content/themes/Divi/functions.php $content_width 4.27.6
 set_content_width(THEME, 1080);
+
+// @ports wp-content/themes/Divi/post_thumbnails_divi.php 4.27.6 (no et_theme_image_sizes / et_post_thumbnails_crop filters)
+// @ports wp-content/themes/Divi/core/functions.php et_is_responsive_images_enabled 4.27.6 (read here from the raw option: the
+// sizes are worked out synchronously)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_screen_sizes 4.27.6 (desktop, tablet, phone)
+add_theme_image_sizes(THEME, (wp: WP) => {
+	const sizes: [string, { width: number; height: number; crop: boolean }][] = [
+		['et-pb-post-main-image', { width: 400, height: 250, crop: true }], ['et-pb-post-main-image-fullwidth', { width: 1080, height: 675, crop: true }],
+		['et-pb-portfolio-image', { width: 400, height: 284, crop: true }], ['et-pb-portfolio-module-image', { width: 510, height: 382, crop: true }],
+		['et-pb-portfolio-image-single', { width: 1080, height: 9999, crop: false }], ['et-pb-gallery-module-image-portrait', { width: 400, height: 516, crop: true }],
+		['et-pb-post-main-image-fullwidth-large', { width: 2880, height: 1800, crop: true }],
+	];
+	const raw = wp.options.get('et_divi');
+	const options = raw ? maybe_unserialize(raw) as Record<string, unknown> : {};
+	const set = options && typeof options === 'object' && options.divi_enable_responsive_images !== undefined && options.divi_enable_responsive_images !== null;
+	if ((set ? options.divi_enable_responsive_images : 'on') === 'on') { // et_get_option( 'divi_enable_responsive_images', 'on' )
+		for (const [breakpoint, width] of [['desktop', 1280], ['tablet', 980], ['phone', 480]] as [string, number][]) sizes.push([`et-pb-image--responsive--${breakpoint}`, { width, height: Math.round(width * 0.5625), crop: true }]);
+	}
+	return sizes;
+});
 register_nav_menus(THEME, { 'primary-menu': 'Primary Menu', 'secondary-menu': 'Secondary Menu', 'footer-menu': 'Footer Menu' });
 add_theme_support(THEME, 'title-tag');
 // epanel/custom_functions.php adds these when it loads.
@@ -159,7 +181,10 @@ add_action('wp_enqueue_scripts', 'et_divi_load_scripts_styles', async (wp: WP) =
 	const deps = ['jquery', ...(is_customize_preview(wp) || header_style === 'slide' || header_style === 'fullscreen' ? ['jquery-effects-core'] : [])];
 	wp_register_script(wp, 'divi-custom-script', `${template_directory_uri(wp)}/js/scripts.min.js`, deps, et_get_theme_version(), true);
 	wp_enqueue_script(wp, 'divi-custom-script');
-	wp_localize_script(wp, 'divi-custom-script', 'DIVI', { item_count: '%d Item', items_count: '%d Items' });
+	const divi_data: Record<string, string> = { item_count: '%d Item', items_count: '%d Items' };
+	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
+	if (await (await import('./includes/builder/frontend-builder/init')).et_core_is_fb_enabled(wp)) divi_data.row_selector = et_divi_get_row_advanced_options_selector_replacement(wp);
+	wp_localize_script(wp, 'divi-custom-script', 'DIVI', divi_data);
 	for (const name of ['heading_font', 'body_font', 'all_buttons_font', 'primary_nav_font', 'secondary_nav_font', 'slide_nav_font']) {
 		const font = strval(await et_get_option(wp, name, 'none'));
 		if (font !== 'none' && font !== '') throw new Error("Divi's Customizer fonts (et_builder_enqueue_font) are not ported yet.");
@@ -198,6 +223,16 @@ add_action('wp_enqueue_scripts', 'et_divi_print_stylesheet', async (wp: WP) => {
 	wp_add_inline_style(wp, 'divi-style-inline', contents);
 	wp_dequeue(wp, 'styles', ['divi-style']);
 }, 99999998, THEME);
+
+// @ports wp-content/themes/Divi/et-pagebuilder/et-pagebuilder.php et_divi_get_row_advanced_options_selector_replacement 4.27.6
+// (et_builder_is_post_type_custom: a type other than Divi's own)
+function et_divi_get_row_advanced_options_selector_replacement(wp: WP): string {
+	const post_type = wp.globals.post?.post_type ?? '';
+	if (post_type === 'project') return 'body.et_pb_pagebuilder_layout.single.et_full_width_portfolio_page #page-container #et-boc .et-l %%order_class%%.et_pb_row';
+	return ['post', 'page', 'et_pb_layout'].includes(post_type)
+		? 'body.et_pb_pagebuilder_layout.single.et_full_width_page #page-container #et-boc .et-l %%order_class%%.et_pb_row'
+		: 'body.et_pb_pagebuilder_layout.single.et_full_width_page #page-container %%order_class%%.et_pb_row';
+}
 
 // @ports wp-content/themes/Divi/functions.php et_divi_get_top_nav_items 4.27.6
 export async function et_divi_get_top_nav_items(wp: WP) {
@@ -410,6 +445,100 @@ add_action('admin_menu', 'et_add_divi_menu', async (wp: WP) => {
 	await add_admin_submenu_item(wp);
 }, 10, THEME);
 
+// @ports wp-content/themes/Divi/functions.php et_divi_post_admin_scripts_styles 4.27.6
+add_action('admin_enqueue_scripts', 'et_divi_post_admin_scripts_styles', (wp: WP, hook: string, typenow = '') => {
+	if (hook !== 'post-new.php' && hook !== 'post.php') return;
+	if (typenow !== 'post') return;
+	wp_enqueue_style(wp, 'wp-color-picker');
+	wp_enqueue_script(wp, 'wp-color-picker');
+	wp_register_script(wp, 'et-admin-post-script', `${template_directory_uri(wp)}/js/admin_post_settings.js`, ['jquery'], et_get_theme_version());
+	wp_enqueue_script(wp, 'et-admin-post-script');
+}, 10, THEME);
+
+// ---- The editor's Divi Page Settings box ----
+
+// @ports wp-content/themes/Divi/functions.php et_add_post_meta_box 4.27.6 (posts, pages and projects: Divi's default post
+// types, public, builder enabled)
+add_action('add_meta_boxes', 'et_add_post_meta_box', async (wp: WP, post_type: string) => {
+	if (!(await et_pb_is_allowed(wp, 'page_options')) || !['post', 'page', 'project'].includes(post_type)) return;
+	const { add_meta_box } = await import('../../../wp-admin/includes/template'); // (loaded here: this file loads early)
+	add_meta_box(wp, 'et_settings_meta_box', esc_html(brand_theme(wp, 'Divi Page Settings')), et_single_settings_meta_box, post_type, 'side', 'high');
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_divi_post_settings_save_details 4.27.6 (save_post from post.php's form: the Page
+// Settings box's fields, each written, or deleted when the form did not send it; not during an autosave)
+add_action('save_post', 'et_divi_post_settings_save_details', async (wp: WP, post_id: number, post: { post_type: string } | null) => {
+	if (wp.url.pathname !== '/wp-admin/post.php' || !post) return;
+	const data = wp.globals.post_data ?? {};
+	const { can_post } = await import('../../../wp-includes/capabilities'); // (loaded here: this file loads early)
+	const { get_post, update_post_meta, delete_post_meta } = await import('../../../wp-includes/post');
+	const { wp_verify_nonce } = await import('../../../wp-includes/pluggable');
+	const full = await get_post(wp, post_id);
+	if (!full || !(await can_post(wp, full, 'edit'))) return;
+	if (typeof data.et_settings_nonce !== 'string' || !wp_verify_nonce(wp, data.et_settings_nonce, 'functions.php')) return;
+	const field = async (name: string, key: string, value: (v: string) => string | true = v => sanitize_text_field(v)) => {
+		if (data[name] !== undefined && data[name] !== null) await update_post_meta(wp, post_id, key, value(String(data[name])));
+		else await delete_post_meta(wp, post_id, key);
+	};
+	await field('et_post_use_bg_color', '_et_post_use_bg_color', () => true);
+	await field('et_post_bg_color', '_et_post_bg_color');
+	await field('et_post_bg_layout', '_et_post_bg_layout');
+	await field('et_single_title', '_et_pb_show_title');
+	await field('et_pb_post_hide_nav', '_et_pb_post_hide_nav');
+	await field('et_project_nav', '_et_pb_project_nav');
+	await field('et_pb_page_layout', '_et_pb_page_layout');
+	await field('et_pb_side_nav', '_et_pb_side_nav');
+	await field('et_pb_product_page_layout', '_et_pb_product_page_layout');
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_single_settings_meta_box 4.27.6 (no WooCommerce; Theme Builder templates throw)
+export async function et_single_settings_meta_box(wp: WP, object: unknown): Promise<string> {
+	const post = object as { ID: number; post_type: string };
+	const id = post.ID;
+	const meta = async (key: string) => strval(await get_post_meta(wp, id, key));
+	const { wp_nonce_field } = await import('../../../wp-includes/functions');
+	let page_layout = await meta('_et_pb_page_layout');
+	const side_nav = await meta('_et_pb_side_nav');
+	const project_nav = await meta('_et_pb_project_nav');
+	let post_hide_nav = await meta('_et_pb_post_hide_nav');
+	post_hide_nav = post_hide_nav && post_hide_nav === 'off' ? 'default' : post_hide_nav;
+	const show_title = await meta('_et_pb_show_title');
+	const is_builder_active = (await meta('_et_pb_use_builder')) === 'on';
+	const page_layouts: [string, string][] = [['et_right_sidebar', 'Right Sidebar'], ['et_left_sidebar', 'Left Sidebar'], ['et_no_sidebar', 'No Sidebar'], ['et_full_width_page', 'Fullwidth']];
+	if (page_layout === 'et_full_width_page' && !is_builder_active) page_layout = 'et_no_sidebar';
+	const bg_color = await meta('_et_post_bg_color');
+	const post_bg_color = bg_color !== '' ? bg_color : '#ffffff';
+	const post_use_bg_color = !php_empty(await get_post_meta(wp, id, '_et_post_use_bg_color'));
+	const bg_layout = await meta('_et_post_bg_layout');
+	const post_bg_layout = bg_layout !== '' ? bg_layout : 'light';
+	// et_theme_builder_get_template_layouts(): no templates, no layouts
+	const tb = await wp.db.prepare("SELECT COUNT(*) AS n FROM wp_posts WHERE post_type = 'et_template'").first<{ n: number }>();
+	if (tb?.n) throw new Error("Divi's Page Settings box with Theme Builder templates is not ported yet.");
+	const selected = (a: string, b: string) => (a === b ? " selected='selected'" : ''); // selected( $a, $b, false )
+	const T = (n: number) => '\t'.repeat(n);
+	const label = (for_id: string, text: string, colon = true, block = true) => `<label for="${for_id}" style="${block ? 'display: block; ' : ''}font-weight: bold; margin-bottom: 5px;">${esc_html(text)}${colon ? ': ' : ''}</label>`;
+	const options = (value: string, list: [string, string][]) => list.map(([v, l]) => `${T(4)}<option value="${v}" ${selected(v, value)}>${esc_html(l)}</option>\n`).join('');
+	let out = `${wp_nonce_field(wp, 'functions.php', 'et_settings_nonce')}\n${T(1)}<div class="et_pb_page_settings_container">\n`
+		+ `${T(2)}<p class="et_pb_page_settings et_pb_page_layout_settings">\n${T(3)}${label('et_pb_page_layout', 'Page Layout')}\n\n${T(3)}<select id="et_pb_page_layout" name="et_pb_page_layout">\n${T(3)}`
+		+ page_layouts.map(([v, l]) => `<option value="${esc_attr(v)}"${selected(v, page_layout)}${v === 'et_full_width_page' && !is_builder_active ? ' style="display: none;"' : ''}>${esc_html(l)}</option>`).join('')
+		+ `${T(3)}</select>\n${T(2)}</p>\n`
+		+ `${T(2)}<p class="et_pb_page_settings et_pb_side_nav_settings" style="display: none;">\n${T(3)}${label('et_pb_side_nav', 'Dot Navigation')}\n\n${T(3)}<select id="et_pb_side_nav" name="et_pb_side_nav">\n${options(side_nav, [['off', 'Off'], ['on', 'On']])}${T(3)}</select>\n${T(2)}</p>\n`
+		+ `${T(2)}<p class="et_pb_page_settings et_pb_nav_settings">\n${T(3)}${label('et_pb_post_hide_nav', 'Hide Nav Before Scroll')}\n\n${T(3)}<select id="et_pb_post_hide_nav" name="et_pb_post_hide_nav">\n${options(post_hide_nav, [['default', 'Default'], ['no', 'Off'], ['on', 'On']])}${T(3)}</select>\n${T(2)}</p>\n\n${T(1)}`;
+	if (post.post_type === 'post') {
+		out += `${T(2)}<p class="et_pb_page_settings et_pb_single_title" style="display: none;">\n${T(3)}${label('et_single_title', 'Post Title')}\n\n${T(3)}<select id="et_single_title" name="et_single_title">\n${options(show_title, [['on', 'Show'], ['off', 'Hide']])}${T(3)}</select>\n${T(2)}</p>\n\n`
+			+ `${T(2)}<p class="et_divi_quote_settings et_divi_audio_settings et_divi_link_settings et_divi_format_setting et_pb_page_settings">\n${T(3)}${label('et_post_use_bg_color', 'Use Background Color', false)}\n${T(3)}<input name="et_post_use_bg_color" type="checkbox" id="et_post_use_bg_color" ${post_use_bg_color ? " checked='checked'" : ''} />\n${T(2)}</p>\n\n`
+			+ `${T(2)}<p class="et_post_bg_color_setting et_divi_format_setting et_pb_page_settings">\n${T(3)}<input id="et_post_bg_color" name="et_post_bg_color" class="color-picker-hex" type="text" maxlength="7" placeholder="${esc_attr('Hex Value')}" value="${esc_attr(post_bg_color)}" data-default-color="#ffffff" />\n${T(2)}</p>\n\n`
+			+ `${T(2)}<p class="et_divi_quote_settings et_divi_audio_settings et_divi_link_settings et_divi_format_setting">\n${T(3)}${label('et_post_bg_layout', 'Text Color', true, false)}\n${T(3)}<select id="et_post_bg_layout" name="et_post_bg_layout">\n${T(2)}`
+			+ [['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<option value="${esc_attr(v)}"${selected(v, post_bg_layout)}>${esc_html(l)}</option>`).join('')
+			+ `${T(3)}</select>\n${T(2)}</p>\n${T(1)}`;
+	}
+	if (post.post_type === 'project') {
+		out += `${T(2)}<p class="et_pb_page_settings et_pb_project_nav" style="display: none;">\n${T(3)}${label('et_project_nav', 'Project Navigation')}\n\n${T(3)}<select id="et_project_nav" name="et_project_nav">\n${options(project_nav, [['off', 'Hide'], ['on', 'Show']])}${T(3)}</select>\n${T(2)}</p>\n${T(1)}`;
+		throw new Error("Divi's Page Settings box for a project is not checked yet.");
+	}
+	return `${out}\n${T(1)}${T(1)}</div>\n    `;
+}
+
 // ---- The Customizer's preview ----
 
 // @ports wp-content/themes/Divi/functions.php et_divi_customize_preview_js 4.27.6
@@ -439,6 +568,8 @@ add_action('wp_enqueue_scripts', 'et_divi_customizer_styles', (wp: WP) => {
 	wp_register_style(wp, 'divi-customizer-styles', `${template_directory_uri(wp)}/css/theme-customizer-styles.css`, [], et_get_theme_version());
 	wp_enqueue_style(wp, 'divi-customizer-styles');
 }, 10, THEME);
+// Divi's core's et_code_snippets_vb_enqueue_scripts comes next (core/functions.ts).
+et_code_snippets_vb_hooks();
 
 // @ports wp-content/themes/Divi/functions.php et_customizer_preview_footer_action 4.27.6
 add_action('wp_footer', 'et_customizer_preview_footer_action', (wp: WP) => (is_customize_preview(wp) ? do_action(wp, 'et_customizer_footer_preview') : ''), 10, THEME);
@@ -453,8 +584,17 @@ add_action('et_customizer_footer_preview', 'et_load_social_icons', async (wp: WP
 		+ `\t\t\t});\n\t\t}(jQuery));\n\t</script>\n\t`;
 }, 10, THEME);
 
-// What et_setup_theme (after_setup_theme), the builder (et_setup_builder, init at the lowest priority) and
-// et_add_divi_support_center (init) add, in that order.
+// What et_setup_theme and onboarding_scripts (after_setup_theme), the builder (et_setup_builder, init at the lowest priority:
+// its functions.php, then the Theme Builder's admin.php) and et_add_divi_support_center (init) add, in that order.
 et_divi_version_rollback_enable();
+onboarding_scripts();
+// (the Theme Builder's admin.php adds its callback before the builder's functions.php callbacks run: the reference's order)
+add_action('admin_enqueue_scripts', 'et_theme_builder_enqueue_scripts', et_theme_builder_enqueue_scripts, 10, THEME);
 et_pb_admin_hooks();
+et_bfb_frame_hooks();
 et_add_divi_support_center();
+et_common_wp_head_hooks();
+// The Visual Builder's hooks (et_builder_load_frontend_builder on the `wp` action in PHP: after every callback the theme added
+// before it). Imported, not statically: its modules would load earlier and move other callbacks (a theme's callbacks run
+// in the order they were added; these go last). Each one checks ET_FB_ENABLED for the request.
+void import('./includes/builder/frontend-builder/init').then(m => m.et_builder_load_frontend_builder());
