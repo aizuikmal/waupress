@@ -33,7 +33,7 @@ import { et_pb_multi_view_options, get_value, has_value, render_element, set_cus
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::filter_meta_categories 4.27.6
 // (term ids; the "current" keyword throws)
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::filter_include_categories 4.27.6
-async function filter_include_categories(wp: WP, include_categories: string, taxonomy = 'category'): Promise<number[]> {
+export async function filter_include_categories(wp: WP, include_categories: string, taxonomy = 'category'): Promise<number[]> {
 	if (include_categories === '' || include_categories === '0') return [];
 	const raw_term_ids = include_categories.split(',');
 	// If "All Categories" is selected return an empty array so it works for all terms.

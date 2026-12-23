@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/FullwidthHeader.php: ET_Builder_Module_Fullwidth_Header, the Fullwidth
 // Header module (in a fullwidth section). Ported with its default settings (the accent color background, light text) and
 // its main attributes (title, subhead, the two buttons' text and URL, a logo and a header image outside the media
-// library, fullscreen, the text and vertical alignments, background_color, the content): no scroll down icon, custom
+// library, fullscreen, the text and vertical alignments, background_color, a background_image, the content): no scroll down icon, custom
 // buttons, overlay color or content width, one value for every device.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
@@ -98,7 +98,7 @@ add_shortcode('et_pb_fullwidth_header', async (wp, atts, content) => _render(wp,
 	allowed: {
 		title: null, subhead: null, button_one_text: null, button_one_url: null, button_two_text: null, button_two_url: null, logo_image_url: null, logo_alt_text: null,
 		logo_title: null, header_image_url: null, image_alt_text: null, image_title: null, header_fullscreen: ['on', 'off'], header_scroll_down: ['off'],
-		text_orientation: ['left', 'center', 'right'], content_orientation: ['center', 'bottom'], image_orientation: ['center', 'bottom'], background_color: null,
+		text_orientation: ['left', 'center', 'right'], content_orientation: ['center', 'bottom'], image_orientation: ['center', 'bottom'], background_color: null, background_image: null,
 		background_layout: ['light', 'dark'],
 	},
 	defaults: {

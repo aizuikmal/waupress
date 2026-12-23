@@ -28,6 +28,7 @@ import {
 	et_builder_should_wrap_styles, et_pb_is_allowed, et_pb_is_pagebuilder_used,
 } from './includes/builder/core';
 import { google_fonts_feature } from './includes/builder/class-et-builder-google-fonts-feature';
+import { brand_theme, brand_theme_admin_css, brand_theme_on } from '../../../brand';
 import { et_use_dynamic_css } from './includes/builder/feature/dynamic-assets/dynamic-assets';
 import './common/admin'; // et_common_data in the admin head
 import './includes/functions/sidebars';
@@ -83,10 +84,14 @@ add_action('enqueue_block_assets', 'et_divi_block_editor_styles', (wp: WP) => {
 add_action('admin_notices', 'et_theme_epanel_reminder', async (wp: WP) => {
 	if ((await et_get_option(wp, 'divi_logo')) !== false || (await et_get_option(wp, 'divi_2_4_documentation_message')) !== false) return '';
 	await et_update_option(wp, 'divi_2_4_documentation_message', 'triggered');
-	return `<div class="notice is-dismissible" style="background-color: #6C2EB9; color: #fff; border-left: none;">
+	return brand_theme(wp, `<div class="notice is-dismissible" style="background-color: #6C2EB9; color: #fff; border-left: none;">
 				<p>Welcome to Divi! Before diving in to your new theme, please visit the <a href="http://www.elegantthemes.com/gallery/divi/readme.html" style="color: #fff;font-weight: bold" target="_blank">Divi Documentation</a> page for access to dozens of in-depth tutorials.</p>
-			</div>`;
+			</div>`);
 }, 10, THEME);
+
+// Not Divi's: BINA's marks where Divi draws its glyphs (admin menu icon, Theme Options title), while branding is on
+// (src/brand.ts). Last on admin_head, so nothing prints after it.
+add_action('admin_head', 'waupress_brand_theme_css', (wp: WP) => (brand_theme_on(wp) ? brand_theme_admin_css() : ''), Number.MAX_SAFE_INTEGER, THEME);
 
 // ---- The front end's fonts, scripts and stylesheet (wp_enqueue_scripts) ----
 
@@ -197,10 +202,11 @@ export async function et_divi_footer_active_sidebars(wp: WP): Promise<number[] |
 
 // @ports wp-content/themes/Divi/functions.php et_get_footer_credits 4.27.6 (with et_get_safe_localization's allowed tags)
 // @ports wp-content/themes/Divi/functions.php et_get_original_footer_credits 4.27.6
-const et_get_original_footer_credits = () => 'Designed by <a href="https://www.elegantthemes.com" title="Premium WordPress Themes">Elegant Themes</a> | Powered by <a href="https://www.wordpress.org">WordPress</a>';
+// (brand_theme: the maker's credit is ours while branding is on; the Customizer's copy below goes through it too)
+const et_get_original_footer_credits = (wp: WP) => brand_theme(wp, 'Designed by <a href="https://www.elegantthemes.com" title="Premium WordPress Themes">Elegant Themes</a> | Powered by <a href="https://www.wordpress.org">WordPress</a>');
 
 export async function et_get_footer_credits(wp: WP): Promise<string> {
-	const original = et_get_original_footer_credits();
+	const original = et_get_original_footer_credits(wp);
 	if (!php_empty(await et_get_option(wp, 'disable_custom_footer_credits', false))) return '';
 	const custom = strval(await et_get_option(wp, 'custom_footer_credits', ''));
 	return custom.trim() === '' ? `<p id="footer-info">${original}</p>` : `<div id="footer-info">${custom}</div>`;
@@ -371,12 +377,12 @@ add_filter('admin_body_class', 'et_add_wp_version', (_wp: WP, classes: string) =
 // epanel/core_functions.ts adds for that page, with the no-JavaScript save and reset; the Role Editor's is et_pb_display_role_editor
 // in includes/builder/functions.ts; the other pages come with Divi's admin screens)
 add_action('admin_menu', 'et_add_divi_menu', async (wp: WP) => {
-	await add_menu_page(wp, 'Divi', 'Divi', 'edit_theme_options', 'et_divi_options', et_divi_options_page);
+	await add_menu_page(wp, brand_theme(wp, 'Divi'), brand_theme(wp, 'Divi'), 'edit_theme_options', 'et_divi_options', et_divi_options_page);
 	if (await et_pb_is_allowed(wp, 'edit_theme_options')) await add_submenu_page(wp, 'et_divi_options', 'Theme Options', 'Theme Options', 'edit_theme_options', 'et_divi_options');
 	await et_theme_builder_add_admin_page(wp, 'et_divi_options');
 	if (await et_pb_is_allowed(wp, 'theme_customizer')) await add_submenu_page(wp, 'et_divi_options', 'Theme Customizer', 'Theme Customizer', 'edit_theme_options', 'customize.php?et_customizer_option_set=theme');
 	await add_submenu_page(wp, 'et_divi_options', 'Role Editor', 'Role Editor', 'manage_options', 'et_divi_role_editor', et_divi_role_editor_page);
-	if (await et_pb_is_allowed(wp, 'divi_library') && await current_user_can(wp, 'export')) await add_submenu_page(wp, 'et_divi_options', 'Divi Library', 'Divi Library', 'edit_theme_options', 'edit.php?post_type=et_pb_layout');
+	if (await et_pb_is_allowed(wp, 'divi_library') && await current_user_can(wp, 'export')) await add_submenu_page(wp, 'et_divi_options', brand_theme(wp, 'Divi Library'), brand_theme(wp, 'Divi Library'), 'edit_theme_options', 'edit.php?post_type=et_pb_layout');
 	await add_admin_submenu_item(wp);
 }, 10, THEME);
 
@@ -391,7 +397,7 @@ add_action('customize_preview_init', 'et_divi_customize_preview_js', async (wp: 
 	wp_register_script(wp, 'divi-customizer', `${template_directory_uri(wp)}/js/theme-customizer.js`, ['customize-preview'], et_get_theme_version(), true);
 	wp_enqueue_script(wp, 'divi-customizer');
 	wp_localize_script(wp, 'divi-customizer', 'et_main_customizer_data', {
-		original_footer_credits: et_get_original_footer_credits(), google_fonts: { Default: [], ...google_fonts }, custom_fonts: custom_user_fonts,
+		original_footer_credits: et_get_original_footer_credits(wp), google_fonts: { Default: [], ...google_fonts }, custom_fonts: custom_user_fonts,
 		supported_options: et_builder_get_font_weight_list(),
 	});
 }, 10, THEME);

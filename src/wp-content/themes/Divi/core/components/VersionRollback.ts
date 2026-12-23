@@ -8,6 +8,7 @@ import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_sc
 import { add_action, do_action } from '../../../../../wp-includes/plugin';
 import { sanitize_text_field } from '../../../../../wp-includes/formatting';
 import { THEME } from '../../theme';
+import { brand_theme } from '../../../../../brand';
 import { ET_CORE_URL, ET_CORE_VERSION } from '../functions';
 
 // @ports wp-content/themes/Divi/core/components/VersionRollback.php ET_Core_VersionRollback::enable 4.27.6 (et_setup_theme
@@ -47,11 +48,11 @@ export async function render_epanel_option(wp: WP): Promise<{ html: string; foot
 	const previous = await et_get_option(wp, 'divi_previous_installed_version', ''); // _get_previous_installed_version()
 	if (!php_empty(previous)) throw new Error(`Divi's version rollback modals (a previous version, ${strval(previous)}) are not ported yet.`);
 	const html = `\t\t<button type="button" class="et-button et-button--simple" data-et-core-modal=".et-core-version-rollback-modal">\n\t\t\t${esc_html('Rollback to the previous version')}\t\t</button>\n\t\t`;
-	return { html, footer: render_epanel_no_previous_version_modal() };
+	return { html, footer: render_epanel_no_previous_version_modal(wp) };
 }
 
 // @ports wp-content/themes/Divi/core/components/VersionRollback.php ET_Core_VersionRollback::render_epanel_no_previous_version_modal 4.27.6
-const render_epanel_no_previous_version_modal = () => `		<div class="et-core-modal-overlay et-core-form et-core-version-rollback-modal et-core-modal-actionless">
+const render_epanel_no_previous_version_modal = (wp: WP) => `		<div class="et-core-modal-overlay et-core-form et-core-version-rollback-modal et-core-modal-actionless">
 			<div class="et-core-modal">
 				<div class="et-core-modal-header">
 					<h3 class="et-core-modal-title">
@@ -61,7 +62,7 @@ const render_epanel_no_previous_version_modal = () => `		<div class="et-core-mod
 				<div id="et-core-version-rollback-modal-content">
 					<div class="et-core-modal-content">
 						<p>
-							${esc_html('The previously used version of %1$s does not support version rollback.').replace('%1$s', esc_html('Divi'))}						</p>
+							${esc_html('The previously used version of %1$s does not support version rollback.').replace('%1$s', esc_html(brand_theme(wp, 'Divi')))}						</p>
 					</div>
 				</div>
 			</div>

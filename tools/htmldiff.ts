@@ -1,15 +1,24 @@
 // Dev aid: fetch the same URL from the reference and from ours and show where the HTML differs.
 //   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all] [--chrome] [--brand]
+// With the theme's branding on (BRAND_THEME=1, src/brand.ts; no flag needed: the public pages carry it too) both pages go
+// through the same rename, so post content naming Divi stays alike; a rename ours missed is listed after the diff.
 // --chrome sends a Chromium user agent (the media screens then set up in-browser image processing).
 // Hosts and nonces are normalised; one tag per line so the diff points at the element.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brand_theme_text } from '../src/brand';
+import { brand_theme_flag } from './upstream';
 
 const REF = process.env.REF_URL ?? 'http://localhost:8081';
 const OURS = process.env.OURS_URL ?? 'http://localhost:8084';
 const [path = '/', ...flags] = process.argv.slice(2);
+const THEME_BRAND = brand_theme_flag();
+const missed: string[] = [];
+// Where ours still prints the theme's names (a call site without brand_theme(), or post content that names it).
+const brand_misses = (html: string) => [...html.matchAll(/(?<![\w$.-]|\/)(?:Divi(?![\w-]|\\?\/)|Elegant Themes)/g)]
+	.map(m => html.slice(Math.max(0, m.index - 40), m.index + 30).replace(/\s+/g, ' ')).filter(s => brand_theme_text(s) !== s);
 
 async function cookie(base: string): Promise<string> {
 	const body = new URLSearchParams({ log: 'admin', pwd: 'admin', 'wp-submit': 'Log In', testcookie: '1' });
@@ -30,7 +39,13 @@ async function page(base: string): Promise<string> {
 		.replace(/(<li [^>]*id='wp-admin-bar-wp-logo'[\s\S]*?<span class="ab-icon[^"]*"[^>]*>)[\s\S]*?(<\/span>)/, '$1LOGO$2')
 		.replaceAll('About WauPress', 'About WordPress').replace(/&#8212; WauPress<\/title>/, '&#8212; WordPress</title>')
 		.replace(/(<span id="footer-thankyou">)[\s\S]*?(<\/span>)/, '$1THANKS$2');
-	return branded.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
+	// The theme's branding on: Divi's names renamed on both pages (the same function), the default logo (Divi's PNG, BINA's
+	// SVG) and our marks' stylesheet left out.
+	if (THEME_BRAND && base === OURS) missed.push(...brand_misses(branded));
+	const theme_branded = !THEME_BRAND ? branded : brand_theme_text(branded)
+		.replace(/<style id="bina-brand-css">[\s\S]*?<\/style>\n?/, '')
+		.replace(/(<img src=")[^"]*(" width="\d+" height="\d+" alt="[^"]*" id="logo")/, '$1LOGO$2');
+	return theme_branded.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
 		.replace(/(name="(?:_wp_unfiltered_html_comment_disabled|_ajax_linking_nonce)" value=")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/(name="_wpnonce-et-pb-contact-form-submitted-\d+" value=")[0-9a-f]{10}/g, '$1NONCE') // Divi's contact forms
@@ -59,3 +74,4 @@ else {
 	const lines = out.split('\n');
 	console.log(flags.includes('--all') ? out : lines.slice(0, 80).join('\n') + (lines.length > 80 ? `\n… ${lines.length - 80} more lines (--all); files in ${dir}` : ''));
 }
+if (missed.length) console.log(`(BRAND_THEME=1: ours still names the theme in ${missed.length} places)\n${missed.slice(0, 20).map(s => `  ${s}`).join('\n')}`);

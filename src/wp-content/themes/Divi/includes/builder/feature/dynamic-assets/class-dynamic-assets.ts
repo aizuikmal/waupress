@@ -78,6 +78,7 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Asse
 		et_pb_column: { css: [] },
 		et_pb_row_inner: css('row'),
 		et_pb_accordion: css('accordion', 'toggle'),
+		et_pb_audio: css('audio', 'audio_player'),
 		et_pb_blog: css('blog', 'posts', 'post_formats', 'overlay', 'audio_player', 'video_player', 'slider_base', 'slider_controls', 'wp_gallery'),
 		et_pb_blurb: css('blurb', 'legacy_animations'),
 		et_pb_button: css('button', 'buttons'),
@@ -94,13 +95,17 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Asse
 		et_pb_fullwidth_image: css('fullwidth_image', 'overlay'),
 		et_pb_fullwidth_map: css('map', 'fullwidth_map'),
 		et_pb_fullwidth_menu: css('menus', 'fullwidth_menu', 'header_animations', 'header_shared'),
+		et_pb_fullwidth_portfolio: css('fullwidth_portfolio', 'grid_items', 'overlay', 'slider_controls'),
+		et_pb_fullwidth_post_slider: css('post_slider', 'fullwidth_post_slider', 'slider_modules', 'slider_base', 'slider_controls', 'posts', 'buttons'),
 		et_pb_fullwidth_post_title: css('post_title', 'fullwidth_post_title', 'buttons'),
+		et_pb_gallery: css('gallery', 'overlay', 'grid_items', 'slider_base', 'slider_controls', 'magnific_popup'),
 		et_pb_image: css('image', 'overlay'),
 		// forms.css twice, as the Contact Form's.
 		et_pb_login: css('login', 'forms', 'forms', 'fields', 'buttons'),
 		et_pb_map: css('map'),
 		et_pb_menu: css('menus', 'menu', 'header_animations', 'header_shared'),
 		et_pb_portfolio: css('portfolio', 'grid_items', 'overlay'),
+		et_pb_post_slider: css('post_slider', 'posts', 'slider_modules', 'slider_base', 'slider_controls', 'buttons'),
 		et_pb_post_nav: css('post_nav'),
 		et_pb_post_title: css('post_title', 'buttons'),
 		et_pb_slider: css('slider', 'slider_modules', 'slider_base', 'slider_controls', 'buttons'),
@@ -119,6 +124,8 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Asse
 		et_pb_team_member: css('team_member', 'legacy_animations'),
 		et_pb_text: css('text'),
 		et_pb_toggle: css('toggle'),
+		et_pb_video: css('video', 'video_player'),
+		et_pb_video_slider: css('video_slider', 'video_player', 'slider_base', 'slider_controls'),
 	};
 	const list: Assets = new Map();
 	for (const asset of SHORTCODE_ASSETS) {

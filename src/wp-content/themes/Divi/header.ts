@@ -11,6 +11,7 @@ import { wp_head } from '../../../wp-includes/template-canvas';
 import { get_template_part } from '..';
 import { et_get_option, php_empty, show_categories_menu, show_page_menu, strval } from './epanel/custom_functions';
 import { et_divi_get_top_nav_items } from './functions';
+import { brand, brand_theme_on } from '../../../brand';
 
 // get_search_query(): the search terms, escaped for an attribute.
 const get_search_query = (wp: WP) => esc_attr(String(wp.globals.wp_query?.query_vars.s ?? ''));
@@ -115,7 +116,8 @@ export async function header_php(wp: WP): Promise<string> {
 	out += '\n\t';
 	let main = `\t\t<header id="main-header" data-height-onload="${esc_attr(strval(await et_get_option(wp, 'menu_height', '66')))}">\n\t\t\t<div class="container clearfix et_menu_container">\n\t\t\t`;
 	const user_logo = await et_get_option(wp, 'divi_logo');
-	const logo = user_logo && !php_empty(user_logo) ? strval(user_logo) : `${template_directory_uri}/images/logo.png`;
+	// (the theme's own logo is Divi's wordmark: BINA's while branding is on, src/brand.ts)
+	const logo = user_logo && !php_empty(user_logo) ? strval(user_logo) : brand_theme_on(wp) ? brand.theme.logo : `${template_directory_uri}/images/logo.png`;
 	// et_get_attachment_size_by_url(): the size of an uploaded logo; the theme's own logo is 93 × 43.
 	const logo_size = await et_get_attachment_size_by_url(wp, logo);
 	const logo_width = logo_size ? String(logo_size[0]) : '93', logo_height = logo_size ? String(logo_size[1]) : '43';

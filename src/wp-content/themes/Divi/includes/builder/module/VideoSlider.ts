@@ -1,0 +1,153 @@
+// ← wp-content/themes/Divi/includes/builder/module/VideoSlider.php and VideoSliderItem.php: the Video Slider module and its videos
+// (et_pb_video_slider_item). Ported with their default settings and main attributes for video files (src, src_webm, an overlay
+// image_src outside oEmbed; the slider's show_arrows, show_thumbnails, show_image_overlay): the browser's own <video> player,
+// Divi's markup; one value for every device. A YouTube or other oEmbed URL throws (et_builder_get_oembed fetches the embed
+// and its thumbnail), as do custom play icons, their size and the controls' colors.
+import type { WP } from '../../../../../../wp-settings';
+import { esc_attr } from '../../../../../../html';
+import { esc_url } from '../../../../../../wp-includes/formatting';
+import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includes/class-wp-scripts';
+import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { THEME } from '../../../theme';
+import {
+	_render, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, add_classname, module_classname, module_id,
+	remove_classname, video_background, type Element,
+} from '../class-et-builder-element';
+import { et_builder_get_oembed, et_pb_check_oembed_provider, et_pb_set_video_oembed_thumbnail_resolution, et_pb_validate_youtube_url } from '../functions';
+import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
+import { et_pb_multi_view_options, get_value, render_element, set_custom_prop } from './helpers/MultiViewOptions';
+
+// What the slider passes its videos (global $et_pb_slider_image_overlay: the desktop value; $et_pb_video_slider_sticky: no
+// sticky settings here).
+const video_slider_globals = (wp: WP) => builder_state(wp).globals as { et_pb_slider_image_overlay?: string };
+
+// @ports wp-content/themes/Divi/includes/builder/module/VideoSlider.php ET_Builder_Module_Video_Slider::before_render 4.27.6
+function before_render(wp: WP, el: Element) {
+	video_slider_globals(wp).et_pb_slider_image_overlay = el.props.show_image_overlay;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/VideoSlider.php ET_Builder_Module_Video_Slider::render 4.27.6 (default
+// settings and the main attributes: see the top of this file)
+async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
+	const { show_arrows, show_thumbnails, controls_color } = el.props;
+	const video = video_background(el);
+	const parallax_image_background = get_parallax_image_background(el);
+	// Play Icon color, the play icon's font and size, Thumbnail Overlay Color: no values with default settings.
+	await generate_styles(wp, el, {
+		base_attr_name: 'play_icon_color', selector: '%%order_class%% .et_pb_video_play, %%order_class%% .et_pb_carousel .et_pb_video_play', css_property: 'color', important: true,
+		render_slug, type: 'color',
+	});
+	await generate_styles(wp, el, {
+		utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'font_icon', important: true,
+		selector: '%%order_class%% .et_pb_video_play:before, %%order_class%% .et_pb_carousel .et_pb_video_play:before', processor: 'process_extended_icon',
+	});
+	await generate_styles(wp, el, {
+		hover: false, base_attr_name: 'thumbnail_overlay_color',
+		selector: '%%order_class%% .et_pb_carousel_item .et_pb_video_overlay_hover:hover, %%order_class%%.et_pb_video_slider .et_pb_slider:hover .et_pb_video_overlay_hover, %%order_class%% .et_pb_carousel_item.et-pb-active-control .et_pb_video_overlay_hover',
+		css_property: 'background-color', render_slug, type: 'color',
+	});
+	let slider_classname = '';
+	slider_classname += show_arrows === 'off' ? ' et_pb_slider_no_arrows' : '';
+	slider_classname += show_thumbnails === 'on' ? ' et_pb_slider_carousel et_pb_slider_no_pagination' : '';
+	slider_classname += show_thumbnails === 'off' ? ' et_pb_slider_dots' : '';
+	slider_classname += ` et_pb_controls_${controls_color}`;
+	const multi_view_data_attr = ''; // render_attrs( classes ): one view
+	return `<div${module_id(el)} class="${module_classname(el)}">
+				${parallax_image_background}
+				${video}
+				${background_pattern(el)}
+				${background_mask(el)}
+				<div class="et_pb_slider et_pb_preload${esc_attr(slider_classname)}"${multi_view_data_attr}>
+					<div class="et_pb_slides">
+						${el.content}
+					</div>
+				</div>
+			</div>
+			`;
+}
+
+const ON_OFF = ['on', 'off'];
+
+// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
+add_shortcode('et_pb_video_slider', (wp, atts, content) => _render(wp, 'et_pb_video_slider', atts, content ?? '', render, {
+	is_structure_element: false,
+	allowed: { show_image_overlay: ON_OFF, show_arrows: ON_OFF, show_thumbnails: ON_OFF },
+	defaults: {
+		show_image_overlay: 'off', show_arrows: 'on', show_thumbnails: 'on', play_icon_color: '', font_icon: '', use_icon_font_size: 'off', icon_font_size: '',
+		thumbnail_overlay_color: '', controls_color: '', module_id: '',
+	},
+	before_render,
+}), THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/module/VideoSliderItem.php ET_Builder_Module_Video_Slider_Item::get_video 4.27.6 (a
+// video file; an oEmbed URL throws)
+function get_video(wp: WP, args: { src: string; src_webm: string }): string {
+	if (et_pb_check_oembed_provider(wp, esc_url(args.src)) !== false) et_builder_get_oembed(args.src);
+	if (et_pb_validate_youtube_url(esc_url(args.src))) et_builder_get_oembed(args.src); // (et_pb_normalize_youtube_url first)
+	const video_src = `
+				 <video controls>
+					 ${args.src !== '' ? `<source type="video/mp4" src="${esc_url(args.src)}" />` : ''}
+					 ${args.src_webm !== '' ? `<source type="video/webm" src="${esc_url(args.src_webm)}" />` : ''}
+				 </video>`;
+	return video_src;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/VideoSliderItem.php ET_Builder_Module_Video_Slider_Item::get_oembed_thumbnail 4.27.6
+// (no dynamic content; an oEmbed URL throws)
+function get_oembed_thumbnail(wp: WP, args: { src: string; image_src: string }): string {
+	if (args.image_src !== '') return et_pb_set_video_oembed_thumbnail_resolution(args.image_src, 'high');
+	if (et_pb_check_oembed_provider(wp, esc_url(args.src)) !== false || et_pb_validate_youtube_url(esc_url(args.src))) et_builder_get_oembed(args.src);
+	return '';
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/VideoSliderItem.php ET_Builder_Module_Video_Slider_Item::render 4.27.6
+// (default settings and the main attributes: see the top of this file)
+async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
+	const multi_view = et_pb_multi_view_options(el);
+	set_custom_prop(multi_view, 'show_image_overlay', video_slider_globals(wp).et_pb_slider_image_overlay ?? '');
+	const { src, src_webm, image_src } = el.props;
+	// Play Icon color, the play icon's font and size: no values with default settings (use_icon_font_size is off).
+	await generate_styles(wp, el, { base_attr_name: 'play_icon_color', selector: '%%order_class%%.et_pb_slide .et_pb_video_play', css_property: 'color', important: true, render_slug, type: 'color' });
+	await generate_styles(wp, el, {
+		utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'font_icon', important: true, selector: '%%order_class%%.et_pb_slide .et_pb_video_play:before',
+		processor: 'process_extended_icon',
+	});
+	// Every mode has the desktop values.
+	if (src || src_webm) {
+		const video_srcs = get_video(wp, { src, src_webm });
+		set_custom_prop(multi_view, 'video_srcs', video_srcs);
+		// (get_video() enqueues the player for each mode in PHP: the same handles)
+		wp_enqueue_style(wp, 'wp-mediaelement');
+		wp_enqueue_script(wp, 'wp-mediaelement');
+	}
+	if (src || image_src) set_custom_prop(multi_view, 'image_srcs', get_oembed_thumbnail(wp, { src, image_src }));
+	const video_src = await render_element(wp, multi_view, { tag: 'div', content: '{{video_srcs}}', attrs: { class: 'et_pb_video_box' } });
+	const video_overlay = await render_element(wp, multi_view, {
+		tag: 'div', content: '<div class="et_pb_video_overlay_hover"><a href="#" class="et_pb_video_play"></a></div>', attrs: { class: 'et_pb_video_overlay' },
+		styles: { 'background-image': 'url({{image_srcs}})' }, visibility: { show_image_overlay: 'on' },
+	});
+	const video_output = await render_element(wp, multi_view, { tag: 'div', content: `${video_src}${video_overlay}`, attrs: { class: 'et_pb_video_wrap' }, required: 'video_srcs' });
+	// The thumbnail track's image: image_src, or an oEmbed thumbnail (thrown above).
+	if (image_src === '') get_oembed_thumbnail(wp, { src, image_src });
+	// Module classnames
+	add_classname(el, ['et_pb_slide']);
+	// Background layout class names.
+	add_classname(el, get_background_layout_class(el.props));
+	// Remove automatically added classnames.
+	remove_classname(el, ['et_pb_module', render_slug]);
+	const data_background_layout = get_background_layout_attrs(el.props);
+	const multi_view_image_srcs_data_attr = ''; // render_attrs( attrs ): one view
+	const image_srcs = get_value(multi_view, 'image_srcs');
+	return `<div class="${module_classname(el)}"${image_srcs !== '' ? ` data-image="${esc_attr(image_srcs)}"` : ''}${data_background_layout}${multi_view_image_srcs_data_attr}>
+				${video_output !== '' ? video_output : ''}
+			</div>
+			`;
+}
+
+// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders (the arrows' color, background_layout, keeps
+// its default on a child: default_on_child).
+add_shortcode('et_pb_video_slider_item', (wp, atts, content) => _render(wp, 'et_pb_video_slider_item', atts, content ?? '', render_item, {
+	is_structure_element: false, child: true,
+	allowed: { admin_title: null, src: null, src_webm: null, image_src: null, background_layout: ['light', 'dark'] },
+	defaults: { admin_title: '', src: '', src_webm: '', image_src: '', play_icon_color: '', use_icon_font_size: 'off', icon_font_size: '', font_icon: '', background_layout: 'dark' },
+}), THEME);

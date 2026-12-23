@@ -31,11 +31,12 @@ import { render_epanel_option } from '../core/components/VersionRollback';
 import { et_builder_portability_link, et_pb_is_allowed } from '../includes/builder/core';
 import { apply_dumped_assets, fill_dumped } from '../core/dumped-assets';
 import { THEME } from '../theme';
+import { brand_theme } from '../../../../brand';
 import type { ThemeAjaxRequest } from '../../../../wp-admin/admin-ajax';
 import '../includes/builder/class-et-builder-settings'; // ET_Builder_Settings's et_epanel_update_option callback
 
 const CORE_PAGE = 'toplevel_page_et_divi_options'; // the page hook of add_menu_page( …, 'et_divi_options', 'et_build_epanel' )
-const themename = 'Divi';
+const themename = (wp: WP) => brand_theme(wp, 'Divi'); // et_core_get_theme_info( 'Name' ), ours while branding is on (src/brand.ts)
 const shortname = 'divi';
 const et_get_theme_version = () => '4.27.6';
 const template_directory_uri = (wp: WP) => `${wp.siteurl}/wp-content/themes/Divi`;
@@ -90,7 +91,7 @@ add_action(`admin_print_scripts-${CORE_PAGE}`, 'et_epanel_admin_js', async (wp: 
 	const library = await et_pb_is_allowed(wp, 'divi_library');
 	wp_localize_script(wp, 'epanel_functions_init', 'ePanelSettings', {
 		clearpath: `${template_directory_uri(wp)}/epanel/images/empty.png`,
-		currentTheme: themename, // et_core_get_theme_info( 'Name' )
+		currentTheme: themename(wp), // et_core_get_theme_info( 'Name' )
 		epanel_nonce: wp_create_nonce(wp, 'epanel_nonce'),
 		help_label: esc_html('Help'),
 		// et_core_get_nonces()
@@ -195,11 +196,11 @@ async function et_build_epanel(wp: WP): Promise<{ body: string; footer: string }
 	let out = '', footer = '';
 	const q = wp.url.searchParams;
 	const truthy = (v: string | null) => v !== null && v !== '' && v !== '0';
-	if (truthy(q.get('saved'))) out += `<div id="message" class="updated fade"><p><strong>${esc_html(themename)} ${esc_html('settings saved.')}</strong></p></div>`;
-	if (truthy(q.get('reset'))) out += `<div id="message" class="updated fade"><p><strong>${esc_html(themename)} ${esc_html('settings reset.')}</strong></p></div>`;
+	if (truthy(q.get('saved'))) out += `<div id="message" class="updated fade"><p><strong>${esc_html(themename(wp))} ${esc_html('settings saved.')}</strong></p></div>`;
+	if (truthy(q.get('reset'))) out += `<div id="message" class="updated fade"><p><strong>${esc_html(themename(wp))} ${esc_html('settings reset.')}</strong></p></div>`;
 
 	out += `\n\t\t<div id="wrapper">\n\t\t  <div id="panel-wrap">\n\n\n\t\t\t<div id="epanel-top">\n\t\t\t\t<button class="et-save-button" id="epanel-save-top">${esc_html('Save Changes')}</button>\n\t\t\t</div>\n\n\t\t\t<form method="post" id="main_options_form" enctype="multipart/form-data">\n\t\t\t\t<div id="epanel-wrapper">\n\t\t\t\t\t<div id="epanel" class="et-onload">\n\t\t\t\t\t\t<div id="epanel-content-wrap">\n\t\t\t\t\t\t\t<div id="epanel-content">\n\t\t\t\t\t\t\t\t<div id="epanel-header">\n\t\t\t\t\t\t\t\t\t<h1 id="epanel-title">`;
-	out += esc_html('%s Theme Options').replace('%s', esc_html(themename));
+	out += esc_html('%s Theme Options').replace('%s', esc_html(themename(wp)));
 	out += `</h1>\n\t\t\t\t\t\t\t\t\t<a href="#" class="et-defaults-button epanel-reset" title="${esc_attr('Reset to Defaults')}"><span class="label">${esc_html('Reset to Defaults')}</span></a>\n\t\t\t\t\t\t\t\t\t`;
 	out += await et_builder_portability_link(wp, 'epanel', await epanel_portability_view(wp, 'epanel'), { class: 'et-defaults-button epanel-portability' });
 	out += T(9);

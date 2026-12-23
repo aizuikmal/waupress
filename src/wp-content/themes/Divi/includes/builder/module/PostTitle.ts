@@ -9,14 +9,16 @@ import type { Post } from '../../../../../../wp-includes/class-wp-query';
 import { get_post, get_post_meta } from '../../../../../../wp-includes/post';
 import { get_the_title } from '../../../../../../wp-includes/post-template';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
-import { esc_html } from '../../../../../../html';
+import { esc_attr, esc_html } from '../../../../../../html';
+import { wp_get_attachment_image_src } from '../../../../../../wp-includes/media';
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname, module_classname,
 	module_id, remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_pb_postinfo_meta, et_pb_process_header_level } from '../functions';
-import { et_pb_multi_view_options, has_value, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
+import { process_advanced_background_options } from './helpers/Background';
 
 // The post the module shows: the main query's (get_the_ID()); none outside a singular page.
 const current_post = (wp: WP): Post | null => (wp.globals.wp_query?.is_singular ? wp.globals.post ?? null : null);
@@ -55,11 +57,17 @@ function render_for(fullwidth: boolean) {
 		const parallax_image_background = get_parallax_image_background(el);
 		if (post && has_value(multi_view, 'featured_image', 'on') && (featured_placement === 'above' || featured_placement === 'below')) {
 			const post_thumbnail_id = Number(await get_post_meta(wp, post.ID, '_thumbnail_id')) || 0;
-			// A featured image: wp_get_attachment_image_src( …, 'full' ) (the fullwidth module: 'large', or the largest size for a
-			// post on a full width layout), its alt and title, its wp-image class and srcset (a media library image).
-			if (post_thumbnail_id) throw new Error(`BINA's [${render_slug}] with a featured image (a media library image) is not ported yet.`);
+			// The fullwidth module: 'large', or the largest size for a post on a full width layout (Divi's own size).
+			const featured_image_size = !fullwidth ? 'full' : post.post_type === 'post' && (await get_post_meta(wp, post.ID, '_et_pb_page_layout')) === 'et_full_width_page' ? 'et-pb-post-main-image-fullwidth-large' : 'large';
+			if (featured_image_size === 'et-pb-post-main-image-fullwidth-large') throw new Error(`BINA's [${render_slug}] on a full width post (Divi's et-pb-post-main-image-fullwidth-large image size) is not ported yet.`);
+			const attachment = post_thumbnail_id ? await get_post(wp, post_thumbnail_id) : null;
+			const src = attachment ? await wp_get_attachment_image_src(wp, attachment as Post, featured_image_size) : false;
 			// No featured image: no src, no alt, and get_the_title( 0 ) is the page's own title.
-			const featured_image_attrs: Record<string, string> = { src: '', alt: '', title: await get_the_title_of(wp, 0) };
+			const featured_image_attrs: Record<string, string> = {
+				src: src ? src[0] : '', alt: post_thumbnail_id ? String(await get_post_meta(wp, post_thumbnail_id, '_wp_attachment_image_alt')) : '', title: await get_the_title_of(wp, post_thumbnail_id),
+			};
+			// get_image_attachment_class( $this->props, '', $post_thumbnail_id )
+			if (post_thumbnail_id > 0) featured_image_attrs.class = esc_attr(`wp-image-${post_thumbnail_id}`);
 			const featured_image_content = await render_element(wp, multi_view, { tag: 'img', attrs: featured_image_attrs });
 			featured_image_output = await render_element(wp, multi_view, {
 				tag: 'div',
@@ -106,6 +114,7 @@ function render_for(fullwidth: boolean) {
 		const data_background_layout = '', data_background_layout_hover = '';
 		// Module classnames
 		add_classname(el, fullwidth ? ['et_pb_post_title', get_text_orientation_classname(el), `et_pb_bg_layout_${background_layout}`] : [`et_pb_bg_layout_${background_layout}`, get_text_orientation_classname(el)]);
+		if (get_value(multi_view, 'featured_image') === 'on' && featured_placement === 'background') add_classname(el, 'et_pb_featured_bg');
 		if (fullwidth) {
 			if (featured_placement === 'above') add_classname(el, 'et_pb_image_above');
 			if (featured_placement === 'below') add_classname(el, 'et_pb_image_below');
@@ -134,13 +143,24 @@ const options = (fullwidth: boolean) => ({
 	is_structure_element: false,
 	allowed: {
 		title: ON_OFF, meta: ON_OFF, author: ON_OFF, date: ON_OFF, date_format: null, categories: ON_OFF, comments: ON_OFF, featured_image: ON_OFF,
-		featured_placement: ['below', 'above'], force_fullwidth: ['on'], text_color: ['dark', 'light'], text_background: ON_OFF, text_bg_color: null,
+		featured_placement: ['below', 'above', 'background'], force_fullwidth: ['on'], text_color: ['dark', 'light'], text_background: ON_OFF, text_bg_color: null,
 		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], text_orientation: ['left', 'center', 'right'],
 	},
 	defaults: {
 		title: 'on', meta: 'on', author: 'on', date: 'on', date_format: 'M j, Y', categories: 'on', comments: 'on', featured_image: 'on', featured_placement: 'below',
 		force_fullwidth: 'on', image_width: '100%', image_max_width: 'none', image_height: 'auto', image_max_height: 'none', image_alignment: 'center', text_color: 'dark',
 		text_background: 'off', text_bg_color: 'rgba(255,255,255,0.9)', title_level: 'h1', text_orientation: 'left', module_id: '',
+	},
+	// process_advanced_background_options(): featured_image_background, the main post's featured image as the background.
+	process_additional_options: async (wp: WP, el: Element, render_slug: string) => {
+		let image: string | undefined;
+		const main_query = wp.globals.wp_query;
+		const main_post = main_query?.post_count ? main_query.posts[0] : wp.globals.post; // _get_main_post_id()
+		const thumbnail_id = main_post ? Number(await get_post_meta(wp, main_post.ID, '_thumbnail_id')) || 0 : 0;
+		const attachment = thumbnail_id ? await get_post(wp, thumbnail_id) : null;
+		const featured_image_src = attachment ? (await wp_get_attachment_image_src(wp, attachment as Post, 'full') || [''])[0] : '';
+		if (el.props.featured_image === 'on' && el.props.featured_placement === 'background' && featured_image_src !== '') image = featured_image_src;
+		process_advanced_background_options(wp, el, render_slug, '%%order_class%%, %%order_class%%.et_pb_featured_bg', false, true, { image });
 	},
 	before_render: (_wp: WP, el: Element) => {
 		if (el.props.text_bg_color.startsWith('gcid-')) throw new Error(`BINA's global colors (gcid-) in [${fullwidth ? 'et_pb_fullwidth_post_title' : 'et_pb_post_title'}] are not ported yet.`);

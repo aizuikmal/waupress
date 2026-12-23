@@ -1,11 +1,13 @@
-// ← wp-includes/media.php: image sizes, attachments for the media views, and wp_enqueue_media().
+// ← wp-includes/media.php: image sizes, attachments for the media views, wp_enqueue_media() and the [audio] shortcode.
 import { apply_filters, did_action } from './plugin';
 import type { WP } from '../wp-settings';
 import { admin_url } from '../wp-settings';
-import type { Post } from './class-wp-query';
+import { wp_post_mime_type_where, type Post } from './class-wp-query';
 import { current_user_can } from './capabilities';
-import { mysql2date, size_format } from './functions';
-import { esc_attr } from '../html';
+import { add_query_arg, mysql2date, size_format, wp_check_filetype, wp_get_mime_types } from './functions';
+import { esc_attr, esc_html } from '../html';
+import { esc_url } from './formatting';
+import { add_shortcode, shortcode_atts, type ShortcodeAtts } from './shortcodes';
 import { get_attachment_link } from './link-template';
 import { get_attached_file, get_post, get_post_meta, wp_get_attachment_metadata, wp_get_attachment_url, wp_mime_type_icon, type AttachmentMetadata } from './post';
 import { can_post } from './capabilities';
@@ -177,6 +179,46 @@ export function wp_calculate_image_srcset(wp: WP, size_array: [number, number], 
 	}
 	if (!src_matched || sources.length < 2) return false;
 	return sources.map(([w, url]) => `${url.replace(/ /g, '%20')} ${w}w`).join(', ');
+}
+
+// @ports wp-includes/media.php wp_get_attachment_image_srcset 7.2 (no wp_calculate_image_srcset filters: Divi's adds its responsive
+// sizes, et-pb-image--responsive--*, which the fixture's images do not have)
+export async function wp_get_attachment_image_srcset(wp: WP, post: Post, size: SizeArg = 'medium', image_meta?: AttachmentMetadata | false): Promise<string | false> {
+	const image = await wp_get_attachment_image_src(wp, post, size);
+	if (!image) return false;
+	const meta = image_meta ?? await wp_get_attachment_metadata(wp, post.ID);
+	if (!meta) return false;
+	return wp_calculate_image_srcset(wp, [Math.abs(Math.trunc(image[1])), Math.abs(Math.trunc(image[2]))], image[0], meta);
+}
+
+// @ports wp-includes/media.php wp_get_attachment_image_sizes 7.2 (no wp_calculate_image_sizes filters)
+export async function wp_get_attachment_image_sizes(wp: WP, post: Post, size: SizeArg = 'medium'): Promise<string | false> {
+	const image = await wp_get_attachment_image_src(wp, post, size);
+	if (!image) return false;
+	return wp_calculate_image_sizes([Math.abs(Math.trunc(image[1])), Math.abs(Math.trunc(image[2]))]);
+}
+
+// @ports wp-includes/media.php wp_image_add_srcset_and_sizes 7.2 (no wp_calculate_image_srcset or _sizes filters)
+export function wp_image_add_srcset_and_sizes(wp: WP, image: string, image_meta: AttachmentMetadata): string {
+	// Ensure the image meta exists.
+	if (!image_meta.sizes || !Object.keys(image_meta.sizes).length) return image;
+	const image_src = (/src="([^"]+)"/.exec(image)?.[1] ?? '').split('?')[0];
+	// Return early if we couldn't get the image source.
+	if (!image_src) return image;
+	// Bail early if an image has been inserted and later edited.
+	const edit_hash = image_meta.file ? /-e[0-9]{13}/.exec(image_meta.file)?.[0] : undefined;
+	if (edit_hash && !image_src.slice(image_src.lastIndexOf('/') + 1).includes(edit_hash)) return image;
+	const width = Number(/ width="([0-9]+)"/.exec(image)?.[1] ?? 0), height = Number(/ height="([0-9]+)"/.exec(image)?.[1] ?? 0);
+	const size_array = width && height ? [width, height] as [number, number] : wp_image_src_get_dimensions(image_src, image_meta);
+	if (!size_array) return image;
+	const srcset = wp_calculate_image_srcset(wp, size_array, image_src, image_meta);
+	// Check if there is already a 'sizes' attribute.
+	const sizes = srcset ? (image.indexOf(' sizes=') > 0 ? true : wp_calculate_image_sizes(size_array)) : false;
+	if (srcset && sizes) {
+		const attr = ` srcset="${esc_attr(srcset)}"${typeof sizes === 'string' ? ` sizes="${esc_attr(sizes)}"` : ''}`;
+		return image.replace(/<img ([^>]+?)[\/ ]*>/, (_m, attrs: string) => `<img ${attrs}${attr} />`);
+	}
+	return image;
 }
 
 // @ports wp-includes/media.php wp_calculate_image_sizes 7.2 (a [width, height] size)
@@ -493,3 +535,91 @@ export async function wp_filter_content_tags(wp: WP, content: string, context = 
 	}
 	return content;
 }
+
+// ---- Audio (the [audio] shortcode) ----
+
+// @ports wp-includes/media.php wp_mediaelement_fallback 7.2
+export const wp_mediaelement_fallback = async (wp: WP, url: string) =>
+	apply_filters(wp, 'wp_mediaelement_fallback', `<a href="${esc_url(url)}">${esc_url(url)}</a>`, url);
+
+// @ports wp-includes/media.php wp_get_audio_extensions 7.2
+export const wp_get_audio_extensions = async (wp: WP) => apply_filters<string[]>(wp, 'wp_audio_extensions', ['mp3', 'ogg', 'flac', 'm4a', 'wav']);
+
+// @ports wp-includes/media.php get_attached_media 7.2 (get_children(): the first one, as the audio shortcode takes it)
+async function get_attached_media_first(wp: WP, type: string, post_id: number): Promise<Post | null> {
+	if (!post_id) return null;
+	const mt = wp_post_mime_type_where(type);
+	return (await wp.db.prepare(`SELECT p.* FROM wp_posts p WHERE p.post_parent = ? AND p.post_type = 'attachment' AND ${mt.sql} ORDER BY p.menu_order ASC, p.ID ASC LIMIT 1`)
+		.bind(post_id, ...mt.args).first<Post>()) ?? null;
+}
+
+// @ports wp-includes/functions.php wp_validate_boolean 7.2 (a string)
+const wp_validate_boolean = (v: string) => (v.toLowerCase() === 'false' ? false : !(v === '' || v === '0'));
+
+// static $instance: the audio shortcodes of this request.
+const audio_instances = new WeakMap<WP, number>();
+
+// @ports wp-includes/media.php wp_audio_shortcode 7.2 (an id3-less file; the post's own attached audio when no source is given)
+export async function wp_audio_shortcode(wp: WP, attr: ShortcodeAtts, content = ''): Promise<string | null> {
+	const post_id = wp.globals.post?.ID ?? 0;
+	const instance = (audio_instances.get(wp) ?? 0) + 1;
+	audio_instances.set(wp, instance);
+	const override = await apply_filters(wp, 'wp_audio_shortcode_override', '', attr, content, instance);
+	if (override !== '') return override;
+	let audio: Post | null = null;
+	const default_types = [...await wp_get_audio_extensions(wp)];
+	const defaults_atts: Record<string, string> = { src: '', loop: '', autoplay: '', muted: 'false', preload: 'none', class: 'wp-audio-shortcode', style: 'width: 100%;' };
+	for (const type of default_types) defaults_atts[type] = '';
+	const atts = shortcode_atts(defaults_atts, attr); // (no shortcode_atts_audio filters)
+	let primary = false;
+	if (atts.src !== '' && atts.src !== '0') {
+		const type = wp_check_filetype(atts.src, wp_get_mime_types());
+		if (!default_types.includes(String(type.ext || '').toLowerCase())) return `<a class="wp-embedded-audio" href="${esc_url(atts.src)}">${esc_html(atts.src)}</a>`;
+		primary = true;
+		default_types.unshift('src');
+	} else {
+		for (const ext of default_types) {
+			if (atts[ext] === '' || atts[ext] === '0') continue;
+			const type = wp_check_filetype(atts[ext], wp_get_mime_types());
+			if (String(type.ext || '').toLowerCase() === ext) primary = true;
+		}
+	}
+	if (!primary) {
+		audio = await get_attached_media_first(wp, 'audio', post_id);
+		if (!audio) return null;
+		atts.src = (await wp_get_attachment_url(wp, audio)) || '';
+		if (!atts.src) return null;
+		default_types.unshift('src');
+	}
+	const library = await apply_filters(wp, 'wp_audio_shortcode_library', 'mediaelement');
+	if (library === 'mediaelement' && did_action(wp, 'init')) {
+		wp_enqueue_style(wp, 'wp-mediaelement');
+		wp_enqueue_script(wp, 'wp-mediaelement');
+	}
+	atts.class = await apply_filters(wp, 'wp_audio_shortcode_class', atts.class, atts);
+	const html_atts: Record<string, string | boolean> = {
+		class: atts.class, id: `audio-${post_id}-${instance}`, loop: wp_validate_boolean(atts.loop), autoplay: wp_validate_boolean(atts.autoplay),
+		muted: wp_validate_boolean(atts.muted), preload: atts.preload, style: atts.style,
+	};
+	// These ones should just be omitted altogether if they are blank.
+	for (const a of ['loop', 'autoplay', 'preload', 'muted']) if (!html_atts[a] || html_atts[a] === '0') delete html_atts[a];
+	const attr_strings: string[] = [];
+	for (const [name, value] of Object.entries(html_atts)) {
+		if (['loop', 'autoplay', 'muted'].includes(name) && value === true) attr_strings.push(esc_attr(name)); // boolean attributes without a value
+		else if (name === 'preload') { if (['none', 'metadata', 'auto'].includes(String(value))) attr_strings.push(`${esc_attr(name)}="${esc_attr(String(value))}"`); }
+		else attr_strings.push(`${esc_attr(name)}="${esc_attr(value === true ? '1' : value === false ? '' : value)}"`);
+	}
+	let html = `<audio ${attr_strings.join(' ')} controls="controls">`;
+	let fileurl = '';
+	for (const fallback of default_types) {
+		if (atts[fallback] === '' || atts[fallback] === '0') continue;
+		if (fileurl === '') fileurl = atts[fallback];
+		const type = wp_check_filetype(atts[fallback], wp_get_mime_types());
+		const url = add_query_arg({ _: instance }, atts[fallback]);
+		html += `<source type="${type.type || ''}" src="${esc_url(url)}" />`;
+	}
+	if (library === 'mediaelement') html += await wp_mediaelement_fallback(wp, fileurl);
+	html += '</audio>';
+	return apply_filters(wp, 'wp_audio_shortcode', html, atts, audio, post_id, library);
+}
+add_shortcode('audio', async (wp, atts, content) => (await wp_audio_shortcode(wp, atts, content ?? '')) ?? '');

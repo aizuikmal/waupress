@@ -12,6 +12,7 @@ import { add_action } from '../../../../../wp-includes/plugin';
 import { admin_url } from '../../../../../wp-settings';
 import { et_builder_should_load_framework, et_pb_is_allowed } from '../../includes/builder/core';
 import { THEME } from '../../theme';
+import { brand_theme } from '../../../../../brand';
 import { ET_CORE_URL, ET_CORE_VERSION } from '../functions';
 
 export type Portability = { context: string; title: string; name: string; type: 'post' | 'post_type' | 'options' };
@@ -74,8 +75,10 @@ export function portability_assets(wp: WP) {
 	});
 }
 
-// @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::modal 4.27.6 (no etdev plugin)
-export function modal(wp: WP, p: Portability): string {
+// @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::modal 4.27.6 (no etdev plugin; the
+// theme's names in it, its own text and the portability's name, through brand_theme)
+export const modal = (wp: WP, p: Portability): string => brand_theme(wp, modal_html(wp, p));
+function modal_html(wp: WP, p: Portability): string {
 	const export_url = admin_url(wp, `?et_core_portability=1&context=${p.context}&name=${encodeURIComponent(p.name)}&nonce=${wp_create_nonce(wp, 'et_core_portability_export')}`);
 	const import_text = p.type === 'post' ? `Importing a previously-exported ${esc_html(p.name)} file will overwrite all content currently on this page.`
 		: p.type === 'post_type' ? 'Select a previously-exported Divi Builder Layouts file to begin importing items. Large collections of image-heavy exports may take several minutes to upload.'

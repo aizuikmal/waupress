@@ -15,6 +15,7 @@ import { get_the_term_list } from '../../../../../wp-includes/taxonomy';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
 import { esc_url } from '../../../../../wp-includes/formatting';
+import { get_provider } from '../../../../../wp-includes/class-wp-oembed';
 import { get_author_posts_url, get_permalink } from '../../../../../wp-includes/link-template';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
 import { et_builder_portability_link, et_pb_get_all_roles_list, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './core';
@@ -429,4 +430,28 @@ export async function et_pb_post_format(wp: WP): Promise<string | false> {
 	const format = await wp.db.prepare(`SELECT t.slug FROM wp_term_relationships r JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id JOIN wp_terms t ON t.term_id = tt.term_id
 		WHERE r.object_id = ? AND tt.taxonomy = 'post_format' LIMIT 1`).bind(post.ID).first<{ slug: string }>();
 	return format ? format.slug.replace(/^post-format-/, '') : false;
+}
+
+// ---- Video modules' helpers (Video, Video Slider) ----
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_check_oembed_provider 4.27.6
+// (_wp_oembed_get_object()->get_provider( esc_url( $url ), array( 'discover' => false ) ))
+export const et_pb_check_oembed_provider = (wp: WP, url: string): string | false => get_provider(wp, esc_url(url), { discover: false });
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_youtube_url_regex 4.27.6
+const et_pb_get_youtube_url_regex = () => /^(?:https?:\/\/)?(?:m\.|www\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))((\w|-){11})(?:\S+)?$/i;
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_validate_youtube_url 4.27.6
+export const et_pb_validate_youtube_url = (url: string) => et_pb_get_youtube_url_regex().test(url);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_oembed 4.27.6 (not ported: it fetches the embed)
+export function et_builder_get_oembed(url: string): never {
+	throw new Error(`BINA's oEmbed videos (et_builder_get_oembed / wp_oembed_get of ${url}) are not ported yet.`);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_set_video_oembed_thumbnail_resolution 4.27.6 (a YouTube
+// thumbnail's high resolution check fetches it: not ported)
+export function et_pb_set_video_oembed_thumbnail_resolution(image_src: string, resolution = 'default'): string {
+	if (resolution === 'high' && image_src.includes('hqdefault.jpg')) throw new Error(`BINA's YouTube thumbnails in high resolution (${image_src}) are not ported yet.`);
+	return image_src;
 }

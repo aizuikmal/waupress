@@ -1,7 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/module/Image.php: ET_Builder_Module_Image, the Image module. Ported with its
 // default settings and its main attributes (src, alt, title_text, url, url_new_window, align): no lightbox, overlay,
-// force fullwidth, bottom space or animation, an image outside the media library (an attachment's class and srcset are
-// not ported yet).
+// force fullwidth, bottom space or animation; a media library image gets its wp-image class and srcset.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';

@@ -3,6 +3,8 @@
 import { admin_url, site_url, type WP } from '../../../../wp-settings';
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_upload_dir } from '../../../../wp-includes/functions';
+import { wp_get_attachment_image_sizes, wp_get_attachment_image_srcset, wp_image_add_srcset_and_sizes } from '../../../../wp-includes/media';
+import { get_post, wp_get_attachment_metadata } from '../../../../wp-includes/post';
 import { WP_VERSION } from '../../../../wp-admin/admin-header';
 import { wp_dequeue, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../wp-includes/class-wp-scripts';
 import { sanitize_text_field } from '../../../../wp-includes/formatting';
@@ -171,8 +173,6 @@ export function et_attachment_normalize_url(wp: WP, url: string): string | false
 	return esc_url(url);
 }
 
-// @ports wp-content/themes/Divi/core/functions.php et_core_is_uploads_dir_url 4.27.6
-const et_core_is_uploads_dir_url = (wp: WP, url: string) => url.startsWith(wp_upload_dir(wp).baseurl);
 
 // @ports wp-content/themes/Divi/core/functions.php et_get_attachment_id_by_url_sql 4.27.6 (the query, run)
 async function attachment_id_by_guid(wp: WP, normalized_url: string): Promise<number> {
@@ -184,26 +184,73 @@ async function attachment_id_by_guid(wp: WP, normalized_url: string): Promise<nu
 	return row ? Number(row.id) : 0;
 }
 
-// @ports wp-content/themes/Divi/core/functions.php et_get_attachment_id_by_url 4.27.6 (no filters)
-// An image's attachment ID: 0 for an image that is not in the media library. A media library image (its wp-image-<id>
-// class, the et-cache file of found IDs, its srcset) is not ported yet.
+// @ports wp-content/themes/Divi/core/functions.php et_get_attachment_id_by_url 4.27.6 (no filters; the et-cache file of found IDs,
+// ET_Core_Cache_File, is not kept: the lookup gives the same IDs)
+// An image's attachment ID: 0 for an image that is not in the media library.
 export async function et_get_attachment_id_by_url(wp: WP, url: string): Promise<number> {
 	const normalized_url = et_attachment_normalize_url(wp, url);
 	// Bail early if the url is invalid.
 	if (!normalized_url) return 0;
-	const not_ported = () => new Error(`BINA's images from the media library (${normalized_url}) are not ported yet.`);
-	if (et_core_is_uploads_dir_url(wp, normalized_url)) throw not_ported(); // ET_Core_Cache_File, the _wp_attached_file lookup
 	let attachment_id = await attachment_id_by_guid(wp, normalized_url);
+	// WordPress 5.3's big images: the "-scaled." copy is served, the GUID is the original's.
 	if (!attachment_id && normalized_url.includes('-scaled.')) attachment_id = await attachment_id_by_guid(wp, normalized_url.replace('-scaled.', '.'));
-	if (attachment_id) throw not_ported();
-	return 0;
+	// The GUID may differ from the URL served for a featured image: the relative path in _wp_attached_file.
+	if (!attachment_id) {
+		const uploads_baseurl = `${wp_upload_dir(wp).baseurl}/`;
+		if (normalized_url.startsWith(uploads_baseurl)) {
+			const file_path = normalized_url.replace(uploads_baseurl, '');
+			const file_path_no_resize = file_path.replace(/-(\d+)x(\d+)\.(jpg|jpeg|gif|png|svg|webp)$/, '.$3');
+			const row = file_path === file_path_no_resize
+				? await wp.db.prepare("SELECT post_id FROM wp_postmeta WHERE meta_key = '_wp_attached_file' AND meta_value = ?").bind(file_path).first<{ post_id: number }>()
+				: await wp.db.prepare("SELECT post_id FROM wp_postmeta WHERE meta_key = '_wp_attached_file' AND meta_value IN (?, ?) ORDER BY LENGTH(meta_value) DESC").bind(file_path, file_path_no_resize).first<{ post_id: number }>();
+			attachment_id = row ? Number(row.post_id) : 0;
+		}
+	}
+	return attachment_id;
 }
 
-// @ports wp-content/themes/Divi/core/functions.php et_get_image_srcset_sizes 4.27.6 (an image outside the media library: none)
+// @ports wp-content/themes/Divi/core/functions.php et_get_attachment_size_by_url 4.27.6 (no et-cache file)
+// The image's size: the full size's [width, height], a sub-size's from its file name, or the default.
+export async function et_get_attachment_size_by_url(wp: WP, url: string, default_size = 'full'): Promise<string | [number, number]> {
+	if (!et_attachment_normalize_url(wp, url)) return default_size;
+	const attachment_id = await et_get_attachment_id_by_url(wp, url);
+	if (!attachment_id) return default_size;
+	const metadata = await wp_get_attachment_metadata(wp, attachment_id);
+	if (!metadata) return default_size;
+	if (metadata.file && url.endsWith(metadata.file)) return [Number(metadata.width), Number(metadata.height)];
+	const match = /-(\d+)x(\d+)\.(jpg|jpeg|gif|png|svg|webp)$/.exec(url);
+	return match ? [Number(match[1]), Number(match[2])] : default_size;
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_get_image_srcset_sizes 4.27.6 (no et-cache file)
 export async function et_get_image_srcset_sizes(wp: WP, url: string): Promise<{ srcset?: string; sizes?: string }> {
 	if (!et_attachment_normalize_url(wp, url)) return {};
-	await et_get_attachment_id_by_url(wp, url);
-	return {};
+	const attachment_id = await et_get_attachment_id_by_url(wp, url);
+	if (!attachment_id) return {};
+	const image_size = await et_get_attachment_size_by_url(wp, url);
+	if (!image_size) return {};
+	const attachment = await get_post(wp, attachment_id);
+	if (!attachment) return {};
+	const srcset = await wp_get_attachment_image_srcset(wp, attachment, image_size);
+	const sizes = await wp_get_attachment_image_sizes(wp, attachment, image_size);
+	if (!srcset || !sizes) return {};
+	return { srcset, sizes };
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_get_src_from_img_tag 4.27.6
+const et_get_src_from_img_tag = (image: string) => /^<img.+src=['"](.+?)['"].*>/.exec(image)?.[1] ?? '';
+
+// @ports wp-content/themes/Divi/core/functions.php et_image_add_srcset_and_sizes 4.27.6 (returned; no per-request cache: the
+// same image gives the same markup)
+export async function et_image_add_srcset_and_sizes(wp: WP, image: string): Promise<string> {
+	// Check if option is enabled.
+	if (!(await et_is_responsive_images_enabled(wp))) return image;
+	const src = et_get_src_from_img_tag(image);
+	// Only process if src attribute is not empty.
+	if (!src) return image;
+	const attachment_id = await et_get_attachment_id_by_url(wp, src);
+	const image_meta = attachment_id ? await wp_get_attachment_metadata(wp, attachment_id) : false;
+	return image_meta ? wp_image_add_srcset_and_sizes(wp, image, image_meta) : image;
 }
 
 // @ports wp-content/themes/Divi/core/functions.php et_is_responsive_images_enabled 4.27.6

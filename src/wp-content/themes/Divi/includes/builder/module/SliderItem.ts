@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/SliderItem.php: ET_Builder_Module_Slider_Item, a Slider module's slide
 // (et_pb_slide). Ported with its default settings (the accent color background, light text, media centered) and its main
 // attributes (heading, button_text, button_link, url_new_window, an image outside the media library and its alt,
-// alignment, background_color, background_layout, the content): no video, overlays, custom button or navigation colors.
+// alignment, background_color, a background_image, background_layout, the content): no video, overlays, custom button or navigation colors.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -137,7 +137,7 @@ add_shortcode('et_pb_slide', async (wp, atts, content) => _render(wp, 'et_pb_sli
 	is_structure_element: false, child: true,
 	allowed: {
 		heading: null, button_text: null, button_link: null, url_new_window: ['on', 'off'], image: null, image_alt: null, alignment: ['center', 'bottom'],
-		background_color: null, background_layout: ['light', 'dark'],
+		background_color: null, background_image: null, background_layout: ['light', 'dark'],
 	},
 	defaults: {
 		heading: '', button_text: '', button_link: '#', url_new_window: 'off', image: '', image_alt: '', alignment: 'center', video_url: '', button_rel: '',

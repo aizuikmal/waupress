@@ -10,6 +10,7 @@ import { get_categories } from '../../../wp-includes/category-template';
 import { get_pages } from '../../../wp-includes/post-template';
 import { et_get_option } from './epanel/custom_functions';
 import dump from './epanel/epanel.json' with { type: 'json' };
+import { brand_theme_value } from '../../../brand';
 
 // One entry of the list: a box (text, select, checkbox, …) or a piece of the tabs' frame (contenttab-wrapstart, …).
 export type EpanelOption = {
@@ -49,7 +50,9 @@ export async function et_load_core_options(wp: WP): Promise<{ options: (EpanelOp
 	const pages_ids = get_page_children(await get_pages(wp, {})).map(p => p.ID);
 	const cats_ids = (await get_categories(wp, { hide_empty: false })).map(c => c.term_id);
 	const fresh_install = (await et_get_option(wp, 'divi_logo')) === false;
-	const options = EPANEL.options.map(o => {
+	// (brand_theme_value: the options' labels and descriptions, while branding is on; the dump has the theme's name in no
+	// id or default)
+	const options = brand_theme_value(wp, EPANEL.options).map(o => {
 		if (!o || typeof o !== 'object' || Array.isArray(o)) return o;
 		const v = o as EpanelOption;
 		if ((v.options as unknown) === '%pages%') return { ...v, options: pages_ids.map((id, i) => [i, id]) } as unknown as EpanelOption;
@@ -57,5 +60,5 @@ export async function et_load_core_options(wp: WP): Promise<{ options: (EpanelOp
 		if (v.std === '%fresh_install%') return { ...v, std: fresh_install ? 'on' : 'false' };
 		return v;
 	});
-	return { options, main_tabs: EPANEL.main_tabs, tabs: EPANEL.tabs };
+	return { options, main_tabs: EPANEL.main_tabs, tabs: brand_theme_value(wp, EPANEL.tabs) };
 }

@@ -14,12 +14,14 @@
 //                                       active theme (needs ref:up)
 //   npm run upstream frontend           dump the public site's theme-made styles, block assets and
 //                                       global settings for the active theme (needs ref:up)
+//   npm run upstream theme <zip>        unpack a theme zip (Divi) into vendor/themes/ + public/ (BRAND_THEME=1: branded copy)
 //
 // Our code marks what it ports with:  // @ports wp-includes/user.php wp_authenticate 7.2
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { brand_theme_text } from '../src/brand';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const UP = join(ROOT, '.upstream');
@@ -83,15 +85,29 @@ function theme(zip: string) {
 	console.log(`vendor/themes/${top}: unpacked from ${zip}`);
 	theme_assets(top);
 }
+// With the theme's branding on (BRAND_THEME=1 here or in .dev.vars, src/brand.ts), Divi's own JS, CSS and JSON (its
+// translations) are written branded: the zip and vendor/themes/ stay original, public/ is never committed.
 function theme_assets(slug: string) {
 	const src = join(VENDOR_THEMES, slug), dest = join(ROOT, 'public/wp-content/themes', slug);
-	let n = 0;
+	const branded = slug === 'Divi' && brand_theme_flag();
+	let n = 0, b = 0;
 	for (const f of walk(src)) {
 		if (f.endsWith('.php')) continue;
-		cpSync(join(src, f), join(dest, f));
+		if (branded && /\.(js|css|json)$/.test(f)) {
+			const text = readFileSync(join(src, f), 'utf8'), out = brand_theme_text(text);
+			mkdirSync(join(dest, f, '..'), { recursive: true });
+			writeFileSync(join(dest, f), out);
+			if (out !== text) b++;
+		} else cpSync(join(src, f), join(dest, f));
 		n++;
 	}
-	console.log(`public/wp-content/themes/${slug}: ${n} files`);
+	console.log(`public/wp-content/themes/${slug}: ${n} files${branded ? `, ${b} branded (BRAND_THEME=1)` : ''}`);
+}
+// BRAND_THEME=1 in this process's environment, else in .dev.vars (what the Worker reads).
+export function brand_theme_flag(): boolean {
+	if (process.env.BRAND_THEME !== undefined) return process.env.BRAND_THEME === '1';
+	const vars = join(ROOT, '.dev.vars');
+	return existsSync(vars) && /^BRAND_THEME\s*=\s*["']?1["']?\s*$/m.test(readFileSync(vars, 'utf8'));
 }
 
 // PHP functions and methods in one file: name -> source text (from its line to the next one).

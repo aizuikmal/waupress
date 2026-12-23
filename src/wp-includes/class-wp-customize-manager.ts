@@ -16,6 +16,7 @@ import { sanitize_sidebar_widgets, sanitize_widget_instance, widget_instance_set
 import { nav_menu_item_update, nav_menu_update, new_nav_menus_save, sanitize_nav_menu, sanitize_nav_menu_item } from './customize/class-wp-customize-nav-menu-setting';
 import { add_post_meta, get_post, update_post_meta, wp_check_post_lock, wp_insert_post, wp_save_post_revision, wp_set_post_lock, wp_update_post } from './post';
 import dump from '../wp-admin/customize.json' with { type: 'json' };
+import { brand_theme_value } from '../brand';
 
 export type CustomizeDump = {
 	head: string; footer: string;
@@ -26,7 +27,11 @@ export type CustomizeDump = {
 	controls: [id: string, json: Record<string, any>][];
 };
 const THEMES = (dump as unknown as { themes: Record<string, CustomizeDump> }).themes;
-export const customize_dump = (wp: WP): CustomizeDump | undefined => THEMES[wp.options.get('stylesheet') ?? ''];
+// (Divi's: its names in the dump are ours while the theme's branding is on, src/brand.ts)
+export const customize_dump = (wp: WP): CustomizeDump | undefined => {
+	const stylesheet = wp.options.get('stylesheet') ?? '';
+	return stylesheet === 'Divi' ? brand_theme_value(wp, THEMES[stylesheet]) : THEMES[stylesheet];
+};
 
 // @ports wp-includes/functions.php wp_generate_uuid4 7.2
 export const wp_generate_uuid4 = () => crypto.randomUUID();

@@ -494,6 +494,37 @@ the old Custom Background screen.
 - `tests/bina-modules.spec.ts`: the screenshots mask `.et_pb_map` (Google's live tiles load at their own pace; the markup
   is in the HTML check).
 
+## BINA modules, batch 4
+
+- `module/{Audio,Video,VideoSlider,Gallery,PostSlider,FullwidthPortfolio}.ts` (VideoSlider.ts has its items, PostSlider.ts both Post
+  Sliders), `module/helpers/Overlay.ts`; the oEmbed checks in `functions.ts` (`et_pb_check_oembed_provider` on WordPress's
+  provider list, `src/wp-includes/class-wp-oembed.ts`, no discovery). WordPress: the `[audio]` shortcode (`wp_audio_shortcode`
+  in `media.ts`, now registered) and `get_the_category_list` (`category-template.ts`).
+- Audio: a file URL (WordPress's player) or none (the post's attached audio); the accent background with `!important`.
+  Video and Video Slider: Divi's own `<video controls>` for a file; any oEmbed provider's or YouTube URL throws (fetching the
+  embed). Gallery: the grid of library images given (`gallery_ids`, thumbnails by `wp_get_attachment_image_src` at 400x284 or
+  400x516, the full image as the phone srcset); the slider layout throws (et_image_add_srcset_and_sizes). Post Sliders:
+  excerpts; a post with a featured image while images are shown throws (the slide background is
+  `reapply_module_background_on_slide`, Background.php's image styles). Fullwidth Portfolio: no projects only.
+- `tests/bina-modules.spec.ts`: two cases each; the audio and video files are local URLs that are not there. A module with two
+  images or videos above the fold (the lazy loading threshold) sits after a ten-module filler section.
+
+## BINA featured and library images
+
+- `core/functions.ts`: images in the media library by URL (`et_get_attachment_id_by_url` with its `-scaled.` and
+  `_wp_attached_file` fallbacks, `et_get_attachment_size_by_url`, `et_get_image_srcset_sizes`, `et_image_add_srcset_and_sizes`; the
+  et-cache file of found IDs is not kept). So an Image, Fullwidth Image or any module's library image gets its `wp-image-<id>`
+  class and srcset. WordPress (`media.ts`): `wp_get_attachment_image_srcset`, `wp_get_attachment_image_sizes`,
+  `wp_image_add_srcset_and_sizes`.
+- `module/helpers/Background.ts`: `get_background_style` with a background image (desktop; size, position, repeat and blend at
+  their defaults print nothing, other values throw) and `reapply_module_background_on_slide`. Fullwidth Header and slides take
+  `background_image`; Post Title's featured image as the background (`featured_image_background`).
+- Post Sliders: featured images as the slide background (the inline style and the reapplied module background) or
+  `the_post_thumbnail()` left, right, top or bottom. Post Title (both): the featured image above or below (`full`, the fullwidth
+  module `large`). Gallery: the slider layout.
+- Divi's `wp_calculate_image_srcset` / `_sizes` filters add its responsive sizes (`et-pb-image--responsive--*`), which images
+  uploaded before Divi was active do not have: not ported (the fixture's give WordPress's srcset).
+
 ## Theme Options, the page (10g1)
 
 - `epanel/core_functions.ts` (ePanel: `et_build_epanel`, its scripts and styles, the page callback on Divi's top-level menu)
@@ -596,3 +627,40 @@ the old Custom Background screen.
 - `tests/divi-role-editor.spec.ts`: the page, each role tab, the reset and import/export dialogs, the HTML identical; then
   switches of Editor and Author flipped (one by a section's toggle-all), saved, reloaded: screens, `et_pb_role_settings` and
   `et_divi` byte-identical, the HTML identical. Rows put back.
+## BINA branding (10i, drafted, off by default)
+
+Divi's own names (Divi, Elegant Themes, its logo and glyphs) become ours (BINA, WauPress, BINA's marks) behind one switch,
+so the side-by-side proofs keep comparing against the reference's "Divi" until it is turned on.
+
+- **The switch:** `BRAND_THEME=1`. The Worker reads it from its env (`.dev.vars` locally; a var or secret when deployed);
+  `npm run upstream theme|assets`, `tools/htmldiff.ts` and `tests/compare.ts` read their own environment, else `.dev.vars`,
+  so one line in `.dev.vars` switches all four. After switching, re-run `npm run upstream theme vendor/Divi.zip` (the
+  branded JS/CSS is written then) and restart `npm run dev`.
+- **The table** is `brand.theme` in `src/brand.ts`: `name` (for Divi), `author` (for Elegant Themes as the maker's credit),
+  `logo` / `mark` / `mark_white` (v1's `bina-*.svg`, our own drawings, inlined as data URIs: nothing of the vendor's in the repo).
+- **One function:** `brand_theme_text()` renames "Divi" as a whole word (not Divider, DiviCloud, et_divi, x.Divi, nor a
+  path segment such as `themes/Divi/` or `themes\/Divi\/`), the footer credits' link, and "Elegant Themes". **KEEP**
+  (`THEME_KEEP`): the theme's slug as data (`"stylesheet":"Divi"`, `theme=Divi`, `custom_css[Divi]`, a `"Divi":` key),
+  the vendor's `utm_*` tags, and the account the user holds with the vendor ("Elegant Themes account / subscription /
+  Username / API Key"). `brand_theme(wp, s)` is that function when the switch is on, else `s`; `brand_theme_value()`
+  does it over a JSON dump (cached).
+- **Where our server prints it:** the admin menu ("Divi", "Divi Library"), the Theme Options title and its saved/reset
+  notices, `ePanelSettings.currentTheme`, the ePanel options' labels and descriptions (`et_load_core_options`), the
+  dumped bundles' localized data (`fill_dumped`: the Library/Cloud apps' i18n, `et_common_data`), the Customizer dump
+  (`customize_dump`: its portability dialog, the Themes section title), the portability dialogs (`modal`), the rollback
+  modal, the posts lists' "Divi" post state, "Edit With Divi" and the Add New entry, the welcome notice, the generator meta,
+  the footer credits (and the Customizer's copy of them), the public site's default logo (`header.ts`), and BINA's marks
+  over Divi's glyphs (admin menu icon, Theme Options and Theme Builder headers: `brand_theme_admin_css` on admin_head).
+- **Divi's own JS/CSS/JSON:** `theme_assets` writes them through the same function into `public/` (the zip and
+  `vendor/themes/` stay original). Same function on both sides matters: the apps look phrases up in the localized data
+  (`i18n["Log In To Divi Cloud"]`) and compare labels (`menu_fix.js`: `"Divi" === first submenu item`), so both get
+  renamed alike. About 69 files change (26 JS, all still parse; the translations JSON).
+- **Proofs with it on:** `tests/compare.ts` adds `BRAND_THEME_MASK` (menu label and icon, Divi Library, `#epanel-title`,
+  saved notice, `#logo`, `#footer-info`, post states, the row action, the Customizer's Themes section) to every
+  comparison; `tools/htmldiff.ts` puts both pages through `brand_theme_text()` (post content naming Divi stays alike), drops
+  `#bina-brand-css`, normalises the logo's `src`, and lists where ours still names the theme.
+- **Not yet:** theme headers on themes.php / the themes REST / the Customizer's "Active theme" (core code reading
+  `themes.json`; the Name is also data: `current_theme`, `mods_Divi`), Divi's PHP-side strings in modules and the builder
+  (Feature 10h's screens), the meta boxes and Role Editor / Library screens when ported, the Theme Builder header CSS
+  (drafted), images (`images/logo.png` is still served; only our default-logo `src` changes), and "Powered by WordPress"
+  in the footer credits (the CMS brand, not the theme's).

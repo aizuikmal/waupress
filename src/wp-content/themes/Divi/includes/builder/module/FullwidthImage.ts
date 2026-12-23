@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/FullwidthImage.php: ET_Builder_Module_Fullwidth_Image, an image across a
 // fullwidth section. Ported with its default settings and its main attributes (src, alt, title_text, url, url_new_window):
-// no lightbox, overlay or animation, an image outside the media library (an attachment's class and srcset are not ported
-// yet: get_image_attachment_class throws for one), no featured image as dynamic content.
+// no lightbox, overlay or animation (a media library image gets its wp-image class and srcset), no featured image as dynamic
+// content.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';

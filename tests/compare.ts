@@ -1,12 +1,26 @@
 // Side-by-side check: run the same steps on the reference PHP site and on ours,
 // screenshot both, and count differing pixels. Diff images go to tests/out/<name>/.
 import { type Browser, type Page, expect } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 
 export const REF = process.env.REF_URL ?? 'http://localhost:8081';
 export const OURS = process.env.OURS_URL ?? 'http://localhost:8084';
+
+// The theme's branding (src/brand.ts): on with BRAND_THEME=1 in this environment, else in .dev.vars (what our Worker reads).
+export const BRAND_THEME = process.env.BRAND_THEME !== undefined ? process.env.BRAND_THEME === '1'
+	: existsSync('.dev.vars') && /^BRAND_THEME\s*=\s*["']?1["']?\s*$/m.test(readFileSync('.dev.vars', 'utf8'));
+// Where ours then prints BINA and the reference Divi: masked on both sides of every comparison (none match while off, or
+// with another theme active).
+export const BRAND_THEME_MASK = [
+	'#toplevel_page_et_divi_options > a .wp-menu-name', '#toplevel_page_et_divi_options > a .wp-menu-image', // admin menu label, icon
+	'#toplevel_page_et_divi_options a[href$="post_type=et_pb_layout"]', // "Divi Library"
+	'#epanel-title', '#message.updated strong', // Theme Options title and mark, "Divi settings saved."
+	'#logo', '#footer-info', // the public site's default logo, the footer credits
+	'span.post-state', '.row-actions .divi', // posts lists: the "Divi" state, "Edit With Divi"
+	'#accordion-section-themes', // the Customizer's active theme
+];
 
 // A 1×1 grey PNG.
 const GREY = PNG.sync.write(Object.assign(new PNG({ width: 1, height: 1 }), { data: Buffer.from([0xc3, 0xc4, 0xc7, 0xff]) }));
@@ -27,7 +41,8 @@ export async function compare(browser: Browser, name: string, steps: Steps, opts
 		const page = await context.newPage();
 		await steps(page, base);
 		await page.addStyleTag({ content: '*{animation:none!important;transition:none!important;caret-color:transparent!important}' });
-		shots.push(await page.screenshot({ fullPage: true, mask: (opts.mask ?? []).map(s => page.locator(s)) }));
+		const mask = [...(opts.mask ?? []), ...(BRAND_THEME ? BRAND_THEME_MASK : [])];
+		shots.push(await page.screenshot({ fullPage: true, mask: mask.map(s => page.locator(s)) }));
 		await context.close();
 	}
 	const [a, b] = shots.map(s => PNG.sync.read(s));

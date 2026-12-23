@@ -7,7 +7,7 @@ import { Walker, type Out } from './class-wp-walker';
 import { esc_url } from './formatting';
 import { get_permalink } from './link-template';
 import { get_post } from './post';
-import { get_term_link, type FullTerm } from './taxonomy';
+import { get_term_link, get_the_terms, type FullTerm } from './taxonomy';
 
 export type ListCategoriesArgs = {
 	child_of: number; current_category: number; depth: number; exclude: number[]; exclude_tree: number[]; hide_empty: boolean;
@@ -139,4 +139,16 @@ export class Walker_Category extends Walker<FullTerm, [ListCategoriesArgs]> {
 	override async end_el(out: Out, _category: FullTerm, _depth: number, args: ListCategoriesArgs) {
 		if (args.style === 'list') out.s += '</li>\n';
 	}
+}
+
+// @ports wp-includes/category-template.php get_the_category_list 7.2 (a separator given, no parents; a post type with categories;
+// no the_category_list or the_category filters)
+export async function get_the_category_list(wp: WP, post_id: number, separator: string): Promise<string> {
+	if (separator === '') throw new Error('get_the_category_list() without a separator (its list markup) is not ported yet.');
+	const categories = (await get_the_terms(wp, [post_id], 'category')).get(post_id) ?? []; // get_the_category()
+	if (!categories.length) return 'Uncategorized';
+	const rel = wp.options.get('permalink_structure') ? 'rel="category tag"' : 'rel="category"';
+	const links: string[] = [];
+	for (const category of categories) links.push(`<a href="${esc_url(await get_term_link(wp, category))}" ${rel}>${category.name}</a>`);
+	return links.join(separator);
 }

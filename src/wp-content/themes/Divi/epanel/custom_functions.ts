@@ -9,6 +9,7 @@ import { get_option, update_option } from '../../../../wp-includes/option';
 import { maybe_serialize, type PhpValue } from '../../../../php';
 import { add_action, add_filter, apply_filters } from '../../../../wp-includes/plugin';
 import { THEME } from '../theme';
+import { brand_theme } from '../../../../brand';
 import { get_post, get_post_meta } from '../../../../wp-includes/post';
 import { apply_the_content, get_the_password_form, post_password_required, wp_list_pages } from '../../../../wp-includes/post-template';
 import type { WP_Query } from '../../../../wp-includes/class-wp-query';
@@ -249,7 +250,7 @@ add_action('wp_head', 'head_addons', async (wp: WP) => {
 	if (!php_empty(color_scheme) && color_scheme !== 'Default') throw new Error("Divi's color schemes are not ported yet.");
 	if ((await et_get_option(wp, 'divi_child_css')) === 'on' && !php_empty(await et_get_option(wp, 'divi_child_cssurl'))) throw new Error("Divi's child stylesheet option is not ported yet.");
 	if ((await et_get_option(wp, 'divi_custom_colors')) === 'on') throw new Error("Divi's ePanel custom colors are not ported yet.");
-	return '<meta content="Divi v.4.27.6" name="generator"/>';
+	return brand_theme(wp, '<meta content="Divi v.4.27.6" name="generator"/>');
 }, 7, THEME);
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_custom_posts_per_page 4.27.6 (the main query of the public

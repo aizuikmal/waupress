@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
 import { sql } from './sites';
 
-test.setTimeout(900_000);
+test.setTimeout(2_400_000); // one test for every page: ~100 pages, logged out and in
 test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
 
 const LOGO = '/wp-content/themes/Divi/images/logo.png';
@@ -15,6 +15,8 @@ const V = '_builder_version="4.27.6" _module_preset="default"';
 // A fullwidth module goes straight into a fullwidth section.
 const wrap_fullwidth = (module: string) => `[et_pb_section fb_built="1" fullwidth="on" ${V}]${module}[/et_pb_section]`;
 const wrap = (module: string) => `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}]${module}[/et_pb_column][/et_pb_row][/et_pb_section]`;
+// Ten modules: a section that reaches the fold (CriticalCSS: 100px a module, 1000px), so what follows is below it.
+const FILLER = wrap(Array.from({ length: 10 }, (_, i) => `[et_pb_text ${V}]<p>Filler ${i + 1}.</p>[/et_pb_text]`).join(''));
 // slug -> content
 const CASES: Record<string, string> = {
 	'bina-case-text-1': wrap(`[et_pb_text ${V}]<p>Hello <strong>BINA</strong> text.</p>[/et_pb_text]`),
@@ -106,9 +108,53 @@ const CASES: Record<string, string> = {
 	'bina-case-portfolio-2': wrap(`[et_pb_portfolio fullwidth="off" posts_number="6" ${V}][/et_pb_portfolio]`),
 	'bina-case-filterable-portfolio-1': wrap(`[et_pb_filterable_portfolio ${V}][/et_pb_filterable_portfolio]`),
 	'bina-case-filterable-portfolio-2': wrap(`[et_pb_filterable_portfolio fullwidth="off" show_pagination="off" ${V}][/et_pb_filterable_portfolio]`),
+	// Batch 4. The audio and video files are local URLs that are not there (both sites answer 404; the players show the same).
+	// A module with two images or videos (src=, image_src=) goes below the fold, after a filler section of ten modules: two
+	// above it set the page's lazy loading threshold, not ported yet.
+	'bina-case-audio-1': wrap(`[et_pb_audio title="Morning tide" artist_name="The Harbour Band" album_name="Coastlines" audio="/wp-content/uploads/bina-sample.mp3" ${V}][/et_pb_audio]`),
+	'bina-case-audio-2': wrap(`[et_pb_audio title="Cover only" image_url="${LOGO}" background_layout="light" ${V}][/et_pb_audio]`),
+	'bina-case-video-1': wrap(`[et_pb_video src="/wp-content/uploads/bina-sample.mp4" ${V}][/et_pb_video]`),
+	'bina-case-video-2': FILLER + wrap(`[et_pb_video src="/wp-content/uploads/bina-sample.mp4" src_webm="/wp-content/uploads/bina-sample.webm" image_src="${LOGO}" ${V}][/et_pb_video]`),
+	'bina-case-video-slider-1': FILLER + wrap(`[et_pb_video_slider ${V}][et_pb_video_slider_item src="/wp-content/uploads/bina-one.mp4" ${V}][/et_pb_video_slider_item][et_pb_video_slider_item src="/wp-content/uploads/bina-two.mp4" image_src="${LOGO}" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
+	'bina-case-video-slider-2': wrap(`[et_pb_video_slider show_arrows="off" show_thumbnails="off" show_image_overlay="on" ${V}][et_pb_video_slider_item src="/wp-content/uploads/bina-one.mp4" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
+	// The fixture's media (tests/global-setup.ts MEDIA): 32 is "Harbour at dusk" (alt text and caption), 36 the site logo.
+	'bina-case-gallery-1': wrap(`[et_pb_gallery gallery_ids="32,36" ${V}][/et_pb_gallery]`),
+	'bina-case-gallery-2': wrap(`[et_pb_gallery gallery_ids="36,32" orientation="portrait" show_title_and_caption="off" show_pagination="off" posts_number="1" ${V}][/et_pb_gallery]`),
+	// Posts without a featured image (category 3 is Reviews), or the images hidden (the sticky post first, the password-protected
+	// one with its form, the private one for the logged-in view).
+	'bina-case-post-slider-1': wrap(`[et_pb_post_slider include_categories="3" posts_number="3" ${V}][/et_pb_post_slider]`),
+	'bina-case-post-slider-2': wrap(`[et_pb_post_slider show_image="off" posts_number="3" show_meta="off" more_text="Continue" excerpt_length="12" show_arrows="off" header_level="h3" ${V}][/et_pb_post_slider]`),
+	'bina-case-fullwidth-post-slider-1': wrap_fullwidth(`[et_pb_fullwidth_post_slider include_categories="3" posts_number="2" ${V}][/et_pb_fullwidth_post_slider]`),
+	'bina-case-fullwidth-post-slider-2': wrap_fullwidth(`[et_pb_fullwidth_post_slider show_image="off" posts_number="4" show_pagination="off" auto="on" auto_speed="5000" ${V}][/et_pb_fullwidth_post_slider]`),
+	// The site has no projects: Divi's "No Results" template.
+	'bina-case-fullwidth-portfolio-1': wrap_fullwidth(`[et_pb_fullwidth_portfolio title="Our work" ${V}][/et_pb_fullwidth_portfolio]`),
+	'bina-case-fullwidth-portfolio-2': wrap_fullwidth(`[et_pb_fullwidth_portfolio fullwidth="off" show_date="off" posts_number="4" ${V}][/et_pb_fullwidth_portfolio]`),
+	// Featured and library images (the fixture's media: 32 "Harbour at dusk", 36 the site logo; posts "Harbour lights" (News)
+	// and "Hill station" (Updates) have featured images). A page's own featured image: FEATURED below.
+	'bina-case-post-slider-3': wrap(`[et_pb_post_slider posts_number="4" ${V}][/et_pb_post_slider]`),
+	'bina-case-fullwidth-post-slider-3': wrap_fullwidth(`[et_pb_fullwidth_post_slider include_categories="2" posts_number="3" image_placement="left" ${V}][/et_pb_fullwidth_post_slider]`),
+	'bina-case-post-slider-4': wrap(`[et_pb_post_slider include_categories="2" posts_number="3" image_placement="bottom" show_meta="off" ${V}][/et_pb_post_slider]`),
+	'bina-case-post-title-3': wrap(`[et_pb_post_title ${V}][/et_pb_post_title]`),
+	'bina-case-post-title-4': wrap(`[et_pb_post_title featured_placement="background" text_color="light" ${V}][/et_pb_post_title]`),
+	'bina-case-fullwidth-post-title-3': wrap_fullwidth(`[et_pb_fullwidth_post_title featured_placement="above" ${V}][/et_pb_fullwidth_post_title]`),
+	'bina-case-gallery-3': wrap(`[et_pb_gallery gallery_ids="32,36" fullwidth="on" auto="on" auto_speed="5000" ${V}][/et_pb_gallery]`),
+	'bina-case-image-3': wrap(`[et_pb_image src="{{media:32:medium}}" alt="The harbour" ${V}][/et_pb_image]`),
+	'bina-case-fullwidth-header-3': wrap_fullwidth(`[et_pb_fullwidth_header title="Over the harbour" background_image="{{media:32}}" ${V}][/et_pb_fullwidth_header]`),
+	'bina-case-slider-3': wrap(`[et_pb_slider ${V}][et_pb_slide heading="On a photo" background_image="{{media:32}}" ${V}]<p>The slide's background image.</p>[/et_pb_slide][/et_pb_slider]`),
 };
+// slug -> the page's featured image (featured_media)
+const FEATURED: Record<string, number> = { 'bina-case-post-title-3': 32, 'bina-case-post-title-4': 32, 'bina-case-fullwidth-post-title-3': 36 };
 
 type Session = { cookie: string; nonce: string };
+// {{media:<id>}} and {{media:<id>:<size>}} in a case's content: that attachment's URL on the site (the full image, or a size).
+async function media_urls(base: string, s: Session, content: string): Promise<string> {
+	for (const [placeholder, id, size] of [...content.matchAll(/\{\{media:(\d+)(?::([\w-]+))?\}\}/g)]) {
+		const media = (await (await fetch(`${base}/wp-json/wp/v2/media/${id}?context=edit&_fields=source_url,media_details`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as
+			{ source_url: string; media_details: { sizes: Record<string, { source_url: string }> } };
+		content = content.replaceAll(placeholder, size ? media.media_details.sizes[size].source_url : media.source_url);
+	}
+	return content;
+}
 async function session(base: string): Promise<Session> {
 	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
@@ -125,13 +171,13 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 	if (out.startsWith('identical:')) return;
 	const lines = (sign: string, base: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => {
 		let line = l.slice(1);
-		Object.values(made).forEach((ids, i) => { line = line.replace(new RegExp(`(?<![\\d])${ids[base]}(?![\\d])`, 'g'), `#${i + 1}`); });
+		Object.values(made).forEach((ids, i) => { line = line.replace(new RegExp(`(?<![\\d])${ids[base]}(?![\\d]|%|px|em|rem|vw|vh)`, 'g'), `#${i + 1}`); }); // (not a CSS length: width: 100%)
 		return line;
 	});
 	expect(lines('+', OURS), out).toEqual(lines('-', REF));
 }
 
-test('BINA pages: the structure elements and the batch-1 to batch-3 modules', async ({ browser }) => {
+test('BINA pages: the structure elements and the batch-1 to batch-4 modules', async ({ browser }) => {
 	// This test's pages are deleted while Divi is not the theme: a REST delete renders the page first (its `previous`), and on
 	// the reference a Post Content module rendering its own page that way never returns, so the page would stay.
 	const remove = async (base: string, s: Session, id: number) => { await fetch(`${base}/wp-json/wp/v2/pages/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
@@ -152,7 +198,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-3 modules', as
 				const s = sessions[base];
 				const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
 					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
-					body: JSON.stringify({ title: slug, slug, content, status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
+					body: JSON.stringify({ title: slug, slug, content: await media_urls(base, s, content), status: 'publish', date_gmt: '2026-12-01T10:00:00', ...(FEATURED[slug] ? { featured_media: FEATURED[slug] } : {}) }),
 				});
 				const id = ((await res.json()) as { id: number }).id;
 				made[slug][base] = id;
