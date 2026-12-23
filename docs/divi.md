@@ -450,3 +450,23 @@ the old Custom Background screen.
 - Dynamic assets: the modules' CSS files, the social icons (`icons_base_social`) and Font Awesome (`icons_fa_all`, a
   network with an FA icon); the Slider's scripts (jquery-mobile, fitvids) were already listed.
 - `tests/bina-modules.spec.ts`: two cases each for Social Media Follow, Fullwidth Header, Slider, Contact Form and Menu.
+
+## BINA modules, batch 3a (10f4a)
+
+- `module/{NumberCounter,CircleCounter,BarCounters,BarCountersItem,CountdownTimer,Heading,Icon,Search,Sidebar,TeamMember,PricingTables,PricingTablesItem}.ts`
+  with their default settings and main content attributes (the allowed lists are in each shortcode); the Pricing Tables'
+  additional shortcode `et_pb_pricing_item` (a table's `+` / `-` lines, `et_pb_extract_items` in `functions.ts`).
+- New shared parts in `class-et-builder-element.ts`, for advanced fields whose defaults print: `process_advanced_fonts_options`
+  (a font group's default text color: the Number Counter's number, accent, `!important`), `process_advanced_custom_margin_options`
+  (the Circle Counter's `0px|auto|30px|auto` margin, the Search field's `0.715em` padding), `process_overflow_options` (the
+  Search's hidden overflow); `et_builder_get_element_style_css` in `functions.ts`.
+- Defaults that print: the Icon's alignment on every device (desktop `text-align`; tablet and phone have no alignment of
+  their own, so `margin-left: auto; margin-right: auto` in both media queries), its font, accent color and 96px size; the
+  bars' accent color (each bar's amount and overlay); the Countdown Timer's accent background; the Search field's
+  `height: auto; min-height: 0` (its 1em line height). The Heading has no background layout setting: `et_pb_bg_layout_`.
+- Countdown Timer: `data-end-timestamp` is the date (as the date picker saves it, `YYYY-MM-DD HH:MM`) in the site's
+  `gmt_offset`, not the time of the run; other date formats throw. Icon: Font Awesome icons and a title taken from the
+  page's featured image throw. Sidebar: the widget area's widgets (`dynamic_sidebar`), the first registered area by default.
+- Dynamic assets: the modules' CSS files, the gutters' grid items files with a Sidebar (`get_gutters_asset_list`), the
+  animations file with a Circle Counter. Critical CSS: a pricing table's lines count as its items (`extract`).
+- `tests/bina-modules.spec.ts`: two cases each (the Countdown Timers end in the past, so the screens do not tick).

@@ -1,0 +1,111 @@
+// ← wp-content/themes/Divi/includes/builder/module/PricingTablesItem.php: ET_Builder_Module_Pricing_Tables_Item, a Pricing
+// Tables module's table (et_pb_pricing_table). Ported with its default settings and its main attributes (featured, title,
+// subtitle, currency, per, sum, button_text, button_url, url_new_window, the content: lines that start with + (included)
+// or - (excluded)): no colors, custom button or button rel, one value for every device.
+import type { WP } from '../../../../../../wp-settings';
+import { add_shortcode, do_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { THEME } from '../../../theme';
+import {
+	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, module_classname, remove_classname,
+	render_button, video_background, type Element,
+} from '../class-et-builder-element';
+import { et_pb_extract_items, et_pb_fix_shortcodes, et_pb_process_header_level } from '../functions';
+import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { get_property_values } from './helpers/ResponsiveOptions';
+import { pricing_tables_globals } from './PricingTables';
+
+// @ports wp-content/themes/Divi/includes/builder/module/PricingTablesItem.php ET_Builder_Module_Pricing_Tables_Item::multi_view_filter_value 4.27.6
+// (the content's items are made before the render, which cannot wait)
+const filter_value = (items: string) => (raw_value: string, args: FilterArgs, mv: MultiView): string => {
+	const name = args.name ?? '';
+	if (raw_value && raw_value !== '0' && name === 'content' && args.context === 'content') return items;
+	if (raw_value && raw_value !== '0' && args.context === 'content' && ['title', 'subtitle', 'currency', 'per', 'sum', 'button_text'].includes(name)) {
+		return _esc_attr(mv.el, name, 'none', raw_value);
+	}
+	return raw_value;
+};
+
+// @ports wp-content/themes/Divi/includes/builder/module/PricingTablesItem.php ET_Builder_Module_Pricing_Tables_Item::maybe_inherit_values 4.27.6
+// (the module item has no sticky option: the Pricing Tables' sticky transition, unused with default settings)
+
+// @ports wp-content/themes/Divi/includes/builder/module/PricingTablesItem.php ET_Builder_Module_Pricing_Tables_Item::render 4.27.6
+// (default settings and the main attributes: see the top of this file)
+async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
+	const g = pricing_tables_globals(wp);
+	// The content's lines, as the filter makes them: do_shortcode( et_pb_fix_shortcodes( et_pb_extract_items( $raw_value ) ) ).
+	const raw_content = el.props.content || el.content;
+	const items = raw_content && raw_content !== '0' ? await do_shortcode(wp, et_pb_fix_shortcodes(await et_pb_extract_items(wp, raw_content))) : '';
+	const multi_view = et_pb_multi_view_options(el, filter_value(items));
+	const { featured, url_new_window } = el.props;
+	let button_url = el.props.button_url;
+	let button_rel = el.props.button_rel;
+	const button_text = _esc_attr(el, 'button_text', 'limited');
+	const button_custom = el.props.custom_button;
+	let header_level = el.props.header_level;
+	const body_text_align_values = get_property_values(el.props, 'body_text_align');
+	const custom_icon_values = get_property_values(el.props, 'button_icon');
+	// Overwrite button rel with pricin tables' button_rel if needed
+	if (['', 'off|off|off|off|off'].includes(button_rel) && (g.et_pb_pricing_tables_button_rel ?? '') !== '') button_rel = g.et_pb_pricing_tables_button_rel!;
+	g.et_pb_pricing_tables_num = (g.et_pb_pricing_tables_num ?? 0) + 1;
+	const custom_table_icon = button_custom === 'on' && custom_icon_values.desktop !== '' ? custom_icon_values.desktop : g.et_pb_pricing_tables_icon ?? '';
+	const custom_table_icon_tablet = button_custom === 'on' && custom_icon_values.tablet !== '' ? custom_icon_values.tablet : g.et_pb_pricing_tables_icon_tablet ?? '';
+	const custom_table_icon_phone = button_custom === 'on' && custom_icon_values.phone !== '' ? custom_icon_values.phone : g.et_pb_pricing_tables_icon_phone ?? '';
+	// Bullet, header background and pricing area background colors: no values with default settings.
+	await generate_styles(wp, el, { base_attr_name: 'bullet_color', selector: '%%order_class%% .et_pb_pricing_content ul.et_pb_pricing li span:before', css_property: 'border-color', render_slug, type: 'color' });
+	await generate_styles(wp, el, { base_attr_name: 'header_background_color', selector: '.et_pb_pricing %%order_class%%.et_pb_pricing_table .et_pb_pricing_heading', css_property: 'background-color', important: true, render_slug, type: 'color' });
+	await generate_styles(wp, el, { base_attr_name: 'price_background_color', selector: '%%order_class%%.et_pb_pricing_table .et_pb_pricing_content_top', css_property: 'background-color', render_slug, type: 'color' });
+	// Custom Padding Left On Center: the body text alignment is empty.
+	if (Object.values(body_text_align_values).includes('center')) throw new Error("BINA's Pricing Table body text alignment is not ported yet.");
+	button_url = button_url.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+	const button = render_button({
+		button_classname: ['et_pb_pricing_table_button'],
+		button_custom: custom_table_icon !== '' || custom_table_icon_tablet !== '' || custom_table_icon_phone !== '' ? 'on' : 'off',
+		button_rel, button_text, button_text_escaped: true, button_url, custom_icon: custom_table_icon, custom_icon_tablet: custom_table_icon_tablet,
+		custom_icon_phone: custom_table_icon_phone, url_new_window, display_button: button_url !== '' && has_value(multi_view, 'button_text'),
+		multi_view_data: '', // render_attrs(): one view
+	});
+	const video = video_background(el);
+	const parallax_image_background = get_parallax_image_background(el);
+	// inherit header level from parent settings
+	header_level = header_level === '' && (g.et_pb_pricing_tables_header_level ?? '') !== '' ? g.et_pb_pricing_tables_header_level! : header_level;
+	const title = await render_element(wp, multi_view, { tag: et_pb_process_header_level(header_level, 'h2'), content: '{{title}}', attrs: { class: 'et_pb_pricing_title' } });
+	const subtitle = await render_element(wp, multi_view, { content: '{{subtitle}}', attrs: { class: 'et_pb_best_value' } });
+	const currency = await render_element(wp, multi_view, { content: '{{currency}}', attrs: { class: 'et_pb_dollar_sign' } });
+	const per = await render_element(wp, multi_view, { content: '<span class="et_pb_frequency_slash">/</span>{{per}}', attrs: { class: 'et_pb_frequency' } });
+	const sum = await render_element(wp, multi_view, { content: '{{sum}}', attrs: { class: 'et_pb_sum' } });
+	// Module classnames
+	if (featured !== 'off') add_classname(el, 'et_pb_featured_table');
+	// Remove automatically added classnames
+	remove_classname(el, ['et_pb_module']);
+	const content = await render_element(wp, multi_view, { tag: 'ul', content: '{{content}}', attrs: { class: 'et_pb_pricing' } });
+	return `<div class="${module_classname(el)}">
+				${parallax_image_background}
+				${video}
+				${background_pattern(el)}
+				${background_mask(el)}
+				<div class="et_pb_pricing_heading">
+					${title}
+					${subtitle}
+				</div>
+				<div class="et_pb_pricing_content_top">
+					<span class="et_pb_et_price">${currency}${sum}${per}</span>
+				</div>
+				<div class="et_pb_pricing_content">
+					${content}
+				</div>
+				${button}
+			</div>`;
+}
+
+// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders (a child module's advanced-field defaults
+// are cleared: its header level is empty, so it takes the Pricing Tables').
+add_shortcode('et_pb_pricing_table', (wp, atts, content) => _render(wp, 'et_pb_pricing_table', atts, content ?? '', render, {
+	is_structure_element: false, child: true,
+	allowed: {
+		featured: ['on', 'off'], title: null, subtitle: null, currency: null, per: null, sum: null, button_url: null, url_new_window: ['on', 'off'], button_text: null,
+	},
+	defaults: {
+		featured: 'off', title: '', subtitle: '', currency: '', per: '', sum: '', button_url: '', url_new_window: 'off', button_text: '', button_rel: '', custom_button: '',
+		button_icon: '', header_level: '', body_text_align: '', bullet_color: '', price_background_color: '', header_background_color: '', module_id: '',
+	},
+}), THEME);

@@ -4,7 +4,8 @@ import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_sc
 import { admin_url, is_admin } from '../../../../../wp-settings';
 import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
 import { get_post_meta } from '../../../../../wp-includes/post';
-import { esc_html } from '../../../../../html';
+import { esc_attr, esc_html } from '../../../../../html';
+import { do_shortcode } from '../../../../../wp-includes/shortcodes';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
 import { esc_url } from '../../../../../wp-includes/formatting';
@@ -145,6 +146,36 @@ export function et_builder_process_range_value(range: string, option_type = ''):
 	if (option_type !== '' && (ACCEPTABLE_CSS_STRING_VALUES[option_type] ?? []).includes(range)) return range;
 	if (range_string === '') range_string = option_type === 'line_height' && Number(range_digit) <= 3 ? 'em' : 'px';
 	return range_digit + range_string;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_element_style_css 4.27.6
+// A margin or padding value ("top|right|bottom|left|…") as its four declarations.
+export function et_builder_get_element_style_css(value: string, property = 'margin', use_important = false): string {
+	const values = value.split('|').map(v => v.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, ''));
+	let element_style = '';
+	['top', 'right', 'bottom', 'left'].forEach((position, i) => {
+		if (values[i] === undefined || values[i] === '') return;
+		element_style += `${esc_attr(property)}-${esc_attr(position)}: ${esc_attr(et_builder_process_range_value(values[i], property))}${use_important ? ' !important' : ''}; `;
+	});
+	return element_style.replace(/[ \t\n\r\0\x0B]+$/, '');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_extract_items 4.27.6
+// A Pricing Table's lines ("+ included", "- excluded"), as its pricing items.
+export async function et_pb_extract_items(wp: WP, content: string): Promise<string> {
+	let output = '';
+	let first_character = '';
+	// array_filter(): the empty lines (and "0") go.
+	const lines = content.replaceAll('<p>', '\n').replaceAll('</p>', '\n').replaceAll('<br />', '\n').split('\n').filter(line => line !== '' && line !== '0');
+	for (let line of lines) {
+		line = line.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+		if (line.startsWith('&#8211;')) line = `-${line.slice(7)}`;
+		if (line === '') continue;
+		first_character = line[0];
+		if (['-', '+'].includes(first_character)) line = line.slice(1).replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+		output += `[et_pb_pricing_item available="${first_character === '-' ? 'off' : 'on'}"]${line}[/et_pb_pricing_item]`;
+	}
+	return do_shortcode(wp, output);
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_builder_shortcodes 4.27.6 (no Theme Builder layouts)

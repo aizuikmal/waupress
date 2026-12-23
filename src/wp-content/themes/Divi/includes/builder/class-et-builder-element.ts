@@ -17,7 +17,7 @@ import { get_option } from '../../../../../wp-includes/option';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { esc_url } from '../../../../../wp-includes/formatting';
-import { et_builder_convert_line_breaks, et_builder_replace_code_content_entities, et_pb_fix_shortcodes } from './functions';
+import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_replace_code_content_entities, et_pb_fix_shortcodes } from './functions';
 import { generate_responsive_css, get_property_values } from './module/helpers/ResponsiveOptions';
 import { process_extended_icon } from './module/helpers/StyleProcessor';
 
@@ -340,6 +340,90 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 	// Append important tag to responsive's additional css.
 	const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
 	generate_responsive_css(wp, values, a.selector, a.css_property, a.render_slug, additional_css, a.type, a.priority);
+}
+
+// ---- Advanced fields that print with default settings (process_additional_options) ----
+
+// A font option group of a module's advanced_fields['fonts'] (its css main and color selectors, its old color option
+// and that option's default).
+export type FontGroup = {
+	name: string; main: string | string[]; color?: string; hide_text_color?: boolean; hide_text_align?: boolean; old_option_ref?: string; text_color_default?: string;
+};
+
+// The font option slugs (desktop, tablet and phone values, and the responsive toggles).
+const FONT_SLUGS = ['font', 'font_size', 'text_color', 'letter_spacing', 'line_height', 'text_align'].flatMap(s => [s, `${s}_tablet`, `${s}_phone`])
+	.concat(['font_last_edited', 'text_color_last_edited', 'font_size_last_edited', 'line_height_last_edited', 'letter_spacing_last_edited', 'text_align_last_edited']);
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::font_options_are_used 4.27.6
+const font_options_are_used = (props: Record<string, string>) => Object.entries(props).some(([attr, value]) => !!value && value !== '0'
+	&& FONT_SLUGS.some(slug => attr.includes(`_${slug}`) || attr.includes(`${slug}_`)));
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_fonts_options 4.27.6
+// (default settings: the font, size, letter spacing and line height props are their defaults and print nothing, and the
+// list and quote options are empty on the front end; a text color that has a default prints; no hover, sticky or
+// responsive values, no all caps)
+export function process_advanced_fonts_options(wp: WP, el: Element, function_name: string, fonts: FontGroup[]) {
+	if (!font_options_are_used(el.props)) return;
+	for (const font of fonts) {
+		let style = '';
+		const text_color = el.props[`${font.name}_text_color`];
+		// handle the value from old option.
+		const old_option_val = font.old_option_ref ? el.props[font.old_option_ref] ?? '' : '';
+		const default_value = old_option_val !== '' && font.text_color_default !== undefined ? font.text_color_default : '';
+		if (text_color !== undefined && text_color !== '' && !font.hide_text_color && default_value !== text_color) {
+			const declaration = `color: ${esc_html(text_color)}${esc_html(' !important')};`;
+			if (font.color) set_style(wp, function_name, { selector: font.color, declaration, priority: el.style_priority });
+			else style += `${declaration} `;
+		}
+		const text_align = el.props[`${font.name}_text_align`];
+		if (text_align !== undefined && text_align !== '' && !font.hide_text_align) throw new Error(`BINA's font text alignment ([${function_name}] ${font.name}_text_align) is not ported yet.`);
+		if (style === '') continue;
+		for (const selector of Array.isArray(font.main) ? font.main : [font.main]) {
+			set_style(wp, function_name, { selector, declaration: style.replace(/[ \t\n\r\0\x0B]+$/, ''), priority: el.style_priority });
+		}
+	}
+}
+
+// What a module's advanced_fields['margin_padding'] says: its css selectors (and whether it has selective padding
+// selectors) and which values are !important.
+export type MarginPadding = { main_css_element: string; main?: string; margin?: string; padding?: string; important?: 'all' | string[]; selective_padding?: boolean };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::custom_margin_is_used 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_custom_margin_options 4.27.6
+// (desktop: the custom margin and padding a module has by default; no responsive, hover or sticky values, not a sticky
+// module)
+export function process_advanced_custom_margin_options(wp: WP, el: Element, function_name: string, css: MarginPadding) {
+	const used = Object.entries(el.props).some(([attr, value]) => !!value && value !== '0' && (attr.includes('custom_margin') || attr.includes('custom_padding')));
+	if (!used) return;
+	const important_options = Array.isArray(css.important) ? css.important : [];
+	const use_global_important = css.important === 'all';
+	let style = '', style_padding = '', style_margin = '';
+	const custom_margin = el.props.custom_margin ?? '', custom_padding = el.props.custom_padding ?? '';
+	if (custom_padding !== '') {
+		const padding_styling = et_builder_get_element_style_css(custom_padding, 'padding', important_options.includes('custom_padding') || use_global_important);
+		if (css.padding) style_padding += padding_styling;
+		else style += padding_styling;
+		// Selective Paddings.
+		if (css.selective_padding) throw new Error(`BINA's selective paddings ([${function_name}] custom_padding) are not ported yet.`);
+	}
+	if (custom_margin !== '') {
+		const margin_styling = et_builder_get_element_style_css(custom_margin, 'margin', important_options.includes('custom_margin') || use_global_important);
+		if (css.margin) style_margin += margin_styling;
+		else style += margin_styling;
+	}
+	const rtrim = (s: string) => s.replace(/[ \t\n\r\0\x0B]+$/, '');
+	if (style_padding !== '') set_style(wp, function_name, { selector: css.padding!, declaration: rtrim(style_padding), priority: el.style_priority });
+	if (style_margin !== '') set_style(wp, function_name, { selector: css.margin ?? css.main_css_element, declaration: rtrim(style_margin), priority: el.style_priority });
+	if (style !== '') set_style(wp, function_name, { selector: css.main || css.main_css_element, declaration: rtrim(style), priority: el.style_priority });
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_overflow_options 4.27.6
+// (desktop: a module whose overflow default differs from the overflow fields' own, '', prints it; no hover or sticky
+// values)
+export function process_overflow_options(wp: WP, el: Element, function_name: string, selector: string) {
+	for (const field of ['overflow-x', 'overflow-y']) {
+		generate_responsive_css(wp, get_property_values(el.props, field, ''), selector, field, function_name, '', 'overflow');
+	}
 }
 
 // ---- Shared parts of the modules' renders ----

@@ -50,6 +50,28 @@ const CASES: Record<string, string> = {
 	// The site has no menus: the module shows Divi's fallback (the pages and categories), as the header does.
 	'bina-case-menu-1': wrap(`[et_pb_menu ${V}][/et_pb_menu]`),
 	'bina-case-menu-2': wrap(`[et_pb_menu menu_id="999" menu_style="centered" submenu_direction="upwards" ${V}][/et_pb_menu]`),
+	// Batch 3 (10f4a). The Countdown Timers end in the past (their scripts show zeros: the screens do not tick).
+	'bina-case-number-counter-1': wrap(`[et_pb_number_counter title="Sites served" number="75" ${V}][/et_pb_number_counter]`),
+	'bina-case-number-counter-2': wrap(`[et_pb_number_counter title="Pages &amp; posts" number="1,250" percent_sign="off" ${V}][/et_pb_number_counter][et_pb_number_counter number="40%" ${V}][/et_pb_number_counter]`),
+	'bina-case-circle-counter-1': wrap(`[et_pb_circle_counter title="Coverage" number="80" ${V}][/et_pb_circle_counter]`),
+	'bina-case-circle-counter-2': wrap(`[et_pb_circle_counter number="35" percent_sign="off" ${V}][/et_pb_circle_counter][et_pb_circle_counter title="Done" number="100%" ${V}][/et_pb_circle_counter]`),
+	'bina-case-bar-counters-1': wrap(`[et_pb_counters ${V}][et_pb_counter percent="80" ${V}]Design[/et_pb_counter][et_pb_counter percent="55%" ${V}]Code &amp; tests[/et_pb_counter][et_pb_counter ${V}]Empty[/et_pb_counter][/et_pb_counters]`),
+	'bina-case-bar-counters-2': wrap(`[et_pb_counters use_percentages="off" ${V}][et_pb_counter percent="30" ${V}]Without the numbers[/et_pb_counter][/et_pb_counters]`),
+	'bina-case-countdown-timer-1': wrap(`[et_pb_countdown_timer title="Launched" date_time="2025-01-01 00:00" ${V}][/et_pb_countdown_timer]`),
+	'bina-case-countdown-timer-2': wrap(`[et_pb_countdown_timer date_time="2020-02-29 12:30" ${V}][/et_pb_countdown_timer]`),
+	'bina-case-heading-1': wrap(`[et_pb_heading title="Built at the edge" ${V}][/et_pb_heading]`),
+	'bina-case-heading-2': wrap(`[et_pb_heading title="A linked heading" title_level="h3" url="https://example.com/" url_new_window="on" ${V}][/et_pb_heading][et_pb_heading title="Plain h5" title_level="h5" ${V}][/et_pb_heading]`),
+	'bina-case-icon-1': wrap(`[et_pb_icon ${V}][/et_pb_icon]`),
+	'bina-case-icon-2': wrap(`[et_pb_icon font_icon="&#xe08e;||divi||400" icon_color="#0b1f3a" align="left" url="https://example.com/" url_new_window="on" title_text="Listen" ${V}][/et_pb_icon][et_pb_icon font_icon="&#xe035;||divi||400" align="right" ${V}][/et_pb_icon]`),
+	'bina-case-search-1': wrap(`[et_pb_search ${V}][/et_pb_search]`),
+	'bina-case-search-2': wrap(`[et_pb_search placeholder="Search the site" show_button="off" exclude_pages="on" ${V}][/et_pb_search]`),
+	// The site's first widget area (the theme's sidebar) and an empty one.
+	'bina-case-sidebar-1': wrap(`[et_pb_sidebar ${V}][/et_pb_sidebar]`),
+	'bina-case-sidebar-2': wrap(`[et_pb_sidebar area="sidebar-2" orientation="right" show_border="off" ${V}][/et_pb_sidebar]`),
+	'bina-case-team-member-1': wrap(`[et_pb_team_member name="Jane Doe" position="Editor" image_url="${LOGO}" facebook_url="https://www.facebook.com/" twitter_url="https://x.com/" linkedin_url="https://www.linkedin.com/" ${V}]<p>Writes the words.</p>[/et_pb_team_member]`),
+	'bina-case-team-member-2': wrap(`[et_pb_team_member name="John Roe" ${V}][/et_pb_team_member]`),
+	'bina-case-pricing-tables-1': wrap(`[et_pb_pricing_tables ${V}][et_pb_pricing_table title="Basic" subtitle="To start" currency="$" per="mo" sum="9" button_url="https://example.com/" button_text="Sign up" ${V}]+ One site\n+ Updates\n- Support[/et_pb_pricing_table][et_pb_pricing_table featured="on" title="Pro" currency="$" per="mo" sum="29" button_url="https://example.com/pro" button_text="Go pro" url_new_window="on" ${V}]+ Ten sites\n+ Updates\n+ Support[/et_pb_pricing_table][/et_pb_pricing_tables]`),
+	'bina-case-pricing-tables-2': wrap(`[et_pb_pricing_tables show_bullet="off" show_featured_drop_shadow="off" ${V}][et_pb_pricing_table title="Only" sum="0" button_text="No URL" ${V}]+ Everything[/et_pb_pricing_table][et_pb_pricing_table title="Second" featured="on" ${V}][/et_pb_pricing_table][/et_pb_pricing_tables]`),
 };
 
 type Session = { cookie: string; nonce: string };
@@ -75,7 +97,7 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 	expect(lines('+', OURS), out).toEqual(lines('-', REF));
 }
 
-test('BINA pages: the structure elements and the batch-1 and batch-2 modules', async ({ browser }) => {
+test('BINA pages: the structure elements and the batch-1, batch-2 and batch-3 modules', async ({ browser }) => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 	const made: Record<string, Record<string, number>> = {};

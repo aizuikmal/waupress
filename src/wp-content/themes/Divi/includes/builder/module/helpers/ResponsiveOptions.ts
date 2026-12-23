@@ -31,7 +31,7 @@ export function get_property_values(attrs: Record<string, string>, name: string,
 export function generate_responsive_css(wp: WP, values_array: DeviceValues, css_selector: string | Partial<Record<string, string>>, css_property: string | string[],
 	function_name: string, additional_css = '', type = 'range', priority: number | string = '') {
 	for (const [device, current_value] of Object.entries(values_array)) {
-		if (!current_value || (typeof current_value === 'object' && !Object.keys(current_value).length)) continue; // empty()
+		if (!current_value || current_value === '0' || (typeof current_value === 'object' && !Object.keys(current_value).length)) continue; // empty()
 		// There are some cases where selector is an object contains specific selector for each devices.
 		const selector = typeof css_selector === 'object' ? (css_selector[device] ?? '') : css_selector;
 		if (!selector) continue;

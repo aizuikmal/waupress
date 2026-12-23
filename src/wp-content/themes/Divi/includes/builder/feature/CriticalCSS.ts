@@ -29,7 +29,7 @@ async function above_the_fold_height(wp: WP): Promise<number> {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::extract 4.27.6 (no custom
-// margin or padding, no pricing tables: those modules are not ported)
+// margin or padding attributes: those are not ported)
 // The shortcodes met before the fold (the tags, for the modules' assets) and the content split at the fold.
 export async function extract(wp: WP, content: string): Promise<{ tags: string[]; content: FoldContent | null }> {
 	const fold = await above_the_fold_height(wp);
@@ -47,9 +47,13 @@ export async function extract(wp: WP, content: string): Promise<{ tags: string[]
 	while (is_above_the_fold && (shortcode = shortcodes.pop())) {
 		const [raw, , tag, attrs = '', , inner = ''] = shortcode;
 		tags.push(tag);
-		const children = parse_shortcode(wp, inner);
+		let children = parse_shortcode(wp, inner);
 		let element: Node = { tag, children: [], height: 0 };
-		if (tag === 'et_pb_pricing_table') throw new Error("BINA's Pricing Tables module is not ported yet.");
+		if (tag === 'et_pb_pricing_table') {
+			// A table's lines are its items (array_filter(): the empty lines and "0" go).
+			const lines = inner.replaceAll('<p>', '\n').replaceAll('</p>', '\n').replaceAll('<br />', '\n').split('\n').filter(line => line !== '' && line !== '0');
+			children = parse_shortcode(wp, lines.map(line => `[et_pb_pricing_item]${line.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '')}[/et_pb_pricing_item]`).join(''));
+		}
 		if (tag === 'et_pb_section') { section = attrs; section_shortcode = raw; }
 		const props = shortcode_parse_atts(attrs);
 		if (props.has('custom_margin') || props.has('custom_padding')) throw new Error(`BINA's [${tag}] custom margin and padding are not ported yet.`);

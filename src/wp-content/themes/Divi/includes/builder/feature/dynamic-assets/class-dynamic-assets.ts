@@ -93,6 +93,16 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[]): Asse
 		et_pb_social_media_follow: css('social_media_follow'),
 		et_pb_tabs: css('tabs'),
 		et_pb_testimonial: css('testimonial'),
+		et_pb_counter: css('counter'),
+		et_pb_icon: css('icon'),
+		et_pb_circle_counter: css('circle_counter'),
+		et_pb_countdown_timer: css('countdown_timer'),
+		et_pb_heading: css('heading'),
+		et_pb_number_counter: css('number_counter'),
+		et_pb_pricing_tables: css('pricing_tables', 'buttons'),
+		et_pb_search: css('search'),
+		et_pb_sidebar: css('sidebar', 'widgets_shared'),
+		et_pb_team_member: css('team_member', 'legacy_animations'),
 		et_pb_text: css('text'),
 		et_pb_toggle: css('toggle'),
 	};
@@ -224,7 +234,9 @@ async function et_pb_are_widgets_used(wp: WP): Promise<boolean> {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_global_assets_list 4.27.6
-// (no builder modules, no presets: the icons, the post formats, the posts, the gutters)
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_gutters_asset_list 4.27.6
+// (no presets, no specialty sections, no WooCommerce or PageNavi, no lightbox, animation or sticky attributes: the icons,
+// the post formats, the posts, the gutters (with grid items), the Circle Counter's animations)
 async function get_global_assets_list(wp: WP, content: string): Promise<Assets> {
 	const q = wp.globals.wp_query!;
 	const post = wp.globals.post;
@@ -254,7 +266,15 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 	if (content.split('use_custom_gutter').length - 1 > content_gutters.length && !content_gutters.includes(3)) content_gutters.push(3);
 	let widths: (number | string)[] = [...new Set([...content_gutters, ...defaults].map(String))];
 	if (widths.includes('3')) widths = ['3', ...widths.filter(w => w !== '3')];
-	for (const w of widths.map(w => String(w).replaceAll('0', '1'))) list.set(`et_divi_gutters${w}`, css(`gutters${w}`)); // str_replace( 0, 1, … )
+	// get_gutters_asset_list(): with grid items (a Sidebar module), each gutter's grid items file after it (no specialty sections).
+	const grid_items_used = ['et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_portfolio', 'et_pb_gallery', 'et_pb_wc_gallery', 'et_pb_blog', 'et_pb_sidebar', 'et_pb_shop']
+		.some(d => s.early_shortcodes.includes(d));
+	for (const w of widths.map(w => String(w).replaceAll('0', '1'))) { // str_replace( 0, 1, … )
+		list.set(`et_divi_gutters${w}`, css(`gutters${w}`));
+		if (grid_items_used) list.set(`et_divi_gutters${w}_grid_items`, css(`gutters${w}_grid_items`));
+	}
+	// Load animation assets if any module uses animations (the animation_style attribute is not ported yet).
+	if (s.early_shortcodes.includes('et_pb_circle_counter')) list.set('animations', css('animations'));
 	return et_divi_get_global_assets_list(wp, list);
 }
 

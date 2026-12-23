@@ -1,0 +1,131 @@
+// ← wp-content/themes/Divi/includes/builder/module/BarCountersItem.php: ET_Builder_Module_Bar_Counters_Item, a Bar Counters
+// module's bar (et_pb_counter). Ported with its default settings (the Bar Counters' bar color and background) and its main
+// attributes (percent, the content: its title): no bar or background colors of its own, one value for every device.
+import type { WP } from '../../../../../../wp-settings';
+import { esc_attr, esc_html } from '../../../../../../html';
+import { sanitize_text_field } from '../../../../../../wp-includes/formatting';
+import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { THEME } from '../../../theme';
+import {
+	_render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname, module_classname,
+	remove_classname, set_style, video_background, type Element,
+} from '../class-et-builder-element';
+import { et_builder_accent_color } from '../functions';
+import { counters_globals, type CountersSettings } from './BarCounters';
+import { et_pb_multi_view_options, get_value, has_value, type FilterArgs } from './helpers/MultiViewOptions';
+import { generate_responsive_css } from './helpers/ResponsiveOptions';
+
+const settings = (wp: WP): CountersSettings => counters_globals(wp).et_pb_counters_settings ?? {};
+const str = (value: string | boolean | undefined) => (typeof value === 'string' ? value : '');
+
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::_has_background 4.27.6
+// (no gradient, image, video, pattern or mask: those attributes are not ported yet)
+function _has_background(wp: WP, el: Element): boolean {
+	const parent = settings(wp);
+	return !!el.props.background_color && el.props.background_color !== '0' && parent.background_color !== undefined && el.props.background_color !== parent.background_color;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::maybe_inherit_values 4.27.6
+// (on the front end; no hover or responsive backgrounds)
+function maybe_inherit_values(wp: WP, el: Element) {
+	const parent = settings(wp);
+	if (!Object.keys(parent).length) return;
+	// Background color and background color enable status: simple inherit parent value if current item value is empty.
+	for (const field of ['background_color', 'background_enable_color']) {
+		const value = el.props[field] ?? '';
+		el.props[field] = value === '' || value === '0' ? str(parent[field]) : value;
+	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::multi_view_filter_value 4.27.6
+function filter_value(raw_value: string, args: FilterArgs): string {
+	if (raw_value && raw_value !== '0' && args.name === 'percent' && !raw_value.trim().endsWith('%')) raw_value += '%';
+	return raw_value;
+}
+
+// @ports wp-content/themes/Divi/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_inheritance_background_value 4.27.6
+// (a background color: the device's value, or the larger device's; not responsive, so tablet and phone have the desktop
+// one)
+function get_inheritance_background_color(props: Record<string, string>): string {
+	const enable_value = props.background_enable_color || '';
+	const setting_value = props.background_color || '';
+	return setting_value !== '' && setting_value !== '0' && enable_value !== 'off' ? setting_value : '';
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_parallax 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_video 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_pattern 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_mask 4.27.6
+// (neither the bar nor the Bar Counters have a background image, video, pattern or mask: nothing)
+
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::render 4.27.6 (default
+// settings and the main attributes: see the top of this file)
+async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: string, render_slug: string): Promise<string> {
+	const parent = settings(wp);
+	const multi_view = et_pb_multi_view_options(el, filter_value);
+	multi_view.custom_props.use_percentages = str(parent.use_percentages);
+	let percent = get_value(multi_view, 'percent');
+	let bar_background_color = el.props.bar_background_color ?? '';
+	bar_background_color = bar_background_color === '' || bar_background_color === '0' ? str(parent.bar_bg_color) : bar_background_color;
+	// Background Color: every device has the desktop value (the tablet and phone ones inherit it).
+	const background_color = get_inheritance_background_color(el.props);
+	// Bar background color responsive: not responsive, so the Bar Counters' tablet and phone values.
+	const bar_background_color_tablet = str(parent.bar_bg_color_tablet), bar_background_color_phone = str(parent.bar_bg_color_phone);
+	// Add % only if it hasn't been added to the attribute
+	if (!percent.trim().endsWith('%')) percent += '%';
+	const background_color_style = '', bar_bg_color_style = '';
+	const parent_bg_image = str(parent.background_image);
+	const parent_use_bg_gradient = parent.use_background_color_gradient !== undefined ? str(parent.use_background_color_gradient) : 'off';
+	const parent_enable_bg_image = (parent_bg_image !== '' && parent_bg_image !== '0') || parent_use_bg_gradient === 'on';
+	// In frontend, background color might inherit from parent.
+	if (_has_background(wp, el) && el.props.background_color !== '' && parent_enable_bg_image) {
+		// Need to override parent image that could be set, so inherited bg color can show up.
+		set_style(wp, render_slug, { selector: '.et_pb_counters %%order_class%% .et_pb_counter_container', declaration: 'background-image: none !important;' });
+	}
+	// Background color.
+	generate_responsive_css(wp, { desktop: esc_html(background_color), tablet: esc_html(background_color), phone: esc_html(background_color) },
+		'.et_pb_counters %%order_class%% .et_pb_counter_container', 'background-color', render_slug, ' !important; ', 'color');
+	// Bar background color.
+	const accent = (await et_builder_accent_color(wp)).toLowerCase();
+	const bar_background_color_values: Record<'desktop' | 'tablet' | 'phone', string> = {
+		desktop: esc_html(bar_background_color), tablet: esc_html(bar_background_color_tablet), phone: esc_html(bar_background_color_phone),
+	};
+	for (const device of ['desktop', 'tablet', 'phone'] as const) {
+		const value = bar_background_color_values[device];
+		if (value !== '' && value !== '0') bar_background_color_values[device] = accent === value.toLowerCase() ? value : `${value} !important`;
+	}
+	generate_responsive_css(wp, bar_background_color_values, '%%order_class%% .et_pb_counter_amount', 'background-color', render_slug, '', 'color');
+	generate_responsive_css(wp, bar_background_color_values, '%%order_class%% .et_pb_counter_amount.overlay', 'color', render_slug, '', 'color');
+	// Extended (hover & sticky) style of bar and its background color: none (generate_styles( responsive: false )).
+	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'background_color', css_property: 'background-color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_container' });
+	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'bar_background_color', css_property: 'background-color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_amount' });
+	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'bar_background_color', css_property: 'color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_amount.overlay' });
+	const video = video_background(el), parallax_image_background = get_parallax_image_background(el);
+	const pattern_background = background_pattern(el), mask_background = background_mask(el);
+	// Module classname
+	add_classname(el, get_text_orientation_classname(el));
+	// Remove automatically added classnames
+	remove_classname(el, ['et_pb_module', render_slug]);
+	const multi_view_data = ''; // render_attrs(): one view
+	const number = has_value(multi_view, 'use_percentages', 'on') ? esc_html(percent) : '';
+	return `<li class="et_pb_counter ${module_classname(el)}">
+				<span class="et_pb_counter_title"${multi_view_data}>${sanitize_text_field(content)}</span>
+				<span class="et_pb_counter_container"${background_color_style}${multi_view_data}>
+					${parallax_image_background}
+					${video}
+					${pattern_background}
+					${mask_background}
+					<span class="et_pb_counter_amount" style="${bar_bg_color_style}" data-width="${esc_attr(percent)}"><span class="et_pb_counter_amount_number"><span class="et_pb_counter_amount_number_inner"${multi_view_data}>${number}</span></span></span>
+					<span class="et_pb_counter_amount overlay" style="${bar_bg_color_style}" data-width="${esc_attr(percent)}"><span class="et_pb_counter_amount_number"><span class="et_pb_counter_amount_number_inner"${multi_view_data}>${number}</span></span></span>
+				</span>
+			</li>`;
+}
+
+// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders (a child module's advanced-field defaults
+// are cleared: its background color toggle is empty, so it inherits the Bar Counters').
+add_shortcode('et_pb_counter', (wp, atts, content) => _render(wp, 'et_pb_counter', atts, content ?? '', render, {
+	is_structure_element: false, child: true,
+	allowed: { percent: null },
+	defaults: { content: '', percent: '0', bar_background_color: '', background_color: '', background_enable_color: '', text_orientation: '', module_id: '' },
+	before_render: maybe_inherit_values,
+}), THEME);
