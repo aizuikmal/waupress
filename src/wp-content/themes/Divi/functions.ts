@@ -29,6 +29,7 @@ import {
 } from './includes/builder/core';
 import { google_fonts_feature } from './includes/builder/class-et-builder-google-fonts-feature';
 import { et_use_dynamic_css } from './includes/builder/feature/dynamic-assets/dynamic-assets';
+import './common/admin'; // et_common_data in the admin head
 import './includes/functions/sidebars';
 import './includes/functions/sanitization';
 import { footer_php } from './footer';
@@ -52,6 +53,7 @@ import { et_pb_admin_hooks, et_pb_post_format } from './includes/builder/functio
 import './includes/builder/ab-testing'; // the builder loads before the theme's init (et_divi_activate_features)
 import './epanel/shortcodes/shortcodes';
 import './includes/builder/main-modules'; // on init, after the theme's shortcodes
+import { et_divi_options_page } from './epanel/core_functions'; // ePanel's hooks, after everything above has added its own
 export { THEME };
 
 // @ports wp-content/themes/Divi/functions.php et_setup_theme 4.27.6 (menus and theme supports)
@@ -365,9 +367,11 @@ add_action('admin_bar_menu', 'add_divi_customizer_admin_menu', async (wp: WP, ba
 // @ports wp-content/themes/Divi/functions.php et_add_wp_version 4.27.6 (admin_body_class: WordPress is after 3.8)
 add_filter('admin_body_class', 'et_add_wp_version', (_wp: WP, classes: string) => `${classes} et-wp-after-3_8`.replace(/^\s+/, ''), 10, THEME);
 
-// @ports wp-content/themes/Divi/functions.php et_add_divi_menu 4.27.6 (the pages themselves come with Divi's admin screens)
+// @ports wp-content/themes/Divi/functions.php et_add_divi_menu 4.27.6 (Theme Options is ePanel's page, whose hooks
+// epanel/core_functions.ts adds for that page; the no-JavaScript save throws there; the other pages come with Divi's admin
+// screens)
 add_action('admin_menu', 'et_add_divi_menu', async (wp: WP) => {
-	await add_menu_page(wp, 'Divi', 'Divi', 'edit_theme_options', 'et_divi_options', not_ported('Theme Options'));
+	await add_menu_page(wp, 'Divi', 'Divi', 'edit_theme_options', 'et_divi_options', et_divi_options_page);
 	if (await et_pb_is_allowed(wp, 'edit_theme_options')) await add_submenu_page(wp, 'et_divi_options', 'Theme Options', 'Theme Options', 'edit_theme_options', 'et_divi_options');
 	await et_theme_builder_add_admin_page(wp, 'et_divi_options');
 	if (await et_pb_is_allowed(wp, 'theme_customizer')) await add_submenu_page(wp, 'et_divi_options', 'Theme Customizer', 'Theme Customizer', 'edit_theme_options', 'customize.php?et_customizer_option_set=theme');

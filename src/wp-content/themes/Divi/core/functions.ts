@@ -11,6 +11,8 @@ import { add_action, add_filter } from '../../../../wp-includes/plugin';
 import { et_get_option } from '../epanel/custom_functions';
 import { et_pb_is_pagebuilder_used } from '../includes/builder/core';
 import { THEME } from '../theme';
+import { apply_dumped_assets } from './dumped-assets';
+import EPANEL_DUMP from '../epanel/epanel.json' with { type: 'json' };
 
 export const ET_CORE_VERSION = '4.27.6';
 
@@ -33,6 +35,17 @@ export function et_core_register_admin_assets(wp: WP) {
 	et_core_register_common_assets(wp);
 }
 add_action('admin_enqueue_scripts', 'et_core_register_admin_assets', et_core_register_admin_assets, 10, THEME);
+
+// @ports wp-content/themes/Divi/core/functions.php et_code_snippets_admin_enqueue_scripts 4.27.6 (the Code Snippets app,
+// ET_Code_Snippets_App::load_js, as the reference registers it: epanel.json; on Theme Options only for now: the Theme Builder,
+// the Divi Library list and the backend builder come with their own steps)
+add_action('admin_enqueue_scripts', 'et_code_snippets_admin_enqueue_scripts', (wp: WP, hook_suffix: string) => {
+	const is_templates_page = wp.url.searchParams.get('page') === 'et_theme_builder';
+	const is_layouts_library_page = wp.url.pathname === '/wp-admin/edit.php' && wp.url.searchParams.get('post_type') === 'et_pb_layout';
+	if (is_templates_page || is_layouts_library_page) throw new Error("BINA's Code Snippets app on the Theme Builder and the Divi Library is not ported yet.");
+	if (hook_suffix !== 'toplevel_page_et_divi_options') return;
+	apply_dumped_assets(wp, EPANEL_DUMP.code_snippets);
+}, 10, THEME);
 
 // @ports wp-content/themes/Divi/core/functions.php et_core_is_inline_stylesheet_enabled 4.27.6 (Divi, not the builder plugin)
 export const et_core_is_inline_stylesheet_enabled = async (wp: WP) => (await et_get_option(wp, 'divi_inline_stylesheet', 'on')) === 'on';

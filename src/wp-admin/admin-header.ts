@@ -9,7 +9,7 @@ import { current_user_can } from '../wp-includes/capabilities';
 import { wp_dependencies_unique_hosts, wp_register, print_admin_styles, print_enqueued_script_modules, print_footer_scripts, print_head_scripts, print_import_map, print_late_styles, wp_add_inline_script, wp_add_inline_style, wp_enqueue_script, wp_enqueue_style } from '../wp-includes/class-wp-scripts';
 import { get_option, get_user_setting } from '../wp-includes/option';
 import { remove_query_arg, wp_removable_query_args } from '../wp-includes/functions';
-import { add_action, apply_filters, do_action } from '../wp-includes/plugin';
+import { add_action, add_late_action, apply_filters, do_action } from '../wp-includes/plugin';
 import { current_theme_supports } from '../wp-includes/theme';
 import { admin_url, nocache_headers, site_url, type WP } from '../wp-settings';
 import { render_screen_meta, type ScreenMeta } from './includes/screen';
@@ -117,6 +117,10 @@ let emojiLoader = '';
 
 // @ports wp-admin/admin-header.php 7.2
 // @ports wp-admin/admin-footer.php 7.2
+// @ports wp-includes/formatting.php wp_enqueue_emoji_styles 7.2 (admin-filters.php hooks it after the theme's functions.php has
+// added its callbacks: a late action, so the ones a theme adds later still, on its page's load- hook, run after it)
+add_late_action('admin_enqueue_scripts', 'wp_enqueue_emoji_styles', (wp: WP) => { wp_enqueue_style(wp, 'wp-emoji-styles'); });
+
 export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	const user = wp.user!;
 	wp.admin_color = String((await wp.db.prepare("SELECT meta_value FROM wp_usermeta WHERE user_id = ? AND meta_key = 'admin_color'").bind(user.ID).first<{ meta_value: string }>())?.meta_value || 'modern');
@@ -140,8 +144,6 @@ export async function admin_page(wp: WP, page: AdminPage): Promise<Response> {
 	await admin_menu_globals(wp, c); // wp-admin/menu.php and admin_menu ran before the page
 	if (page.is_block_editor) wp.globals.block_editor_screen = { block_theme: c.isBlockTheme };
 	await do_action(wp, 'admin_enqueue_scripts', page.hook_suffix, page.typenow ?? ''); // and $typenow, a global in PHP
-	// admin-filters.php hooks wp_enqueue_emoji_styles after the theme's functions.php has added its callbacks.
-	wp_enqueue_style(wp, 'wp-emoji-styles');
 
 	// The admin_body_class filter: the theme's classes, then the page's own.
 	const own = page.body_class ? (page.body_class.startsWith(' ') ? page.body_class : ` ${page.body_class}`) : '';
@@ -186,8 +188,8 @@ function addLoadEvent( func ) {
 <script>
 Object.assign( window, ${JSON.stringify({ ajaxurl: '/wp-admin/admin-ajax.php', pagenow: page.screen_id, typenow: page.typenow ?? '', adminpage, thousandsSeparator: ',', decimalPoint: '.', isRtl: 0 })} );
 </script>
-${wp_resource_hints(wp)}${print_admin_styles(wp)}${wp_print_font_faces(wp, c.isBlockTheme)}${await do_action(wp, `admin_print_scripts-${page.hook_suffix}`, page.typenow || 'post')}${page.head ?? ''}${print_head_scripts(wp)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
-<script>var _wpColorScheme = ${JSON.stringify({ icons: SCHEME_ICONS[wp.admin_color] ?? SCHEME_ICONS.modern })};</script>
+${wp_resource_hints(wp)}${print_admin_styles(wp)}${wp_print_font_faces(wp, c.isBlockTheme)}${await do_action(wp, `admin_print_scripts-${page.hook_suffix}`, page.typenow || 'post')}${page.head ?? ''}${print_head_scripts(wp)}${await do_action(wp, `admin_head-${page.hook_suffix}`)}<link rel="expect" href="#wpcontent" blocking="render" media="(prefers-reduced-motion: no-preference)">
+${await do_action(wp, 'admin_head')}<script>var _wpColorScheme = ${JSON.stringify({ icons: SCHEME_ICONS[wp.admin_color] ?? SCHEME_ICONS.modern })};</script>
 	<link id="wp-admin-canonical" rel="canonical" href="${esc_url(canonical)}" />
 	<script>
 		if ( window.history.replaceState ) {

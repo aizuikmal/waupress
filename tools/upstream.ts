@@ -980,6 +980,125 @@ function customize() {
 	writeFileSync(join(ROOT, 'src/wp-admin/customize.json'), JSON.stringify({ version: readLock().wordpress, themes: out }) + '\n');
 }
 
+// Divi's Theme Options page (admin.php?page=et_divi_options, ePanel) -> src/wp-content/themes/Divi/epanel/epanel.json:
+// - `options`: options_divi.php's $options after et_epanel_layout_data (the builder's tab is added there), the list
+//   et_build_epanel() walks. What depends on the site's content is a marker the port fills in: the pages and categories
+//   of the two "exclude from the navigation bar" lists (%pages%, %categories%) and the Instagram icon's default
+//   (%fresh_install%: et_divi_is_fresh_install()). Each description also comes as wp_kses() leaves it (desc_kses), an
+//   `options` callable as what it returns (options_callable keeps its name), every `options` as [key, value] pairs (JSON
+//   objects would reorder numeric keys), and an object's method as "Class::method".
+// - `tabs` (et_epanel_tab_names, as [slug, name] pairs) and `main_tabs` (epanel_page_maintabs).
+// - `code_snippets`: what et_code_snippets_admin_enqueue_scripts registers and queues (the Code Snippets app, before the Theme
+//   Options Library's step, as admin_enqueue_scripts runs them); `common_data`: et_common_global_js_vars()'s head script.
+// - What the page's Divi bundles register, queue and change, step by step as the page runs them: the Theme Options
+//   Library app (admin_enqueue_scripts), the code editor (wp_enqueue_code_editor + jshint + htmlhint) and the Divi
+//   Library + Cloud app (et_builder_load_library, ET_Cloud_App::load_js), both in et_epanel_admin_js; what the callbacks
+//   these steps add to admin_footer print (library_footer); and, to show what is left to port, the hooks each step adds
+//   callbacks to (hooks_added), and the page's admin_enqueue_scripts callbacks in the order they run (after its load-
+//   hook), for the port's hook order to be checked against. The rest of the page (et_build_epanel, et_epanel_admin_js's own scripts, the media
+//   uploader, the portability dialogs) is ported.
+// Nonces: wp_create_nonce is defined before WordPress loads (pluggable.php then keeps it): each action gets a fixed token,
+// written as {{nonce:<action>}}; the reference URL as {{siteurl}}. Run as admin, with Divi as the theme for that run.
+// (wp-cli sets its own PHP_SELF as it loads WordPress: admin.php is put back before plugins_loaded, as for customize. wp-cli's
+// admin context loads wp-admin/admin.php, which would render the page and exit if `page` were set before it reads it: `page` is
+// set in the first admin_init callback, after admin.php has read it and before Divi's admin_init callbacks look at it.)
+const EPANEL_PRE = `$GLOBALS['wp_filter']['admin_init'][PHP_INT_MIN][] = ['function' => function () { $_GET['page'] = 'et_divi_options'; }, 'accepted_args' => 0];
+function wp_create_nonce($action = -1) { $n = substr(md5('waupress|' . $action), 0, 10); $GLOBALS['wau_nonces'][$n] = (string) $action; return $n; }
+$GLOBALS['wp_filter']['muplugins_loaded'][10][] = ['function' => function () { $_SERVER['PHP_SELF'] = '/wp-admin/admin.php'; $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=et_divi_options'; $GLOBALS['pagenow'] = 'admin.php'; }, 'accepted_args' => 0];`;
+const EPANEL_PHP = `
+global $menu, $submenu, $_wp_submenu_nopriv, $_wp_menu_nopriv, $plugin_page, $hook_suffix, $pagenow, $options, $epanelMainTabs;
+if ($pagenow !== 'admin.php') { fwrite(STDERR, "pagenow is $pagenow, not admin.php\\n"); exit(1); }
+$menu = $submenu = $_wp_submenu_nopriv = $_wp_menu_nopriv = [];
+do_action('admin_menu', '');
+$plugin_page = 'et_divi_options';
+$hook_suffix = get_plugin_page_hook($plugin_page, 'admin.php');
+set_current_screen($hook_suffix);
+$out = ['hook' => $hook_suffix];
+
+// The list et_build_epanel() walks, and its tabs (the same code as there).
+et_load_core_options();
+$layout = apply_filters('et_epanel_layout_data', $options);
+$main_tabs = apply_filters('epanel_page_maintabs', $epanelMainTabs);
+$names = ['ad' => _x('Ads', 'site ads placement areas', 'Divi'), 'colorization' => _x('Colorization', 'site color scheme', 'Divi'),
+	'general' => _x('General', 'general options', 'Divi'), 'integration' => _x('Integration', 'integrate third-party code', 'Divi'),
+	'layout' => _x('Layout', 'page/post', 'Divi'), 'navigation' => _x('Navigation', 'navigation menu', 'Divi'),
+	'seo' => _x('SEO', 'search engine optimization', 'Divi'), 'support' => _x('Support', 'documentation links', 'Divi'), 'updates' => _x('Updates', 'theme updates', 'Divi')];
+$tabs = [];
+foreach ($main_tabs as $slug) if (isset($names[$slug])) $tabs[$slug] = $names[$slug];
+$tabs = apply_filters('et_epanel_tab_names', $tabs);
+$out['tabs'] = array_map(fn($k, $v) => [$k, $v], array_keys($tabs), array_values($tabs));
+$out['main_tabs'] = array_values($main_tabs);
+$out['options'] = [];
+foreach ($layout as $o) {
+	if (!is_array($o)) { $out['options'][] = $o; continue; }
+	if (isset($o['desc']) && is_string($o['desc'])) $o['desc_kses'] = wp_kses($o['desc'], ['a' => ['href' => [], 'title' => [], 'target' => []]]);
+	if (isset($o['function_name']) && is_array($o['function_name'])) $o['function_name'] = (is_object($o['function_name'][0]) ? get_class($o['function_name'][0]) : $o['function_name'][0]) . '::' . $o['function_name'][1];
+	if (isset($o['options']) && is_string($o['options']) && is_callable($o['options'])) { $o['options_callable'] = $o['options']; $o['options'] = call_user_func($o['options']); }
+	if (($o['type'] ?? '') === 'checkboxes' && in_array($o['usefor'] ?? '', ['pages', 'categories'], true)) $o['options'] = '%' . $o['usefor'] . '%';
+	if (($o['id'] ?? '') === 'divi_show_instagram_icon') $o['std'] = '%fresh_install%';
+	if (isset($o['options']) && is_array($o['options'])) $o['options'] = array_map(fn($k, $v) => [$k, $v], array_keys($o['options']), array_values($o['options']));
+	$out['options'][] = $o;
+}
+
+// The page's Divi bundles, step by step.
+$cbname = fn($cb) => is_string($cb['function']) ? $cb['function'] : (is_array($cb['function']) ? (is_object($cb['function'][0]) ? get_class($cb['function'][0]) : $cb['function'][0]) . '::' . $cb['function'][1] : 'closure');
+do_action("load-{$hook_suffix}");
+$out['admin_enqueue_scripts'] = [];
+foreach ($GLOBALS['wp_filter']['admin_enqueue_scripts']->callbacks as $p => $cbs) foreach ($cbs as $cb) $out['admin_enqueue_scripts'][] = "$p " . $cbname($cb);
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, $r->extra];
+	return $o;
+};
+$queue = fn() => ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+$callbacks = function () { $o = []; foreach ($GLOBALS['wp_filter'] as $hook => $h) foreach ($h->callbacks as $p => $cbs) foreach ($cbs as $id => $cb) $o["$hook|$p|$id"] = [$hook, $p, $cb]; return $o; };
+$step = function (callable $fn) use ($snap, $queue, $callbacks, $cbname) {
+	$before = $snap(); $q0 = $queue(); $c0 = $callbacks();
+	$fn();
+	$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+	foreach ($snap() as $k => $hs) foreach ($hs as $h => [$src, $deps, $ver, $args, $e]) {
+		$was = $before[$k][$h] ?? null;
+		if (!$was) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) []]; $was = [null, null, null, null, []]; }
+		// Registered again with another file (et_fb_enqueue_react swaps WordPress's React for Divi's): the whole new entry.
+		elseif ([$src, $deps, $ver, $args] !== array_slice($was, 0, 4)) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) $e]; continue; }
+		foreach ($e as $f => $v) if (($was[4][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+	}
+	$q = $queue();
+	$added = array_diff_key($callbacks(), $c0);
+	$hooks = [];
+	foreach ($added as [$hook, $p, $cb]) $hooks[$hook][] = "$p " . $cbname($cb);
+	return [['registered' => $registered, 'extra' => (object) $extra, 'queue' => ['scripts' => array_values(array_diff($q['scripts'], $q0['scripts'])), 'styles' => array_values(array_diff($q['styles'], $q0['styles']))]], (object) $hooks, $added];
+};
+[$out['code_snippets'], $out['hooks_added']['code_snippets']] = $step(fn() => et_code_snippets_admin_enqueue_scripts($hook_suffix));
+[$out['options_library'], $out['hooks_added']['options_library']] = $step(fn() => et_theme_options_library_admin_enqueue_scripts($hook_suffix));
+[$out['code_editor']] = $step(function () { wp_enqueue_code_editor(['type' => 'text/css']); wp_enqueue_script('jshint'); wp_enqueue_script('htmlhint'); });
+[$out['library'], $out['hooks_added']['library'], $added] = $step(function () { et_builder_load_library(); ET_Cloud_App::load_js(); });
+$footer = [];
+foreach ($added as [$hook, $p, $cb]) if ($hook === 'admin_footer') $footer[] = [$p, $cb];
+usort($footer, fn($a, $b) => $a[0] <=> $b[0]);
+ob_start(); foreach ($footer as [, $cb]) call_user_func($cb['function'], ''); $out['library_footer'] = ob_get_clean();
+// et_common_global_js_vars() on admin_head: the head script as printed (its languages are the install's cached translations list).
+// (Its languages come from wp_get_available_translations(), which caches wordpress.org's list in a site transient: removed
+// again if this run made it, so the dump leaves the reference as it found it.)
+$had_translations = get_site_transient('available_translations') !== false;
+ob_start(); et_common_global_js_vars(); $out['common_data'] = ob_get_clean();
+if (!$had_translations) delete_site_transient('available_translations');
+$out['nonces'] = $GLOBALS['wau_nonces'] ?? [];
+echo wp_json_encode($out);`;
+function epanel() {
+	const site = 'http://localhost:8081';
+	let text = refPhpTheme('Divi', EPANEL_PHP, 'admin', 'admin', EPANEL_PRE);
+	const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
+	for (const [token, action] of Object.entries(nonces)) text = text.replaceAll(token, `{{nonce:${action}}}`);
+	const o = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+	delete o.nonces;
+	// et_common_data is JSON inside a string: its URLs keep wp_json_encode's escaped slashes.
+	o.common_data = (o.common_data as string).replaceAll(site.replaceAll('/', '\\/'), '{{siteurl_json}}');
+	if (o.hook !== 'toplevel_page_et_divi_options') throw new Error(`the Theme Options page hook is ${String(o.hook)}`);
+	writeFileSync(join(ROOT, 'src/wp-content/themes/Divi/epanel/epanel.json'), JSON.stringify({ version: '4.27.6', ...o }) + '\n');
+	console.log(`epanel.json: ${(o.options as unknown[]).length} options, ${(o.tabs as unknown[]).length} tabs; hooks the bundles add: ${JSON.stringify(o.hooks_added)}`);
+}
+
 // The Shortcode API against WordPress: tests/fixtures/shortcodes/cases.json through do_shortcode, shortcode_parse_atts and
 // shortcode_unautop with one test shortcode ([echo], which prints what it was given) -> tests/fixtures/shortcodes/php.json.
 // The parsed attributes are [key, value] pairs, so their order (names and positions as written) survives JSON.
@@ -1059,4 +1178,5 @@ else if (cmd === 'widgets') widgets();
 else if (cmd === 'theme' && x) theme(x);
 else if (cmd === 'shortcodes') shortcodes();
 else if (cmd === 'divi-customizer-css') divi_customizer_css();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css');
+else if (cmd === 'epanel') epanel();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel');

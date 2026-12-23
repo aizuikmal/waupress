@@ -16,6 +16,7 @@ import { WP_Terms_List_Table } from './includes/class-wp-terms-list-table';
 import { term_message } from './edit-tags';
 import { TAXONOMY_LABELS, current_user_can_term, get_term, wp_delete_term, wp_insert_term, wp_update_term } from '../wp-includes/taxonomy';
 import { get_transient, set_transient } from '../wp-includes/option';
+import { do_action, has_action } from '../wp-includes/plugin';
 import { wp_create_nonce, wp_verify_nonce } from '../wp-includes/pluggable';
 import { get_user_by, get_user_meta, retrieve_password, update_user_meta } from '../wp-includes/user';
 import { WP_Session_Tokens } from '../wp-includes/class-wp-session-tokens';
@@ -643,6 +644,8 @@ export async function admin_ajax(c: Context, wp: WP): Promise<Response> {
 	const action = str(post.action) || get.get('action') || '';
 	if (!action) return text('0', 400);
 	const handler = wp.user ? ACTIONS[action] : NOPRIV[action];
+	// A theme's own actions (do_action( "wp_ajax_{$action}" )); what they print, or wp_die( '0' ).
+	if (!handler && wp.user && has_action(wp, `wp_ajax_${action}`)) return text((await do_action(wp, `wp_ajax_${action}`, { post, get })) || '0');
 	if (!handler) return text('0', 400);
 	return handler(wp, { post, get });
 }

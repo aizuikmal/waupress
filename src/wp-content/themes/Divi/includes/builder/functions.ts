@@ -1,6 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/functions.php: the builder's front-end helpers.
 import type { WP } from '../../../../../wp-settings';
-import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../../wp-includes/class-wp-scripts';
+import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_override_extra, wp_register_script, wp_register_style } from '../../../../../wp-includes/class-wp-scripts';
 import { admin_url, is_admin } from '../../../../../wp-settings';
 import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
 import { get_post_meta } from '../../../../../wp-includes/post';
@@ -19,7 +19,9 @@ import { get_author_posts_url, get_permalink } from '../../../../../wp-includes/
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
 import { et_pb_is_pagebuilder_used } from './core';
 import { convert_smart_quotes_and_amp, module_slugs } from './class-et-builder-element';
-import { et_get_option } from '../../epanel/custom_functions';
+import { et_get_option, et_update_option } from '../../epanel/custom_functions';
+import { get_option, set_transient, update_option } from '../../../../../wp-includes/option';
+import type { PhpValue } from '../../../../../php';
 import { et_pb_prep_code_module_for_wpautop } from './core';
 import { ET_CORE_VERSION, et_core_use_google_fonts } from '../../core/functions';
 import { THEME } from '../../theme';
@@ -49,6 +51,38 @@ add_action('admin_bar_menu', 'et_fb_add_admin_bar_link', async (wp: WP, bar: WP_
 // the widgets screen's widget area maker; no backend builder: the block editor is on). Added when the builder loads
 // (et_setup_builder on init), so after the theme's after_setup_theme hooks.
 export function et_pb_admin_hooks() {
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_register_assets 4.27.6 (on init, 11; wp-admin has no
+	// init action yet, so there it runs as the first admin_enqueue_scripts callback, before anything can enqueue the picker.
+	// WordPress 7.2 registers iris and wp-color-picker already, so those two registrations change nothing; wp_localize_script
+	// sets the handle's data, written as its `data` field so a dumped screen's own value for it replaces it)
+	const et_builder_register_assets = (wp: WP) => {
+		wp_register_script(wp, 'wp-color-picker-alpha', `${wp.siteurl}/wp-content/themes/Divi/includes/builder/scripts/ext/wp-color-picker-alpha.min.js`, ['jquery', 'wp-color-picker'], ET_CORE_VERSION, true); // ET_BUILDER_URI, ET_BUILDER_VERSION
+		const l10n = { clear: esc_html('Clear'), defaultString: esc_html('Default'), pick: esc_html('Select Color') };
+		wp_override_extra(wp, 'scripts', 'wp-color-picker', { data: `var wpColorPickerL10n = ${JSON.stringify(l10n)};` });
+	};
+	add_action('init', 'et_builder_register_assets', et_builder_register_assets, 11, THEME);
+
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_font_subset_force_check 4.27.6
+	add_action('after_switch_theme', 'et_font_subset_force_check', async (wp: WP) => {
+		if (!(await et_get_option(wp, 'divi_skip_font_subset_force', false))) await et_update_option(wp, 'divi_skip_font_subset_force', true);
+	}, 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_theme_or_plugin_updated_cb 4.27.6 (et_fb_delete_builder_assets:
+	// the Visual Builder's cached definitions and helpers are not made here yet, so there is nothing to delete)
+	add_action('after_switch_theme', 'et_builder_theme_or_plugin_updated_cb', async (wp: WP) => {
+		await et_update_option(wp, 'et_pb_clear_templates_cache', true);
+	}, 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_prepare_bfb 4.27.6 (et_builder_toggle_bfb: the theme's
+	// et_builder_action_toggle_bfb, et_update_option into the et_bfb_settings option)
+	add_action('after_switch_theme', 'et_builder_prepare_bfb', async (wp: WP) => {
+		const settings = await get_option(wp, 'et_bfb_settings', false);
+		const bfb: Record<string, PhpValue> = settings && typeof settings === 'object' && !Array.isArray(settings) ? { ...(settings as Record<string, PhpValue>) } : {};
+		if (bfb.enable_bfb === 'on' || bfb.toggle_bfb === 'on') return;
+		// Enable BFB for all users, and set the flag to not force toggle BFB more than once.
+		await update_option(wp, 'et_bfb_settings', { ...bfb, enable_bfb: 'on' });
+		await update_option(wp, 'et_bfb_settings', { ...bfb, enable_bfb: 'on', toggle_bfb: 'on' });
+		await set_transient(wp, 'et_builder_show_bfb_welcome_modal', true, 0);
+	}, 10, THEME);
+	add_action('admin_enqueue_scripts', 'et_builder_register_assets', et_builder_register_assets, -1e9, THEME);
 	add_action('admin_enqueue_scripts', 'et_pb_admin_scripts_styles', async (wp: WP, hook: string) => {
 		wp_register_style(wp, 'library-menu-styles', `${wp.siteurl}/wp-content/themes/Divi/includes/builder/styles/library_menu.css`, [], ET_CORE_VERSION); // ET_BUILDER_VERSION
 		wp_enqueue_style(wp, 'library-menu-styles');

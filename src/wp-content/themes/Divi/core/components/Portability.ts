@@ -1,6 +1,7 @@
 // ← wp-content/themes/Divi/core/components/Portability.php: Divi's import/export dialogs. Here the builder layout's
-// (et_builder): its assets and its dialog on the admin pages that load the builder. Import and export themselves, and
-// the Role Editor's and the Library's dialogs, come with Divi's admin screens (Feature 10g).
+// (et_builder): its assets and its dialog on the admin pages that load the builder; the Theme Options' (epanel,
+// epanel_temp: epanel/core_functions.ts registers them). Import and export themselves, and the Role Editor's and the
+// Library's dialogs, come with Divi's admin screens (Feature 10g).
 import type { WP } from '../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../html';
 import { current_user_can } from '../../../../../wp-includes/capabilities';
@@ -13,7 +14,7 @@ import { et_builder_should_load_framework, et_pb_is_allowed } from '../../includ
 import { THEME } from '../../theme';
 import { ET_CORE_URL, ET_CORE_VERSION } from '../functions';
 
-type Portability = { context: string; title: string; name: string; type: 'post' | 'post_type' | 'options' };
+export type Portability = { context: string; title: string; name: string; type: 'post' | 'post_type' | 'options' };
 const ET_BUILDER: Portability = { context: 'et_builder', title: 'Import & Export Layouts', name: 'Divi Builder Layout', type: 'post' };
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_register_builder_portabilities 4.27.6 (et_builder: shown
@@ -28,7 +29,9 @@ async function et_builder_portability_view(wp: WP): Promise<boolean> {
 // @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::assets 4.27.6 (post_max_size and
 // upload_max_filesize as the reference's PHP has them: 8M and 2M)
 add_action('admin_enqueue_scripts', 'ET_Core_Portability::assets', async (wp: WP) => {
-	if (!(await et_builder_portability_view(wp))) return;
+	if (await et_builder_portability_view(wp)) portability_assets(wp);
+}, 5, THEME);
+export function portability_assets(wp: WP) {
 	const time = '<span>1</span>';
 	wp_register_style(wp, 'et-core-portability', `${ET_CORE_URL(wp)}admin/css/portability.css`, ['et-core-admin'], ET_CORE_VERSION);
 	wp_enqueue_style(wp, 'et-core-portability');
@@ -48,10 +51,10 @@ add_action('admin_enqueue_scripts', 'ET_Core_Portability::assets', async (wp: WP
 			importing: `Import estimated time remaining: ${time}min`, exporting: `Export estimated time remaining: ${time}min`, backuping: `Backup estimated time remaining: ${time}min`,
 		},
 	});
-}, 5, THEME);
+}
 
 // @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::modal 4.27.6 (no etdev plugin)
-function modal(wp: WP, p: Portability): string {
+export function modal(wp: WP, p: Portability): string {
 	const export_url = admin_url(wp, `?et_core_portability=1&context=${p.context}&name=${encodeURIComponent(p.name)}&nonce=${wp_create_nonce(wp, 'et_core_portability_export')}`);
 	const import_text = p.type === 'post' ? `Importing a previously-exported ${esc_html(p.name)} file will overwrite all content currently on this page.`
 		: p.type === 'post_type' ? 'Select a previously-exported Divi Builder Layouts file to begin importing items. Large collections of image-heavy exports may take several minutes to upload.'
@@ -104,3 +107,21 @@ ${p.type !== 'post_type' ? `																	<label><input type="checkbox" name=
 		`;
 }
 add_action('admin_footer', 'ET_Core_Portability::modal', async (wp: WP) => ((await et_builder_portability_view(wp)) ? modal(wp, ET_BUILDER) : ''), 10, THEME);
+
+// @ports wp-content/themes/Divi/core/components/Portability.php et_core_portability_cap 4.27.6
+export function et_core_portability_cap(context: string): string {
+	if (['et_pb_roles', 'epanel', 'epanel_temp', 'et_divi_mods', 'et_extra_mods'].includes(context)) return 'edit_theme_options';
+	if (['et_builder', 'et_theme_builder', 'et_code_snippets', 'et_builder_layouts'].includes(context)) return 'edit_posts';
+	return '';
+}
+
+// @ports wp-content/themes/Divi/core/components/Portability.php et_core_portability_link 4.27.6 (`view`: whether the
+// context's portability is shown on this page, as et_core_portability_register worked it out)
+export async function et_core_portability_link(wp: WP, context: string, view: boolean, attributes: Record<string, string> = {}): Promise<string> {
+	const capability = et_core_portability_cap(context);
+	if (!capability) return '';
+	if (!(await current_user_can(wp, capability)) || !view) return '';
+	const attrs: Record<string, string> = { title: 'Import &amp; Export', ...attributes, href: '#', 'data-et-core-modal': `[data-et-core-portability='${esc_attr(context)}']` };
+	const string = Object.entries(attrs).map(([k, v]) => `${esc_attr(k)}="${esc_attr(v)}" `).join('');
+	return `<a ${string.trim()}><span>${esc_html(attrs.title)}</span></a>`;
+}

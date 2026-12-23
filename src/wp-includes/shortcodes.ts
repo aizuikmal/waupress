@@ -9,12 +9,16 @@ export type ShortcodeAtts = Map<string, string>;
 export type ShortcodeCallback = (wp: WP, atts: ShortcodeAtts, content: string | null, tag: string) => string | Promise<string>;
 
 const registry = new Map<string, { callback: ShortcodeCallback; theme: string }>();
+// A theme's shortcodes that its PHP registers on some requests only (Divi's builder modules: when its framework loads).
+const conditions = new Map<string, (wp: WP, tag: string) => boolean>();
+export const add_shortcode_condition = (theme: string, when: (wp: WP, tag: string) => boolean) => { conditions.set(theme, when); };
+const registered = (wp: WP, tag: string, theme: string) => conditions.get(theme)?.(wp, tag) ?? true;
 
 // The shortcodes registered on this request: WordPress's own, and the active theme's.
 function shortcode_tags(wp: WP): Map<string, ShortcodeCallback> {
 	const theme = wp.options.get('stylesheet') ?? '';
 	const out = new Map<string, ShortcodeCallback>();
-	for (const [tag, r] of registry) if (!r.theme || r.theme === theme) out.set(tag, r.callback);
+	for (const [tag, r] of registry) if (!r.theme || (r.theme === theme && registered(wp, tag, r.theme))) out.set(tag, r.callback);
 	return out;
 }
 
@@ -24,7 +28,7 @@ export function add_shortcode(tag: string, callback: ShortcodeCallback, theme = 
 	registry.set(tag, { callback, theme });
 }
 // The names of the shortcodes registered by the active theme ($shortcode_tags beyond WordPress's own).
-export const theme_shortcode_tags = (wp: WP) => [...registry].filter(([, r]) => r.theme && r.theme === (wp.options.get('stylesheet') ?? '')).map(([tag]) => tag);
+export const theme_shortcode_tags = (wp: WP) => [...registry].filter(([tag, r]) => r.theme && r.theme === (wp.options.get('stylesheet') ?? '') && registered(wp, tag, r.theme)).map(([tag]) => tag);
 // array_keys( $shortcode_tags ): every shortcode registered on this request.
 export const shortcode_tag_names = (wp: WP) => [...shortcode_tags(wp).keys()];
 // @ports wp-includes/shortcodes.php shortcode_exists 7.2

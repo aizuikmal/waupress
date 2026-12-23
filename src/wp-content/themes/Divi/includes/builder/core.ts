@@ -4,6 +4,7 @@ import type { PhpValue } from '../../../../../php';
 import type { WP } from '../../../../../wp-settings';
 import { get_option } from '../../../../../wp-includes/option';
 import { add_action, add_filter } from '../../../../../wp-includes/plugin';
+import { add_shortcode_condition } from '../../../../../wp-includes/shortcodes';
 import { et_update_option } from '../../epanel/custom_functions';
 import { get_post, get_post_meta, register_post_type } from '../../../../../wp-includes/post';
 import { register_taxonomy } from '../../../../../wp-includes/taxonomy';
@@ -64,6 +65,22 @@ export async function et_pb_is_allowed(wp: WP, capabilities: string | string[]):
 	}
 	return true;
 }
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_portability_link 4.27.6 (`view`: as for et_core_portability_link)
+export async function et_builder_portability_link(wp: WP, context: string, view: boolean, attributes: Record<string, string> = {}): Promise<string> {
+	const caps: Record<string, string> = { et_builder: 'et_builder_portability', et_builder_layouts: 'et_builder_layouts_portability', et_divi_mods: 'et_divi_mods_portability', et_pb_roles: 'et_pb_roles_portability', epanel: 'epanel_portability' };
+	const cap = caps[context] ?? '';
+	if (cap && !(await et_pb_is_allowed(wp, cap))) return '';
+	const { et_core_portability_link } = await import('../../core/components/Portability'); // (Portability.ts imports this file)
+	return et_core_portability_link(wp, context, view, attributes);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_framework 4.27.6 (the builder's shortcodes, its
+// modules and ab-testing.php's [et_pb_split_track], exist only when the framework loads: always outside wp-admin, on the
+// wp-admin pages et_builder_should_load_framework lists. wp-admin has no init action yet: decided as the first
+// admin_enqueue_scripts callback, before anything prints the shortcodes' names)
+add_shortcode_condition(THEME, (wp, tag) => !tag.startsWith('et_pb_') || wp.globals.et_builder_framework_loaded !== false);
+add_action('admin_enqueue_scripts', 'et_builder_load_framework', async (wp: WP) => { wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp); }, -1e9, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_should_load_framework 4.27.6 (no WP-CLI, imports,
 // WPML; the backend builder is off: et_bfb_settings is not ported)

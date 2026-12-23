@@ -132,15 +132,18 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 }
 
 test('BINA pages: the structure elements and the batch-1 to batch-3 modules', async ({ browser }) => {
+	// This test's pages are deleted while Divi is not the theme: a REST delete renders the page first (its `previous`), and on
+	// the reference a Post Content module rendering its own page that way never returns, so the page would stay.
+	const remove = async (base: string, s: Session, id: number) => { await fetch(`${base}/wp-json/wp/v2/pages/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
+	// This test's own pages a run stopped part-way left behind (a page made on one site only is not in `made`): removed first.
+	for (const base of [REF, OURS]) {
+		const s = await session(base);
+		const left = (await (await fetch(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; slug: string }[];
+		for (const page of left.filter(page => page.slug.startsWith('bina-case-'))) await remove(base, s, page.id);
+	}
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 	const made: Record<string, Record<string, number>> = {};
-	// This test's own pages a run stopped part-way left behind (a page made on one site only is not in `made`): removed first.
-	for (const base of [REF, OURS]) {
-		const s = sessions[base], headers = { cookie: s.cookie, 'X-WP-Nonce': s.nonce };
-		const left = (await (await fetch(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers })).json()) as { id: number; slug: string }[];
-		for (const page of left.filter(page => page.slug.startsWith('bina-case-'))) await fetch(`${base}/wp-json/wp/v2/pages/${page.id}?force=true`, { method: 'DELETE', headers });
-	}
 	try {
 		// BINA_CASES=<regex>: only the cases whose slug matches (while working on a module).
 		for (const [slug, content] of Object.entries(CASES).filter(([slug]) => new RegExp(process.env.BINA_CASES ?? '').test(slug))) {
@@ -174,12 +177,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-3 modules', as
 			}
 		}
 	} finally {
-		for (const ids of Object.values(made)) {
-			for (const [base, id] of Object.entries(ids)) {
-				const s = sessions[base];
-				await fetch(`${base}/wp-json/wp/v2/pages/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
-			}
-		}
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+		for (const ids of Object.values(made)) for (const [base, id] of Object.entries(ids)) await remove(base, sessions[base], id);
 	}
 });

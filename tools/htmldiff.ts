@@ -1,5 +1,5 @@
 // Dev aid: fetch the same URL from the reference and from ours and show where the HTML differs.
-//   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all] [--chrome]
+//   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all] [--chrome] [--brand]
 // --chrome sends a Chromium user agent (the media screens then set up in-browser image processing).
 // Hosts and nonces are normalised; one tag per line so the diff points at the element.
 import { execFileSync } from 'node:child_process';
@@ -24,10 +24,18 @@ async function page(base: string): Promise<string> {
 	const loc = res.headers.get('location');
 	const text = `${res.status}${loc ? ` -> ${loc}` : ''}\n${await res.text()}`;
 	const host = base.replace(/^https?:\/\//, '');
-	return text.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
+	// --brand: where WordPress names itself (logged in: the toolbar's logo and About items, the title, the footer) we print our
+	// brand; both read as WordPress's.
+	const branded = !flags.includes('--brand') ? text : text
+		.replace(/(<li [^>]*id='wp-admin-bar-wp-logo'[\s\S]*?<span class="ab-icon[^"]*"[^>]*>)[\s\S]*?(<\/span>)/, '$1LOGO$2')
+		.replaceAll('About WauPress', 'About WordPress').replace(/&#8212; WauPress<\/title>/, '&#8212; WordPress</title>')
+		.replace(/(<span id="footer-thankyou">)[\s\S]*?(<\/span>)/, '$1THANKS$2');
+	return branded.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
 		.replace(/(name="(?:_wp_unfiltered_html_comment_disabled|_ajax_linking_nonce)" value=")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/(name="_wpnonce-et-pb-contact-form-submitted-\d+" value=")[0-9a-f]{10}/g, '$1NONCE') // Divi's contact forms
+		.replace(/(name="_wpnonce(?:_reset)?" value=")[0-9a-f]{10}/g, '$1NONCE') // Divi's Theme Options form
+		.replace(/("(?:saveDomainToken|et_[a-z0-9_]+)":")[0-9a-f]{10}"/g, '$1NONCE"') // Divi's apps (their nonces under et_* keys)
 		.replace(/("(?:sendToEditor|setAttachmentThumbnail|update|delete|edit|import|export|cancel|presets|save|preview|switch_themes|dismiss_autosave_or_lock|override_lock|trash|update-widget|customize-menus)":")[0-9a-f]{10}"/g, '$1NONCE"')
 		.replace(/(createNonceMiddleware\( ")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/("(?:hash|instance_hash_key)":")[0-9a-f]{32}"/g, '$1HASH"') // a widget instance's wp_hash: each site's own salt

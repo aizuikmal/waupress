@@ -493,3 +493,41 @@ the old Custom Background screen.
   Google Maps src's `&` prints as `&#038;`.
 - `tests/bina-modules.spec.ts`: the screenshots mask `.et_pb_map` (Google's live tiles load at their own pace; the markup
   is in the HTML check).
+
+## Theme Options, the page (10g1)
+
+- `epanel/core_functions.ts` (ePanel: `et_build_epanel`, its scripts and styles, the page callback on Divi's top-level menu)
+  and `options_divi.ts` (`et_load_core_options`). The options list, the tab names and what Divi's prebuilt bundles on the
+  page register come from a reference dump: `npm run upstream epanel` → `epanel/epanel.json`.
+- The dump runs `admin.php` under wp-cli: wp-cli's admin context loads `wp-admin/admin.php`, which renders a plugin page and
+  exits if `$_GET['page']` is set before it reads it, so `page` is set in the first `admin_init` callback. It records each
+  bundle step's new handles, the handles it registers again with another file (`et_fb_enqueue_react` swaps WordPress's
+  React 18 for Divi's React 16 on this page), and its changes to extra fields. `core/dumped-assets.ts` applies a step.
+- On the page, as the reference prints it: the Code Snippets app (`et_code_snippets_admin_enqueue_scripts`, in
+  `core/functions.ts` right after `et_core_register_admin_assets`), `et_common_data` in the admin head (`common/admin.ts`;
+  its languages are the install's cached wordpress.org translations list, dumped), and the color picker's
+  `wpColorPickerL10n` (`et_builder_register_assets`: on init outside wp-admin, as the first `admin_enqueue_scripts`
+  callback in wp-admin, which has no init action yet).
+- WordPress: `admin-header.ts` fires `admin_head` (after the render-blocking link, before `_wpColorScheme`: the theme's
+  callbacks come after default-filters.php's and before admin-filters.php's), and `wp_enqueue_emoji_styles` is a late
+  `admin_enqueue_scripts` action (admin-filters.php adds it after the theme), so ePanel's `et_epanel_admin_scripts`,
+  added on the page's `load-` hook, runs after it.
+- The builder's shortcodes (its modules, `[et_pb_split_track]`) exist only when Divi loads its framework
+  (`et_builder_load_framework`): `add_shortcode_condition` in `shortcodes.ts`; in wp-admin decided by
+  `et_builder_should_load_framework` as the first `admin_enqueue_scripts` callback. Theme Options does not load it, so its
+  `mceViewL10n` lists ePanel's shortcodes only.
+- `after_switch_theme`: `check_theme_switched` now runs the theme's callbacks after WordPress's two. Divi's:
+  `store_previous_version_number` (VersionRollback), `et_font_subset_force_check`, `et_builder_theme_or_plugin_updated_cb`
+  (its cached definitions are not made here yet) and `et_builder_prepare_bfb` (`et_bfb_settings` on, the welcome-modal
+  transient), which is why the page's "Enable The Latest Divi Builder Experience" switch is on.
+- The page's own scripts stop on both sites: WordPress's command palette needs `createRoot`, which Divi's React 16 lacks
+  (`#epanel` keeps its `et-onload` class); the yes/no switches and tabs are built before that.
+- `tools/htmldiff.ts --brand`: where WordPress names itself logged in (the toolbar's logo and About items, the title, the
+  footer's thanks), both sides read as WordPress's. Divi's nonces under `et_*` keys are normalised.
+- Viewing the page makes the reference cache wordpress.org's translations list (`_site_transient_available_translations`),
+  which General Settings' language list then shows: the dump and `tests/divi-epanel.spec.ts` remove it again.
+- Still throwing: saving (`save_epanel`, `save_epanel_temp`, the no-JavaScript save and reset: 10g2), version rollback with a
+  previous version, the "support" box and taxonomy-term checkboxes, the memory-limit callback; the Code Snippets app and
+  `et_common_data` on the Theme Builder and the Divi Library (their steps).
+- `tests/divi-epanel.spec.ts`: the page, every main tab and sub tab, the reset and import/export dialogs (19 screens
+  ≤0.01%), and its HTML identical (`--login --brand`).

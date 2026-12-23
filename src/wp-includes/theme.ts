@@ -73,7 +73,8 @@ async function wp_get_sidebars_widgets_raw(wp: WP): Promise<PhpValue> {
 	return v;
 }
 
-// @ports wp-includes/theme.php check_theme_switched 7.2 (after_switch_theme: _wp_sidebars_changed, _wp_menus_changed)
+// @ports wp-includes/theme.php check_theme_switched 7.2 (after_switch_theme: _wp_sidebars_changed, _wp_menus_changed, then the
+// theme's callbacks; the old theme's WP_Theme is not passed)
 export async function check_theme_switched(wp: WP): Promise<void> {
 	const switched = wp.options.get('theme_switched');
 	if (!switched || switched === '0') return;
@@ -91,6 +92,9 @@ export async function check_theme_switched(wp: WP): Promise<void> {
 	await set_theme_mod(wp, 'nav_menu_locations', (Object.keys(mapped).length ? { ...(current as object), ...mapped } : current) as PhpValue);
 	const { delete_option } = await import('./option');
 	await delete_option(wp, 'theme_switch_menu_locations');
+	// The active theme's own after_switch_theme callbacks, after WordPress's two (added by default-filters.php, before it).
+	const { do_action } = await import('./plugin');
+	await do_action(wp, 'after_switch_theme', String(switched));
 	await update_option(wp, 'theme_switched', false);
 }
 
