@@ -23,6 +23,14 @@ WAUPRESS - PROGRESS                                     updated 2026-12-24
  RUN   ours http://localhost:8084 (npm run dev) | ref http://localhost:8081 (npm run ref:up)
  ONLINE https://waupress-dev.aizu-ikmal.workers.dev (npx wrangler deploy --env dev; pinned to Singapore by the database: 2.7-3.7 s a page)
 
+ HANDOVER 2026-12-24 19:00 (loop stopped for the night)
+   Pushed: 175ff1a (main full suite 175 + reruns 20/20). Release zip checked: 505 files, 4.8 MB, no Divi, no
+   public/, no secrets. Install guide: docs/install.md (local verified from a fresh zip; Cloudflare part checked
+   with --dry-run only). Release notes draft: scratchpad release-notes.md (copy goes into the GitHub release).
+   25 Dec: 1) final full suite on main  2) ask Aizu, then tag v0.1.0-review + GitHub release (Source code zip)
+           3) release link + short note to forward, before noon.
+   In flight elsewhere: nothing. Lanes 2-4 idle at 2904b23/older; no uncommitted work in main.
+
  DECISIONS MADE IN LOOP (low-risk, took the recommended option)
  2026-12-24 10h4b Backend builder frame (?et_bfb=1, lane 4) merged: boots, saves; Update keeps a published post published;
                   Custom Fields "— Select —". tools/install.ts --no-test-user (real sites skip the test subscriber).
