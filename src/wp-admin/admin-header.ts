@@ -41,12 +41,12 @@ export type AdminPage = {
 	late_scripts?: string[];  // queued while the page body prints (editors, dialogs)
 	late?: () => Promise<string>; // runs after the head has printed (wp_enqueue_media in a page body); returns footer HTML
 	load?: () => Promise<void>;   // the page hook's load-{$page_hook} callbacks (wp-admin/admin.php): after common and admin-bar are queued, before colors, utils and admin_enqueue_scripts
-	body: string;             // what the page prints inside #wpbody-content
+	body: string | (() => Promise<string>); // what the page prints inside #wpbody-content (a function: made once the head has printed)
 	admin_footer?: string;    // printed by the page's admin_footer hooks
 	head?: string;            // printed by the page's admin_head hooks (before the head scripts)
 	admin_head?: string;      // printed by admin_head hooks that run after the viewport meta (options_general_add_js)
 	footer_script?: string;   // admin_print_footer_scripts hooks (before the emoji loader)
-	after_scripts?: string;   // printed after the footer scripts (editor init, dialogs)
+	after_scripts?: string | (() => string); // printed after the footer scripts (editor init, dialogs); a function: made then
 	body_class?: string;      // the admin_body_class filter (printed first)
 	is_block_editor?: boolean; // the block editor: its body classes, and no emoji loader (edit-form-blocks.php removes it)
 	emoji?: boolean;          // the emoji loader on a block editor page all the same (site-editor.php keeps it)
@@ -300,7 +300,7 @@ ${menu}<div id="wpcontent">
 
 <div id="wpbody-content">
 ${render_screen_meta(page.screen)}${await do_action(wp, 'admin_notices')}${await do_action(wp, 'all_admin_notices')}
-${page.body}
+${typeof page.body === 'function' ? await page.body() : page.body}
 <div class="clear"></div></div><!-- wpbody-content -->
 <div class="clear"></div></div><!-- wpbody -->
 <div class="clear"></div></div><!-- wpcontent -->
@@ -316,7 +316,7 @@ ${await do_action(wp, 'admin_footer', '')}${page.admin_footer ?? ''}${page.late 
 	// Footer scripts last, so everything the page enqueued above is in.
 	wp_enqueue_script(wp, ...(page.late_scripts ?? []));
 	emojiLoader ||= await (await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-includes/js/wp-emoji-loader.min.js`))).text();
-	const emoji = page.is_block_editor && !page.emoji ? '' : `<script id="wp-emoji-settings" type="application/json">
+	const emoji = (page.is_block_editor && !page.emoji) || wp.globals.no_emoji_detection ? '' : `<script id="wp-emoji-settings" type="application/json">
 ${JSON.stringify({ baseUrl: 'https://s.w.org/images/core/emoji/17.0.2/72x72/', ext: '.png', svgUrl: 'https://s.w.org/images/core/emoji/17.0.2/svg/', svgExt: '.svg', source: { concatemoji: site_url(wp, 'wp-includes/js/wp-emoji-release.min.js?ver=7.2') } })}
 </script>
 <script type="module">
@@ -324,7 +324,7 @@ ${emojiLoader.trim()}
 //# sourceURL=${site_url(wp, 'wp-includes/js/wp-emoji-loader.min.js')}
 </script>
 `;
-	const foot = `${print_import_map(wp)}${print_enqueued_script_modules(wp)}${print_late_styles(wp)}${print_footer_scripts(wp)}${page.footer_script ?? ''}${emoji}${page.after_scripts ?? ''}
+	const foot = `${print_import_map(wp)}${print_enqueued_script_modules(wp)}${print_late_styles(wp)}${print_footer_scripts(wp)}${page.footer_script ?? ''}${emoji}${typeof page.after_scripts === 'function' ? page.after_scripts() : page.after_scripts ?? ''}
 <div class="clear"></div></div><!-- wpwrap -->
 <script>
 if ( typeof wpOnload === 'function' ) {

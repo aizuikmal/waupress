@@ -5,6 +5,8 @@ import type { WP } from '../../../../../../wp-settings';
 import { add_filter } from '../../../../../../wp-includes/plugin';
 import { et_get_option } from '../../../epanel/custom_functions';
 import { THEME } from '../../../theme';
+import { register_theme_rich_editor } from '../../../../../../wp-admin/includes/editor-footer';
+import CLASSIC from './classic-editor.json' with { type: 'json' };
 
 // @ports wp-content/themes/Divi/includes/builder/feature/ClassicEditor.php ET_Builder_Classic_Editor::register_actions 4.27.6
 // (WordPress 5+, no Gutenberg plugin: use_block_editor_for_post_type at 100 when the classic editor is on)
@@ -15,3 +17,7 @@ export function et_builder_classic_editor_register_actions() {
 		return enable ? false : use;
 	}, 100, THEME);
 }
+
+// WordPress's Visual editor on the classic screen, as the reference prints it with Divi (its TinyMCE buttons, plugins and
+// editor styles): classic-editor.json's `rich`, npm run upstream divi-classic
+if (CLASSIC.rich) register_theme_rich_editor(THEME, CLASSIC.rich);

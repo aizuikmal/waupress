@@ -8,11 +8,12 @@
 import type { WP } from '../../../../../../../wp-settings';
 import { home_url } from '../../../../../../../wp-settings';
 import { maybe_unserialize, type PhpValue } from '../../../../../../../php';
-import type { Post } from '../../../../../../../wp-includes/class-wp-query';
+import { get_queried_object, type Post } from '../../../../../../../wp-includes/class-wp-query';
 import { can_post, current_user_can } from '../../../../../../../wp-includes/capabilities';
 import { sanitize_text_field } from '../../../../../../../wp-includes/formatting';
 import { current_time_mysql, wp_json_encode } from '../../../../../../../wp-includes/functions';
 import { get_option } from '../../../../../../../wp-includes/option';
+import { apply_filters } from '../../../../../../../wp-includes/plugin';
 import { add_post_meta, delete_post_meta, get_post, get_post_meta, update_post_meta, wp_insert_post, wp_trash_post, wp_unique_post_slug, wp_update_post, type PostInsert } from '../../../../../../../wp-includes/post';
 import { get_the_title } from '../../../../../../../wp-includes/post-template';
 import { tb_dump } from './dump';
@@ -161,6 +162,86 @@ export async function et_theme_builder_get_theme_builder_templates(wp: WP, live:
 	if (found.every(([, t]) => t)) return found.map(([, t]) => t!);
 	return Object.fromEntries(found.filter(([, t]) => t).map(([i, t]) => [String(i), t!]));
 }
+
+// ---- The template for the current request (the front end) ----
+
+export type Layout = { id: number; enabled: boolean; override: boolean };
+// et_theme_builder_get_template_layouts()'s array: the template's id (false off a singular page) and its three layouts.
+export type TemplateLayouts = {
+	[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: number | false;
+	[ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE]: Layout; [ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE]: Layout; [ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE]: Layout;
+};
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::from_current 4.27.6
+// (no Extra layout home; [type, subtype, id], or null)
+async function et_theme_builder_request_from_current(wp: WP): Promise<[string, string, number] | null> {
+	const q = wp.globals.wp_query!;
+	const object = await get_queried_object(wp, q) as { ID?: number; term_id?: number; taxonomy?: string; post_type?: string; name?: string } | null;
+	const id = q.queried_object_id || Number(object?.ID ?? object?.term_id ?? 0);
+	if (q.is_front_page) return ['front_page', '', id];
+	if (q.is_404) return ['404', '', 0];
+	if (q.is_search) return ['search', '', 0];
+	const page_for_posts = Number(wp.options.get('page_for_posts') ?? 0);
+	const is_blog_page = page_for_posts !== 0 && q.is_page && id === page_for_posts;
+	if (q.is_singular) return ['singular', object?.post_type ?? '', id];
+	if (is_blog_page || q.is_home) return ['archive', 'post', id];
+	if (q.is_category || q.is_tag || q.is_tax) return ['term', object?.taxonomy ?? '', id];
+	if (q.is_archive && !q.is_author && !q.is_date) throw new Error("BINA's Theme Builder on a post type archive is not ported yet.");
+	if (q.is_author) return ['author', '', id];
+	if (q.is_date) return ['date', '', 0];
+	return null;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::get_template 4.27.6
+// (templates used on, or excluded from, some pages: their conditions are not ported yet and throw; else the first default
+// template, when it is enabled)
+function et_theme_builder_request_get_template(templates: Template[]): Template | null {
+	for (const template of templates) {
+		if (template.enabled && (template.use_on.length || template.exclude_from.length)) {
+			throw new Error("BINA's Theme Builder templates with conditions (use on / exclude from) on the site are not ported yet.");
+		}
+	}
+	const default_template = templates.find(t => t.default);
+	return default_template?.enabled ? default_template : null;
+}
+
+const template_layouts = new WeakMap<WP, TemplateLayouts | null>();
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_layouts 4.27.6
+// (the current request's, cached for it; null where PHP returns an empty array. Not while a layout is edited in the Visual
+// Builder (10h7b); no A/B testing subjects)
+export async function et_theme_builder_get_template_layouts(wp: WP): Promise<TemplateLayouts | null> {
+	if (template_layouts.has(wp)) return template_layouts.get(wp)!;
+	let layouts: TemplateLayouts | null = null;
+	// Ignore TB templates when editing cloud items, displaying posts for embedding, previewing.
+	const ignored = wp.url.searchParams.has('cloudItem') || !!wp.globals.wp_query?.is_embed || wp.url.searchParams.has('et_pb_preview');
+	const request = ignored ? null : await et_theme_builder_request_from_current(wp);
+	if (request) {
+		const [type, subtype] = request;
+		const post_type = type === 'singular' ? subtype : '';
+		if (et_theme_builder_is_layout_post_type(post_type)) throw new Error("BINA's Theme Builder layout viewed on its own (the Visual Builder in the Theme Builder) is not ported yet.");
+		const found = await et_theme_builder_get_theme_builder_templates(wp, true, 0);
+		const template = et_theme_builder_request_get_template(Array.isArray(found) ? found : Object.values(found));
+		if (template) {
+			const { header, body, footer } = template.layouts;
+			// The Default Website Template has a special case - it should not take over if it does not override any areas
+			// otherwise it will take over ALL site pages.
+			if (!template.default || header.override || body.override || footer.override) {
+				const pick = (l: Template['layouts']['header']): Layout => ({ id: l.id, enabled: l.enabled, override: l.override });
+				layouts = {
+					[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: wp.globals.wp_query?.is_singular ? template.id : false,
+					[ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE]: pick(header), [ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE]: pick(body), [ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE]: pick(footer),
+				};
+			}
+		}
+	}
+	layouts = await apply_filters(wp, 'et_theme_builder_template_layouts', layouts);
+	template_layouts.set(wp, layouts);
+	return layouts;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_overrides_layout 4.27.6
+export const et_theme_builder_overrides_layout = async (wp: WP, layout: typeof ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE | typeof ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE | typeof ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE) =>
+	!!(await et_theme_builder_get_template_layouts(wp))?.[layout].override;
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_settings_options_for_preloading 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_load_template_setting_options 4.27.6

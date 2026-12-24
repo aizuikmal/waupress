@@ -1866,6 +1866,103 @@ function divi_editor() {
 	console.log(`block-editor-integration.json: hooks the steps add: ${JSON.stringify(result.hooks_added)}`);
 }
 
+// Divi with its "Enable Classic Editor" on (here ?et_classic_editor, as ET_Builder_Classic_Editor reads it) and the backend
+// builder on: post.php of a builder page (the first page, made one for the run by a get_post_metadata filter: nothing is
+// written) in WordPress's classic screen -> src/wp-content/themes/Divi/includes/builder/feature/classic-editor.json:
+// - `bfb`: what et_pb_admin_scripts_styles registers, queues and changes there (the backend builder's assets: et_bfb_enqueue_scripts,
+//   the builder's main assets, Open Sans, the secondary CSS bundles), and the hooks it adds callbacks to.
+// - `simple_buttons`: the quicktags buttons script et_init_shortcodes prints (et_add_simple_buttons, without the quicktags
+//   script it prints first); `advanced_buttons`: the script et_advanced_buttons prints on edit_page_form.
+// - To check the port's hook order against: the screen's admin_enqueue_scripts and admin_footer callbacks.
+function divi_classic() {
+	const site = REF_SITE;
+	const pre = NONCE_PRE + `
+$GLOBALS['wp_filter']['muplugins_loaded'][10][] = ['function' => function () { $_SERVER['PHP_SELF'] = '/wp-admin/post.php'; $GLOBALS['pagenow'] = 'post.php'; $_GET['action'] = 'edit'; $_GET['et_classic_editor'] = '1'; }, 'accepted_args' => 0];
+$GLOBALS['wp_filter']['pre_option_et_bfb_settings'][10][] = ['function' => fn() => ['enable_bfb' => 'on', 'toggle_bfb' => 'on'], 'accepted_args' => 0];
+$GLOBALS['wp_filter']['plugins_loaded'][PHP_INT_MIN][] = ['function' => function () { $_GET['post'] = $_REQUEST['post'] = (string) ${FIRST_PAGE}; $_SERVER['REQUEST_URI'] = '/wp-admin/post.php?post=' . $_GET['post'] . '&action=edit&et_classic_editor=1'; }, 'accepted_args' => 0];
+$GLOBALS['wp_filter']['get_post_metadata'][10][] = ['function' => fn($v, $id, $key) => ($key === '_et_pb_use_builder' && (string) $id === $_GET['post']) ? 'on' : $v, 'accepted_args' => 3];`;
+	const php = `
+global $post, $post_type, $hook_suffix, $pagenow, $typenow;
+if ($pagenow !== 'post.php' || empty($_GET['post'])) { fwrite(STDERR, "not on post.php\\n"); exit(1); }
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, $r->extra];
+	return $o;
+};
+$queue = fn() => ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+$post = get_post((int) $_GET['post']); setup_postdata($post); $post_type = $typenow = $post->post_type; $hook_suffix = 'post.php';
+set_current_screen($post_type); get_current_screen()->is_block_editor(false);
+if (et_core_is_gutenberg_enabled()) { fwrite(STDERR, "the block editor is on\\n"); exit(1); }
+if (!et_builder_bfb_enabled()) { fwrite(STDERR, "the backend builder is off\\n"); exit(1); }
+$cbname = fn($cb) => is_string($cb['function']) ? $cb['function'] : (is_array($cb['function']) ? (is_object($cb['function'][0]) ? get_class($cb['function'][0]) : $cb['function'][0]) . '::' . $cb['function'][1] : 'closure');
+$callbacks = function () { $o = []; foreach ($GLOBALS['wp_filter'] as $hook => $h) foreach ($h->callbacks as $p => $cbs) foreach ($cbs as $id => $cb) $o["$hook|$p|$id"] = [$hook, $p, $cb]; return $o; };
+$step = function (callable $fn) use ($snap, $queue, $callbacks, $cbname) {
+	$before = $snap(); $q0 = $queue(); $c0 = $callbacks();
+	$fn();
+	$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+	foreach ($snap() as $k => $hs) foreach ($hs as $h => [$src, $deps, $ver, $args, $e]) {
+		$was = $before[$k][$h] ?? null;
+		if (!$was) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) []]; $was = [null, null, null, null, []]; }
+		elseif ([$src, $deps, $ver, $args] !== array_slice($was, 0, 4)) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) $e]; continue; }
+		foreach ($e as $f => $v) if (($was[4][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+	}
+	$q = $queue();
+	$hooks = [];
+	foreach (array_diff_key($callbacks(), $c0) as [$hook, $p, $cb]) $hooks[$hook][] = "$p " . $cbname($cb);
+	return [['registered' => $registered, 'extra' => (object) $extra, 'queue' => ['scripts' => array_values(array_diff($q['scripts'], $q0['scripts'])), 'styles' => array_values(array_diff($q['styles'], $q0['styles']))]], (object) $hooks];
+};
+$out = [];
+foreach (['admin_enqueue_scripts', 'admin_footer', 'admin_head', 'edit_page_form', 'edit_form_after_title', 'edit_form_after_editor'] as $hook) {
+	$out['callbacks'][$hook] = [];
+	foreach ($GLOBALS['wp_filter'][$hook]->callbacks ?? [] as $p => $cbs) foreach ($cbs as $cb) $out['callbacks'][$hook][] = "$p " . $cbname($cb);
+}
+// The admin_enqueue_scripts callbacks before Divi's, as the page runs them (the fonts and the core assets they queue decide
+// what et_pb_admin_scripts_styles adds), then its own as the step.
+// (the Code Snippets app's callback recorded as its own step, code_snippets; the et_builder portability's assets are not
+// run, as the page does not show that portability: wp-cli always loads the builder framework)
+foreach ($GLOBALS['wp_filter']['admin_enqueue_scripts']->callbacks as $p => $cbs) foreach ($cbs as $cb) {
+	$name = $cbname($cb);
+	if ($name === 'et_pb_admin_scripts_styles') break 2;
+	if ($name === 'ET_Core_Portability::assets') continue;
+	$call = fn() => call_user_func_array($cb['function'], array_slice(['post.php'], 0, (int) $cb['accepted_args']));
+	if ($name === 'et_code_snippets_admin_enqueue_scripts') { [$out['code_snippets'], $out['hooks_added_code_snippets']] = $step($call); continue; }
+	$call();
+}
+[$out['bfb'], $out['hooks_added']] = $step(fn() => et_pb_admin_scripts_styles('post.php'));
+// et_add_simple_buttons() prints the quicktags script first (wp_print_scripts): marked done for this capture
+wp_scripts()->done[] = 'quicktags';
+ob_start(); et_add_simple_buttons(); $out['simple_buttons'] = ob_get_clean();
+ob_start(); et_advanced_buttons(); $out['advanced_buttons'] = ob_get_clean();
+// The editors in a browser WordPress gives rich editing (TinyMCE): edit-form-advanced.php's editor for the post, the comment
+// reply box's, then what _WP_Editors prints after the footer scripts (the default editor settings and TinyMCE's scripts; the
+// link dialog and the editors' settings). The post's body classes in TinyMCE's settings become a hole.
+add_filter('user_can_richedit', '__return_true', PHP_INT_MAX);
+ob_start();
+et_init_shortcodes(); // (admin_head ran before the body: its TinyMCE buttons and plugin)
+wp_editor($post->post_content, 'content', ['_content_editor_dfw' => true, 'drag_drop_upload' => true, 'editor_height' => 300, 'tinymce' => ['resize' => false, 'wp_autoresize_on' => true, 'add_unload_trigger' => false]]);
+wp_editor('', 'replycontent', ['media_buttons' => false, 'tinymce' => false, 'quicktags' => ['buttons' => 'strong,em,link,block,del,ins,img,ul,ol,li,code,close']]);
+ob_end_clean();
+ob_start(); _WP_Editors::print_default_editor_scripts(); $out['rich']['default_scripts'] = ob_get_clean();
+ob_start(); _WP_Editors::editor_js(); $out['rich']['editor_js'] = ob_get_clean();
+$body_class = 'content post-type-' . $post->post_type . ' post-status-' . $post->post_status . ' page-template-default locale-en-us';
+if (substr_count($out['rich']['editor_js'], 'body_class:"' . $body_class . '"') !== 1) { fwrite(STDERR, "the post's body classes are not where expected\n"); exit(1); }
+$out['rich']['editor_js'] = str_replace('body_class:"' . $body_class . '"', 'body_class:"{{body_class}}"', $out['rich']['editor_js']);
+// (wpautop: ! has_blocks() of the post's content, and indent its opposite)
+$autop = has_blocks($post->post_content) ? 'wpautop:false,indent:true' : 'wpautop:true,indent:false';
+if (substr_count($out['rich']['editor_js'], $autop) !== 1) { fwrite(STDERR, "wpautop is not where expected\n"); exit(1); }
+$out['rich']['editor_js'] = str_replace($autop, 'wpautop:{{wpautop}},indent:{{indent}}', $out['rich']['editor_js']);
+$out['wau_nonces'] = $GLOBALS['wau_nonces'] ?? [];
+echo wp_json_encode($out);`;
+	let text = refPhpTheme('Divi', php, 'admin', 'admin', pre);
+	const { wau_nonces } = JSON.parse(text) as { wau_nonces: Record<string, string> };
+	for (const [token, action] of Object.entries(wau_nonces)) text = text.replaceAll(token, `{{nonce:${action}}}`);
+	text = text.replaceAll(site.replaceAll('/', '\\\\\\/'), '{{siteurl_json}}').replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}');
+	const o = JSON.parse(text) as Record<string, unknown>;
+	delete o.wau_nonces;
+	writeFileSync(join(ROOT, 'src/wp-content/themes/Divi/includes/builder/feature/classic-editor.json'), JSON.stringify({ version: '4.27.6', ...o }) + '\n');
+	console.log(`classic-editor.json: hooks the step adds: ${JSON.stringify(o.hooks_added)}`);
+}
+
 // The Shortcode API against WordPress: tests/fixtures/shortcodes/cases.json through do_shortcode, shortcode_parse_atts and
 // shortcode_unautop with one test shortcode ([echo], which prints what it was given) -> tests/fixtures/shortcodes/php.json.
 // The parsed attributes are [key, value] pairs, so their order (names and positions as written) survives JSON.
@@ -1953,4 +2050,5 @@ else if (cmd === 'visual-builder') visual_builder();
 else if (cmd === 'divi-dashboard') divi_dashboard();
 else if (cmd === 'editor-theme' && x) editor_theme(x);
 else if (cmd === 'divi-editor') divi_editor();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library | visual-builder | divi-dashboard | editor-theme <slug> | divi-editor | theme-builder');
+else if (cmd === 'divi-classic') divi_classic();
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library | visual-builder | divi-dashboard | editor-theme <slug> | divi-editor | divi-classic | theme-builder');

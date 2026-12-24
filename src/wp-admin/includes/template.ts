@@ -183,3 +183,55 @@ export async function do_block_editor_meta_boxes(wp: WP, screen: string, context
 	}
 	return { html: `${html}</div>`, list };
 }
+
+// @ports wp-admin/includes/template.php do_meta_boxes 7.2 (the classic screen's: hidden boxes carry hide-if-js; no order the user
+// chose yet)
+export async function do_meta_boxes(wp: WP, screen: string, context: string, object: unknown, hidden: string[], closed: string[]): Promise<string> {
+	const { get_user_meta } = await import('../../wp-includes/user');
+	if (await get_user_meta(wp.db, wp.user!.ID, `meta-box-order_${screen}`)) throw new Error('Meta boxes in an order the user chose are not ported yet.');
+	let html = `<div id="${esc_attr(context)}-sortables" class="meta-box-sortables">`;
+	for (const priority of ['high', 'sorted', 'core', 'default', 'low']) {
+		for (const box of Object.values(wp_meta_boxes.get(wp)?.[screen]?.[context]?.[priority] ?? {})) {
+			if (box === false || !box.title) continue;
+			const aria = box.title.replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags
+			html += postbox(box, await box.callback(wp, object, box), closed.includes(box.id), hidden.includes(box.id), aria);
+		}
+	}
+	return `${html}</div>`;
+}
+
+// @ports wp-admin/includes/screen.php meta_box_prefs 7.2 (the Screen Options checkboxes: every box but the Publish one)
+export function meta_box_prefs(wp: WP, screen: string, hidden: string[]): string {
+	let out = '';
+	for (const context of Object.values(wp_meta_boxes.get(wp)?.[screen] ?? {})) {
+		for (const priority of ['high', 'core', 'default', 'low']) {
+			for (const box of Object.values(context[priority] ?? {})) {
+				if (box === false || !box.title || ['submitdiv', 'linksubmitdiv'].includes(box.id)) continue;
+				out += `<label for="${box.id}-hide"><input class="hide-postbox-tog" name="${box.id}-hide" type="checkbox" id="${box.id}-hide" value="${box.id}" ${hidden.includes(box.id) ? '' : " checked='checked'"} />${box.title}</label>`;
+			}
+		}
+	}
+	return out;
+}
+
+// @ports wp-admin/includes/screen.php get_hidden_meta_boxes 7.2 (a post editing screen)
+export async function get_hidden_meta_boxes(wp: WP, screen: string): Promise<string[]> {
+	const { get_user_meta } = await import('../../wp-includes/user');
+	const saved = await get_user_meta(wp.db, wp.user!.ID, `metaboxhidden_${screen}`);
+	const use_defaults = !(Array.isArray(saved) || (saved && typeof saved === 'object'));
+	let hidden: string[] = use_defaults
+		? (['post', 'page', 'attachment'].includes(screen) ? ['slugdiv', 'trackbacksdiv', 'postcustom', 'postexcerpt', 'commentstatusdiv', 'commentsdiv', 'authordiv', 'revisionsdiv'] : ['slugdiv'])
+		: Object.values(saved as object) as string[];
+	if (use_defaults) hidden = await apply_filters(wp, 'default_hidden_meta_boxes', hidden, { base: 'post', id: screen }) as string[];
+	return apply_filters(wp, 'hidden_meta_boxes', hidden, { base: 'post', id: screen }, use_defaults) as Promise<string[]>;
+}
+
+// What et_builder_prioritize_meta_box does to $wp_meta_boxes: a box put first in its context and priority, on every screen.
+export function move_meta_box_first(wp: WP, id: string) {
+	for (const page of Object.values(wp_meta_boxes.get(wp) ?? {})) for (const context of Object.values(page)) for (const [priority, boxes] of Object.entries(context)) {
+		if (!(id in boxes)) continue;
+		const box = boxes[id];
+		delete boxes[id];
+		context[priority] = { [id]: box, ...boxes };
+	}
+}

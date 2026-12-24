@@ -140,7 +140,7 @@ export async function get_avatar(wp: WP, email: string, size: number, extra_clas
 // `pending` = comments awaiting moderation.
 // `editing` = the post an editor screen shows (not a new one): the toolbar links to it.
 // `front` = the public site: its menus link to wp-admin, and Edit links follow the page shown.
-export async function wp_admin_bar_render(wp: WP, pending: number, editing?: PostRow, front?: { queried_object: unknown; template_id: string }, view_link?: [string, string], archive?: [string, string]): Promise<string> {
+export async function wp_admin_bar_render(wp: WP, pending: number, editing?: PostRow, front?: { queried_object: unknown; template_id: string; in_footer?: boolean }, view_link?: [string, string], archive?: [string, string]): Promise<string> {
 	let customize_support = false;
 	const bar = new WP_Admin_Bar();
 	const user = wp.user!;
@@ -267,7 +267,8 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 	// What themes add to the toolbar (admin_bar_menu, after WordPress's menus).
 	await do_action(wp, 'admin_bar_menu', bar);
 	// wp_before_admin_bar_render: the Customize menu's support check prints first (wp_customize_support_script).
-	return (customize_support ? `${CUSTOMIZE_SUPPORT}\n` : '') + bar.render(!!front);
+	// (the link past it only when it comes first: printed in wp_footer after wp_body_open ran, it has none)
+	return (customize_support ? `${CUSTOMIZE_SUPPORT}\n` : '') + bar.render(!!front && !front.in_footer);
 }
 
 const COMMAND_PALETTE_SCRIPT = `<script>

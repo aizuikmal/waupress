@@ -152,15 +152,16 @@ test('bulk: trash two, restore one, delete one, empty the Trash', async ({ brows
 });
 
 test('Quick Edit: open, change title, slug, category, tags, status, save', async ({ browser }) => {
+	// Opened on a search for the post: posts other specs leave behind would push it off the first page.
 	await compare(browser, 'posts-quick-edit-open', async (page, base) => {
-		await open(page, base);
+		await open(page, base, '?s=Garden+diary');
 		await row(page, 'Garden diary').hover();
 		await row(page, 'Garden diary').locator('button.editinline').click();
 		await page.waitForSelector('tr.inline-editor');
 		await page.waitForTimeout(400);
 	}, { mask });
 	await compare(browser, 'posts-quick-edit-saved', async (page, base) => {
-		await open(page, base);
+		await open(page, base, '?s=Garden+diary');
 		await row(page, 'Garden diary').hover();
 		await row(page, 'Garden diary').locator('button.editinline').click();
 		const editor = page.locator('tr.inline-editor');

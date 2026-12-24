@@ -283,8 +283,16 @@ add_late_action('wp_print_styles', 'WP_Customize_Widgets::print_preview_css', wp
 
 // @ports wp-includes/admin-bar.php wp_admin_bar_render 7.2 (wp_body_open at priority 0, on a classic theme's page; a block
 // theme's template prints it itself)
-add_action('wp_body_open', 'wp_admin_bar_render', async wp => (!block(wp) && wp.globals.admin_bar
-	? wp_admin_bar_render(wp, await pending_comments(wp), undefined, { queried_object: await get_queried_object(wp, query_of(wp)), template_id: wp.globals.template_id }) : ''), 0);
+// It prints once: also on wp_footer (1000), for a page whose wp_body_open has none (its static $rendered).
+const admin_bar_rendered = new WeakSet<WP>();
+const render_admin_bar = async (wp: WP, in_footer: boolean) => {
+	if (block(wp) || !wp.globals.admin_bar || admin_bar_rendered.has(wp)) return '';
+	if (in_footer && !did_action(wp, 'wp_body_open')) throw new Error('The toolbar of a theme without wp_body_open (the link to it) is not ported yet.');
+	admin_bar_rendered.add(wp);
+	return wp_admin_bar_render(wp, await pending_comments(wp), undefined, { queried_object: await get_queried_object(wp, query_of(wp)), template_id: wp.globals.template_id, in_footer });
+};
+add_action('wp_body_open', 'wp_admin_bar_render', (wp: WP) => render_admin_bar(wp, false), 0);
+add_action('wp_footer', 'wp_admin_bar_render', (wp: WP) => render_admin_bar(wp, true), 1000);
 
 // The wp_footer callbacks, by priority.
 add_action('wp_footer', 'wp_enqueue_global_styles', async wp => { if (!block(wp)) await classic_theme_footer_styles(wp); }, 1);
@@ -329,6 +337,8 @@ export async function template_canvas(wp: WP): Promise<Response> {
 	if (wp.globals.admin_bar) { wp_enqueue_script(wp, 'admin-bar'); wp_enqueue_style(wp, 'admin-bar'); }
 	if (is_customize_preview(wp)) await customize_preview_enqueue(wp);
 	await template_loader(wp, query);
+	// @ports wp-includes/template-loader.php 7.2 (the template_include filter: a classic theme's PHP template)
+	if (!wp_is_block_theme(wp)) wp.globals.classic_template = await apply_filters(wp, 'template_include', wp.globals.classic_template);
 	const headers = new Headers({ 'Content-Type': 'text/html; charset=UTF-8', Link: `<${wp.siteurl}/wp-json/>; rel="https://api.w.org/"` });
 	if (wp.user || is_customize_preview(wp)) for (const [k, v] of Object.entries(nocache_headers)) headers.set(k, v);
 	if (is_customize_preview(wp)) for (const [k, v] of Object.entries(customize_preview_headers)) headers.set(k, v);

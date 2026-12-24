@@ -22,6 +22,7 @@ import * as dumped_assets from '../../../core/dumped-assets';
 import { apply_dumped_assets, fill_values, localized_json, type DumpedAssets } from '../../../core/dumped-assets';
 import { et_core_get_et_account } from '../../../core/functions';
 import dump from './block-editor-integration.json' with { type: 'json' };
+import CLASSIC from './classic-editor.json' with { type: 'json' };
 import { et_builder_classic_editor_register_actions } from './ClassicEditor';
 import { et_pb_is_allowed, et_pb_is_pagebuilder_used } from '../core';
 
@@ -158,6 +159,7 @@ add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::init_hooks (init)'
 // (_is_block_editor_page: posts and pages open in the block editor here)
 add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::add_meta_boxes', async (wp: WP, post_type: string) => {
 	if (!et_builder_enabled_for_post_type(post_type) || !(await et_pb_is_allowed(wp, 'page_options'))) return;
+	if (wp.globals.use_block_editor === false) return; // _is_block_editor_page(): the classic screen keeps et_settings_meta_box
 	const { remove_meta_box, add_meta_box } = await import('../../../../../../wp-admin/includes/template');
 	const { et_single_settings_meta_box } = await import('../../../functions');
 	remove_meta_box(wp, 'et_settings_meta_box', post_type, 'side');
@@ -167,6 +169,8 @@ add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::add_meta_boxes', a
 // et_code_snippets_admin_enqueue_scripts on the editor's pages (the backend builder on): the Code Snippets app as the dump has
 // it there (ET_Code_Snippets_App::load_js; no React swap on these pages)
 export function et_code_snippets_editor_step(wp: WP) {
+	// (the classic screen: as the classic screen's dump has it, classic-editor.json)
+	if (wp.globals.use_block_editor === false) return apply_dumped_assets(wp, CLASSIC.code_snippets);
 	const post = editor_post(wp);
 	apply_dumped_assets(wp, fill_values(wp, with_post(divi_editor_dump(post.post_type).code_snippets, post.ID), {}));
 }

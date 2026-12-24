@@ -834,3 +834,36 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   header layout, its URL, two templates saved live (default, and all pages with the header), the library's terms: answers, posts,
   meta, terms numbered and identical, the feature caches gone on both; the page again (screen, HTML with the new
   posts' ids numbered: `htmldiff --ids=<ref ids>:<our ids>`). Rows put back.
+
+## Theme Builder templates on the site (10h7a)
+
+- `theme-builder/theme-builder.ts`: `et_theme_builder_get_template_layouts` (the request's template, cached per request;
+  `ET_Theme_Builder_Request::from_current`), `et_theme_builder_overrides_layout`. Only the Default Website Template is chosen:
+  a template used on / excluded from some pages (its conditions) throws, as does a layout viewed on its own (the Visual Builder in
+  the Theme Builder) and a post type archive.
+- `theme-builder/frontend.ts` (frontend.php, hooks added where theme-builder.php loads): the body classes (9), `template_include`
+  (98, a new WordPress filter in `template-canvas.ts`): with a header or footer layout the theme's header.php / footer.php still run
+  with `wp_head` / `wp_footer` taken out whole (`unset_hook`, plugin.ts) and their output dropped (header.php's head kept:
+  `et_theme_builder_extract_head`), then frontend-header/footer-template.php print the head, the toolbar's `wp_body_open` callback
+  removed (WordPress prints it at `wp_footer` 1000 then: `template-canvas.ts`), one `#et-boc` around the layouts, each rendered with
+  `et_builder_render_layout` (core.ts: the_content's filters without do_blocks, the builder's wrapper as `<header class="et-l
+  et-l--header">` / `et-l--footer`) inside a Theme Builder layout (class-et-builder-element.ts: its own module order group and the
+  `_tb_header` / `_tb_footer` class suffix). Divi's wrappers: `includes/theme-builder.ts` and the theme-*.php partials
+  (`theme-before-wrappers.ts`); footer.php returns early while the Theme Builder replaces a partial. A body layout, a layout's own
+  module styles, its custom CSS or dynamic content, theme-header.php (a template with the theme's header and a layout footer) throw.
+- While a layout renders, `et_pb_content_main_query` marks the page's comments `et-pb-non-builder-comment` (`comment_class`, now
+  applied by `get_comment_class`).
+- Dynamic assets: the page's content is the layouts' and the post's (none without a global post: the 404), the files are named
+  `et-divi-dynamic-tb-<id>…`, the header / footer / social icons / sidebar CSS follow the layouts; the late detection is ported for
+  modules that render outside the page's content (the layouts on the 404): the late file is written once, injected by script on
+  that view and linked (`divi-dynamic-late`) from the next one; late attributes and late global assets throw.
+- The styles managers: on a singular page `et-core-unified-tb-<id>-<post>`, off one each layout's `et-core-unified-cpt-<id>`;
+  empty files written on the first view, `<style id="et-critical-inline-css">` printed from the next one on.
+- `tests/divi-theme-builder-site.spec.ts`: a global header with a Text module made through the API on both sites, then the home page,
+  a post with a comment, a page, a category and the 404, logged out and in (each opened twice): screens, HTML identical (layout ids
+  numbered). The template is saved again without its header (clearing the dynamic files) and the test's rows put back.
+- Not yet (10h7b): the Visual Builder inside the Theme Builder (`?et_tb=1`, the layout's edit URL from `_get_layout_url`): it needs
+  main's Visual Builder (10h1–10h3) plus frontend.php's VB branches (`et_fb_get_dynamic_asset` helpers/definitions for TB layouts,
+  the admin bar off, `et-tb-fb-footer`), `et_theme_builder_get_template_layouts` for a layout being edited, the post content
+  placeholder, the builder blob's Theme Builder keys and `et_fb_ajax_save` for layout post types; then body layouts
+  (frontend-body-template.php, `et_theme_builder_frontend_render_post_content`) and template conditions.

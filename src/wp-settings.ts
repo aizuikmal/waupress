@@ -46,6 +46,9 @@ export type Globals = {
 	parent_file?: string; submenu_file?: string;         // the admin menu entries a page opens ($parent_file, $submenu_file), for the filters on them
 	customize_rendered?: { sidebars: string[]; widgets: string[] }; // WP_Customize_Widgets' tally of what the preview printed
 	post_data?: Record<string, import('./php').PhpValue>; // $_POST, for the hooks that read it (save_post callbacks during post.php's editpost)
+	use_block_editor?: boolean;                         // post.php / post-new.php: use_block_editor_for_post() for the post being edited
+	default_editor_enqueued?: boolean;                  // wp_enqueue_editor() ran: the default editor's scripts print after the footer scripts
+	no_emoji_detection?: boolean;                       // print_emoji_detection_script taken off admin_print_scripts (a theme's admin_init)
 };
 export type LateStyles = { placeholder: string; core: string; other: string; global: string; late: string };
 
@@ -69,6 +72,7 @@ export type WP = {
 	// `partials`: a render-partials request's posted partials
 	loaded_theme?: string;                       // the theme whose code this request runs, when not the active one (plugin.ts)
 	hooks_removed?: Map<string, Set<string>>;     // remove_action / remove_filter on this request (plugin.ts)
+	hooks_unset?: Set<string>;                    // hooks taken out whole on this request: unset( $wp_filter[ $hook ] ) (plugin.ts)
 	actions_done?: Map<string, number>;          // did_action()
 	// Options a Customizer preview filters (WP_Customize_Setting::_multidimensional_preview_filter on option_{name}): get_option()
 	// answers this (serialized) for the rest of the request, whatever is written meanwhile, as the filter returns its root value.

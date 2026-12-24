@@ -33,6 +33,7 @@ export const add_action = add_filter;
 // The callbacks on a hook for this request: WordPress's, the active theme's, less the ones removed on this request.
 function callbacks(wp: WP, hook: string): Entry[] {
 	const theme = wp.loaded_theme ?? wp.options.get('template') ?? '';
+	if (wp.hooks_unset?.has(hook)) return [];
 	const removed = wp.hooks_removed?.get(hook);
 	return (hooks.get(hook) ?? []).filter(e => (!e.theme || e.theme === theme) && !removed?.has(`${e.name}@${e.priority}`));
 }
@@ -45,6 +46,11 @@ export function remove_filter(wp: WP, hook: string, name: string, priority = 10)
 }
 // @ports wp-includes/plugin.php remove_action 7.2
 export const remove_action = remove_filter;
+
+// unset( $wp_filter[ $hook ] ) for this request, and putting it back ($wp_filter[ $hook ] = $saved): code that runs a
+// template while skipping the callbacks of one of its hooks (Divi's Theme Builder buffering header.php without wp_head).
+export function unset_hook(wp: WP, hook: string) { (wp.hooks_unset ??= new Set()).add(hook); }
+export function restore_hook(wp: WP, hook: string) { wp.hooks_unset?.delete(hook); }
 
 // @ports wp-includes/plugin.php has_filter 7.2 (the priority it was added at, or false)
 export function has_filter(wp: WP, hook: string, name?: string): number | boolean {

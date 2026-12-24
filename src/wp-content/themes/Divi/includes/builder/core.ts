@@ -4,11 +4,11 @@ import { parse_str, serialize, type PhpValue } from '../../../../../php';
 import type { WP } from '../../../../../wp-settings';
 import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
 import { current_user_can } from '../../../../../wp-includes/capabilities';
-import { sanitize_text_field } from '../../../../../wp-includes/formatting';
+import { sanitize_text_field, wpautop, wptexturize } from '../../../../../wp-includes/formatting';
 import { delete_transient, get_option, update_option } from '../../../../../wp-includes/option';
 import { wp_verify_nonce } from '../../../../../wp-includes/pluggable';
-import { add_action, add_filter } from '../../../../../wp-includes/plugin';
-import { add_shortcode_condition } from '../../../../../wp-includes/shortcodes';
+import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
+import { add_shortcode_condition, do_shortcode, shortcode_tag_names, shortcode_unautop } from '../../../../../wp-includes/shortcodes';
 import { et_get_option, et_update_option, php_empty } from '../../epanel/custom_functions';
 import { add_post_meta, add_post_type_support, get_post, get_post_meta, register_post_type, theme_post_types, wp_insert_post, type PostTypeObject } from '../../../../../wp-includes/post';
 import { get_taxonomy, get_the_terms, register_taxonomy, wp_insert_term, wp_set_object_terms } from '../../../../../wp-includes/taxonomy';
@@ -286,8 +286,9 @@ export async function et_builder_framework_returns_early(wp: WP): Promise<boolea
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_should_load_framework 4.27.6 (no WP-CLI, imports,
 // WPML; the backend builder is off: et_bfb_settings is not ported)
 // `portability`: the answer the et_builder portability's `view` gets. On a builder page with the backend builder on, the
-// reference loads no builder modules (no shortcodes in mceViewL10n) yet shows the builder's import/export dialog: the view
-// is worked out without the backend builder's exception (as seen on the reference; the PHP reason is not pinned down).
+// reference's block editor loads no builder modules (no shortcodes in mceViewL10n) yet shows the builder's import/export
+// dialog: the view is worked out without the backend builder's exception there (as seen on the reference; the PHP reason
+// is not pinned down). The classic screen keeps the exception (no dialog).
 export async function et_builder_should_load_framework(wp: WP, portability = false): Promise<boolean> {
 	const path = wp.url.pathname;
 	if (!path.startsWith('/wp-admin/')) return true;
@@ -304,7 +305,7 @@ export async function et_builder_should_load_framework(wp: WP, portability = fal
 	const bfb_settings = await get_option(wp, 'et_bfb_settings', false);
 	const is_bfb = (await et_pb_is_allowed(wp, 'use_visual_builder')) && !!bfb_settings && typeof bfb_settings === 'object' && (bfb_settings as Record<string, PhpValue>).enable_bfb === 'on';
 	const is_bfb_used = (await get_post_meta(wp, post_id, '_et_pb_use_builder')) === 'on' && is_bfb;
-	const is_edit_page_not_bfb = ['post-new.php', 'post.php'].includes(pagenow) && (portability || !is_bfb_used);
+	const is_edit_page_not_bfb = ['post-new.php', 'post.php'].includes(pagenow) && ((portability && wp.globals.use_block_editor !== false) || !is_bfb_used);
 	const page = q.get('page');
 	const is_role_editor_page = pagenow === 'admin.php' && page === 'et_divi_role_editor';
 	const is_theme_builder_page = pagenow === 'admin.php' && page === 'et_theme_builder';
@@ -387,36 +388,64 @@ async function et_builder_add_builder_inner_content_class(wp: WP, classes: strin
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_builder_content_opening_wrapper 4.27.6 (no filters,
 // not the builder plugin)
-const et_builder_get_builder_content_opening_wrapper = () => '<div id="et-boc" class="et-boc">\n\t\t\t\n\t\t';
+export const et_builder_get_builder_content_opening_wrapper = () => '<div id="et-boc" class="et-boc">\n\t\t\t\n\t\t';
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_builder_content_closing_wrapper 4.27.6
-const et_builder_get_builder_content_closing_wrapper = () => '\n\t\t\t\n\t\t</div>\n\t\t';
+export const et_builder_get_builder_content_closing_wrapper = () => '\n\t\t\t\n\t\t</div>\n\t\t';
 
-// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_layout_opening_wrapper 4.27.6 (a post's layout: no
-// Theme Builder layouts, no et_builder_layout_id / et_builder_layout_class filters)
-export const et_builder_get_layout_opening_wrapper = async (wp: WP) =>
-	`<div class="et-l et-l--post">\n\t\t\t<div class="${(await et_builder_add_builder_inner_content_class(wp, ['et_builder_inner_content'])).join(' ')}">\n\t\t`;
+// The element and class a layout's wrapper has, by the post type it renders (a Theme Builder layout's, or a post's).
+const LAYOUT_WRAPPERS: Record<string, [string, string]> = { et_header_layout: ['header', 'et-l--header'], et_body_layout: ['div', 'et-l--body'], et_footer_layout: ['footer', 'et-l--footer'] };
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_layout_opening_wrapper 4.27.6 (no et_builder_layout_id /
+// et_builder_layout_class filters; `post_type`: the current post's by default)
+export const et_builder_get_layout_opening_wrapper = async (wp: WP, post_type = wp.globals.post?.post_type ?? '') => {
+	const [el, layout_class] = LAYOUT_WRAPPERS[post_type] ?? ['div', 'et-l--post'];
+	return `<${el} class="et-l ${layout_class}">\n\t\t\t<div class="${(await et_builder_add_builder_inner_content_class(wp, ['et_builder_inner_content'])).join(' ')}">\n\t\t`;
+};
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_layout_closing_wrapper 4.27.6
-export const et_builder_get_layout_closing_wrapper = () => '\n\t\t</div>\n\t</div>\n\t';
+export const et_builder_get_layout_closing_wrapper = (wp: WP, post_type = wp.globals.post?.post_type ?? '') =>
+	`\n\t\t</div>\n\t</${(LAYOUT_WRAPPERS[post_type] ?? ['div'])[0]}>\n\t`;
 
-// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_builder_content_wrapper 4.27.6 (no Theme Builder
-// layouts or the builder plugin)
-add_filter('the_content', 'et_builder_add_builder_content_wrapper', async (wp: WP, content: string) => {
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_builder_content_wrapper 4.27.6 (not the builder plugin; on
+// the_content and et_builder_render_layout)
+async function et_builder_add_builder_content_wrapper(wp: WP, content: string): Promise<string> {
 	const post = wp.globals.post;
 	const post_id = post?.ID ?? 0;
 	const is_bfb_new_page = wp.url.searchParams.get('is_new_page') === '1';
 	if (wp.url.searchParams.has('et_pb_preview')) throw new Error("Divi's builder preview (is_et_pb_preview) is not ported yet.");
 	if (post?.post_content.includes('<!-- wp:divi/layout')) throw new Error("BINA's Divi Layout block (has_block divi/layout) is not ported yet.");
 	if (!(await et_pb_is_pagebuilder_used(wp, post_id)) && !is_bfb_new_page) return content;
-	if (!wp.globals.wp_query?.is_singular && !is_bfb_new_page) return content;
-	content = await et_builder_get_layout_opening_wrapper(wp) + content + et_builder_get_layout_closing_wrapper();
-	// et_builder_add_outer_content_wrap: a custom post type's builder content, or the Visual Builder.
+	// Divi builder layout should only be used in singular template unless we are rendering a theme builder layout as they
+	// can appear on any page.
+	if (!wp.globals.wp_query?.is_singular && !is_bfb_new_page && !et_theme_builder_is_layout_post_type(post?.post_type ?? '')) return content;
+	content = await et_builder_get_layout_opening_wrapper(wp) + content + et_builder_get_layout_closing_wrapper(wp);
+	// et_builder_add_outer_content_wrap: a custom post type's builder content (not a Theme Builder layout's), or the Visual Builder.
 	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
 	const in_vb = await (await import('./frontend-builder/init')).et_core_is_fb_enabled(wp);
-	if (in_vb || await et_builder_post_is_of_custom_post_type(wp, wp.globals.wp_query?.is_singular ? post_id : 0)) {
+	const { is_theme_builder_layout } = await import('./class-et-builder-element'); // (loaded late: this module loads early)
+	const is_custom_post_type = await et_builder_post_is_of_custom_post_type(wp, wp.globals.wp_query?.is_singular ? post_id : 0) && !is_theme_builder_layout(wp);
+	if (await apply_filters(wp, 'et_builder_add_outer_content_wrap', is_custom_post_type || in_vb)) {
 		content = et_builder_get_builder_content_opening_wrapper() + content + et_builder_get_builder_content_closing_wrapper();
 	}
 	return content;
-}, 10, THEME);
+}
+add_filter('the_content', 'et_builder_add_builder_content_wrapper', et_builder_add_builder_content_wrapper, 10, THEME);
+add_filter('et_builder_render_layout', 'et_builder_add_builder_content_wrapper', et_builder_add_builder_content_wrapper, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_render_layout 4.27.6
+// Its filters, as core.php, functions.php and framework.php add them: the_content's WordPress callbacks without do_blocks
+// (capital_P_dangit 11, wptexturize, wpautop, shortcode_unautop, prepend_attachment, do_shortcode 11, the image tags 12;
+// convert_smilies (20) as the_content has it here: not ported), the wrapper above, the builder's own (in their files).
+export const et_builder_render_layout = (wp: WP, content: string) => apply_filters(wp, 'et_builder_render_layout', content);
+add_filter('et_builder_render_layout', 'capital_P_dangit', async (_wp: WP, content: string) => (await import('../../../../../wp-includes/post-template')).capital_P_dangit(content), 11, THEME);
+add_filter('et_builder_render_layout', 'wptexturize', async (wp: WP, content: string) =>
+	wptexturize(content, shortcode_tag_names(wp), await apply_filters(wp, 'no_texturize_shortcodes', ['code'])), 10, THEME);
+add_filter('et_builder_render_layout', 'wpautop', (_wp: WP, content: string) => wpautop(content), 10, THEME);
+add_filter('et_builder_render_layout', 'shortcode_unautop', (wp: WP, content: string) => shortcode_unautop(wp, content), 10, THEME);
+add_filter('et_builder_render_layout', 'prepend_attachment', async (wp: WP, content: string) =>
+	(wp.globals.post?.post_type === 'attachment' ? (await import('../../../../../wp-includes/post-template')).prepend_attachment(wp, wp.globals.post, content) : content), 10, THEME);
+add_filter('et_builder_render_layout', 'do_shortcode', (wp: WP, content: string) => do_shortcode(wp, content), 11, THEME);
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_filter_content_image_tags 4.27.6 (wp_filter_content_tags)
+add_filter('et_builder_render_layout', 'et_builder_filter_content_image_tags', async (wp: WP, content: string) =>
+	(await import('../../../../../wp-includes/media')).wp_filter_content_tags(wp, content, 'the_content'), 12, THEME);
 
 // ---- The Code module and wpautop ----
 

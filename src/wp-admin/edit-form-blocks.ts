@@ -30,7 +30,7 @@ const REST_BASES: Record<string, string> = { post: 'posts', page: 'pages', wp_bl
 const json = (v: unknown) => JSON.stringify(v).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).replace(/</g, '\\u003C').replace(/>/g, '\\u003E'); // non-ASCII as \\u escapes, as wp_json_encode() writes it
 
 // @ports wp-includes/general-template.php user_can_richedit 7.2
-function user_can_richedit(wp: WP, rich_editing: string): boolean {
+export function user_can_richedit(wp: WP, rich_editing: string): boolean {
 	if (rich_editing === 'false') return false;
 	const ua = wp.req.headers.get('User-Agent') ?? '';
 	return /Gecko\/|Chrome\/|Edg\/|AppleWebKit\/|Opera|OPR\//.test(ua) && !/Lynx/i.test(ua);

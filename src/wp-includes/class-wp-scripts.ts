@@ -174,6 +174,14 @@ const DYNAMIC: Record<string, { data?: (wp: WP) => string; after?: (wp: WP) => s
 	'wp-data': { after: wp => `( function() {\n\tvar userId = ${uid(wp)};\n\tvar storageKey = "WP_DATA_USER_" + userId;\n\twp.data\n\t\t.use( wp.data.plugins.persistence, { storageKey: storageKey } );\n} )();` },
 	'wp-preferences': { after: wp => `( function() {\n\t\t\t\tvar serverData = ${JSON.stringify(wp.persisted_preferences ?? '')};\n\t\t\t\tvar userId = "${uid(wp)}";\n\t\t\t\tvar persistenceLayer = wp.preferencesPersistence.__unstableCreatePersistenceLayer( serverData, userId );\n\t\t\t\tvar preferencesStore = wp.preferences.store;\n\t\t\t\twp.data.dispatch( preferencesStore ).setPersistenceLayer( persistenceLayer );\n\t\t\t} ) ();` },
 };
+// @ports wp-includes/script-loader.php wp_just_in_time_script_localization 7.2 (run again: a wp_print_scripts() call made while the
+// head prints fires wp_print_scripts once more, so the three localizations are added a second time)
+export function wp_just_in_time_script_localization_again(wp: WP) {
+	for (const h of ['autosave', 'mce-view', 'word-count']) {
+		const data = DYNAMIC[h]?.data?.(wp);
+		if (data) wp.assets.data.set(h, [wp.assets.data.get(h), data].filter(Boolean).join('\n'));
+	}
+}
 const block = (id: string, code: string) => `<script id="${id}">\n${code}\n//# sourceURL=${id}\n</script>\n`;
 
 // @ports wp-includes/class-wp-scripts.php WP_Scripts::do_item 7.2

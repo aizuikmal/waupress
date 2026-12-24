@@ -13,7 +13,7 @@ import { esc_url } from '../../../wp-includes/formatting';
 import { get_post_meta } from '../../../wp-includes/post';
 import { wp_nav_menu } from '../../../wp-includes/nav-menu-template';
 import { post_password_required } from '../../../wp-includes/post-template';
-import { add_theme_support } from '../../../wp-includes/theme';
+import { add_theme_page_templates, add_theme_support } from '../../../wp-includes/theme';
 import { add_theme_image_sizes, set_content_width } from '../../../wp-includes/media';
 import { maybe_unserialize } from '../../../php';
 import { is_active_sidebar } from '../../../wp-includes/widgets';
@@ -44,6 +44,10 @@ import { single_php } from './single';
 import { _404_php } from './404';
 import { comments_php } from './comments';
 import { sidebar_footer_php, sidebar_php } from './sidebar';
+import { theme_after_footer_php, theme_after_header_php, theme_after_wrappers_php, theme_before_wrappers_php, theme_footer_php } from './theme-before-wrappers';
+import { et_divi_theme_builder_hooks } from './includes/theme-builder';
+import { et_theme_builder_frontend_hooks } from './includes/builder/frontend-builder/theme-builder/frontend';
+import type { TemplateLayouts } from './includes/builder/frontend-builder/theme-builder/theme-builder';
 
 import { ET_INIT, not_ported, THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
@@ -84,6 +88,9 @@ add_theme_image_sizes(THEME, (wp: WP) => {
 });
 register_nav_menus(THEME, { 'primary-menu': 'Primary Menu', 'secondary-menu': 'Secondary Menu', 'footer-menu': 'Footer Menu' });
 add_theme_support(THEME, 'title-tag');
+add_theme_support(THEME, 'post-thumbnails'); // post_thumbnails_divi.php
+// The theme's page templates (their file headers: page-template-blank.php's "Template Name: Blank Page")
+add_theme_page_templates(THEME, [{ file: 'page-template-blank.php', name: 'Blank Page' }]);
 // epanel/custom_functions.php adds these when it loads.
 add_theme_support(THEME, 'custom-background');
 add_theme_support(THEME, 'automatic-feed-links');
@@ -93,6 +100,8 @@ for (const f of ['woocommerce', 'wc-product-gallery-zoom', 'wc-product-gallery-l
 register_theme_templates(THEME, {
 	'index.php': index_php, 'page.php': page_php, 'single.php': single_php, '404.php': _404_php, 'comments.php': comments_php, 'header.php': header_php, 'footer.php': footer_php, 'sidebar.php': sidebar_php, 'sidebar-footer.php': sidebar_footer_php,
 	'includes/navigation.php': navigation_php, 'includes/no-results.php': no_results_php, 'includes/social_icons.php': social_icons_php,
+	'theme-before-wrappers.php': theme_before_wrappers_php, 'theme-after-header.php': theme_after_header_php, 'theme-footer.php': theme_footer_php,
+	'theme-after-footer.php': theme_after_footer_php, 'theme-after-wrappers.php': theme_after_wrappers_php,
 });
 
 // @ports wp-content/themes/Divi/includes/block-editor-integration.php et_divi_block_editor_styles 4.27.6 (in wp-admin)
@@ -591,10 +600,19 @@ et_divi_version_rollback_enable();
 onboarding_scripts();
 // (the Theme Builder's admin.php adds its callbacks before the builder's functions.php callbacks run: the reference's order)
 et_theme_builder_admin_hooks();
+et_theme_builder_frontend_hooks();
 et_pb_admin_hooks();
 et_bfb_frame_hooks();
 et_add_divi_support_center();
 et_common_wp_head_hooks();
+// @ports wp-content/themes/Divi/functions.php et_divi_disable_theme_builder_header_footer_on_blank_template 4.27.6
+add_filter('et_theme_builder_template_layouts', 'et_divi_disable_theme_builder_header_footer_on_blank_template', (wp: WP, layouts: TemplateLayouts | null) => {
+	if (wp.globals.classic_template !== 'page-template-blank.php' || !layouts) return layouts; // is_page_template( 'page-template-blank.php' )
+	const off = { id: 0, enabled: false, override: false };
+	return { ...layouts, et_header_layout: off, et_footer_layout: off };
+}, 10, THEME);
+// includes/theme-builder.php (required after et-pagebuilder.php)
+et_divi_theme_builder_hooks();
 // The Visual Builder's hooks (et_builder_load_frontend_builder on the `wp` action in PHP: after every callback the theme added
 // before it). Imported, not statically: its modules would load earlier and move other callbacks (a theme's callbacks run
 // in the order they were added; these go last). Each one checks ET_FB_ENABLED for the request.

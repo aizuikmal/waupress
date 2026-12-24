@@ -94,7 +94,7 @@ export async function get_the_password_form(wp: WP, post: Post): Promise<string>
 export const get_the_content = async (wp: WP, post: Post) => (post_password_required(wp, post) ? await get_the_password_form(wp, post) : post.post_content);
 
 // @ports wp-includes/formatting.php capital_P_dangit 7.2
-const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220;'"])Wordpress\b|\bWordpress(?=[\s.,:;!?)<'"])/g, 'WordPress');
+export const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220;'"])Wordpress\b|\bWordpress(?=[\s.,:;!?)<'"])/g, 'WordPress');
 
 // default-filters.php: WordPress's the_content callbacks, by priority (a theme's run after them at the same priority):
 // do_blocks 9, wptexturize 10, wpautop 10 (not for block content), shortcode_unautop 10, prepend_attachment 10,

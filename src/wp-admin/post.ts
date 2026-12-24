@@ -10,7 +10,7 @@ import { add_query_arg, remove_query_arg } from '../wp-includes/functions';
 import { wp_dashboard_quick_press } from './includes/dashboard';
 import { get_default_post_to_edit } from './includes/post';
 import { edit_form_blocks } from './edit-form-blocks';
-import { edit_form_advanced } from './edit-form-advanced';
+import { edit_form_advanced, edit_form_advanced_post } from './edit-form-advanced';
 import { parse_request } from '../php';
 import { apply_filters } from '../wp-includes/plugin';
 import type { Post } from '../wp-includes/class-wp-query';
@@ -21,11 +21,14 @@ import type { Post } from '../wp-includes/class-wp-query';
 async function use_block_editor_for_post(wp: WP, post: Post): Promise<boolean> {
 	if (wp.url.searchParams.has('meta-box-loader')) throw new Error("The block editor's meta box loader (saving meta boxes) is not ported yet.");
 	const for_type = await apply_filters(wp, 'use_block_editor_for_post_type', true, post.post_type);
-	return apply_filters(wp, 'use_block_editor_for_post', for_type, post);
+	return (wp.globals.use_block_editor = await apply_filters(wp, 'use_block_editor_for_post', for_type, post) as boolean);
 }
-// The classic editor's screen (edit-form-advanced.php for posts and pages): not ported yet. (A theme turns it on: Divi's
-// "Enable Classic Editor" option, under which its Backend Builder lives.)
-const classic_editor = (post: Post): Response => { throw new Error(`WordPress's classic editor for a ${post.post_type} (edit-form-advanced.php) is not ported yet.`); };
+// The classic editor's screen (edit-form-advanced.php for posts and pages; a theme turns it on: Divi's "Enable Classic
+// Editor" option, under which its Backend Builder lives). A page being edited is ported (edit-form-advanced.ts).
+const classic_editor = (wp: WP, post: Post): Promise<Response> => {
+	if (post.post_status === 'auto-draft') throw new Error(`WordPress's classic editor for a new ${post.post_type} (post-new.php) is not ported yet.`);
+	return edit_form_advanced_post(wp, post);
+};
 
 // @ports wp-admin/post-new.php 7.2 (posts and pages)
 export async function post_new_php(wp: WP): Promise<Response> {
@@ -34,7 +37,7 @@ export async function post_new_php(wp: WP): Promise<Response> {
 	if (!(await current_user_can(wp, type === 'page' ? 'edit_pages' : 'edit_posts')))
 		return wp_die(h`<h1>You need a higher level of permission.</h1><p>Sorry, you are not allowed to create posts as this user.</p>`, '', 403);
 	const post = (await get_post(wp, await get_default_post_to_edit(wp, type)))!;
-	if (!(await use_block_editor_for_post(wp, post))) return classic_editor(post);
+	if (!(await use_block_editor_for_post(wp, post))) return classic_editor(wp, post);
 	return edit_form_blocks(wp, { ...post, post_title: '' }, { title: type === 'page' ? 'Add Page' : 'Add Post', hook_suffix: 'post-new.php', submenu_file: type === 'page' ? 'post-new.php?post_type=page' : 'post-new.php' });
 }
 
@@ -96,7 +99,7 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 			if (post.post_type === 'attachment') return edit_form_advanced(wp, post);
 			if (post.post_status === 'trash') return wp_die(h`You cannot edit this item because it is in the Trash. Please restore it and try again.`, '', 409);
 			const page = post.post_type === 'page';
-			if (!(await use_block_editor_for_post(wp, post))) return classic_editor(post);
+			if (!(await use_block_editor_for_post(wp, post))) return classic_editor(wp, post);
 			return edit_form_blocks(wp, post, { title: page ? 'Edit Page' : 'Edit Post', hook_suffix: 'post.php', submenu_file: page ? 'edit.php?post_type=page' : 'edit.php' });
 		}
 		// @ports wp-admin/post.php trash 7.2

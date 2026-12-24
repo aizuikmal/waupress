@@ -21,7 +21,7 @@ import { wp_create_nonce, wp_verify_nonce } from '../../../../../wp-includes/plu
 import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
 import { vb_dump } from './frontend-builder/dump';
 import { et_builder_portability_link, et_pb_get_all_roles_list, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './core';
-import { convert_smart_quotes_and_amp, fb_processing, get_style, module_slugs, set_fb_processing, type BuilderData } from './class-et-builder-element';
+import { convert_smart_quotes_and_amp, fb_processing, get_style, is_theme_builder_layout, module_slugs, set_fb_processing, type BuilderData } from './class-et-builder-element';
 import { et_get_option, et_update_option, php_empty, strval } from '../../epanel/custom_functions';
 import { admin_page } from '../../../../../wp-admin/admin-header';
 import { current_user_can } from '../../../../../wp-includes/capabilities';
@@ -29,6 +29,7 @@ import { wp_roles } from '../../../../../wp-includes/user';
 import { et_core_get_roles_by_capabilities, et_core_load_main_fonts } from '../../core/functions';
 import { et_pb_roles_portability_view } from '../../core/components/Portability';
 import ROLE_EDITOR_DUMP from './role-editor.json' with { type: 'json' };
+import CLASSIC from './feature/classic-editor.json' with { type: 'json' };
 import { get_option, set_transient, update_option } from '../../../../../wp-includes/option';
 import type { PhpValue } from '../../../../../php';
 import { et_builder_framework_returns_early, et_builder_should_load_framework, et_pb_prep_code_module_for_wpautop } from './core';
@@ -67,6 +68,89 @@ add_action('admin_bar_menu', 'et_fb_add_admin_bar_link', async (wp: WP, bar: WP_
 // (et_setup_builder on init), so after the theme's after_setup_theme hooks.
 // The requests whose add_meta_boxes added et_pb_metabox_scripts (an action PHP adds for the request).
 const metabox_scripts = new WeakSet<WP>();
+// The requests whose add_meta_boxes ran et_pb_setup_main_editor (the classic screen: the builder's wrapper around the editor).
+const main_editor = new WeakSet<WP>();
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_builder_post_types 4.27.6 (the defaults)
+const BUILDER_POST_TYPES = ['page', 'post', 'project'];
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_before_main_editor 4.27.6 (no Divi Library layout; the
+// backend builder on: no split testing fields, no module field dependencies; the builder settings' hidden inputs print none)
+async function et_pb_before_main_editor(wp: WP, post: Post): Promise<string> {
+	if (!BUILDER_POST_TYPES.includes(post.post_type)) return ''; // et_builder_enabled_for_post()
+	const { et_builder_bfb_enabled } = await import('./core');
+	if (!(await et_builder_bfb_enabled(wp))) throw new Error("BINA's classic builder around the editor (the backend builder off) is not ported yet.");
+	const use_builder = strval(await get_post_meta(wp, post.ID, '_et_pb_use_builder'));
+	const used = use_builder === 'on';
+	const version = strval(await get_post_meta(wp, post.ID, '_et_builder_version'));
+	if (!(await et_pb_is_allowed(wp, 'divi_builder_control'))) throw new Error("BINA's builder wrapper for a user not allowed to switch the builder is not ported yet.");
+	let buttons = `<a href="#" id="et_pb_toggle_builder" data-builder="${esc_html('Use The Divi Builder')}" data-editor="${esc_html('Return To Standard Editor')}" class="button button-primary button-large${used ? ' et_pb_builder_is_used' : ''}">${used ? esc_html('Return To Standard Editor') : esc_html('Use The Divi Builder')}</a>`;
+	// et_builder_fb_enabled_for_post(), not the blog page; no Extra library layout here
+	if ((await et_pb_is_allowed(wp, 'use_visual_builder')) && String(post.ID) !== (wp.options.get('page_for_posts') ?? '')) {
+		const vb_url = `${get_permalink(wp, post)}${get_permalink(wp, post).includes('?') ? '&' : '?'}et_fb=1&PageSpeed=off`; // et_fb_get_vb_url()
+		buttons += `<a href="${esc_url(vb_url)}" id="et_pb_fb_cta" class="button button-primary button-large${(await et_pb_is_pagebuilder_used(wp, post.ID)) ? ' et_pb_ready' : ''}">${esc_html('Build On The Front End')}</a>`;
+	}
+	const referer = esc_attr(wp.url.pathname + wp.url.search).replaceAll('&amp;', '&#038;');
+	return `<div class="et_pb_toggle_builder_wrapper${used ? ' et_pb_builder_is_used' : ''}" style="opacity: 0;">${buttons}</div><div id="et_pb_main_editor_wrap"${used ? ' class="et_pb_post_body_hidden"' : ''}>	<p class="et_pb_page_settings" style="display: none;">
+		<input type="hidden" id="et_pb_settings_nonce" name="et_pb_settings_nonce" value="${wp_create_nonce(wp, 'functions.php')}" /><input type="hidden" name="_wp_http_referer" value="${referer}" />		<input type="hidden" id="et_pb_last_post_modified" name="et_pb_last_post_modified" value="${esc_attr(post.post_modified)}" />
+		<input type="hidden" id="et_pb_use_builder" name="et_pb_use_builder" value="${esc_attr(use_builder)}" />
+		<input type="hidden" id="et_builder_version" name="et_builder_version" value="${esc_attr(version)}" />
+		<input type="hidden" autocomplete="off" id="et_pb_use_ab_testing" name="et_pb_use_ab_testing" value="">
+		<input type="hidden" autocomplete="off" id="_et_pb_ab_stats_refresh_interval" name="et_pb_ab_stats_refresh_interval" value="">
+		<input type="hidden" autocomplete="off" id="et_pb_ab_subjects" name="et_pb_ab_subjects" value="">
+		<input type="hidden" autocomplete="off" id="et_pb_ab_goal_module" name="et_pb_ab_goal_module" value="">
+				
+		<textarea id="et_pb_old_content" name="et_pb_old_content">${esc_attr(strval(await get_post_meta(wp, post.ID, '_et_pb_old_content')))}</textarea>
+	</p>
+	`;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_pagebuilder_meta_box 4.27.6 (the backend builder: its frame
+// is made by the page; the post being edited, not a new one or the blog page)
+// @ports wp-content/themes/Divi/includes/builder/core.php et_fb_get_bfb_url 4.27.6
+async function et_pb_pagebuilder_meta_box(wp: WP, post: Post): Promise<string> {
+	const { et_builder_bfb_enabled } = await import('./core');
+	if (!(await et_builder_bfb_enabled(wp))) throw new Error("BINA's classic builder box (the backend builder off) is not ported yet.");
+	if (post.post_status === 'auto-draft' || String(post.ID) === (wp.options.get('page_for_posts') ?? '')) throw new Error("BINA's backend builder for a new post or the blog page is not ported yet.");
+	// (the et-fb-no-rtl class: only for a right-to-left site with Divi's translations off)
+	const permalink = get_permalink(wp, post);
+	const bfb_url = `${permalink}${permalink.includes('?') ? '&' : '?'}et_fb=1&et_bfb=1&PageSpeed=off`;
+	return `
+			<div class='et_divi_builder et-bfb-page-preloading et_divi_builder_bottom_margin'>
+				<script>
+					var iframe = document.body.appendChild(document.createElement('iframe'));
+
+					iframe.id        = 'et-bfb-app-frame';
+
+					document.body.classList.add('et-db');
+					document.body.classList.add('et-bfb');
+
+					if ('' !== '') {
+						document.body.classList.add('');
+					}
+
+					document.addEventListener('DOMContentLoaded', function() {
+						var outer = jQuery('<div>', {id: 'et-boc', class: 'et-boc'});
+						var inner = jQuery('<div>', {class: 'et-l'});
+						var app   = jQuery('<div>', {id: 'et-fb-app'});
+
+						inner.append(app);
+						outer.append(inner);
+						jQuery('#wpwrap').wrap(outer);
+
+						jQuery('#et-bfb-app-frame').appendTo('#et_pb_layout .et_divi_builder');
+					    iframe.src = '${bfb_url}';
+
+						// Add first-visible classname to first visible metabox on #normal-sortables
+						jQuery('#et_pb_layout')
+							.parent()
+							.children(':visible')
+							.first()
+							.addClass('first-visible');
+					});
+				</script>
+			</div>
+		`;
+}
 export function et_pb_admin_hooks() {
 	// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_register_assets 4.27.6 (on init, 11; wp-admin has no
 	// init action yet, so there it runs as the first admin_enqueue_scripts callback, before anything can enqueue the picker.
@@ -126,7 +210,81 @@ export function et_pb_admin_hooks() {
 			return '';
 		}, 9, THEME);
 	}
-	add_action('add_meta_boxes', 'et_pb_add_custom_box', (wp: WP) => { metabox_scripts.add(wp); }, 10, THEME);
+	// (the classic screen: "The Divi Builder" box, for a post that uses the builder when the backend builder is on)
+	add_action('add_meta_boxes', 'et_pb_add_custom_box', async (wp: WP, post_type: string, post: Post) => {
+		metabox_scripts.add(wp);
+		if (wp.globals.use_block_editor !== false) return; // et_core_is_gutenberg_enabled()
+		const { et_builder_bfb_enabled } = await import('./core');
+		if ((await et_builder_bfb_enabled(wp)) && !(await et_pb_is_pagebuilder_used(wp, post.ID))) return;
+		if (!BUILDER_POST_TYPES.includes(post_type)) throw new Error(`"The Divi Builder" box for a ${post_type} is not ported yet.`);
+		const { add_meta_box } = await import('../../../../../wp-admin/includes/template');
+		add_meta_box(wp, 'et_pb_layout', esc_html('The Divi Builder'), (w, p) => et_pb_pagebuilder_meta_box(w, p as Post), post_type, 'normal', 'high');
+	}, 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_remove_emoji_detection_script 4.27.6 (admin_init)
+	add_action('admin_init', 'et_pb_remove_emoji_detection_script', async (wp: WP) => {
+		const page = wp.url.pathname;
+		const id = Number(wp.url.searchParams.get('post'));
+		if (page === '/wp-admin/post.php' && id) {
+			const { get_post } = await import('../../../../../wp-includes/post');
+			const post = await get_post(wp, id);
+			if (post && BUILDER_POST_TYPES.includes(post.post_type)) wp.globals.no_emoji_detection = true; // et_builder_enabled_for_post()
+		}
+		const type = wp.url.searchParams.get('post_type');
+		if (page === '/wp-admin/post-new.php' && (type === null || BUILDER_POST_TYPES.includes(type))) wp.globals.no_emoji_detection = true;
+	}, 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_show_bfb_welcome_modal 4.27.6 (once, after the backend
+	// builder was turned on: the classic screen of a post using the builder)
+	add_action('admin_footer', 'et_builder_show_bfb_welcome_modal', async (wp: WP) => {
+		const { et_builder_bfb_enabled, et_fb_delete_builder_assets } = await import('./core');
+		if (!(await et_builder_bfb_enabled(wp))) return '';
+		if (!['/wp-admin/post.php', '/wp-admin/post-new.php'].includes(wp.url.pathname)) return '';
+		if (wp.globals.use_block_editor !== false) return ''; // use_block_editor_for_post_type( get_post_type() )
+		const post = wp.globals.post as unknown as Post | undefined;
+		if (!post || !(await et_pb_is_pagebuilder_used(wp, post.ID))) return '';
+		const { delete_transient, get_transient } = await import('../../../../../wp-includes/option');
+		if (php_empty(await get_transient(wp, 'et_builder_show_bfb_welcome_modal'))) return '';
+		await et_fb_delete_builder_assets(wp);
+		await et_fb_delete_builder_assets(wp);
+		await delete_transient(wp, 'et_builder_show_bfb_welcome_modal');
+		return `		<div class="et-core-modal-overlay et-builder-bfb-welcome-modal" style="z-index: 9999999999;">
+			<div class="et-core-modal">
+				<div class="et-core-modal-header">
+					<h3 class="et-core-modal-title">${esc_html('Welcome To The New Builder')}</h3>
+				</div>
+
+				<div class="et-core-modal-content">
+					<p>${esc_html('You are now using the latest Divi Builder experience! This new version of the builder comes with many interface enhancements that were previously only available in the Visual Builder. It also improves performance and takes advantage of the latest builder technology. You can still switch back to the Classic Builder in your Divi Theme Options, however, we recommend familiarizing yourself with the new version and everything it has to offer.')}</p>
+					<p><a href="https://www.elegantthemes.com/blog/theme-releases/introducing-the-new-divi-builder-experience" target="_blank">${esc_html('Learn more about the new experience here.')}</a></p>
+				</div>
+
+				<div class="et_pb_prompt_buttons">
+					<a href="#" class="et-core-modal-action" data-et-core-modal="close">${esc_html('Start Building')}</a>
+				</div>
+			</div>
+		</div> );
+		<script>
+			jQuery(function() {
+				etCore.modalOpen(jQuery('.et-builder-bfb-welcome-modal').first());
+			});
+		</script>
+		`;
+	}, 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_prioritize_meta_box 4.27.6 (no order the user chose)
+	add_action('add_meta_boxes', 'et_builder_prioritize_meta_box', async (wp: WP, post_type: string) => {
+		if (!BUILDER_POST_TYPES.includes(post_type)) return;
+		const { move_meta_box_first } = await import('../../../../../wp-admin/includes/template');
+		move_meta_box_first(wp, 'et_pb_layout');
+	}, 999999, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_hidden_meta_boxes 4.27.6
+	add_filter('hidden_meta_boxes', 'et_pb_hidden_meta_boxes', (_wp: WP, hidden: string[]) => hidden.filter(id => id !== 'et_pb_layout'), 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_setup_main_editor 4.27.6
+	add_action('add_meta_boxes', 'et_pb_setup_main_editor', (wp: WP) => {
+		if (wp.globals.use_block_editor !== false) return;
+		main_editor.add(wp);
+	}, 11, THEME);
+	add_action('edit_form_after_title', 'et_pb_before_main_editor', async (wp: WP, post: Post) => (main_editor.has(wp) ? et_pb_before_main_editor(wp, post) : ''), 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_after_main_editor 4.27.6
+	add_action('edit_form_after_editor', 'et_pb_after_main_editor', (wp: WP, post: Post) => (main_editor.has(wp) && BUILDER_POST_TYPES.includes(post.post_type) ? '</div> <!-- #et_pb_main_editor_wrap -->' : ''), 10, THEME);
 	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_metabox_scripts 4.27.6 (admin_enqueue_scripts at 99,
 	// once et_pb_add_custom_box has added it; builder.js is not queued: the block editor)
 	add_action('admin_enqueue_scripts', 'et_pb_metabox_scripts', (wp: WP, _hook: string, typenow = '') => {
@@ -154,6 +312,19 @@ export function et_pb_admin_hooks() {
 			return;
 		}
 		// The block editor is on (et_core_is_gutenberg_enabled): no backend builder assets.
+		if (wp.globals.use_block_editor !== false || !['post-new.php', 'post.php'].includes(hook)) return;
+		// The classic screen (Divi's "Enable Classic Editor"): with the backend builder on, its assets (et_bb_bfb_common,
+		// et_bfb_enqueue_scripts, the builder's main assets, Open Sans, the secondary CSS bundles) as the dump has them for a page
+		// using the builder (classic-editor.json, npm run upstream divi-classic), and wp_enqueue_editor()'s default editor scripts.
+		const post = wp.globals.post as unknown as Post | undefined;
+		if (!post || !BUILDER_POST_TYPES.includes(post.post_type)) throw new Error(`The builder's assets on the classic screen for a ${post?.post_type ?? 'missing post'} are not ported yet.`);
+		const { et_builder_bfb_enabled } = await import('./core');
+		if (!(await et_builder_bfb_enabled(wp))) throw new Error("BINA's classic builder (et_pb_add_builder_page_js_css, the backend builder off) is not ported yet.");
+		if (!(await et_pb_is_pagebuilder_used(wp, post.ID))) throw new Error("BINA's backend builder on a post that does not use the builder (its activation) is not ported yet.");
+		if (!CLASSIC.version) throw new Error("BINA's classic screen is not dumped yet (npm run upstream divi-classic).");
+		const { apply_dumped_assets } = await import('../../core/dumped-assets');
+		apply_dumped_assets(wp, CLASSIC.bfb);
+		wp.globals.default_editor_enqueued = true; // wp_enqueue_editor(): _WP_Editors::print_default_editor_scripts on admin_print_footer_scripts
 	}, 10, THEME);
 	add_action('admin_enqueue_scripts', 'et_pb_load_roles_admin', et_pb_load_roles_admin, 10, THEME);
 }
@@ -295,12 +466,15 @@ export function et_pb_fix_shortcodes(content: string, is_raw_content = false): s
 	return content.replace(new RegExp(`(<br[${S}]*\\/?>|<p>|\\n)+[${S}*|\\n]*${shortcode}`, 'g'), '$2');
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_the_content_prep_code_module_for_wpautop 4.27.6
-add_filter('the_content', 'et_pb_the_content_prep_code_module_for_wpautop', async (wp: WP, content: string) => {
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_the_content_prep_code_module_for_wpautop 4.27.6 (the_content and
+// et_builder_render_layout)
+async function et_pb_the_content_prep_code_module_for_wpautop(wp: WP, content: string): Promise<string> {
 	const post = wp.globals.post;
 	if (post && (await get_post_meta(wp, post.ID, '_et_pb_use_builder')) === 'on') content = et_pb_prep_code_module_for_wpautop(content);
 	return content;
-}, 0, THEME);
+}
+add_filter('the_content', 'et_pb_the_content_prep_code_module_for_wpautop', et_pb_the_content_prep_code_module_for_wpautop, 0, THEME);
+add_filter('et_builder_render_layout', 'et_pb_the_content_prep_code_module_for_wpautop', et_pb_the_content_prep_code_module_for_wpautop, 0, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_replace_code_content_entities 4.27.6
 // The do_shortcode() replaces square brackers with html entities, convert them back to make sure js code works ok.
@@ -393,13 +567,15 @@ export async function et_pb_extract_items(wp: WP, content: string): Promise<stri
 	return do_shortcode(wp, output);
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_builder_shortcodes 4.27.6 (no Theme Builder layouts)
-add_filter('the_content', 'et_pb_fix_builder_shortcodes', async (wp: WP, content: string) => {
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_fix_builder_shortcodes 4.27.6 (the_content and et_builder_render_layout)
+async function et_pb_fix_builder_shortcodes(wp: WP, content: string): Promise<string> {
 	if (is_admin(wp)) return content;
 	const post = wp.globals.post;
 	const is_singular = !!wp.globals.wp_query?.is_singular && !!post && (await get_post_meta(wp, post.ID, '_et_pb_use_builder')) === 'on';
-	return is_singular ? et_pb_fix_shortcodes(content) : content;
-}, 10, THEME);
+	return is_theme_builder_layout(wp) || is_singular ? et_pb_fix_shortcodes(content) : content;
+}
+add_filter('the_content', 'et_pb_fix_builder_shortcodes', et_pb_fix_builder_shortcodes, 10, THEME);
+add_filter('et_builder_render_layout', 'et_pb_fix_builder_shortcodes', et_pb_fix_builder_shortcodes, 10, THEME);
 
 // ---- Post-based modules' helpers (Blog, Post Title) ----
 

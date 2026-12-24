@@ -10,7 +10,7 @@ import type { Post } from '../../class-wp-query';
 import { current_time_mysql } from '../../functions';
 import { get_attachment_link, get_permalink } from '../../link-template';
 import {
-	get_page_template_slug, get_post, get_post_meta, inserting, is_sticky, stick_post, unstick_post, update_post_meta,
+	after_hooks_deferred, get_page_template_slug, get_post, get_post_meta, inserting, is_sticky, post_type_supports_revisions, stick_post, unstick_post, update_post_meta, wp_save_post_revision,
 	wp_delete_post, wp_get_latest_revision_id_and_total_count, wp_set_post_terms, wp_trash_post, wp_update_post, type PostUpdate,
 } from '../../post';
 import { apply_the_content, block_version, get_post_class, get_the_excerpt, wpautop } from '../../post-template';
@@ -317,6 +317,8 @@ async function update_item(wp: WP, req: WP_REST_Request): Promise<WP_REST_Respon
 	const data = await prepare_item_for_database(wp, req, post);
 	if ('status' in data && typeof data.status === 'number') return data as WP_REST_Response;
 	const update = data as PostUpdate;
+	after_hooks_deferred.set(wp, post.ID); // wp_update_post( …, true, false ): the after-insert hooks at the end
+	try {
 	await wp_update_post(wp, post.ID, update);
 	const p = req.params;
 	if (p.featured_media !== undefined) {
@@ -342,7 +344,10 @@ async function update_item(wp: WP, req: WP_REST_Request): Promise<WP_REST_Respon
 		}
 	}
 	// @ports wp-admin/includes/post.php edit_post 7.2 (who edited last, for the lock and the revisions screen)
-	await update_post_meta(wp, post.ID, '_edit_last', wp.user!.ID);
+	if (inserting.get(wp) !== post.ID) await update_post_meta(wp, post.ID, '_edit_last', wp.user!.ID); // (not for a post REST creates)
+	} finally { after_hooks_deferred.delete(wp); }
+	// wp_after_insert_post( $post, true, $post_before ): wp_save_post_revision_on_insert, an update (a post REST creates has none)
+	if (inserting.get(wp) !== post.ID && post_type_supports_revisions(wp, post.post_type)) await wp_save_post_revision(wp, post.ID);
 	return prepare_item_for_response(wp, (await get_post(wp, post.ID))!, 'edit');
 }
 

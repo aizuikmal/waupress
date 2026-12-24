@@ -5,8 +5,8 @@
 // (b) A builder page (`_et_pb_use_builder` on) with the backend builder on (et_bfb_settings enable_bfb, as after an
 //     activation): WordPress 7.2 still opens it in the block editor (Divi's classic editor switch is off), with Divi's
 //     "This Layout Is Built With Divi" placeholder; Divi's builder framework is not loaded there.
-// (c) The same page with Divi's classic editor switch on: the classic screen and the backend builder's frame (?et_bfb=1):
-//     fixme until WordPress's classic editor screen and the Visual Builder (10h1) are ported.
+// (c) The same page with Divi's classic editor switch on: WordPress's classic screen with "The Divi Builder" box (the frame
+//     stopped). (d) The frame booted (?et_bfb=1, the Visual Builder: 10h1) and a save from it: fixme.
 // Each: the screen once the editor has mounted, and the HTML (htmldiff --login --brand --editor; this test's page numbered).
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -47,7 +47,7 @@ function html_identical(path: Record<string, string>, ids: Record<string, number
 	const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path[REF], '--login', '--brand', '--editor', '--all'], { encoding: 'utf8', env: { ...process.env, OURS_PATH: path[OURS] } });
 	if (out.startsWith('identical:')) return;
 	const lines = (sign: string, base: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3)))
-		.map(l => l.slice(1).replace(new RegExp(`(?<![\\d])${ids[base]}(?![\\d])`, 'g'), '#ID'));
+		.map(l => l.slice(1).replace(new RegExp(`(?<!\\d|#[0-9a-fA-F]*|rgba?\\([\\d, ]*)${ids[base]}(?!\\d)`, 'g'), '#ID')); // (not a color's digits)
 	expect(lines('+', OURS), out).toEqual(lines('-', REF));
 }
 
@@ -148,16 +148,46 @@ test('Divi: the post editor (block editor integration, backend builder)', async 
 	}
 });
 
-// (c) Divi's classic editor switch on: the classic screen with the backend builder's box, and its frame. Not ported yet
-// (WordPress's classic editor screen for posts and pages; the Visual Builder app, 10h1).
-test.fixme('Divi: a builder page in the classic editor with the backend builder (?et_bfb=1)', async ({ browser }) => {
+// (c) Divi's classic editor switch on (here ?et_classic_editor, which Divi reads as the switch): a builder page in WordPress's
+// classic screen with "The Divi Builder" box, the backend builder on. The box's frame (/<page>/?et_fb=1&et_bfb=1, the Visual
+// Builder in the backend) is stopped on both sites: the screen is compared as it is before the builder boots.
+const CLASSIC_PAGE = '[et_pb_section fb_built="1" _builder_version="4.27.6" _module_preset="default" global_colors_info="{}"][et_pb_row _builder_version="4.27.6" _module_preset="default" global_colors_info="{}"][et_pb_column type="4_4" _builder_version="4.27.6" _module_preset="default" global_colors_info="{}"][et_pb_text _builder_version="4.27.6" _module_preset="default" global_colors_info="{}"]<p>Classic case</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]';
+test('Divi: a builder page in the classic editor with the backend builder', async ({ browser }) => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
+	const made: Record<string, number> = {};
 	try {
-		// To write when it can run: et_divi's et_enable_classic_editor set to 'on' on both sites (and put back), a builder page made
-		// as in the test above, then post.php for it (the classic screen with "The Divi Builder" box) and its frame
-		// (/<page>/?et_fb=1&et_bfb=1&PageSpeed=off) once the app has booted.
-		await compare(browser, 'divi-editor-classic-bfb', (page, base) => edit(page, base, '/wp-admin/post.php?post=2&action=edit'), { mask });
+		for (const base of [REF, OURS]) {
+			const s = sessions[base];
+			const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
+				method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
+				body: JSON.stringify({ title: 'divi-classic-case', slug: 'divi-classic-case', content: CLASSIC_PAGE, status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
+			});
+			made[base] = ((await res.json()) as { id: number }).id;
+			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${made[base]}, '_et_pb_use_builder', 'on')`);
+		}
+		const classic_path = (base: string) => `/wp-admin/post.php?post=${made[base]}&action=edit&et_classic_editor=1`;
+		await compare(browser, 'divi-editor-classic-bfb', async (page, base) => {
+			await page.route(/[?&]et_bfb=1/, route => route.abort()); // (the backend builder's frame: not ported yet)
+			await login(page, base);
+			await page.goto(base + classic_path(base));
+			await page.waitForSelector('#post #poststuff', { timeout: 30_000 });
+			await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
+			await page.mouse.move(0, 790);
+			await page.waitForTimeout(1200);
+		}, { mask });
+		html_identical({ [REF]: classic_path(REF), [OURS]: classic_path(OURS) }, made);
 	} finally {
+		for (const base of [REF, OURS]) {
+			if (made[base]) await fetch(`${base}/wp-json/wp/v2/pages/${made[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+		}
+		sql(REF, "DELETE FROM wp_options WHERE option_name IN ('_site_transient_available_translations', '_site_transient_timeout_available_translations')");
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
 	}
 });
+
+// (d) The backend builder's frame booted in that screen (/<page>/?et_fb=1&et_bfb=1&PageSpeed=off: the Visual Builder app with
+// is_BFB; bfb-template.php) and a save from it (the post's row and its _et_pb_* meta). Not ported yet: the frame is the
+// Visual Builder (10h1-10h3, in main after this lane's base), and the classic form's save path (post.php's editpost with
+// its message screen, the custom fields' addmeta) is not ported yet.
+test.fixme('Divi: the backend builder frame in the classic editor, booted, and a save from it', async () => {});

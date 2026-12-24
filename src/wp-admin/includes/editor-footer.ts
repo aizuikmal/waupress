@@ -5,12 +5,16 @@ import { wp_create_nonce } from '../../wp-includes/pluggable';
 
 // @ports wp-includes/class-wp-editor.php _WP_Editors::editor_js 7.2 (quicktags-only editors: the reply box, a media description)
 export const EDITOR_FOOTER = (wp: WP, ids = ['replycontent']) => `
-		<script>
+${editor_js(wp, ids.map(id => ({ id })))}${wp_link_dialog(wp)}`;
+
+// The editors' quicktags settings: the post's editor (the `content` id, given the full-height editor) adds More and
+// Distraction-free buttons (_WP_Editors::parse_settings, editor_settings).
+export const editor_js = (wp: WP, editors: { id: string; dfw?: boolean }[], drag_drop_upload = false) => `		<script>
 		tinyMCEPreInit = {
 			baseURL: "${wp.siteurl}/wp-includes/js/tinymce",
 			suffix: ".min",
-						mceInit: {},
-			qtInit: {${ids.map(id => `'${id}':{id:"${id}",buttons:"strong,em,link,block,del,ins,img,ul,ol,li,code,close"}`).join(',')}},
+			${drag_drop_upload ? 'dragDropUpload: true,' : ''}			mceInit: {},
+			qtInit: {${editors.map(({ id, dfw }) => `'${id}':{id:"${id}",buttons:"strong,em,link,block,del,ins,img,ul,ol,li,code,${id === 'content' ? 'more,' : ''}close${dfw ? ',dfw' : ''}"}`).join(',')}},
 			ref: {plugins:"",theme:"modern",language:""},
 			load_ext: function(url,lang){var sl=tinymce.ScriptLoader;sl.markDone(url+'/langs/'+lang+'.js');sl.markDone(url+'/langs/'+lang+'_dlg.js');}
 		};
@@ -74,7 +78,7 @@ export const EDITOR_FOOTER = (wp: WP, ids = ['replycontent']) => `
 			}
 		}());
 		</script>
-${wp_link_dialog(wp)}`;
+`;
 
 // @ports wp-includes/class-wp-editor.php _WP_Editors::wp_link_dialog 7.2
 export const wp_link_dialog = (wp: WP) => `				<div id="wp-link-backdrop" style="display: none"></div>
@@ -155,3 +159,19 @@ export const print_default_editor_scripts = () => `		<script>
 
 				</script>
 `;
+
+// The rich (TinyMCE) editors' footer for the active theme, as the reference prints it with that theme (its filters shape
+// TinyMCE's settings): _WP_Editors::print_default_editor_scripts (the default settings, TinyMCE's scripts and the link
+// dialog), then _WP_Editors::editor_js for the post's editor and the comment reply box, with the post's body classes as
+// {{body_class}}, and wpautop ({{wpautop}}, {{indent}}: ! has_blocks() of the post's content). A theme gives it from its dump;
+// without one, rich editing throws.
+const theme_rich_editor = new Map<string, { default_scripts: string; editor_js: string }>();
+export function register_theme_rich_editor(theme: string, dumped: { default_scripts: string; editor_js: string }) {
+	theme_rich_editor.set(theme, dumped);
+}
+export function rich_editor_footer(wp: WP, body_class: string, wpautop: boolean): string {
+	const dumped = theme_rich_editor.get(wp.options.get('stylesheet') ?? '');
+	if (!dumped) throw new Error(`WordPress's Visual (TinyMCE) editor with the theme ${wp.options.get('stylesheet')} is not dumped yet.`);
+	const fill = (t: string) => t.replaceAll('{{siteurl_json}}', wp.siteurl.replaceAll('/', '\\/')).replaceAll('{{siteurl}}', wp.siteurl).replace(/\{\{nonce:([^}]+)\}\}/g, (_m, action: string) => wp_create_nonce(wp, action));
+	return fill(dumped.default_scripts) + fill(dumped.editor_js).replace('{{body_class}}', body_class).replace('{{wpautop}}', String(wpautop)).replace('{{indent}}', String(!wpautop));
+}

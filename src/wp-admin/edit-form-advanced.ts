@@ -1,19 +1,19 @@
-// ← wp-admin/edit-form-advanced.php: the classic edit screen. Only attachments use it (Edit Media); posts and
-// pages open the block editor (edit-form-blocks.ts).
+// ← wp-admin/edit-form-advanced.php: the classic edit screen: attachments (Edit Media), and a page when a theme turns the
+// block editor off for it (Divi's "Enable Classic Editor"); other posts open the block editor (edit-form-blocks.ts).
 import { esc_attr, esc_html } from '../html';
 import type { Post } from '../wp-includes/class-wp-query';
 import { can_post } from '../wp-includes/capabilities';
 import { esc_url } from '../wp-includes/formatting';
 import { mysql2date, size_format, wp_get_referer } from '../wp-includes/functions';
 import { get_attachment_link } from '../wp-includes/link-template';
-import { get_attached_file, get_post, get_post_meta, wp_get_attachment_metadata, wp_get_attachment_url, wp_set_post_lock } from '../wp-includes/post';
+import { get_attached_file, get_post, get_post_meta, post_type_supports, wp_get_attachment_metadata, wp_get_attachment_url, wp_set_post_lock } from '../wp-includes/post';
 import { wp_attachment_is_image, wp_get_attachment_image_src, wp_get_original_image_url } from '../wp-includes/media';
 import { wp_create_nonce } from '../wp-includes/pluggable';
 import { get_user_by, get_user_meta } from '../wp-includes/user';
 import { get_option } from '../wp-includes/option';
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
-import { EDITOR_FOOTER } from './includes/editor-footer';
+import { EDITOR_FOOTER, editor_js, print_default_editor_scripts, rich_editor_footer, wp_link_dialog } from './includes/editor-footer';
 import { postbox, wp_comment_reply, wp_comment_trashnotice } from './includes/template';
 
 const HELP_TABS = [{ id: 'overview', title: 'Overview', content: '<p>This screen allows you to edit fields for metadata in a file within the media library.</p><p>For images only, you can click on Edit Image under the thumbnail to expand out an inline image editor with icons for cropping, rotating, or flipping the image as well as for undoing and redoing. The boxes on the right give you more options for scaling the image, for cropping it, and for cropping the thumbnail in a different way than you crop the original image. You can click on Help in those boxes to get more information.</p><p>Note that you crop the image by clicking on it (the Crop icon is already selected) and dragging the cropping frame to select the desired part. Then click Save to retain the cropping.</p><p>Remember to click Update to save metadata entered or changed.</p>' }];
@@ -188,7 +188,7 @@ async function attachment_submit_meta_box(wp: WP, post: Post): Promise<string> {
 }
 
 // @ports wp-admin/includes/meta-boxes.php post_comment_status_meta_box 7.2
-const post_comment_status_meta_box = (post: Post) => `<input name="advanced_view" type="hidden" value="1" />
+export const post_comment_status_meta_box = (post: Post) => `<input name="advanced_view" type="hidden" value="1" />
 <p class="meta-options">
 	<label for="comment_status" class="selectit"><input name="comment_status" type="checkbox" id="comment_status" value="open" ${post.comment_status === 'open' ? " checked='checked'" : ''} /> Allow comments</label><br />
 	<label for="ping_status" class="selectit"><input name="ping_status" type="checkbox" id="ping_status" value="open" ${post.ping_status === 'open' ? " checked='checked'" : ''} />
@@ -197,9 +197,9 @@ const post_comment_status_meta_box = (post: Post) => `<input name="advanced_view
 	`;
 
 // @ports wp-admin/includes/meta-boxes.php post_comment_meta_box 7.2 (the list loads by ajax when there are comments)
-async function post_comment_meta_box(wp: WP, post: Post): Promise<string> {
+export async function post_comment_meta_box(wp: WP, post: Post): Promise<string> {
 	const total = (await wp.db.prepare("SELECT COUNT(*) n FROM wp_comments WHERE comment_post_ID = ? AND comment_approved IN ('0', '1')").bind(post.ID).first<{ n: number }>())?.n ?? 0;
-	const referer = `/wp-admin/post.php?post=${post.ID}&#038;action=edit`;
+	const referer = esc_attr(wp.url.pathname + wp.url.search).replaceAll('&amp;', '&#038;'); // wp_referer_field(): the request URI
 	return `<input type="hidden" id="add_comment_nonce" name="add_comment_nonce" value="${wp_create_nonce(wp, 'add-comment')}" />	<p class="hide-if-no-js" id="add-new-comment"><button type="button" class="button" onclick="window.commentReply && commentReply.addcomment(${post.ID});">Add Comment</button></p>
 	<input type="hidden" id="_ajax_fetch_list_nonce" name="_ajax_fetch_list_nonce" value="${wp_create_nonce(wp, 'fetch-list-WP_Post_Comments_List_Table')}" /><input type="hidden" name="_wp_http_referer" value="${referer}" /><table class="widefat fixed striped table-view-list comments wp-list-table comments-box" style="display:none;">
 	<tbody id="the-comment-list"
@@ -211,13 +211,13 @@ async function post_comment_meta_box(wp: WP, post: Post): Promise<string> {
 }
 
 // @ports wp-admin/includes/meta-boxes.php post_slug_meta_box 7.2
-const post_slug_meta_box = (post: Post) => `<label class="screen-reader-text" for="post_name">
+export const post_slug_meta_box = (post: Post) => `<label class="screen-reader-text" for="post_name">
 	Slug</label><input name="post_name" type="text" class="large-text" id="post_name" value="${esc_attr(post.post_name)}" />
 	`;
 
 // @ports wp-admin/includes/meta-boxes.php post_author_meta_box 7.2
 // @ports wp-includes/user.php wp_dropdown_users 7.2 (capability edit_posts, "display name (login)")
-async function post_author_meta_box(wp: WP, post: Post): Promise<string> {
+export async function post_author_meta_box(wp: WP, post: Post): Promise<string> {
 	const { results } = await wp.db.prepare("SELECT u.ID, u.display_name, u.user_login, m.meta_value caps FROM wp_users u JOIN wp_usermeta m ON m.user_id = u.ID AND m.meta_key = 'wp_capabilities' ORDER BY u.display_name COLLATE NOCASE").all<{ ID: number; display_name: string; user_login: string; caps: string }>();
 	const roles = (await get_option(wp, 'wp_user_roles', {})) as Record<string, { capabilities: Record<string, boolean> }>;
 	const users = results.filter(u => [...u.caps.matchAll(/s:\d+:"([^"]+)";b:1/g)].some(m => roles[m[1]]?.capabilities.edit_posts));
@@ -252,7 +252,7 @@ function screen_options(hidden: string[], columns: number, reordering: boolean):
 }
 
 // @ports wp-admin/includes/post.php _admin_notice_post_locked 7.2 (not locked: the hidden dialog heartbeat fills in)
-const _admin_notice_post_locked = (wp: WP) => `	<div id="post-lock-dialog" class="notification-dialog-wrap hidden">
+const _admin_notice_post_locked = (wp: WP, back: [string, string] = [admin_url(wp, 'edit.php?post_type=attachment'), 'Media']) => `	<div id="post-lock-dialog" class="notification-dialog-wrap hidden">
 	<div class="notification-dialog-background"></div>
 	<div class="notification-dialog">
 			<div class="post-taken-over">
@@ -262,7 +262,7 @@ const _admin_notice_post_locked = (wp: WP) => `	<div id="post-lock-dialog" class
 			<span class="locked-saving hidden"><img src="${admin_url(wp, 'images/spinner-2x.gif')}" width="16" height="16" alt="" /> Saving revision&hellip;</span>
 			<span class="locked-saved hidden">Your latest changes were saved as a revision.</span>
 			</p>
-						<p><a class="button button-primary wp-tab-last" href="${admin_url(wp, 'edit.php?post_type=attachment')}">Media</a></p>
+						<p><a class="button button-primary wp-tab-last" href="${back[0]}">${back[1]}</a></p>
 		</div>
 			</div>
 	</div>
@@ -270,8 +270,8 @@ const _admin_notice_post_locked = (wp: WP) => `	<div id="post-lock-dialog" class
 // @ports wp-admin/includes/post.php wp_local_storage_notice 7.2
 const LOCAL_STORAGE_NOTICE = '<div class="notice is-dismissible hidden" id="local-storage-notice"><p class="local-restore">The backup of this post in your browser is different from the version below.<button class="button restore-backup" type="button">Restore the backup</button></p><p class="help">This will replace the current editor content with the last backup version. You can use undo and redo in the editor to get the old content back or to return to the restored version.</p></div>';
 // @ports wp-admin/includes/class-wp-list-table.php WP_List_Table::_js_vars 7.2 (the Comments box's table, printed twice as WordPress does)
-const LIST_ARGS = `<script>
-var list_args = {"class":"WP_Post_Comments_List_Table","screen":{"id":"attachment","base":"post"}};
+const LIST_ARGS = (screen = 'attachment') => `<script>
+var list_args = {"class":"WP_Post_Comments_List_Table","screen":{"id":"${screen}","base":"post"}};
 </script>
 `;
 
@@ -366,8 +366,249 @@ ${await wp_comment_reply(wp, 'single')}
 		}
 	</script>
 	`,
-		admin_footer: _admin_notice_post_locked(wp) + LOCAL_STORAGE_NOTICE + LIST_ARGS + LIST_ARGS,
+		admin_footer: _admin_notice_post_locked(wp) + LOCAL_STORAGE_NOTICE + LIST_ARGS() + LIST_ARGS(),
 		after_scripts: EDITOR_FOOTER(wp, ['attachment_content', 'replycontent']),
+		editing: post,
+	});
+}
+
+// ---- Posts and pages (a theme turned the block editor off) ----
+
+const PAGE_HELP_TABS = [
+	{ id: 'about-pages', title: 'About Pages', content: '<p>Pages are similar to posts in that they have a title, body text, and associated metadata, but they are different in that they are not part of the chronological blog stream, kind of like permanent posts. Pages are not categorized or tagged, but can have a hierarchy. You can nest pages under other pages by making one the &#8220;Parent&#8221; of the other, creating a group of pages.</p><p>Creating a Page is very similar to creating a Post, and the screens can be customized in the same way using drag and drop, the Screen Options tab, and expanding/collapsing boxes as you choose. This screen also has the distraction-free writing space, available in both the Visual and Code modes via the Fullscreen buttons. The Page editor mostly works the same as the Post editor, but there are some Page-specific features in the Page Attributes box.</p>' },
+	{ id: 'inserting-media', title: 'Inserting Media', content: '<p>You can upload and insert media (images, audio, documents, etc.) by clicking the Add Media button. You can select from the images and files already uploaded to the Media Library, or upload new media to add to your page or post. To create an image gallery, select the images to add and click the &#8220;Create a new gallery&#8221; button.</p><p>You can also embed media from many popular websites including Twitter, YouTube, Flickr and others by pasting the media URL on its own line into the content of your post/page. <a href="https://wordpress.org/documentation/article/embeds/">Learn more about embeds</a>.</p>' },
+	{ id: 'page-attributes', title: 'Page Attributes', content: '<p><strong>Parent</strong> &mdash; You can arrange your pages in hierarchies. For example, you could have an &#8220;About&#8221; page that has &#8220;Life Story&#8221; and &#8220;My Dog&#8221; pages under it. There are no limits to how many levels you can nest pages.</p><p><strong>Template</strong> &mdash; Some themes have custom templates you can use for certain pages that might have additional features or custom layouts. If so, you&#8217;ll see them in this dropdown menu.</p><p><strong>Order</strong> &mdash; Pages are usually ordered alphabetically, but you can choose your own order by entering a number (1 for first, etc.) in this field.</p>' },
+];
+const PAGE_HELP_SIDEBAR = '<p><strong>For more information:</strong></p><p><a href="https://wordpress.org/documentation/article/pages-add-new-screen/">Documentation on Adding New Pages</a></p><p><a href="https://wordpress.org/documentation/article/pages-screen/">Documentation on Editing Pages</a></p><p><a href="https://wordpress.org/support/forums/">Support forums</a></p>';
+
+// @ports wp-admin/includes/meta-boxes.php register_and_do_post_meta_boxes 7.2 (a page: no revisions box with one revision or
+// none, no formats or taxonomies)
+async function register_and_do_page_meta_boxes(wp: WP, post: Post) {
+	const { add_meta_box } = await import('./includes/template');
+	const boxes = await import('./includes/meta-boxes');
+	const { current_user_can } = await import('../wp-includes/capabilities');
+	const { current_theme_supports } = await import('../wp-includes/theme');
+	const { do_action } = await import('../wp-includes/plugin');
+	const { wp_get_latest_revision_id_and_total_count } = await import('../wp-includes/post');
+	const type = post.post_type;
+	if (post.post_status !== 'auto-draft' && (await wp_get_latest_revision_id_and_total_count(wp, post.ID)).count > 1) throw new Error("The classic editor's Revisions box (more than one revision) is not ported yet.");
+	add_meta_box(wp, 'submitdiv', 'Publish', (w, p) => boxes.post_submit_meta_box(w, p as Post), type, 'side', 'core', { __back_compat_meta_box: true });
+	add_meta_box(wp, 'pageparentdiv', 'Page Attributes', (w, p) => boxes.page_attributes_meta_box(w, p as Post), type, 'side', 'core', { __back_compat_meta_box: true });
+	if (current_theme_supports(wp, 'post-thumbnails') && (await current_user_can(wp, 'upload_files'))) {
+		add_meta_box(wp, 'postimagediv', esc_html('Featured image'), (w, p) => boxes.post_thumbnail_meta_box(w, p as Post), type, 'side', 'low', { __back_compat_meta_box: true });
+	}
+	// (the theme's post type supports: Divi adds excerpts to pages)
+	if (post_type_supports(wp, type, 'excerpt')) add_meta_box(wp, 'postexcerpt', 'Excerpt', (w, p) => boxes.post_excerpt_meta_box(w, p as Post), type, 'normal', 'core', { __back_compat_meta_box: true });
+	add_meta_box(wp, 'postcustom', 'Custom Fields', (w, p) => boxes.post_custom_meta_box(w, p as Post), type, 'normal', 'core', { __back_compat_meta_box: true, __block_editor_compatible_meta_box: true });
+	add_meta_box(wp, 'commentstatusdiv', 'Discussion', (_w, p) => post_comment_status_meta_box(p as Post), type, 'normal', 'core', { __back_compat_meta_box: true });
+	if (['publish', 'private'].includes(post.post_status)) add_meta_box(wp, 'commentsdiv', 'Comments', (w, p) => post_comment_meta_box(w, p as Post), type, 'normal', 'core', { __back_compat_meta_box: true });
+	if (!(post.post_status === 'pending' && !(await current_user_can(wp, 'publish_pages')))) add_meta_box(wp, 'slugdiv', 'Slug', (_w, p) => post_slug_meta_box(p as Post), type, 'normal', 'core', { __back_compat_meta_box: true });
+	if (await current_user_can(wp, 'edit_others_pages')) add_meta_box(wp, 'authordiv', 'Author', (w, p) => post_author_meta_box(w, p as Post), type, 'normal', 'core', { __back_compat_meta_box: true });
+	await do_action(wp, 'add_meta_boxes', type, post);
+	await do_action(wp, `add_meta_boxes_${type}`, post);
+	for (const context of ['normal', 'advanced', 'side']) await do_action(wp, 'do_meta_boxes', type, context, post);
+}
+
+// @ports wp-includes/class-wp-editor.php _WP_Editors::editor 7.2 (the post's editor: Visual and Code tabs where WordPress gives
+// rich editing, else Code only; Visual first unless the settings say otherwise)
+// @ports wp-includes/formatting.php format_for_editor 7.2
+async function wp_editor_content(wp: WP, content: string): Promise<{ html: string; rich: boolean }> {
+	const { apply_filters } = await import('../wp-includes/plugin');
+	const { user_can_richedit } = await import('./edit-form-blocks');
+	const settings = await apply_filters(wp, 'wp_editor_settings', { default_editor: '', tinymce: true }, 'content') as { default_editor: string; tinymce: boolean };
+	const rich = settings.tinymce && user_can_richedit(wp, String(await get_user_meta(wp.db, wp.user!.ID, 'rich_editing')));
+	if (rich && settings.default_editor === 'html') throw new Error("WordPress's classic editor opening in Code mode with the Visual editor available is not ported yet.");
+	if (rich && (await get_user_setting_editor(wp)) === 'html') throw new Error("WordPress's classic editor with the user's last choice of Code mode is not ported yet.");
+	// htmlspecialchars( …, ENT_NOQUOTES ) for TinyMCE's textarea; esc_textarea otherwise
+	const text = rich ? content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : esc_html(content);
+	const tabs = rich ? `<button type="button" id="content-tmce" aria-pressed="true" class="wp-switch-editor switch-tmce" data-wp-editor-id="content">Visual</button>
+<button type="button" id="content-html" class="wp-switch-editor switch-html" data-wp-editor-id="content">Code</button>
+` : '';
+	return { rich, html: `	<div id="wp-content-wrap" class="wp-core-ui wp-editor-wrap ${rich ? 'tmce' : 'html'}-active has-dfw"><div id="wp-content-editor-tools" class="wp-editor-tools hide-if-no-js"><div id="wp-content-media-buttons" class="wp-media-buttons"><button type="button" id="insert-media-button" class="button insert-media add_media" data-editor="content" aria-haspopup="dialog" aria-controls="wp-media-modal"><span class="wp-media-buttons-icon" aria-hidden="true"></span> Add Media</button></div>
+<div class="wp-editor-tabs">${tabs}</div>
+</div>
+<div id="wp-content-editor-container" class="wp-editor-container"><div id="ed_toolbar" class="quicktags-toolbar hide-if-no-js"></div><textarea class="wp-editor-area" style="height: 300px"${rich ? ' autocomplete="off"' : ''} cols="40" name="content" id="content">${text}</textarea></div>
+</div>
+` };
+}
+// wp_default_editor(): the user's last choice (the editor user setting)
+const get_user_setting_editor = async (wp: WP) => (await import('../wp-includes/option')).get_user_setting(wp, 'editor', '');
+
+// @ports wp-admin/edit-form-advanced.php 7.2 (a page, editing it: post.php)
+// @ports wp-admin/includes/post.php get_sample_permalink_html 7.2 (a published page with pretty permalinks)
+export async function edit_form_advanced_post(wp: WP, post: Post): Promise<Response> {
+	if (post.post_type !== 'page') throw new Error(`WordPress's classic editor for a ${post.post_type} (edit-form-advanced.php) is not ported yet.`);
+	if (wp.url.searchParams.has('message')) throw new Error("The classic editor's messages (after a save) are not ported yet.");
+	const id = post.ID;
+	const uid = wp.user!.ID;
+	const type = post.post_type;
+	wp.globals.post = post as unknown as typeof wp.globals.post; // global $post (post.php)
+	const { add_action, do_action } = await import('../wp-includes/plugin');
+	const { wp_enqueue_script, wp_enqueue_style } = await import('../wp-includes/class-wp-scripts');
+	const { wp_enqueue_media, wp_print_media_templates } = await import('../wp-includes/media');
+	// wp-admin/admin.php has queued these before post.php runs (admin_page queues them again: no change)
+	wp_enqueue_style(wp, 'admin-bar');
+	wp_enqueue_script(wp, 'common', 'admin-bar');
+	// @ports wp-admin/post.php 7.2 (edit, the classic screen: the lock's autosave, the comments' scripts; no comment hotkeys)
+	wp_enqueue_script(wp, 'autosave', 'admin-comments');
+	wp_enqueue_script(wp, 'post');
+	// wp_editor_expand: the full-height editor, on unless the user turned it off
+	const { get_user_setting } = await import('../wp-includes/option');
+	wp_enqueue_script(wp, 'editor-expand');
+	const editor_expand = (await get_user_setting(wp, 'editor_expand', 'on')) === 'on';
+	// add_thickbox(); wp_enqueue_media( array( 'post' => $post->ID ) )
+	const { current_theme_supports } = await import('../wp-includes/theme');
+	if (current_theme_supports(wp, 'post-thumbnails')) {
+		wp_enqueue_script(wp, 'thickbox');
+		wp_enqueue_style(wp, 'thickbox');
+		await wp_enqueue_media(wp, { post });
+	}
+	if (await wp.db.prepare("SELECT 1 FROM wp_posts WHERE post_parent = ? AND post_type = 'revision' AND post_name LIKE ?").bind(id, `${id}-autosave%`).first()) throw new Error("The classic editor with an autosave of the post is not ported yet.");
+	await register_and_do_page_meta_boxes(wp, post);
+	const lock = await wp_set_post_lock(wp, id);
+	const hidden = await (await import('./includes/template')).get_hidden_meta_boxes(wp, type);
+	const closed = Object.values((await get_user_meta(wp.db, uid, `closedpostboxes_${type}`)) || {}) as string[];
+	const columns = Number(await get_user_meta(wp.db, uid, `screen_layout_${type}`)) === 1 ? 1 : 2;
+	const referer = wp_get_referer(wp);
+	const http_referer = esc_attr(wp.url.pathname + wp.url.search).replaceAll('&amp;', '&#038;');
+	const { get_permalink } = await import('../wp-includes/link-template');
+	const { get_sample_permalink } = await import('./includes/post');
+	if (post.post_status !== 'publish') throw new Error("The classic editor's permalink for a post that is not published is not ported yet.");
+	const [sample, name] = await get_sample_permalink(wp, post);
+	if (!sample.includes('%pagename%')) throw new Error("The classic editor's permalink with plain permalinks is not ported yet.");
+	const prefix = sample.slice(0, sample.indexOf('%pagename%'));
+	const permalink = `<span id="sample-permalink"><a href="${esc_url(get_permalink(wp, post))}">${prefix}<span id="editable-post-name">${esc_html(name)}</span>${sample.slice(sample.indexOf('%pagename%') + 10)}</a></span>
+&lrm;<span id="edit-slug-buttons"><button type="button" class="edit-slug button button-small hide-if-no-js" aria-label="Edit permalink">Edit</button></span>
+<span id="editable-post-name-full">${esc_html(name)}</span>`;
+	const { do_meta_boxes, meta_box_prefs } = await import('./includes/template');
+	// The page's last editor (_edit_last), or none
+	const last = Number(await get_post_meta(wp, id, '_edit_last')) || 0;
+	const last_user = last ? await get_user_by(wp.db, 'id', last) : null;
+	const when = `${mysql2date('F j, Y', post.post_modified)} at ${mysql2date('g:i a', post.post_modified)}`;
+	const last_edit = last_user ? `Last edited by ${esc_html(last_user.display_name)} on ${when}` : `Last edited on ${when}`;
+	// What prints in the page's body runs once the head has printed, as in PHP (admin-header.php, then the form)
+	let rich_editing = false;
+	// _WP_Editors::editor_settings: TinyMCE's body classes name the page template (its file's basename, dots as dashes)
+	const template_slug = String((await get_post_meta(wp, id, '_wp_page_template')) || '');
+	const page_template_class = !template_slug || template_slug === 'default' ? 'default' : template_slug.replace(/^.*\//, '').replace(/\.php$/, '').replaceAll('.', '-').replace(/[^A-Za-z0-9_-]/g, '');
+	const body = async () => {
+	const after_title = await do_action(wp, 'edit_form_after_title', post);
+	const { html: editor, rich } = await wp_editor_content(wp, post.post_content);
+	rich_editing = rich;
+	const after_editor = await do_action(wp, 'edit_form_after_editor', post);
+	const submitpage = await do_action(wp, 'submitpage_box', post);
+	const side = await do_meta_boxes(wp, type, 'side', post, hidden, closed);
+	const normal = await do_meta_boxes(wp, type, 'normal', post, hidden, closed);
+	const edit_page_form = await do_action(wp, 'edit_page_form', post);
+	const advanced = await do_meta_boxes(wp, type, 'advanced', post, hidden, closed);
+	const sidebar = await do_action(wp, 'dbx_post_sidebar', post);
+	const form_tag = await do_action(wp, 'post_edit_form_tag', post);
+	const form_top = await do_action(wp, 'edit_form_top', post);
+	const before_permalink = await do_action(wp, 'edit_form_before_permalink', post);
+	return `<div class="wrap">
+<h1 class="wp-heading-inline">
+Edit Page</h1>
+
+ <a href="${admin_url(wp, 'post-new.php?post_type=page')}" class="page-title-action">Add Page</a>
+<hr class="wp-header-end">
+
+<div class="notice error hidden" id="lost-connection-notice"><p><span class="spinner"></span> <strong>Connection lost.</strong> Saving has been disabled until you are reconnected. <span class="hide-if-no-sessionstorage">This post is being backed up in your browser, just in case.</span></p></div><form name="post" action="post.php" method="post" id="post"
+${form_tag}>
+<input type="hidden" id="_wpnonce" name="_wpnonce" value="${wp_create_nonce(wp, `update-post_${id}`)}" /><input type="hidden" name="_wp_http_referer" value="${http_referer}" /><input type="hidden" id="user-id" name="user_ID" value="${uid}" />
+<input type="hidden" id="hiddenaction" name="action" value="editpost" />
+<input type="hidden" id="originalaction" name="originalaction" value="editpost" />
+<input type="hidden" id="post_author" name="post_author" value="${esc_attr(String(post.post_author))}" />
+<input type="hidden" id="post_type" name="post_type" value="${type}" />
+<input type="hidden" id="original_post_status" name="original_post_status" value="${esc_attr(post.post_status)}" />
+<input type="hidden" id="referredby" name="referredby" value="${referer ? esc_url(referer) : ''}" />
+${lock ? `<input type="hidden" id="active_post_lock" value="${lock.join(':')}" />\n` : ''}	<input type="hidden" name="_wp_original_http_referer" value="${esc_attr(referer)}" /><input type='hidden' id='post_ID' name='post_ID' value='${id}' /><input type="hidden" id="meta-box-order-nonce" name="meta-box-order-nonce" value="${wp_create_nonce(wp, 'meta-box-order')}" /><input type="hidden" id="closedpostboxesnonce" name="closedpostboxesnonce" value="${wp_create_nonce(wp, 'closedpostboxes')}" />
+
+${form_top}<div id="poststuff">
+<div id="post-body" class="metabox-holder columns-${columns}">
+<div id="post-body-content">
+
+<div id="titlediv">
+<div id="titlewrap">
+		<label class="screen-reader-text" id="title-prompt-text" for="title">Add title</label>
+	<input type="text" name="post_title" size="30" value="${esc_attr(post.post_title)}" id="title" spellcheck="true" autocomplete="off" />
+			<a href="#content" class="button-secondary screen-reader-text skiplink" onclick="if (tinymce) { tinymce.execCommand( 'mceFocus', false, 'content' ); }">Skip to Editor</a>
+		</div>
+	${before_permalink}<div class="inside">
+		<div id="edit-slug-box" class="hide-if-no-js">
+			<strong>Permalink:</strong>
+${permalink}
+	</div>
+			</div>
+	<input type="hidden" id="samplepermalinknonce" name="samplepermalinknonce" value="${wp_create_nonce(wp, 'samplepermalink')}" /></div><!-- /titlediv -->
+	${after_title}<div id="postdivrich" class="postarea${editor_expand ? ' wp-editor-expand' : ''}">
+
+${editor}
+<table id="post-status-info" role="presentation"><tbody><tr>
+	<td id="wp-word-count" class="hide-if-no-js">
+	Word count: <span class="word-count">0</span>	</td>
+	<td class="autosave-info">
+	<span class="autosave-message">&nbsp;</span>
+	<span id="last-edit">${last_edit}</span>	</td>
+	<td id="content-resize-handle" class="hide-if-no-js"><br /></td>
+</tr></tbody></table>
+
+</div>
+	${after_editor}</div><!-- /post-body-content -->
+
+<div id="postbox-container-1" class="postbox-container">
+${submitpage}${side}</div>
+<div id="postbox-container-2" class="postbox-container">
+${normal}${edit_page_form}${advanced}</div>
+${sidebar}</div><!-- /post-body -->
+<br class="clear" />
+</div><!-- /poststuff -->
+</form>
+</div>
+
+${await wp_comment_reply(wp, 'single')}
+
+
+`;
+	};
+	const { apply_the_title } = await import('../wp-includes/post-template');
+	const title = apply_the_title(post.post_title);
+	const users = (await wp.db.prepare('SELECT COUNT(*) n FROM wp_users').first<{ n: number }>())?.n ?? 0;
+	// $_wp_editor_expand and the Screen Options' Layout and Additional settings
+	const options = `		<fieldset class="metabox-prefs">
+		<legend>Screen elements</legend>
+		<p>
+			Some screen elements can be shown or hidden by using the checkboxes.			Expand or collapse the elements by clicking on their headings, and arrange them by dragging their headings or by clicking on the up and down arrows.							Use the setting below to control whether screen elements can be rearranged.					</p>
+		<div class="metabox-prefs-container">
+		${meta_box_prefs(wp, type, hidden)}		</div>
+		</fieldset>
+				<fieldset class='columns-prefs'>
+		<legend class="screen-layout">Layout</legend>
+					<label class="columns-prefs-1">
+			<input type='radio' name='screen_columns' value='1' ${columns === 1 ? " checked='checked'" : ''} />
+			1 column			</label>
+					<label class="columns-prefs-2">
+			<input type='radio' name='screen_columns' value='2' ${columns === 2 ? " checked='checked'" : ''} />
+			2 columns			</label>
+				</fieldset>
+		<fieldset class="metabox-prefs additional-settings-prefs"><legend>Additional settings</legend><input class="meta-box-reordering-toggle" name="meta-box-reordering" type="checkbox" id="meta-box-reordering" value="enabled" checked='checked' /><label for="meta-box-reordering">Allow screen elements to be rearranged</label><span class="editor-expand hidden"><input type="checkbox" id="editor-expand-toggle"${editor_expand ? " checked='checked'" : ''} /><label for="editor-expand-toggle">Enable full-height editor and distraction-free functionality.</label></span></fieldset>
+`;
+	void add_action;
+	return admin_page(wp, {
+		title: title ? `Edit Page &#8220;${title}&#8221;` : 'Edit Page', hook_suffix: 'post.php', screen_id: type, parent_file: `edit.php?post_type=${type}`, submenu_file: `edit.php?post_type=${type}`, typenow: type,
+		// (_WP_Editors::enqueue_scripts: the editors' scripts; the post's editor has media buttons: media-upload, wp-embed)
+		scripts: [], late_scripts: ['quicktags', 'wplink', 'jquery-ui-autocomplete', 'media-upload', 'wp-embed'],
+		screen: { help_tabs: PAGE_HELP_TABS, help_sidebar: PAGE_HELP_SIDEBAR, options, nonce: wp_create_nonce(wp, 'screen-options-nonce') },
+		body,
+		head: "\t<script>\n\t\tif ( typeof performance !== 'undefined' && performance.navigation && performance.navigation.type === 2 ) {\n\t\t\tdocument.location.reload( true );\n\t\t}\n\t</script>\n\t",
+		admin_footer: (users > 1 ? _admin_notice_post_locked(wp, [admin_url(wp, `edit.php?post_type=${type}`), 'All Pages']) : '') + '\n',
+		late: async () => `${wp_print_media_templates(wp)}${LOCAL_STORAGE_NOTICE}${LIST_ARGS(type)}${LIST_ARGS(type)}`,
+		// wp_enqueue_editor() (the theme's) prints the default editor settings first, and the link dialog then comes before the
+		// editors' settings (_WP_Editors's footer callbacks in the order they were added)
+		after_scripts: () => {
+			if (!wp.globals.default_editor_enqueued) throw new Error("WordPress's classic editor without wp_enqueue_editor() (its footer order) is not ported yet.");
+			if (rich_editing) return rich_editor_footer(wp, `content post-type-${type} post-status-${post.post_status} page-template-${page_template_class} locale-en-us`, !post.post_content.includes('<!-- wp:'));
+			return print_default_editor_scripts() + wp_link_dialog(wp) + editor_js(wp, [{ id: 'content', dfw: true }, { id: 'replycontent' }], true) + '\t\t';
+		},
 		editing: post,
 	});
 }

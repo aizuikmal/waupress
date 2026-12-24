@@ -159,6 +159,11 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	const builder_in_footer = (await et_get_option(wp, 'et_pb_css_in_footer', 'off')) === 'on';
 	// et_divi_add_customizer_css: a builder page's Customizer CSS goes in its unified styles (et_core_is_builder_used_on_current_request).
 	const unified_styles = is_singular && !!post && !forced_inline && !builder_in_footer && await et_pb_is_pagebuilder_used(wp, post.ID);
+	// The Theme Builder's layouts in use (their resource slugs: et_theme_builder_decorate_page_resource_slug).
+	const { et_theme_builder_get_template_layouts } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
+	const layouts = await et_theme_builder_get_template_layouts(wp);
+	const tb_layouts = layouts ? (['et_header_layout', 'et_body_layout', 'et_footer_layout'] as const).filter(type => layouts[type].override).map(type => layouts[type].id) : [];
+	if (unified_styles && tb_layouts.length) throw new Error("BINA's unified styles of a builder page with Theme Builder layouts are not ported yet.");
 	if (unified_styles && in_vb) return unified_vb_styles_output(wp, post!);
 	if (unified_styles) return unified_styles_output(wp, post!);
 	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}${in_vb ? '-vb' : ''}-global`; // et-{owner}-{slug}-{post_id}
@@ -184,7 +189,9 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 		// The page's unified style files in et-cache (the styles and their deferred part): made (empty) on the first view,
 		// printed from the next one on, and gone when Divi clears the page's files: everything (switch_theme,
 		// customize_save_after), or the post's own when it is saved (save_post_cb: another post_modified_gmt).
-		const keys = [`et-core-unified-${post.ID}`, `et-core-unified-deferred-${post.ID}`].map(f => [f, `wp-content/et-cache/${post.ID}/${f}.min.css`]);
+		// With Theme Builder layouts the slug names them (et_theme_builder_decorate_page_resource_slug: unified-tb-<id>…).
+		const slug = `unified${tb_layouts.map(id => `-tb-${id}`).join('')}`;
+		const keys = [`et-core-${slug}-${post.ID}`, `et-core-${slug}-deferred-${post.ID}`].map(f => [f, `wp-content/et-cache/${post.ID}/${f}.min.css`]);
 		const stamp = post.post_modified_gmt;
 		const file = await wp.env.UPLOADS.head(keys[0][1]);
 		if (file?.customMetadata?.stamp !== stamp) {
@@ -199,6 +206,20 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 				out += `<link rel="stylesheet" id="${f}-cached-inline-styles" href="${esc_attr(`${wp.siteurl}/${key}?ver=${Math.floor(at.getTime() / 1000)}`)}" />`;
 			}
 		}
+	}
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_enqueue_styles 4.27.6
+	// Off a singular page, each Theme Builder layout's own styles manager (unified-cpt-<layout id>, made at template_include):
+	// its (empty: a layout's module styles are not ported) files are written on the first view, printed from the next one on.
+	const { layout_styles_managers } = await import('../../includes/builder/frontend-builder/theme-builder/frontend');
+	for (const layout_id of layout_styles_managers.get(wp) ?? []) {
+		if (builder_inline || builder_in_footer || !(await et_builder_is_critical_enabled(wp))) throw new Error("BINA's Theme Builder layout styles without Critical CSS are not ported yet.");
+		const keys = [`et-core-unified-cpt-${layout_id}`, `et-core-unified-cpt-deferred-${layout_id}`].map(f => `wp-content/et-cache/${layout_id}/${f}.min.css`);
+		const { get_post } = await import('../../../../../wp-includes/post');
+		const stamp = (await get_post(wp, layout_id))?.post_modified_gmt ?? '';
+		const file = await wp.env.UPLOADS.head(keys[0]);
+		const deferred = await wp.env.UPLOADS.head(keys[1]);
+		if (file?.customMetadata?.stamp === stamp && deferred?.customMetadata?.stamp === stamp) out += `<style id="et-critical-inline-css">${await (await wp.env.UPLOADS.get(keys[0]))!.text()}</style>\n`;
+		else for (const key of keys) await wp.env.UPLOADS.put(key, '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
 	}
 	return out + inline;
 }, 103, THEME);

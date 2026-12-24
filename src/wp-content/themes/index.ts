@@ -37,7 +37,7 @@ async function load_template(wp: WP, file: string, load_once: boolean): Promise<
 	return template(wp);
 }
 // locate_template( $names, true, $load_once ): the first template the theme has, printed; '' when it has none.
-async function locate_and_load(wp: WP, names: string[], load_once: boolean): Promise<string> {
+export async function locate_and_load(wp: WP, names: string[], load_once: boolean): Promise<string> {
 	const have = THEMES[wp.options.get('template') ?? '']?.php_templates ?? [];
 	for (const name of names) {
 		if (theme_template(wp, name) || have.includes(name)) return load_template(wp, name, load_once);

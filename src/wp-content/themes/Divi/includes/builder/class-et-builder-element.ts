@@ -40,7 +40,10 @@ type ColumnSettings = { keep_column_padding_mobile: string; et_pb_columns_counte
 // A style as self::$styles keeps it (per media query, per selector).
 type Style = { declaration: string; priority?: number; critical?: boolean };
 type State = {
-	module_order: Map<string, number>;                        // self::$_indices['default'][ INDEX_MODULE_ORDER ]
+	module_order: Map<string, number>;                        // self::$_indices[ <the current layout's group> ][ INDEX_MODULE_ORDER ]
+	indices: Map<string, Map<string, number>>;                // the module orders by group: 'default', or a Theme Builder layout's post type
+	theme_builder_layout: { id: number; type: string }[];     // self::$theme_builder_layout
+	modules_used: Set<string>;                                // ET_Builder_Module_Use_Detection's _modules_used (logged as each renders)
 	all_column_settings: Record<string, ColumnSettings>;      // global $et_pb_all_column_settings
 	column_completion: number;                                // global $et_pb_column_completion
 	styles: Map<string, Map<string, Style>>;                  // self::$styles['post']: media query -> selector -> style
@@ -52,8 +55,16 @@ const states = new WeakMap<WP, State>();
 export function builder_state(wp: WP): State {
 	let s = states.get(wp);
 	if (!s) {
+		const indices = new Map<string, Map<string, number>>();
+		const theme_builder_layout: State['theme_builder_layout'] = [];
 		states.set(wp, s = {
-			module_order: new Map(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
+			// _get_index() / _set_index(): the group is the current Theme Builder layout's type ('default' outside one)
+			get module_order() {
+				const group = theme_builder_layout.length ? theme_builder_layout[theme_builder_layout.length - 1].type : 'default';
+				if (!indices.has(group)) indices.set(group, new Map());
+				return indices.get(group)!;
+			},
+			indices, theme_builder_layout, modules_used: new Set(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
 		});
 	}
 	return s;
@@ -67,10 +78,37 @@ function set_order_class(wp: WP, function_name: string) {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_module_order_class 4.27.6
-// (no Theme Builder or WP editor template suffix)
+// (no WP editor template suffix)
 export function get_module_order_class(wp: WP, function_name: string): string | false {
 	const index = builder_state(wp).module_order.get(function_name) ?? -1;
-	return index === -1 ? false : `${function_name}_${index}`;
+	return index === -1 ? false : `${function_name}_${index}${_get_theme_builder_order_class_suffix(wp)}`;
+}
+
+// ---- Theme Builder layouts ----
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::begin_theme_builder_layout 4.27.6
+// (`type`: get_post_type( $layout_id ), 'default' when it is not a layout's)
+export function begin_theme_builder_layout(wp: WP, layout_id: number, type: string) {
+	const layout_types = ['et_header_layout', 'et_body_layout', 'et_footer_layout'];
+	builder_state(wp).theme_builder_layout.push({ id: layout_id, type: layout_types.includes(type) ? type : 'default' });
+}
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::end_theme_builder_layout 4.27.6
+export function end_theme_builder_layout(wp: WP) { builder_state(wp).theme_builder_layout.pop(); }
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_theme_builder_layout_type 4.27.6
+export function get_theme_builder_layout_type(wp: WP): string {
+	const stack = builder_state(wp).theme_builder_layout;
+	return stack.length ? stack[stack.length - 1].type : 'default';
+}
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::is_theme_builder_layout 4.27.6
+export const is_theme_builder_layout = (wp: WP) => get_theme_builder_layout_type(wp) !== 'default';
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_theme_builder_layout_id 4.27.6
+export function get_theme_builder_layout_id(wp: WP): number {
+	const stack = builder_state(wp).theme_builder_layout;
+	return stack.length ? stack[stack.length - 1].id : 0;
+}
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_get_theme_builder_order_class_suffix 4.27.6
+function _get_theme_builder_order_class_suffix(wp: WP): string {
+	return ({ et_header_layout: '_tb_header', et_body_layout: '_tb_body', et_footer_layout: '_tb_footer' } as Record<string, string>)[get_theme_builder_layout_type(wp)] ?? '';
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::add_classname 4.27.6
@@ -257,6 +295,8 @@ export type ModuleOptions = {
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_render 4.27.6
 // (front end, default settings: see the top of this file)
 export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts, content: string, render: Render, options: ModuleOptions): Promise<string> {
+	// ET_Builder_Module_Use_Detection::log_slug_used (pre_do_shortcode_tag): the late detection's modules
+	builder_state(wp).modules_used.add(render_slug);
 	set_order_class(wp, render_slug);
 	// The Visual Builder's shortcode object (et_fb_process_shortcode): the element as builder data instead of HTML.
 	const fb = fb_processing(wp);
@@ -532,6 +572,8 @@ function _set_style(wp: WP, function_name: string, style: StyleArgs & { selector
 	selector = selector.replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags()
 	// New lines are saved as || in CSS Custom settings, remove them.
 	declaration = declaration.replace(/\|\|/g, '');
+	// get_style_key(): a Theme Builder layout's styles are kept under its id, for its own styles manager.
+	if (is_theme_builder_layout(wp)) throw new Error("BINA's styles of a Theme Builder layout's modules are not ported yet.");
 	const media_query = style.media_query || 'general';
 	const s = builder_state(wp);
 	let styles = s.styles.get(media_query);

@@ -11,7 +11,7 @@ import {
 	wp_add_inline_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
 } from '../../../../../../../wp-includes/class-wp-scripts';
 import { add_action, add_filter } from '../../../../../../../wp-includes/plugin';
-import { get_post_meta } from '../../../../../../../wp-includes/post';
+import { get_post, get_post_meta } from '../../../../../../../wp-includes/post';
 import { registered_sidebars, wp_get_sidebars_widgets } from '../../../../../../../wp-includes/widgets';
 import { get_option } from '../../../../../../../wp-includes/option';
 import { parse_blocks } from '../../../../../../../wp-includes/class-wp-block-parser';
@@ -29,19 +29,40 @@ import {
 	et_disable_js_on_demand, et_get_dynamic_assets_path, et_is_media_embedded_in_content, et_should_generate_dynamic_assets, et_use_dynamic_css,
 } from './dynamic-assets';
 
-type State = { all_content: string; page_builder_used: boolean; early_shortcodes: string[] };
+type State = {
+	all_content: string; page_builder_used: boolean; early_shortcodes: string[]; tb_template_ids: number[];
+	processed_files: Set<string>;  // $_processed_files: the files the early generation read for its (non-critical) file on this request
+	early_global_assets: string[]; // $_early_global_asset_list's keys
+};
 const states = new WeakMap<WP, State>();
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::initial_setup 4.27.6
-// (what the scripts need: the page's content and whether the builder made it; no Theme Builder layouts yet)
+// (what the scripts need: the page's content with its Theme Builder layouts', whether the builder made it, the layouts in use)
+// @ports wp-content/themes/Divi/includes/builder/feature/content-retriever/retrievers/PageContentRetriever.php ET_Builder_Page_Content_Retriever::get_entire_page_content 4.27.6
+// (the global post: the header, body, the post's content and footer, of the layouts that are on)
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_theme_builder_template_ids 4.27.6
 async function state(wp: WP): Promise<State> {
 	if (!states.has(wp)) {
 		const q = wp.globals.wp_query!;
 		const post = wp.globals.post;
+		const { et_theme_builder_get_template_layouts } = await import('../../frontend-builder/theme-builder/theme-builder');
+		const layouts = await et_theme_builder_get_template_layouts(wp);
+		const tb_template_ids: number[] = [];
+		let all_content = '';
+		for (const key of ['et_header_layout', 'et_body_layout', 'content', 'et_footer_layout'] as const) {
+			if (key === 'content') { all_content += post?.post_content ?? ''; continue; }
+			const layout = layouts?.[key];
+			if (!layout?.override || !layout.enabled) continue;
+			tb_template_ids.push(layout.id);
+			// (no global post, as on the 404: the retriever returns '' before looking at the layouts)
+			if (layout.id && post) all_content += (await get_post(wp, layout.id))?.post_content ?? '';
+		}
+		// (get_theme_builder_template_ids() lists them header, body, footer: the same order)
 		states.set(wp, {
-			all_content: post?.post_content ?? '', // et_builder_get_entire_page_content()
+			all_content,
 			page_builder_used: q.is_singular && !!post && await et_pb_is_pagebuilder_used(wp, post.ID),
-			early_shortcodes: get_early_shortcodes(post?.post_content ?? ''),
+			early_shortcodes: get_early_shortcodes(all_content),
+			tb_template_ids, processed_files: new Set(), early_global_assets: [],
 		});
 	}
 	return states.get(wp)!;
@@ -180,6 +201,40 @@ add_action('wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_ear
 // (no presets here)
 const check_if_attribute_exits = (attribute: string, content: string) => new RegExp(`${attribute}=".+"`).test(content);
 
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::process_late_detection_and_output 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_shortcodes 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::maybe_inject_late_dynamic_assets 4.27.6
+// The late file: the modules that rendered but were not in the page's content (a Theme Builder layout's on a page with no
+// global post: the 404), their CSS less the files the early file read on this request. Written once; with CSS in it, a script
+// puts it in the head on every view (late generation runs each time: the late attributes are always looked at), and it is
+// linked from the next view on. Late attributes and the late global assets (icons, gutters' grid items, animations) are
+// not ported: modules that would need them throw.
+add_action('wp_footer', 'ET_Dynamic_Assets::process_late_detection_and_output', async (wp: WP) => {
+	if (!(await et_use_dynamic_css(wp)) || !(await et_should_generate_dynamic_assets(wp))) return '';
+	const folder = await folder_name(wp);
+	if (!folder) return '';
+	const s = await state(wp);
+	const late = (await dynamic_assets_files(wp, folder)).find(f => f.key.includes('-late'));
+	if (!late) return '';
+	let size = late.size;
+	if (late.customMetadata?.late !== '1') {
+		const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
+		const missed = [...builder_state(wp).modules_used].filter(tag => !s.early_shortcodes.includes(tag));
+		const needs_globals = ['et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_portfolio', 'et_pb_gallery', 'et_pb_blog', 'et_pb_sidebar', 'et_pb_circle_counter', 'et_pb_social_media_follow', 'et_pb_team_member'];
+		if (missed.some(tag => needs_globals.includes(tag))) throw new Error(`BINA's late detected assets of ${missed.join(', ')} (the late global assets) are not ported yet.`);
+		const css = missed.length ? await assets_css(wp, get_shortcode_assets_list(wp, missed, false), s.processed_files) : '';
+		size = (await wp.env.UPLOADS.put(late.key, css, { httpMetadata: { contentType: 'text/css' }, customMetadata: { ...late.customMetadata, late: '1' } }))!.size;
+	}
+	// et_dynamic_late_assets_generated: on every view (the late attributes always ask for late generation; the file, once
+	// written, is kept), the script for a late file with CSS in it.
+	if (!size) return '';
+	const handle = `${await style_css_handle(wp)}${await et_core_is_inline_stylesheet_enabled(wp) ? '-inline' : ''}-css`;
+	const file = JSON.stringify([`${wp.siteurl}/${late.key}`]).replace(/\//g, '\\/');
+	return `		<script type="application/javascript">\n\t\t\t(function() {\n\t\t\t\tvar file     = ${file};\n\t\t\t\tvar handle   = document.getElementById('${handle}');\n`
+		+ "\t\t\t\tvar location = handle.parentNode;\n\n\t\t\t\tif (0===document.querySelectorAll('link[href=\"' + file + '\"]').length) {\n\t\t\t\t\tvar link  = document.createElement('link');\n"
+		+ "\t\t\t\t\tlink.rel  = 'stylesheet';\n\t\t\t\t\tlink.id   = 'et-dynamic-late-css';\n\t\t\t\t\tlink.href = file;\n\n\t\t\t\t\tlocation.insertBefore(link, handle.nextSibling);\n\t\t\t\t}\n\t\t\t})();\n\t\t</script>\n\t\t";
+}, 10, THEME);
+
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::enqueue_dynamic_scripts_late 4.27.6
 // The late request (wp_footer): motion effects and sticky elements, with what the modules collected (ET_Builder_Element's
 // $_scroll_effects_fields and $sticky_elements: none until the modules render, 10f). The early scripts the late request
@@ -287,6 +342,8 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 	if (!q.is_page) list.set('et_posts', css('posts'));
 	// The gutters: the content's, the page's own and the Customizer's (intval: an unset page gutter is 0).
 	const page_gutter = q.is_singular && post ? [Number.parseInt(strval(await get_post_meta(wp, post.ID, '_et_pb_gutter_width')), 10) || 0] : [];
+	// Add custom gutters in TB templates.
+	for (const template_id of s.tb_template_ids) page_gutter.push(Number.parseInt(strval(await get_post_meta(wp, template_id, '_et_pb_gutter_width')), 10) || 0);
 	const defaults = [...page_gutter, Number.parseInt(strval(await et_get_option(wp, 'gutter_width', '3')), 10) || 0];
 	const content_gutters = [...content.matchAll(/gutter_width="(\w+)"/g)].map(m => Number.parseInt(m[1], 10) || 0);
 	if (content.split('use_custom_gutter').length - 1 > content_gutters.length && !content_gutters.includes(3)) content_gutters.push(3);
@@ -312,7 +369,7 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 }
 
 // @ports wp-content/themes/Divi/includes/functions/dynamic-assets.php et_divi_get_global_assets_list 4.27.6 (the
-// et_global_assets_list filter; no Theme Builder layouts)
+// et_global_assets_list filter)
 // @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::maybe_defer_global_asset 4.27.6
 async function et_divi_get_global_assets_list(wp: WP, list: Assets): Promise<Assets> {
 	const q = wp.globals.wp_query!;
@@ -332,9 +389,12 @@ async function et_divi_get_global_assets_list(wp: WP, list: Assets): Promise<Ass
 	const color_scheme = await opt('color_schemes', 'none');
 	const block_widgets = await active_block_widgets(wp);
 	const widget = async (id_base: string, block: string) => await is_active_widget(wp, id_base) || block_widgets.includes(block);
+	const { et_theme_builder_get_template_layouts } = await import('../../frontend-builder/theme-builder/theme-builder');
+	const layouts = await et_theme_builder_get_template_layouts(wp);
+	const has_tb_header = !!layouts?.et_header_layout.override, has_tb_body = !!layouts?.et_body_layout.override, has_tb_footer = !!layouts?.et_footer_layout.override;
 	const assets: Assets = new Map();
 	if ((await opt('all_buttons_selected_icon', '5')) !== '5') assets.set('et_icons', theme('shared:icons_all'));
-	if (!blank_page) {
+	if (!has_tb_header && !blank_page) {
 		assets.set('et_divi_header', theme('header', 'shared:header_animations', 'shared:header_shared'));
 		if ((await opt('primary_nav_bg', '#ffffff')).startsWith('rgba')) assets.set('et_divi_transparent_nav', theme('transparent_nav'));
 		if ((await et_divi_get_top_nav_items(wp)).top_info_defined && !slide_header) assets.set('et_divi_secondary_nav', theme('secondary_nav'));
@@ -344,15 +404,19 @@ async function et_divi_get_global_assets_list(wp: WP, list: Assets): Promise<Ass
 		};
 		if (headers[header_style]) assets.set(headers[header_style][0], theme(...headers[header_style][1]));
 		if (await et_get_option(wp, 'vertical_nav', false)) assets.set('et_divi_vertical_nav', theme('vertical_nav'));
+	}
+	if (!has_tb_footer && !blank_page) {
 		assets.set('et_divi_footer', { ...theme('footer'), maybe_defer: true });
 		assets.set('et_divi_gutters_footer', { ...theme(`gutters${gutter_width}_footer`), maybe_defer: true });
-		assets.set('et_divi_social_icons', theme('social_icons'));
 	}
+	if ((!has_tb_header || !has_tb_footer) && !blank_page) assets.set('et_divi_social_icons', theme('social_icons'));
 	if ((await et_get_option(wp, 'boxed_layout', false)) === true) assets.set('et_divi_boxed_layout', theme('boxed_layout'));
 	if (q.is_singular && post?.post_type === 'project') assets.set('et_divi_project', theme('project'));
 	if (page_builder_used && q.is_single) assets.set('et_divi_pagebuilder_posts', theme('pagebuilder_posts'));
 	const full_width = ['et_full_width_page', 'et_no_sidebar'].includes(page_layout);
-	if (q.is_home || !q.is_singular || (q.is_single && !full_width) || ((q.is_page || q.is_front_page) && !page_builder_used && !full_width)) assets.set('et_divi_sidebar', theme('sidebar'));
+	if (q.is_home || (!q.is_singular && !has_tb_body) || (q.is_single && !has_tb_body && !full_width) || ((q.is_page || q.is_front_page) && !has_tb_body && !page_builder_used && !full_width)) {
+		assets.set('et_divi_sidebar', theme('sidebar'));
+	}
 	if ((q.is_single || q.is_page || q.is_home) && post && comments_open(wp, post)) assets.set('et_divi_comments', { ...theme('comments', 'shared:comments_shared'), maybe_defer: true });
 	if (await et_pb_are_widgets_used(wp)) assets.set('et_divi_widgets_shared', theme('shared:widgets_shared'));
 	if (await widget('calendar', 'core/calendar')) assets.set('et_divi_widget_calendar', theme('widget_calendar'));
@@ -443,9 +507,10 @@ async function dynamic_css(wp: WP): Promise<{ critical: string | null; rest: str
 	const s = await state(wp);
 	const content = s.all_content;
 	const global_assets_list = await get_global_assets_list(wp, content);
+	s.early_global_assets = [...global_assets_list.keys()];
 	const shortcode_assets_list = get_shortcode_assets_list(wp, s.early_shortcodes, et_check_if_particular_value_is_on(s.all_content));
 	if (!content || !(await et_builder_is_critical_enabled(wp))) {
-		return { critical: null, rest: await assets_css(wp, new Map([...global_assets_list, ...shortcode_assets_list]), new Set()) };
+		return { critical: null, rest: await assets_css(wp, new Map([...global_assets_list, ...shortcode_assets_list]), s.processed_files) };
 	}
 	const { tags: atf_shortcodes, content: fold } = await extract(wp, content);
 	const split = await split_global_assets_data(wp, fold ?? { atf: '', btf: '' }, global_assets_list);
@@ -459,7 +524,7 @@ async function dynamic_css(wp: WP): Promise<{ critical: string | null; rest: str
 	// The files read for the critical part are read again for the rest (_processed_files is reset in between).
 	return {
 		critical: await assets_css(wp, new Map([...split.atf, ...atf_shortcode_assets_list]), new Set()),
-		rest: await assets_css(wp, new Map([...split.btf, ...btf_shortcode_assets_list]), new Set()),
+		rest: await assets_css(wp, new Map([...split.btf, ...btf_shortcode_assets_list]), s.processed_files),
 	};
 }
 
@@ -486,12 +551,16 @@ async function cache_stamp(wp: WP): Promise<string> {
 async function dynamic_assets_files(wp: WP, folder: string): Promise<R2Object[]> {
 	const prefix = `wp-content/et-cache/${folder}/`;
 	const stamp = await cache_stamp(wp);
-	const listed = (await wp.env.UPLOADS.list({ prefix, include: ['customMetadata'] } as R2ListOptions)).objects.filter(o => !o.key.slice(prefix.length).includes('/') && /^et.*-dynamic/.test(o.key.slice(prefix.length)));
+	// glob( "…/et*-dynamic*{$this->_tb_prefix}*" ): with Theme Builder layouts in use, only their files
+	const tb_prefix = (await state(wp)).tb_template_ids.length ? '-tb' : '';
+	const listed = (await wp.env.UPLOADS.list({ prefix, include: ['customMetadata'] } as R2ListOptions)).objects
+		.filter(o => !o.key.slice(prefix.length).includes('/') && new RegExp(`^et.*-dynamic.*${tb_prefix}`).test(o.key.slice(prefix.length)));
 	const current = listed.filter(o => o.customMetadata?.stamp === stamp);
 	if (current.some(o => !o.key.includes('-late'))) return current.sort((a, b) => (a.key < b.key ? -1 : 1));
 	if (listed.length) await wp.env.UPLOADS.delete(listed.map(o => o.key)); // remove_static_resources()
 	const { critical, rest } = await dynamic_css(wp);
-	const post_id = wp.globals.wp_query!.is_singular ? `-${wp.globals.post?.ID ?? -1}` : '';
+	const tb_ids = (await state(wp)).tb_template_ids.map(id => `-tb-${id}`).join('');
+	const post_id = tb_ids + (wp.globals.wp_query!.is_singular ? `-${wp.globals.post?.ID ?? -1}` : '');
 	const put = (name: string, css: string) => wp.env.UPLOADS.put(`${prefix}${name}`, css, { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
 	const files: R2Object[] = [];
 	if (critical !== null) files.push((await put(`et-divi-dynamic${post_id}-critical.css`, critical))!);
@@ -512,7 +581,10 @@ add_action('wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic_assets', as
 		if (file.size === 0) continue;
 		version = String(Math.floor(file.uploaded.getTime() / 1000)); // filemtime(); the last file's is the critical style's
 		if (file.key.endsWith('-critical.css')) { has_critical = true; critical += await (await wp.env.UPLOADS.get(file.key))!.text(); }
-		else if (!file.key.includes('-late')) {
+		else if (file.key.includes('-late')) {
+			wp_register_style(wp, 'divi-dynamic-late', `${wp.siteurl}/${file.key}`, deps, version);
+			wp_enqueue_style(wp, 'divi-dynamic-late');
+		} else {
 			wp_register_style(wp, 'divi-dynamic', `${wp.siteurl}/${file.key}`, deps, version);
 			wp_enqueue_style(wp, 'divi-dynamic');
 		}

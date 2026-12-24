@@ -3,6 +3,7 @@ import type { WP } from '../wp-settings';
 import type { Post } from './class-wp-query';
 import { get_permalink } from './link-template';
 import { esc_attr } from '../html';
+import { apply_filters } from './plugin';
 import { get_comment, type Comment } from './comment';
 import { esc_url, wptexturize } from './formatting';
 import { add_query_arg, mysql2date, remove_query_arg } from './functions';
@@ -96,7 +97,7 @@ export async function get_comment_class(wp: WP, c: Comment, post: Post | null): 
 	l.alt++;
 	if (l.depth === 1) { if (l.thread_alt % 2) classes.push('thread-odd', 'thread-alt'); else classes.push('thread-even'); l.thread_alt++; }
 	classes.push(`depth-${l.depth}`);
-	return classes;
+	return apply_filters(wp, 'comment_class', classes.map(esc_attr), '', c.comment_ID, c, post);
 }
 
 // @ports wp-includes/comment-template.php get_comment_reply_link 7.2

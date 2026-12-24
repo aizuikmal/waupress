@@ -168,6 +168,9 @@ add_action('transition_post_status', '_publish_post_hook', async (wp: WP, new_st
 // A post in `inserting` (a REST create: a draft row, then these rules) is saved as a new post: no revision, and
 // save_post's $update false (wp_save_post_revision_on_insert: no revision for a new post).
 export const inserting = new WeakMap<WP, number>();
+// A post in `after_hooks_deferred` (a REST update: wp_update_post( …, false ), fire_after_hooks off) gets its revision
+// (wp_after_insert_post: wp_save_post_revision_on_insert) from the caller, once its terms and meta are written.
+export const after_hooks_deferred = new WeakMap<WP, number>();
 export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing_autosave = false): Promise<boolean> {
 	const post = await get_post(wp, id);
 	if (!post) return false;
@@ -207,12 +210,13 @@ export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing
 	if ((post.post_status === 'publish') !== (next.post_status === 'publish')) await update_post_term_count(wp, await post_tt_ids(wp, id));
 	await do_action(wp, 'transition_post_status', next.post_status, post.post_status, next); // wp_transition_post_status
 	const update = inserting.get(wp) !== id;
-	if (update && !doing_autosave && post_type_supports_revisions(wp, post.post_type)) await wp_save_post_revision(wp, id);
 	// save_post_{$post_type}, save_post, wp_insert_post: the post as saved
 	const saved = (await get_post(wp, id))!;
 	await do_action(wp, `save_post_${saved.post_type}`, id, saved, update);
 	await do_action(wp, 'save_post', id, saved, update);
 	await do_action(wp, 'wp_insert_post', id, saved, update);
+	// wp_after_insert_post: wp_save_post_revision_on_insert (the revision comes after save_post, with the meta it wrote)
+	if (update && !doing_autosave && after_hooks_deferred.get(wp) !== id && post_type_supports_revisions(wp, post.post_type)) await wp_save_post_revision(wp, id);
 	return true;
 }
 
@@ -229,10 +233,10 @@ export function add_post_type_support(theme: string, type: string, ...features: 
 	const by_type = theme_type_features.get(theme)!;
 	by_type.set(type, new Set([...(by_type.get(type) ?? []), ...features]));
 }
-// @ports wp-includes/post.php post_type_supports 7.2 (post and page as create_initial_post_types gives them; a theme's post types)
-export const post_type_supports = (wp: WP, type: string, feature: string) => (type === 'post' || type === 'page'
-	? !!get_post_type_object(wp, type)?.supports.includes(feature)
-	: theme_type_features.get(wp.options.get('template') ?? '')?.get(type)?.has(feature) ?? false);
+// @ports wp-includes/post.php post_type_supports 7.2 (post and page as create_initial_post_types gives them, with what a theme
+// adds to them; a theme's post types)
+export const post_type_supports = (wp: WP, type: string, feature: string) => ((type === 'post' || type === 'page') && !!get_post_type_object(wp, type)?.supports.includes(feature))
+	|| (theme_type_features.get(wp.options.get('template') ?? '')?.get(type)?.has(feature) ?? false);
 
 // @ports wp-includes/revision.php wp_save_post_revision 7.2 (on post_updated: a copy when title, content or excerpt changed)
 // @ports wp-includes/revision.php _wp_put_post_revision 7.2
@@ -243,10 +247,17 @@ export async function wp_save_post_revision(wp: WP, id: number, autosave = false
 	const post = { ...saved, ...fields };
 	if (autosave) post.post_modified = post.post_modified_gmt = current_time_mysql();
 	if (!autosave) {
-		const latest = await wp.db.prepare("SELECT post_title, post_content, post_excerpt FROM wp_posts WHERE post_parent = ? AND post_type = 'revision' AND post_name LIKE ? ORDER BY post_date DESC, ID DESC LIMIT 1")
-			.bind(id, `${id}-revision%`).first<Pick<Post, 'post_title' | 'post_content' | 'post_excerpt'>>();
+		const latest = await wp.db.prepare("SELECT ID, post_title, post_content, post_excerpt FROM wp_posts WHERE post_parent = ? AND post_type = 'revision' AND post_name LIKE ? ORDER BY post_date DESC, ID DESC LIMIT 1")
+			.bind(id, `${id}-revision%`).first<Pick<Post, 'ID' | 'post_title' | 'post_content' | 'post_excerpt'>>();
 		const ws = (v: string) => v.replace(/\r\n?/g, '\n').replace(/\s+/g, ' ');
-		if (latest && (['post_title', 'post_content', 'post_excerpt'] as const).every(f => ws(latest[f]) === ws(post[f]))) return null;
+		// @ports wp-includes/revision.php wp_check_revisioned_meta_fields_have_changed 7.2 (the revisioned meta, footnotes, as
+		// the post and its latest revision have it)
+		const meta_changed = async (rev: number) => {
+			if (!['editor', 'custom-fields', 'revisions'].every(f => post_type_supports(wp, post.post_type, f))) return false;
+			const values = async (pid: number) => JSON.stringify((await wp.db.prepare("SELECT meta_value FROM wp_postmeta WHERE post_id = ? AND meta_key = 'footnotes' ORDER BY meta_id").bind(pid).all<{ meta_value: string }>()).results.map(r => r.meta_value));
+			return (await values(id)) !== (await values(rev));
+		};
+		if (latest && (['post_title', 'post_content', 'post_excerpt'] as const).every(f => ws(latest[f]) === ws(post[f])) && !(await meta_changed(latest.ID))) return null;
 	}
 	const res = await wp.db.prepare(`INSERT INTO wp_posts (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status,
 		post_name, post_modified, post_modified_gmt, post_parent, post_type, to_ping, pinged, post_content_filtered, guid)
@@ -255,6 +266,12 @@ export async function wp_save_post_revision(wp: WP, id: number, autosave = false
 			`${id}-${autosave ? 'autosave' : 'revision'}-v1`, post.post_modified, post.post_modified_gmt, id).run();
 	const rid = res.meta.last_row_id;
 	await wp.db.prepare('UPDATE wp_posts SET guid = ? WHERE ID = ?').bind(`${wp.siteurl}/?p=${rid}`, rid).run();
+	// @ports wp-includes/revision.php wp_save_revisioned_meta_fields 7.2 (_wp_put_post_revision: the revisioned meta the post has,
+	// copied; footnotes is registered so for a type with an editor, custom fields and revisions: register_block_core_footnotes)
+	// @ports wp-includes/revision.php _wp_copy_post_meta 7.2
+	if (['editor', 'custom-fields', 'revisions'].every(f => post_type_supports(wp, post.post_type, f))) {
+		await wp.db.prepare("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) SELECT ?, meta_key, meta_value FROM wp_postmeta WHERE post_id = ? AND meta_key = 'footnotes' ORDER BY meta_id").bind(rid, id).run();
+	}
 	return rid;
 }
 

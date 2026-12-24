@@ -55,16 +55,20 @@ async function page(base: string): Promise<string> {
 		.replace(/^[ !~?] ((?:Writable |PHP: )[^\n]*)\n {2}[^\n]*$/gm, 'S $1\n  SERVER')
 		.replace(/(\n:: )\d{4}-\d\d-\d\d @ \d\d:\d\d:\d\d \w+/, '$1TIME');
 	// --editor: the block editor's post lock (the time this request took it) reads as LOCK on both sides.
-	const edited = !flags.includes('--editor') ? served : served.replace(/("activePostLock":")\d+:\d+"/g, '$1LOCK"');
+	// (and the classic editor's: the lock's hidden field, the Publish box's current date and time)
+	const edited = !flags.includes('--editor') ? served : served.replace(/("activePostLock":")\d+:\d+"/g, '$1LOCK"')
+		.replace(/(id="active_post_lock" value=")\d+:\d+"/g, '$1LOCK"')
+		.replace(/(id="cur_(?:mm|jj|aa|hh|mn)" name="cur_(?:mm|jj|aa|hh|mn)" value=")\d+"/g, '$1NOW"');
 	const ids = (flags.find(f => f.startsWith('--ids='))?.slice('--ids='.length).split(':')[base === REF ? 0 : 1] ?? '').split(',').filter(Boolean);
 	// (numbered after the nonces are normalised: an id can stand inside one)
 	const number_ids = (html: string) => ids.reduce((h, id, i) => h.replace(new RegExp(`(?<![0-9A-Za-z])${id}(?![0-9A-Za-z])`, 'g'), `#${i + 1}`), html);
 	return number_ids(edited.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
-		.replace(/(name="(?:_wp_unfiltered_html_comment_disabled|_ajax_linking_nonce|screenoptionnonce)" value=")[0-9a-f]{10}/g, '$1NONCE')
+		.replace(/(name="(?:_wp_unfiltered_html_comment_disabled|_wp_unfiltered_html_comment|_ajax_linking_nonce|screenoptionnonce)" value=")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/(name="_wpnonce-et-pb-contact-form-submitted-\d+" value=")[0-9a-f]{10}/g, '$1NONCE') // Divi's contact forms
 		.replace(/(name="(?:_wpnonce(?:_reset|_add-tag)?|_inline_edit)" value=")[0-9a-f]{10}/g, '$1NONCE') // Divi's Theme Options form
 		.replace(/(name="[\w-]*nonce" value=")[0-9a-f]{10}/g, '$1NONCE') // a form's other nonce fields (the editor's meta box forms)
+		.replace(/(name="_ajax_nonce-[\w-]+" value=")[0-9a-f]{10}/g, '$1NONCE') // the classic editor's ajax nonces (custom fields, replies)
 		.replace(/("(?:saveDomainToken|et_[a-z0-9_]+)":")[0-9a-f]{10}"/g, '$1NONCE"') // Divi's apps (their nonces under et_* keys)
 		.replace(/("(?:sendToEditor|setAttachmentThumbnail|update|updates|delete|edit|import|export|cancel|presets|save|preview|switch_themes|dismiss_autosave_or_lock|override_lock|trash|update-widget|customize-menus)":")[0-9a-f]{10}"/g, '$1NONCE"')
 		.replace(/(createNonceMiddleware\( ")[0-9a-f]{10}/g, '$1NONCE')

@@ -115,18 +115,29 @@ add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP
 	});
 }, 11, THEME);
 
-// @ports wp-content/themes/Divi/includes/builder/framework.php et_pb_content_main_query 4.27.6
-// On a builder post's main query Divi marks the comments printed outside the builder (comment_class) and, when a
-// Comments module is in the content, hides the post's own: neither is ported yet. A builder page prints no comments,
-// and lists of posts print none either.
-add_filter('the_content', 'et_pb_content_main_query', async (wp: WP, content: string) => {
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_pb_content_main_query 4.27.6 (the_content and et_builder_render_layout)
+// On the main query of a builder post, or while a Theme Builder layout renders (also a builder post), Divi marks the comments
+// printed outside the builder (comment_class, et_pb_add_non_builder_comment_class); when a Comments module is in the post's content
+// it hides the post's own: not ported yet. In the_content a list of posts prints none.
+async function et_pb_content_main_query(wp: WP, content: string): Promise<string> {
 	const q = wp.globals.wp_query;
 	const post = wp.globals.post;
-	if (q?.is_singular && !q.is_page && post && wp.globals.in_the_loop && await et_pb_is_pagebuilder_used(wp, post.ID)) {
-		throw new Error("BINA's comments on a builder post (et_pb_add_non_builder_comment_class) are not ported yet.");
+	const { is_theme_builder_layout } = await import('./class-et-builder-element'); // (loaded late: this module loads early)
+	const main = is_theme_builder_layout(wp) || (!!q?.is_singular && !q.is_page && !!wp.globals.in_the_loop);
+	if (main && post && await et_pb_is_pagebuilder_used(wp, post.ID)) {
+		if (!is_theme_builder_layout(wp)) throw new Error("BINA's comments on a builder post (et_pb_add_non_builder_comment_class) are not ported yet.");
+		non_builder_comments.add(wp);
+		const main_post = q?.posts[0];
+		if (q?.is_singular && main_post?.post_content.includes('[et_pb_comments')) throw new Error("BINA's Comments module hiding the post's own comments is not ported yet.");
 	}
 	return content;
-}, 1500, THEME);
+}
+add_filter('the_content', 'et_pb_content_main_query', et_pb_content_main_query, 1500, THEME);
+add_filter('et_builder_render_layout', 'et_pb_content_main_query', et_pb_content_main_query, 1500, THEME);
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_pb_add_non_builder_comment_class 4.27.6 (added for the rest of the
+// request by et_pb_content_main_query)
+const non_builder_comments = new WeakSet<WP>();
+add_filter('comment_class', 'et_pb_add_non_builder_comment_class', (wp: WP, classes: string[]) => (non_builder_comments.has(wp) ? [...classes, 'et-pb-non-builder-comment'] : classes), 10, THEME);
 
 // ---- The builder's one-time migrations (they write et_divi) ----
 // The global presets' classes are loaded with dynamic imports when they run: they add no hooks.

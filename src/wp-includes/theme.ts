@@ -144,3 +144,15 @@ export async function _custom_background_cb(wp: WP): Promise<string> {
 	// WP_HTML_Tag_Processor::set_modifiable_text: the style's text as given (no "</style" in it here).
 	return `<style id="custom-background-css">\nbody.custom-background { ${style.trim()} }\n</style>\n`;
 }
+
+// The active theme's PHP page templates (WP_Theme::get_post_templates: file => Template Name, for these post types), as a theme
+// declares them.
+const theme_page_templates = new Map<string, { file: string; name: string; post_types: string[] }[]>();
+export function add_theme_page_templates(theme: string, templates: { file: string; name: string; post_types?: string[] }[]) {
+	theme_page_templates.set(theme, templates.map(t => ({ ...t, post_types: t.post_types ?? ['page'] })));
+}
+// @ports wp-includes/class-wp-theme.php WP_Theme::get_page_templates 7.2 (a classic theme's; name order as page_template_dropdown sorts)
+export function get_page_templates(wp: WP, post_type = 'page'): [string, string][] {
+	return (theme_page_templates.get(wp.options.get('stylesheet') ?? '') ?? []).filter(t => t.post_types.includes(post_type))
+		.map(t => [t.file, t.name] as [string, string]).sort((a, b) => a[1].localeCompare(b[1]));
+}
