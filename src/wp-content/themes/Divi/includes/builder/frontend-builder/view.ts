@@ -43,7 +43,7 @@ export function register_view_hooks() {
 		if (!(await ET_FB_ENABLED(wp))) return classes;
 		await not_ported_builder_types(wp);
 		if (wp.url.searchParams.has('cloudItem')) throw new Error("BINA's Divi Cloud item editor is not ported yet.");
-		return [...classes, 'et-fb', ...(await et_builder_tb_enabled(wp) ? ['et-tb'] : [])];
+		return [...classes, 'et-fb', ...((await et_builder_bfb_enabled(wp)) ? ['et-bfb'] : []), ...(await et_builder_tb_enabled(wp) ? ['et-tb'] : [])];
 	}, 10, THEME);
 
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_builder_inject_preboot_script 4.27.6 (no ET_DEBUG,
@@ -53,7 +53,7 @@ export function register_view_hooks() {
 		await not_ported_builder_types(wp);
 		const res = await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-content/themes/Divi/includes/builder/frontend-builder/build/preboot.js`));
 		if (!res.ok) throw new Error("Divi's frontend-builder/build/preboot.js is missing (npm run upstream theme vendor/Divi.zip).");
-		const preboot = JSON.stringify({ debug: false, is_BFB: false, is_TB: await et_builder_tb_enabled(wp) });
+		const preboot = JSON.stringify({ debug: false, is_BFB: await et_builder_bfb_enabled(wp), is_TB: await et_builder_tb_enabled(wp) });
 		return `
 		<script id='et-builder-preboot'>
 			var et_fb_preboot = ${preboot};
@@ -76,5 +76,5 @@ export function register_view_hooks() {
 
 	// view.php's other callbacks change nothing on the pages ported so far: et_fb_wp_nav_menu (et_core_fix_unclosed_html_tags: the
 	// menus printed here have no unclosed tags), et_fb_dynamic_sidebar_ob_start / _after_ob_get_clean (force_balance_tags on
-	// balanced widget output), et_builder_maybe_include_bfb_template (the backend builder's frame: not_ported_builder_types).
+	// balanced widget output). et_builder_maybe_include_bfb_template: bfb-template.ts.
 }

@@ -6,12 +6,13 @@
 //     activation): WordPress 7.2 still opens it in the block editor (Divi's classic editor switch is off), with Divi's
 //     "This Layout Is Built With Divi" placeholder; Divi's builder framework is not loaded there.
 // (c) The same page with Divi's classic editor switch on: WordPress's classic screen with "The Divi Builder" box (the frame
-//     stopped). (d) The frame booted (?et_bfb=1, the Visual Builder: 10h1) and a save from it: fixme.
+//     stopped). (d) The frame booted (?et_bfb=1, the Visual Builder: 10h1, in its backend builder shell) and a save from it
+//     (the app's et_fb_ajax_save, then the classic form's post.php editpost).
 // Each: the screen once the editor has mounted, and the HTML (htmldiff --login --brand --editor; this test's page numbered).
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
-import { d1, sql, getOption, wpcli } from './sites';
+import { d1, sql, getOption, getRawOption, putRawOption, wpcli } from './sites';
 
 test.setTimeout(1_200_000);
 test.use({ actionTimeout: 30_000 });
@@ -187,7 +188,109 @@ test('Divi: a builder page in the classic editor with the backend builder', asyn
 });
 
 // (d) The backend builder's frame booted in that screen (/<page>/?et_fb=1&et_bfb=1&PageSpeed=off: the Visual Builder app with
-// is_BFB; bfb-template.php) and a save from it (the post's row and its _et_pb_* meta). Not ported yet: the frame is the
-// Visual Builder (10h1-10h3, in main after this lane's base), and the classic form's save path (post.php's editpost with
-// its message screen, the custom fields' addmeta) is not ported yet.
-test.fixme('Divi: the backend builder frame in the classic editor, booted, and a save from it', async () => {});
+// is_BFB, bfb-template.php, the bundle loaded in the frame itself, limited mode) and a save from it: WordPress's Update button,
+// which the app takes over (its et_fb_ajax_save with the page's builder data and settings), then clicks again for the classic
+// form's post.php editpost (Divi's save_post callbacks; the editor's textarea is taken out of the form) and its redirect to the
+// editor. The page as the builder leaves a page it made (_et_pb_show_page_creation off: no page creation choice); the frame's
+// HTML identical (the per-request values normalised as in divi-visual-builder.spec), the screen once the app has mounted, the
+// save's answer, the post's row and its meta identical. et_divi is put back (the frame turns the product tour off, as the VB).
+const BFB_SLUG = 'divi-bfb-case';
+const BFB_FRAME = `/${BFB_SLUG}/?et_fb=1&et_bfb=1&PageSpeed=off`;
+// (divi-visual-builder.spec's normalise: each site's page id, nonces under the app's keys, the cached files' write times, the
+// modules cache id, the page's last-modified time, the Countdown Timer's default, utils' time)
+function normalise_vb(line: string, ids: number[]): string {
+	return line.replace(/(\/et-cache\/[\w-]+\/(?:helpers|definitions)-[\w-]+-)\d+(\.js)/g, '$1TIME$2')
+		.replace(/("[A-Za-z_]+":")[0-9a-f]{10}"/g, '$1NONCE"')
+		.replace(/("module_cache_filename_id":")[^"]*"/g, '$1ID"')
+		.replace(/("post_modified(?:_gmt)?":")[^"]*"/g, '$1TIME"')
+		.replace(/("date_time":")\d{4}-\d\d-\d\d \d\d:\d\d"/g, '$1TIME"')
+		.replace(/("time":")\d+"/g, '$1TIME"')
+		.replace(new RegExp(`(?<![\\w.])(?:${ids.join('|')})(?![\\w]|\\.\\d)`, 'g'), 'PAGE_ID');
+}
+// The post's row as each site stored it (not its modified time: each site saved at its own moment).
+function post_row(base: string, id: number): Record<string, string> {
+	const q = `SELECT post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status, post_password, post_name, post_parent, menu_order, post_type FROM wp_posts WHERE ID = ${id}`;
+	const row = (base === REF ? JSON.parse(wpcli('eval', `global $wpdb; echo json_encode($wpdb->get_row("${q}", ARRAY_A));`)) : d1(q)[0]) as Record<string, unknown>;
+	return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, String(v)]));
+}
+// The post's meta with its id numbered (_et_pb_ab_current_shortcode names it).
+const meta_numbered = (base: string, id: number) => meta_rows(base, id).map(([k, v]) => [k, v.replaceAll(`id="${id}"`, 'id="#ID"')]);
+
+test('Divi: the backend builder frame in the classic editor, booted, and a save from it', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
+	const et_divi = { [REF]: getRawOption(REF, 'et_divi'), [OURS]: getRawOption(OURS, 'et_divi') };
+	const made: Record<string, number> = {};
+	try {
+		for (const base of [REF, OURS]) {
+			const s = sessions[base];
+			const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
+				method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
+				body: JSON.stringify({ title: BFB_SLUG, slug: BFB_SLUG, content: CLASSIC_PAGE, status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
+			});
+			made[base] = ((await res.json()) as { id: number }).id;
+			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${made[base]}, '_et_pb_use_builder', 'on')`);
+			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${made[base]}, '_et_pb_show_page_creation', 'off')`);
+			// The first view: Divi turns the product tour off for the user and writes its cached files (on GET).
+			// (once more when the connection drops: the reference's keep-alive sockets close under a loaded machine, as in
+			// divi-visual-builder.spec)
+			const get = () => fetch(base + BFB_FRAME, { headers: { cookie: s.cookie } });
+			const first = await get().catch(async () => { await new Promise(r => setTimeout(r, 2000)); return get(); });
+			expect(first.status, `${base}: the frame's first view`).toBe(200);
+		}
+		// The frame's HTML.
+		const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', BFB_FRAME, '--login', '--brand', '--all'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+		if (!out.startsWith('identical:')) {
+			const lines = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => normalise_vb(l.slice(1), Object.values(made)));
+			expect(lines('+'), out.slice(0, 20_000)).toEqual(lines('-'));
+		}
+		// The classic screen with the frame booted (the app mounted in it, in its wireframe view).
+		const classic_path = (base: string) => `/wp-admin/post.php?post=${made[base]}&action=edit&et_classic_editor=1`;
+		const open = async (page: Page, base: string) => {
+			await login(page, base);
+			await page.goto(base + classic_path(base));
+			await page.frameLocator('iframe#et-bfb-app-frame').locator('#et-fb-app .et_pb_section').first().waitFor({ timeout: 90_000 });
+			await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
+			await page.mouse.move(0, 790);
+			await page.waitForTimeout(2000);
+		};
+		await compare(browser, 'divi-editor-classic-bfb-booted', open, { mask });
+		// The save: Update, the app's ajax save, the form's post.php and its redirect to the editor.
+		const answers: Record<string, unknown> = {};
+		const locations: Record<string, string> = {};
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+			const page = await context.newPage();
+			await open(page, base);
+			// (the app's save answer, read as it passes: the page navigates away right after it)
+			let saved = '';
+			await page.route(/\/wp-admin\/admin-ajax\.php/, async route => {
+				if (!(route.request().postData() ?? '').includes('action=et_fb_ajax_save')) return route.continue();
+				const response = await route.fetch();
+				saved = await response.text();
+				await route.fulfill({ response, body: saved });
+			});
+			const [editpost] = await Promise.all([
+				page.waitForResponse(r => r.url().endsWith('/wp-admin/post.php') && r.request().method() === 'POST', { timeout: 90_000 }),
+				page.click('#publish'),
+			]);
+			answers[base] = JSON.parse(saved || 'null');
+			expect(editpost.status(), `${base}: post.php's editpost`).toBe(302);
+			locations[base] = (editpost.headers().location ?? '').replace(base, '').replace(String(made[base]), '#ID');
+			await page.waitForSelector('.edit-post-layout, .editor-editor-interface', { timeout: 60_000 }); // the block editor (the switch is off there)
+			await context.close();
+		}
+		expect(answers[OURS], 'the app\'s save answer').toEqual(answers[REF]);
+		expect((answers[REF] as { success: boolean }).success, 'the reference saved').toBe(true);
+		expect(locations[OURS], 'the redirect').toBe(locations[REF]);
+		expect(post_row(OURS, made[OURS]), 'the post\'s row (reference first)').toEqual(post_row(REF, made[REF]));
+		expect(meta_numbered(OURS, made[OURS]), 'the post\'s meta (reference first)').toEqual(meta_numbered(REF, made[REF]));
+	} finally {
+		for (const base of [REF, OURS]) {
+			if (made[base]) await fetch(`${base}/wp-json/wp/v2/pages/${made[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
+		}
+		sql(REF, "DELETE FROM wp_options WHERE option_name IN ('_site_transient_available_translations', '_site_transient_timeout_available_translations')");
+		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+	}
+});

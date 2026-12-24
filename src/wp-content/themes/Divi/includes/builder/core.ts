@@ -393,7 +393,7 @@ for (const hook of ['created_term', 'edited_term', 'delete_term']) add_action(ho
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_builder_inner_content_class 4.27.6 (the
 // et_builder_inner_content_class filter)
-async function et_builder_add_builder_inner_content_class(wp: WP, classes: string[]): Promise<string[]> {
+export async function et_builder_add_builder_inner_content_class(wp: WP, classes: string[]): Promise<string[]> {
 	const page_custom_gutter = String(await get_post_meta(wp, wp.globals.post?.ID ?? 0, '_et_pb_gutter_width'));
 	return [...classes, `et_pb_gutters${['1', '2', '3', '4'].includes(page_custom_gutter) ? page_custom_gutter : '3'}`];
 }

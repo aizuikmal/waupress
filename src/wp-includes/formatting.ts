@@ -15,6 +15,16 @@ export function sanitize_text_field(str: string): string {
 	return found ? filtered.replace(/ +/g, ' ').trim() : filtered;
 }
 
+// @ports wp-includes/formatting.php sanitize_textarea_field 7.2 (_sanitize_text_fields with its line breaks kept)
+export function sanitize_textarea_field(str: string): string {
+	let filtered = str;
+	if (filtered.includes('<')) filtered = wp_strip_all_tags(filtered.replace(/<([^a-z/!?]|$)/gi, '&lt;$1')).replaceAll('<\n', '&lt;\n');
+	filtered = filtered.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+	let found = false;
+	while (/%[a-f0-9]{2}/i.test(filtered)) { filtered = filtered.replace(/%[a-f0-9]{2}/i, ''); found = true; }
+	return found ? filtered.replace(/ +/g, ' ').replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '') : filtered;
+}
+
 // @ports wp-includes/formatting.php esc_textarea 7.2
 export const esc_textarea = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 

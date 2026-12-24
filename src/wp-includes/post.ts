@@ -198,9 +198,15 @@ export async function wp_update_post(wp: WP, id: number, data: PostUpdate, doing
 		.bind(next.post_title, next.post_content, next.post_excerpt, next.post_name, next.post_date, next.post_date_gmt, next.post_author, next.post_password, next.post_status,
 			next.comment_status, next.ping_status, next.post_parent, next.menu_order, time, time, id).run();
 	if (next.post_type === 'page') wp.pages.set(id, { name: next.post_name, parent: next.post_parent });
+	// @ports wp-includes/post.php wp_insert_post 7.2 (page_template: written as given, 'default' too; one the theme does not have
+	// becomes 'default'. '' here is the REST API's template removed: its handle_template)
 	if (data.page_template !== undefined) {
-		if (data.page_template === 'default' || !data.page_template) await delete_post_meta(wp, id, '_wp_page_template');
-		else await update_post_meta(wp, id, '_wp_page_template', data.page_template);
+		if (!data.page_template) await delete_post_meta(wp, id, '_wp_page_template');
+		else {
+			const { get_page_templates } = await import('./theme');
+			const known = data.page_template === 'default' || get_page_templates(wp, next.post_type).some(([file]) => file === data.page_template);
+			await update_post_meta(wp, id, '_wp_page_template', known ? data.page_template : 'default');
+		}
 	}
 	// A post needs at least one category (wp_insert_post): the default one when it has none.
 	if (next.post_type === 'post' && next.post_status !== 'auto-draft'

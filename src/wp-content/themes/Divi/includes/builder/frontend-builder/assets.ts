@@ -10,11 +10,11 @@ import { wp_create_nonce, wp_verify_nonce } from '../../../../../../wp-includes/
 import { wp_enqueue_script, wp_override_extra } from '../../../../../../wp-includes/class-wp-scripts';
 import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
 import { get_post } from '../../../../../../wp-includes/post';
-import { apply_dumped_assets } from '../../../core/dumped-assets';
+import { apply_dumped_assets, type DumpedAssets } from '../../../core/dumped-assets';
 import { THEME } from '../../../theme';
 import { vb_dump, vb_tb_dump } from './dump';
 import { et_fb_backend_helpers } from './helpers';
-import { ET_FB_ENABLED, et_builder_tb_enabled, not_ported_builder_types } from './init';
+import { ET_FB_ENABLED, et_builder_bfb_enabled, et_builder_tb_enabled, not_ported_builder_types } from './init';
 import { et_theme_builder_is_layout_post_type } from './theme-builder/theme-builder';
 
 // The requests whose app scripts load in the app window only (et_fb_app_src on script_loader_tag).
@@ -63,8 +63,9 @@ export async function et_fb_get_dynamic_asset(wp: WP, prefix: 'helpers' | 'defin
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/assets.php et_fb_enqueue_assets 4.27.6 (a production build
-// with the cached helpers, not the backend builder or the Theme Builder: the top window boots boot.js and the app window gets
-// the bundle; what the steps register and queue is the dump's, ETBuilderBackendDynamic is made by helpers.ts)
+// with the cached helpers, not the Theme Builder: the top window boots boot.js and the app window gets the bundle; in the
+// backend builder's frame the bundle loads in the frame itself, no boot mode; what the steps register and queue is the dump's,
+// ETBuilderBackendDynamic is made by helpers.ts)
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/assets.php et_fb_load_portability 4.27.6 (in the dumped step)
 export async function et_fb_enqueue_assets(wp: WP) {
 	await not_ported_builder_types(wp);
@@ -81,15 +82,21 @@ export async function et_fb_enqueue_assets(wp: WP) {
 	// The Theme Builder's Visual Builder (its own dump) boots in one window: the bundle itself, not boot.js and the app window's scripts.
 	const tb = await et_builder_tb_enabled(wp);
 	const step = JSON.parse(JSON.stringify((tb ? vb_tb_dump() : vb_dump()).steps.enqueue_assets).replaceAll('{{et_cache:helpers}}', urls.helpers).replaceAll('{{et_cache:definitions}}', urls.definitions)
-		.replaceAll('{{page:title}}', post.post_title).replaceAll('{{page:name}}', post.post_name));
+		.replaceAll('{{page:title}}', post.post_title).replaceAll('{{page:name}}', post.post_name)) as DumpedAssets;
+	const bfb = await et_builder_bfb_enabled(wp);
+	// et_fb_enqueue_bundle( 'et-frontend-builder', 'bundle.js', … ) in the backend builder's frame (the dump's is boot.js)
+	if (bfb) {
+		const entry = step.registered.scripts['et-frontend-builder'];
+		entry[0] = String(entry[0]).replace('/build/boot.js', '/build/bundle.js');
+	}
 	apply_dumped_assets(wp, step);
 	// @ports wp-includes/general-template.php wp_heartbeat_settings 7.2 (the public site: the ajax URL, relative, then the nonce;
 	// the registry's own settings are wp-admin's)
 	wp_override_extra(wp, 'scripts', 'heartbeat', { data: `var heartbeatSettings = ${JSON.stringify({ ajaxurl: '/wp-admin/admin-ajax.php', ...(wp.user ? { nonce: wp_create_nonce(wp, 'heartbeat-nonce') } : {}) })};` });
 	enqueued.add(wp);
-	if (!tb) app_window.add(wp);
-	// do_action( 'et_fb_enqueue_assets' ): et_fb_backend_helpers.
-	await et_fb_backend_helpers(wp);
+	if (!tb && !bfb) app_window.add(wp);
+	// do_action( 'et_fb_enqueue_assets' ): et_fb_backend_helpers (et_fb_backend_helpers_boot: only where boot.js boots the app).
+	await et_fb_backend_helpers(wp, !tb && !bfb);
 }
 
 export function register_assets_hooks() {
@@ -117,8 +124,13 @@ export function register_assets_hooks() {
 	// callback becomes __return_false, so wp_enqueue_admin_bar_bump_styles adds no bump CSS: the bump CSS is taken back here)
 	add_action('wp_enqueue_scripts', 'et_builder_enqueue_assets_main', async (wp: WP) => {
 		if (!(await ET_FB_ENABLED(wp))) return;
-		// (the Theme Builder's: the top window's stylesheet is no dependency there)
-		apply_dumped_assets(wp, (await et_builder_tb_enabled(wp)) ? vb_tb_dump().steps.assets_main : vb_dump().steps.assets_main);
+		// (the Theme Builder's: the top window's stylesheet is no dependency there; nor in the backend builder's frame)
+		const step = structuredClone((await et_builder_tb_enabled(wp)) ? vb_tb_dump().steps.assets_main : vb_dump().steps.assets_main);
+		if (await et_builder_bfb_enabled(wp)) {
+			const entry = step.registered.styles['et-frontend-builder'];
+			entry[1] = (entry[1] as string[]).filter(dep => dep !== 'et-fb-top-window');
+		}
+		apply_dumped_assets(wp, step);
 		const bar = wp.assets.style_after.get('admin-bar');
 		if (bar) wp.assets.style_after.set('admin-bar', bar.filter(css => !css.includes('html { margin-top: 32px !important; }')));
 	}, 99999999, THEME);
@@ -137,7 +149,8 @@ export function register_assets_hooks() {
 	// Visual Builder: heartbeat is queued as the app's dependency; autosave is not, so it is queued, as WordPress registers it)
 	add_action('wp_footer', 'et_builder_maybe_ensure_heartbeat_script', async (wp: WP) => {
 		if (!wp.url.searchParams.get('et_fb') || !enqueued.has(wp)) return '';
-		if (wp.url.searchParams.get('et_bfb') === '1') throw new Error("BINA's backend builder frame (?et_bfb) is not ported yet.");
+		// The backend builder's frame: no autosave (it has no #content / #excerpt / #title; the top window has it), heartbeat queued.
+		if (wp.url.searchParams.get('et_bfb') === '1') return '';
 		wp_enqueue_script(wp, 'autosave');
 		return '';
 	}, 19, THEME);

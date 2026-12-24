@@ -11,12 +11,15 @@ import { esc_html } from '../../../../../../html';
 import type { Post } from '../../../../../../wp-includes/class-wp-query';
 import { get_terms_query } from '../../../../../../wp-includes/taxonomy';
 import { et_get_option, strval } from '../../../epanel/custom_functions';
+import { get_post_meta } from '../../../../../../wp-includes/post';
 import { fill_dumped } from '../../../core/dumped-assets';
 import { wp_localize_script } from '../../../../../../wp-includes/class-wp-scripts';
 import { et_fb_disable_product_tour, et_fb_get_builder_shortcode_object } from '../functions';
 import { vb_dump, vb_tb_dump } from './dump';
 import { et_builder_tb_enabled } from './init';
-import { get_post_meta } from '../../../../../../wp-includes/post';
+import { et_builder_bfb_enabled } from '../core';
+import { esc_url } from '../../../../../../wp-includes/formatting';
+import { remove_query_arg } from '../../../../../../wp-includes/functions';
 
 // Characters a title or slug would be escaped differently in (esc_attr, esc_html, JSON): the dump's page has none.
 const NEEDS_ESCAPING = /[&<>"'\\/\u0080-￿]/;
@@ -50,6 +53,37 @@ async function et_builder_is_product_tour_enabled(wp: WP): Promise<boolean> {
 	return global && (user === undefined || user === 'on');
 }
 
+// @ports wp-content/themes/Divi/includes/builder/core.php et_get_limited_builder 4.27.6 (not the Divi Builder plugin)
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_is_limited_mode 4.27.6
+// The backend builder's frame (?et_bfb=1) is the limited builder.
+export const et_builder_is_limited_mode = (wp: WP) => wp.url.searchParams.get('et_bfb') === '1';
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_app_preferences 4.27.6 (the theme, not the Divi Builder
+// plugin; no et_fb_app_preferences filters)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_app_preferences_settings 4.27.6 (the dump's settings; the
+// view mode's default is the wireframe in the backend builder)
+// Each preference's value from the theme options (the limited builder keeps its own copy of the unsynced ones), checked
+// against its options.
+export async function et_fb_app_preferences(wp: WP, preferences: Record<string, Record<string, unknown>>): Promise<Record<string, Record<string, unknown>>> {
+	const limited_prefix = et_builder_is_limited_mode(wp) ? 'limited_' : '';
+	const { unsynced_preferences } = vb_dump();
+	const bfb = await et_builder_bfb_enabled(wp);
+	for (const [key, preference] of Object.entries(preferences)) {
+		if (key === 'view_mode') preference.default = bfb ? 'wireframe' : 'desktop';
+		const option_name = `et_fb_pref_${unsynced_preferences.includes(key) ? limited_prefix : ''}${key}`;
+		let value: unknown = await et_get_option(wp, option_name, preference.default as never, true);
+		const options = preference.options as Record<string, unknown> | unknown[] | undefined;
+		if (options) {
+			const valid = Array.isArray(options) ? options : Object.keys(options);
+			if (!valid.some(v => String(v) === String(value))) value = preference.default; // in_array( (string) $value, … ) (loose)
+		}
+		// Snap left is not supported in Limited mode.
+		if (limited_prefix !== '' && key === 'modal_snap_location' && value === 'left') value = preference.default;
+		preference.value = value;
+	}
+	return preferences;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_taxonomy_terms 4.27.6 (no et_fb_taxonomies
 // filters)
 // Every taxonomy's terms, empty ones too (count left out), for the taxonomies that have any: the site's own, not the dump's.
@@ -73,6 +107,9 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	if (post.post_type !== (tb ? 'et_header_layout' : 'page')) throw new Error(`BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'a header layout' : 'a page'}'s).`);
 	for (const v of [post.post_title, post.post_name]) if (NEEDS_ESCAPING.test(v)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
 	const current_url = wp.url.href;
+	// helpers.php's own $current_url: esc_url( HTTP_HOST ) is '' for a host with a port, so 'http://' and the escaped request
+	// URI (the logout redirect and the Customizer link carry it, encoded).
+	const php_current_url = `http://${esc_url(wp.url.pathname + wp.url.search)}`;
 	// The product tour is turned off on the app's launch, so it won't start next time; this view still shows it (the
 	// status is et_builder_is_product_tour_enabled()'s, kept from before).
 	const tour_enabled = await et_builder_is_product_tour_enabled(wp);
@@ -80,6 +117,8 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	const json_inner = (s: string) => JSON.stringify(s).slice(1, -1);
 	// The dump's page as this page: its values in the JSON text (as strings and numbers, the URL it was opened at in its forms).
 	const text = JSON.stringify(tb ? vb_tb_dump().dynamic : vb_dump().dynamic)
+		// (first: the dump's own request URI, encoded, as this request's: the Visual Builder's dump)
+		.replaceAll('http%3A%2F%2F%2F{{page:name}}%2F%3Fet_fb%3D1%26%23038%3BPageSpeed%3Doff', json_inner(encodeURIComponent(php_current_url)))
 		.replaceAll('"{{page:id:int}}"', String(post.ID)).replaceAll('{{page:id}}', String(post.ID))
 		.replaceAll('{{page:title}}', json_inner(post.post_title)).replaceAll('{{page:name}}', json_inner(post.post_name))
 		.replaceAll('{{page:date}}', post.post_date).replaceAll('{{page:date_gmt}}', post.post_date_gmt)
@@ -95,7 +134,12 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	helpers.getTaxonomies = await et_fb_get_taxonomy_terms(wp, Object.keys(helpers.getTaxonomyLabels as Record<string, unknown>));
 	helpers.productTourStatus = tour_enabled ? 'on' : 'off';
 	helpers.postStatus = post.post_status;
-	helpers.show_page_creation = String((await get_post_meta(wp, post.ID, '_et_pb_show_page_creation')) ?? '');
+	helpers.show_page_creation = strval(await get_post_meta(wp, post.ID, '_et_pb_show_page_creation')); // (not a layout block preview)
+	// et_fb_current_page_params(): the permalink is the URL it was opened at without et_fb (the Theme Builder's: its dump's).
+	if (!tb) (helpers.currentPage as Record<string, unknown>).permalink = esc_url(remove_query_arg(['et_fb'], current_url));
+	const bfb = await et_builder_bfb_enabled(wp);
+	Object.assign(helpers.conditionalTags as Record<string, unknown>, { is_limited_mode: et_builder_is_limited_mode(wp), is_bfb: bfb });
+	helpers.appPreferences = await et_fb_app_preferences(wp, helpers.appPreferences as Record<string, Record<string, unknown>>);
 	helpers.currentUserDisplayName = wp.user?.display_name ?? '';
 	const set = (path: string[], value: unknown) => {
 		let o = helpers as Record<string, unknown>;
@@ -109,9 +153,9 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_backend_helpers 4.27.6 (the new loading method:
 // the cached files are enqueued; no ?custom_page_id; et_fb_backend_helpers filters: et_fb_backend_helpers_boot, already in the
-// dump's helpers as "boot")
+// dump's helpers as "boot", taken out where et_fb_enqueue_assets adds no such filter: the backend builder's frame)
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/assets.php et_fb_backend_helpers_boot 4.27.6
-export async function et_fb_backend_helpers(wp: WP) {
+export async function et_fb_backend_helpers(wp: WP, boot = true) {
 	const post = wp.globals.post;
 	if (!post) throw new Error("BINA's Visual Builder without a post is not ported yet.");
 	const helpers = await et_fb_get_dynamic_backend_helpers(wp, post);
@@ -119,5 +163,6 @@ export async function et_fb_backend_helpers(wp: WP) {
 	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post);
 	if (!('shortcode_object' in helpers)) throw new Error('The Visual Builder dump has no shortcode_object.');
 	helpers.shortcode_object = shortcode_object;
+	if (!boot) delete helpers.boot;
 	wp_localize_script(wp, 'et-dynamic-asset-helpers', 'ETBuilderBackendDynamic', helpers);
 }

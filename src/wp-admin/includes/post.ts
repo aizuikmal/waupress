@@ -85,13 +85,25 @@ export async function edit_post_form(wp: WP, d: Fields): Promise<number> {
 	const post = await get_post(wp, id);
 	if (!post) throw new Error(`edit_post: no post ${id}.`);
 	if (!(await can_post(wp, post, 'edit'))) throw new Error(post.post_type === 'page' ? 'Sorry, you are not allowed to edit this page.' : 'Sorry, you are not allowed to edit this post.');
-	for (const k of ['visibility', 'post_format', 'edit_date', 'aa', 'meta', 'deletemeta', 'metakeyinput', 'metakeyselect', 'tax_input', 'post_category', 'newcategory']) {
+	for (const k of ['post_format', 'meta', 'deletemeta', 'metakeyinput', 'metakeyselect', 'tax_input', 'post_category', 'newcategory']) {
+		// (add_meta: the Custom Fields box's key list left at "— Select —" adds nothing)
+		if (k === 'metakeyselect' && String(d[k] ?? '').trim() === '#NONE#') continue;
 		if (d[k] !== undefined && d[k] !== '' && d[k] !== null) throw new Error(`edit_post with ${k} from a form is not ported yet.`);
 	}
 	let status = d.post_status !== undefined && d.post_status !== '' ? String(d.post_status).toLowerCase().replace(/[^a-z0-9_-]/g, '') : undefined; // sanitize_key
 	if (status === 'inherit') status = undefined;
-	// _wp_translate_postdata's buttons, then no status: the previous one (an auto-draft becomes a draft)
-	if (d.save !== undefined && d.save !== '') status = 'draft';
+	d = { ...d };
+	// The Publish box's visibility.
+	if (d.visibility === 'public') d.post_password = '';
+	else if (d.visibility === 'password') delete d.sticky;
+	else if (d.visibility === 'private') { status = 'private'; d.post_password = ''; delete d.sticky; }
+	// The Publish box's date: edited when a field differs from the date the form was printed with.
+	if (['aa', 'mm', 'jj', 'hh', 'mn'].some(u => str(d[`hidden_${u}`]) !== '' && str(d[`hidden_${u}`]) !== '0' && str(d[`hidden_${u}`]) !== str(d[u]))) d.edit_date = '1';
+	if (d.edit_date && str(d.edit_date) !== '0') throw new Error("edit_post with a date changed in the Publish box is not ported yet (the site's time zone).");
+	delete d.edit_date;
+	// _wp_translate_postdata's buttons (the classic form's "Save Draft" and "Update" are named save: the status field decides),
+	// then no status: the previous one (an auto-draft becomes a draft)
+	if (d.saveasdraft !== undefined && d.saveasdraft !== '') status = 'draft';
 	if (d.saveasprivate !== undefined && d.saveasprivate !== '') status = 'private';
 	if (d.publish !== undefined && d.publish !== '' && status !== 'private') status = 'publish';
 	if (d.advanced !== undefined && d.advanced !== '') status = 'draft';
@@ -106,6 +118,13 @@ export async function edit_post_form(wp: WP, d: Fields): Promise<number> {
 	if (fields.post_content !== undefined) update.post_content = str(fields.post_content);
 	if (fields.post_excerpt !== undefined) update.post_excerpt = str(fields.post_excerpt);
 	await update_post_meta(wp, id, '_edit_last', wp.user!.ID);
+	// wp_insert_post's _thumbnail_id (the Featured Image box's field; -1: none): the post types here support thumbnails.
+	if (d._thumbnail_id !== undefined && d._thumbnail_id !== '') {
+		const thumbnail_id = Math.trunc(Number(d._thumbnail_id)) || 0;
+		const { delete_post_meta, get_post_meta } = await import('../../wp-includes/post');
+		if (thumbnail_id === -1) await delete_post_meta(wp, id, '_thumbnail_id');
+		else if (thumbnail_id && String(await get_post_meta(wp, id, '_thumbnail_id')) !== String(thumbnail_id)) throw new Error('edit_post with a featured image set from the form (set_post_thumbnail) is not ported yet.');
+	}
 	await wp_update_post(wp, id, update);
 	const { wp_set_post_lock } = await import('../../wp-includes/post');
 	await wp_set_post_lock(wp, id);

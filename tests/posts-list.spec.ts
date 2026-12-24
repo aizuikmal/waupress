@@ -177,7 +177,7 @@ test('Quick Edit: open, change title, slug, category, tags, status, save', async
 	}, { mask });
 	// The change is saved: after a reload the row still shows it.
 	await compare(browser, 'posts-quick-edit-reloaded', async (page, base) => {
-		await open(page, base);
+		await open(page, base, '?s=Garden+diary');
 		await expect(row(page, 'Garden diary, revised')).toContainText('Pending');
 	}, { mask });
 });

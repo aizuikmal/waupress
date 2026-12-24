@@ -14,7 +14,7 @@ import { get_the_time } from '../../../../../wp-includes/general-template';
 import { get_terms, get_the_term_list } from '../../../../../wp-includes/taxonomy';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
-import { esc_url, sanitize_text_field } from '../../../../../wp-includes/formatting';
+import { esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../../../wp-includes/formatting';
 import { get_provider } from '../../../../../wp-includes/class-wp-oembed';
 import { get_author_posts_url, get_permalink } from '../../../../../wp-includes/link-template';
 import { wp_create_nonce, wp_verify_nonce } from '../../../../../wp-includes/pluggable';
@@ -219,6 +219,55 @@ export function et_pb_admin_hooks() {
 		if (!BUILDER_POST_TYPES.includes(post_type)) throw new Error(`"The Divi Builder" box for a ${post_type} is not ported yet.`);
 		const { add_meta_box } = await import('../../../../../wp-admin/includes/template');
 		add_meta_box(wp, 'et_pb_layout', esc_html('The Divi Builder'), (w, p) => et_pb_pagebuilder_meta_box(w, p as Post), post_type, 'normal', 'high');
+	}, 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_metabox_settings_save_details 4.27.6 (post.php's form, with the
+	// builder's fields from et_pb_before_main_editor; the backend builder on: its page settings are saved by et_fb_ajax_save, so
+	// only the builder switch, the page creation flow and the old content; no WooCommerce)
+	// @ports wp-content/themes/Divi/functions.php et_divi_save_post 4.27.6 (et_save_post)
+	add_action('save_post', 'et_pb_metabox_settings_save_details', async (wp: WP, post_id: number, post: Post | null) => {
+		if (wp.url.pathname !== '/wp-admin/post.php' || !post) return;
+		const data = wp.globals.post_data ?? {};
+		if (data['wp-preview'] === 'dopreview') return;
+		if (!(await can_post(wp, post, 'edit'))) return;
+		if (typeof data.et_pb_settings_nonce !== 'string' || !wp_verify_nonce(wp, data.et_pb_settings_nonce, 'functions.php')) return;
+		if (data.et_pb_use_builder !== undefined && data.et_pb_use_builder !== null) {
+			const use_builder = sanitize_text_field(String(data.et_pb_use_builder));
+			await update_post_meta(wp, post_id, '_et_pb_use_builder', use_builder);
+			if (!php_empty(data.et_builder_version as PhpValue)) await update_post_meta(wp, post_id, '_et_builder_version', sanitize_text_field(String(data.et_builder_version)));
+			const show_page_creation = data.et_pb_show_page_creation !== undefined ? sanitize_text_field(String(data.et_pb_show_page_creation)) : false;
+			if (show_page_creation === 'on') await update_post_meta(wp, post_id, '_et_pb_show_page_creation', 'on');
+			else if (show_page_creation === 'off') await delete_post_meta(wp, post_id, '_et_pb_show_page_creation');
+			else if (show_page_creation === false && use_builder === 'on') {
+				const meta = strval(await get_post_meta(wp, post_id, '_et_pb_show_page_creation'));
+				const cleaned = post.post_content.replace(/[\x00-\x1F\x7F]/gu, '');
+				if ([...cleaned.matchAll(/\[et_pb_section(.*?)?\]\[et_pb_row(.*?)?\]\[et_pb_column(.*?)?\](.+?)\[\/et_pb_column\]\[\/et_pb_row\]\[\/et_pb_section\]/gm)].length) {
+					if (meta === 'on') await update_post_meta(wp, post_id, '_et_pb_show_page_creation', 'off');
+				} else await delete_post_meta(wp, post_id, '_et_pb_show_page_creation');
+			}
+		} else {
+			await delete_post_meta(wp, post_id, '_et_pb_use_builder');
+			await delete_post_meta(wp, post_id, '_et_builder_version');
+		}
+		// do_action( 'et_save_post' ): et_divi_save_post unsets the post's caches.
+		await update_post_meta(wp, post_id, '_et_pb_first_image', '');
+		await update_post_meta(wp, post_id, '_et_pb_truncate_post', '');
+		await update_post_meta(wp, post_id, '_et_pb_truncate_post_date', '');
+		const { et_builder_bfb_enabled } = await import('./core');
+		if (!(await et_builder_bfb_enabled(wp))) throw new Error("BINA's builder page settings saved from post.php (the backend builder off: A/B testing, et_builder_update_settings) are not ported yet.");
+		// do_action( 'et_pb_old_content_updated' ): WooCommerce's only.
+		if (data.et_pb_old_content !== undefined && data.et_pb_old_content !== null) await update_post_meta(wp, post_id, '_et_pb_old_content', String(data.et_pb_old_content));
+		else await delete_post_meta(wp, post_id, '_et_pb_old_content');
+	}, 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_set_et_saved_cookie 4.27.6
+	add_action('save_post', 'et_pb_set_et_saved_cookie', async (wp: WP, post_id: number, post: Post | null) => {
+		if (wp.url.pathname !== '/wp-admin/post.php' || !post) return;
+		const data = wp.globals.post_data ?? {};
+		if (!(await can_post(wp, post, 'edit'))) return;
+		if (typeof data.et_pb_settings_nonce !== 'string' || !wp_verify_nonce(wp, data.et_pb_settings_nonce, 'functions.php')) return;
+		const secure = wp.url.protocol === 'https:' ? '; secure' : '';
+		const now = Date.now();
+		wp.cookies.push(`et-saving-post-${post_id}-bb=bb; expires=${new Date(now - 86400_000).toUTCString()}; Max-Age=0; path=/${secure}`);
+		wp.cookies.push(`et-saved-post-${post_id}-bb=bb; expires=${new Date(now + 300_000).toUTCString()}; Max-Age=300; path=/${secure}`);
 	}, 10, THEME);
 	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_remove_emoji_detection_script 4.27.6 (admin_init)
 	add_action('admin_init', 'et_pb_remove_emoji_detection_script', async (wp: WP) => {
@@ -1145,16 +1194,17 @@ export async function et_fb_disable_product_tour(wp: WP): Promise<void> {
 add_action('wp_ajax_et_fb_disable_product_tour', 'et_fb_disable_product_tour', async (wp: WP) => { await et_fb_disable_product_tour(wp); }, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_update_settings 4.27.6 (a post's page settings from the
-// Visual Builder; their fields from the dump; terms, A/B testing and textareas with text throw)
+// Visual Builder; their fields from the dump; terms for this post's type, A/B testing turned on and an excerpt with text throw)
 export async function et_builder_update_settings(wp: WP, settings: Item, post_id: number) {
 	const fields = new Map(vb_dump().page_settings_fields);
 	const update: Record<string, string> = {};
 	for (const [setting_key, raw] of Object.entries(settings)) {
 		const field = fields.get(setting_key);
 		if (!field?.type) continue;
-		if (setting_key === 'et_pb_ab_subjects' || setting_key === 'et_pb_enable_ab_testing') throw new Error("BINA's A/B testing settings are not ported yet.");
+		if (setting_key === 'et_pb_enable_ab_testing' && str_of(raw) === 'on') throw new Error("BINA's A/B testing (turned on from the builder) is not ported yet.");
 		const raw_setting_value = str_of(raw);
-		let setting_value: PhpValue = raw_setting_value;
+		// Auto-formatting subjects' value format.
+		let setting_value: PhpValue = setting_key === 'et_pb_ab_subjects' && raw && typeof raw === 'object' ? Object.values(raw).map(v => str_of(v as PhpValue)).join(',') : raw_setting_value;
 		switch (field.type) {
 			case 'colorpalette':
 			case 'color-alpha': {
@@ -1176,19 +1226,28 @@ export async function et_builder_update_settings(wp: WP, settings: Item, post_id
 			}
 			case 'codemirror':
 			case 'textarea':
-				// sanitize_textarea_field() / wp_kses_post() for the excerpt: not ported for text yet.
-				if (raw_setting_value !== '') throw new Error(`BINA's page setting ${setting_key} (a textarea) is not ported yet.`);
+				// Allow HTML content on Excerpt field (wp_kses_post: not ported for text yet).
+				if (setting_key === 'et_pb_post_settings_excerpt') {
+					if (raw_setting_value !== '') throw new Error(`BINA's page setting ${setting_key} (wp_kses_post) is not ported yet.`);
+				} else setting_value = sanitize_textarea_field(raw_setting_value);
 				break;
 			case 'categories':
-				throw new Error(`BINA's page setting ${setting_key} (categories) is not ported yet.`);
+				setting_value = raw_setting_value.split(',').map(v => Math.trunc(Number.parseInt(v, 10)) || 0);
+				break;
 			default:
-				setting_value = sanitize_text_field(raw_setting_value);
+				setting_value = sanitize_text_field(str_of(setting_value));
 		}
 		const is_default = field.default !== undefined && setting_value === field.default;
+		// Auto-formatting AB Testing status' meta key.
+		const meta_setting_key = setting_key === 'et_pb_enable_ab_testing' ? 'et_pb_use_ab_testing' : setting_key;
 		// do_action( 'et_builder_settings_update_option' ): ET_Builder_Settings::update_option_cb returns during et_fb_ajax_save.
 		if (field.post_field) { update[field.post_field] = raw_setting_value; continue; }
-		if (field.taxonomy_name) throw new Error(`BINA's page setting ${setting_key} (terms) is not ported yet.`);
-		const meta_key = field.meta_key || `_${setting_key}`;
+		if (field.taxonomy_name) {
+			// Only update if the post type matches (wp_set_object_terms: not ported here).
+			if ((await get_post(wp, post_id))?.post_type === field.post_type) throw new Error(`BINA's page setting ${setting_key} (terms) is not ported yet.`);
+			continue;
+		}
+		const meta_key = field.meta_key || `_${meta_setting_key}`;
 		if (is_default) await delete_post_meta(wp, post_id, meta_key);
 		else await update_post_meta(wp, post_id, meta_key, setting_value);
 		await delete_post_meta(wp, post_id, `${meta_key}_draft`);
@@ -1208,8 +1267,8 @@ export async function et_builder_update_settings(wp: WP, settings: Item, post_id
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_ajax_save 4.27.6 (a post, page or Theme Builder layout (its
-// et_save_post callback clears caching plugins' caches: none here); not a layout block preview, a
-// return to the default editor, global module selective sync or A/B stats clearing, which throw)
+// et_save_post callback clears caching plugins' caches: none here); not a layout block preview, global module selective sync or
+// A/B stats clearing, which throw)
 // @ports wp-content/themes/Divi/functions.php et_divi_save_post 4.27.6 (et_save_post)
 add_action('wp_ajax_et_fb_ajax_save', 'et_fb_ajax_save', async (wp: WP, r: ThemeAjaxRequest) => {
 	if (!wp_verify_nonce(wp, sanitize_text_field(str_of(r.post.et_fb_save_nonce)) || null, 'et_fb_save_nonce')) return send_json(r, false);
@@ -1225,9 +1284,17 @@ add_action('wp_ajax_et_fb_ajax_save', 'et_fb_ajax_save', async (wp: WP, r: Theme
 		// (the posted values are unslashed here: stripslashes( $_POST['modules'] ) already)
 		const shortcode_data = 'modules' in r.post ? JSON.parse(str_of(r.post.modules)) as PhpValue : [];
 		if (!(await get_post_meta(wp, post_id, '_et_pb_built_for_post_type'))) await update_post_meta(wp, post_id, '_et_pb_built_for_post_type', 'page');
-		if (['1', 'true', 'on', 'yes'].includes(str_of(r.post.return_to_default_editor).toLowerCase())) throw new Error("BINA's return to the default editor is not ported yet.");
-		await update_post_meta(wp, post_id, '_et_pb_use_builder', 'on');
-		const post_content = await et_fb_process_to_shortcode(wp, shortcode_data, options, layout_type, true, true);
+		let post_content: string;
+		// The default editor's content not edited in the builder (the backend builder sends this when its page was left as it
+		// was, rest_sanitize_boolean): the default editor back on, the content it had before the builder.
+		if ('return_to_default_editor' in r.post && ['1', 'true', 'on', 'yes'].includes(str_of(r.post.return_to_default_editor).toLowerCase())) {
+			await update_post_meta(wp, post_id, '_et_pb_use_builder', 'off');
+			await update_post_meta(wp, post_id, '_et_pb_show_page_creation', 'on');
+			post_content = strval(await get_post_meta(wp, post_id, '_et_pb_old_content'));
+		} else {
+			await update_post_meta(wp, post_id, '_et_pb_use_builder', 'on');
+			post_content = await et_fb_process_to_shortcode(wp, shortcode_data, options, layout_type, true, true);
+		}
 		// sanitize_post_field( 'post_content', …, 'db' ): content_save_pre for a user with unfiltered_html (no kses); targeted link
 		// rel and invalid entities are not ported.
 		if (!(await current_user_can(wp, 'unfiltered_html'))) throw new Error("BINA's Visual Builder save without unfiltered_html (kses) is not ported yet.");
@@ -1247,9 +1314,13 @@ add_action('wp_ajax_et_fb_ajax_save', 'et_fb_ajax_save', async (wp: WP, r: Theme
 		const limited_prefix = str_of(r.post.et_builder_mode) === 'limited' ? 'limited_' : '';
 		const prefs = rec(r.post.preferences);
 		const { unsynced_preferences } = vb_dump();
+		// et_fb_app_preferences_settings(): the view mode's default is the wireframe where the backend builder is on (admin-ajax.php
+		// once it is activated)
+		const bfb = await (await import('./core')).et_builder_bfb_enabled(wp);
 		for (const [key, data] of vb_dump().app_preferences) {
 			const posted = rec(prefs[key]);
-			let value: PhpValue = 'value' in posted ? posted.value : data.default as PhpValue;
+			const default_value = key === 'view_mode' ? (bfb ? 'wireframe' : 'desktop') : data.default as PhpValue;
+			let value: PhpValue = 'value' in posted ? posted.value : default_value;
 			if (data.type === 'int') value = absint(value);
 			else if (data.type === 'bool') value = value === 'true' ? 'true' : 'false';
 			else value = sanitize_text_field(str_of(value));

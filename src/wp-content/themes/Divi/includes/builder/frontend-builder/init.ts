@@ -57,9 +57,8 @@ export async function et_builder_tb_enabled(wp: WP): Promise<boolean> {
 	return await et_core_is_fb_enabled(wp) && await et_pb_is_allowed(wp, 'theme_builder') && wp.url.searchParams.get('et_tb') === '1';
 }
 
-// The Visual Builder's frame for the backend builder is a later step (10h4); the Theme Builder's opens on its layouts (10h7b).
+// The Theme Builder's Visual Builder opens on its layouts (10h7b); the backend builder's frame is ported (bfb-template.ts).
 export async function not_ported_builder_types(wp: WP) {
-	if (await et_builder_bfb_enabled(wp)) throw new Error("BINA's backend builder frame (?et_bfb) is not ported yet.");
 	if (await et_builder_tb_enabled(wp) && !et_theme_builder_is_layout_post_type(wp.globals.post?.post_type ?? '')) throw new Error("BINA's Visual Builder in the Theme Builder (?et_tb) on a page that is not a layout is not ported yet.");
 }
 

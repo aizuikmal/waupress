@@ -766,8 +766,22 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   post.php / post-new.php ask `use_block_editor_for_post`; the classic screen and the meta box loader (saving boxes) throw.
 - Divi: the Page Settings box (functions.ts, swapped for `et_settings_meta_box_gutenberg` by BlockEditorIntegration.ts), the
   integration's bundle, Cloud app, AI app and init-time library from `npm run upstream divi-editor` (feature/block-editor-integration.json,
-  the post's values filled in), page-settings-metabox.js, admin_post_settings.js, `et_core_load_main_styles`; the BFB frame
-  throws through `et_fb_app_data_stub` (frontend-builder/bfb-template.ts, 10h1).
+  the post's values filled in), page-settings-metabox.js, admin_post_settings.js, `et_core_load_main_styles`.
+- The backend builder's frame (`/<page>/?et_fb=1&et_bfb=1&PageSpeed=off`, the iframe in the classic screen's Divi Builder box):
+  `bfb-template.php` (frontend-builder/bfb-template.ts, on `template_include` 99: no header, footer or toolbar; `show_admin_bar(
+  false)` after wp_head, so the toolbar's style and header styles stay) around the Visual Builder of 10h1 with its BFB branches:
+  `is_BFB` in the preboot, body class `et-bfb`, builder type `bfb` (all scroll locations "top"), no Maps callback, no
+  fb-top-window.css, `bundle.js` loaded in the frame itself (no boot.js split, no `et_fb_app_src`, no `boot` key), no autosave,
+  limited mode (`et_builder_is_limited_mode`: `conditionalTags`, the `limited_` app preferences; the view mode's default is the
+  wireframe). ETBuilderBackendDynamic now computes `et_fb_app_preferences` from the theme options, `show_page_creation` from the
+  post's meta, and the permalink / logout redirect / Customizer URL from the request.
+- Saving from the frame: WordPress's Update button is taken over by the app (`et_fb_ajax_save` with the builder data, the page
+  settings and preferences; `return_to_default_editor` when the page was left as the page creation flow made it), then clicked
+  again for post.php's `editpost` (the editor's textarea moved out of the form). Ported for it: `et_builder_update_settings`'s
+  A/B testing fields (off), textareas (`sanitize_textarea_field`) and terms of other post types; `edit_post`'s visibility, the
+  Publish box's date fields (a changed date throws), the "Save Draft"/"Update" buttons (named `save`: the status field decides),
+  `_thumbnail_id` -1; `wp_insert_post`'s `page_template` ('default' written); Divi's `et_pb_metabox_settings_save_details` (BFB:
+  the builder switch, the page creation flow, `et_save_post`, the old content) and `et_pb_set_et_saved_cookie`.
 - Saving (10h4, draft): post.php's `editpost` for posts and pages (`edit_post_form`: the block editor's meta box loader with its
   `meta-box-loader-nonce`, and the classic form's fields; `redirect_post`'s 302), `$_POST` kept for save_post callbacks
   (`wp.globals.post_data`); `wp_insert_post` / `wp_update_post` now fire `save_post_{type}`, `save_post`, `wp_insert_post`. Divi:

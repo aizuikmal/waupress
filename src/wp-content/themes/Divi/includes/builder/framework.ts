@@ -34,21 +34,21 @@ const builder_uri = (wp: WP) => `${wp.siteurl}/wp-content/themes/Divi/includes/b
 // site, builder type "fe", or the Visual Builder, "vb"; scrolled in the app)
 add_action('wp_enqueue_scripts', 'et_builder_load_global_functions_script', async (wp: WP) => {
 	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
-	const { ET_FB_ENABLED, et_builder_tb_enabled } = await import('./frontend-builder/init');
+	const { ET_FB_ENABLED, et_builder_bfb_enabled, et_builder_tb_enabled } = await import('./frontend-builder/init');
 	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_current_builder_type 4.27.6 (no Layout Block
-	// previews; not the BFB: init.ts throws there)
-	const builder_type = (await et_builder_tb_enabled(wp)) ? 'tb' : (await ET_FB_ENABLED(wp)) ? 'vb' : 'fe';
-	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_builder_scroll_locations 4.27.6 (fe, vb, tb)
+	// previews)
+	const bfb = await et_builder_bfb_enabled(wp);
+	const builder_type = (await et_builder_tb_enabled(wp)) ? 'tb' : bfb ? 'bfb' : (await ET_FB_ENABLED(wp)) ? 'vb' : 'fe';
+	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_builder_scroll_locations 4.27.6 (fe, vb, bfb, tb)
 	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_onload_scroll_locations 4.27.6
 	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_onload_scroll_location 4.27.6 (the Visual
-	// Builder's view mode preference, its default from et_fb_app_preferences_settings() in the dump)
+	// Builder's view mode preference, its default from et_fb_app_preferences_settings(): the wireframe in the backend builder)
 	const scroll_locations: Record<string, string> = builder_type === 'vb' ? { desktop: 'app', tablet: 'top', phone: 'top', zoom: 'top', wireframe: 'app' }
-		: builder_type === 'tb' ? { desktop: 'top', tablet: 'top', phone: 'top', zoom: 'top', wireframe: 'top' } : { desktop: 'app', tablet: 'app', phone: 'app' };
+		: builder_type === 'bfb' || builder_type === 'tb' ? { desktop: 'top', tablet: 'top', phone: 'top', zoom: 'top', wireframe: 'top' } : { desktop: 'app', tablet: 'app', phone: 'app' };
 	let onload_scroll_location = 'app';
 	if (builder_type !== 'fe') {
-		const { vb_dump } = await import('./frontend-builder/dump');
-		const view_mode_default = vb_dump().app_preferences.find(([k]) => k === 'view_mode')?.[1].default ?? 'desktop';
-		const view_mode = String(await et_get_option(wp, 'et_fb_pref_view_mode', view_mode_default as string));
+		const view_mode_default = bfb ? 'wireframe' : 'desktop';
+		const view_mode = String(await et_get_option(wp, 'et_fb_pref_view_mode', view_mode_default));
 		onload_scroll_location = scroll_locations[view_mode] ?? 'app';
 	}
 	wp_localize_script(wp, COMBINED_SCRIPT_HANDLE, 'et_builder_utils_params', {
@@ -73,10 +73,11 @@ add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP
 	const google_api_option = await get_option(wp, 'et_google_api_settings', false) as Record<string, unknown> | false;
 	const google_api_key = google_api_option && typeof google_api_option === 'object' ? String(google_api_option.api_key ?? '') : '';
 	// (imported here: see et_builder_load_global_functions_script)
-	const { ET_FB_ENABLED, et_builder_tb_enabled } = await import('./frontend-builder/init');
+	const { ET_FB_ENABLED, et_builder_bfb_enabled, et_builder_tb_enabled } = await import('./frontend-builder/init');
 	const is_fb_enabled = await ET_FB_ENABLED(wp);
 	const google_maps_api_url_args: Record<string, string | number> = { v: 3, key: google_api_key };
-	if (is_fb_enabled && !(await et_builder_tb_enabled(wp))) google_maps_api_url_args.callback = 'ETBuilderInitGoogleMaps';
+	// (not in the Theme Builder's or the backend builder's frame)
+	if (is_fb_enabled && !(await et_builder_tb_enabled(wp)) && !(await et_builder_bfb_enabled(wp))) google_maps_api_url_args.callback = 'ETBuilderInitGoogleMaps';
 	const google_maps_api_url = add_query_arg(google_maps_api_url_args, `${wp.url.protocol === 'https:' ? 'https' : 'http'}://maps.googleapis.com/maps/api/js`).replace(/=(&|$)/g, '$1');
 	wp_register_script(wp, 'google-maps-api', google_maps_api_url, [], version, true);
 	wp_localize_script(wp, COMBINED_SCRIPT_HANDLE, 'et_frontend_scripts', { builderCssContainerPrefix: ET_BUILDER_CSS_CONTAINER_PREFIX, builderCssLayoutPrefix: ET_BUILDER_CSS_LAYOUT_PREFIX });

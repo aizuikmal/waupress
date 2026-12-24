@@ -1,4 +1,4 @@
-WAUPRESS - PROGRESS                                     updated 2026-12-22
+WAUPRESS - PROGRESS                                     updated 2026-12-24
 ==========================================================================
  #    FEATURE                          SCREEN  MECH    CHECK   NOTE
  ---  -------------------------------  ------  ------  ------  -----------
@@ -15,7 +15,7 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
  9    Site Editor, Themes, Customizer  [x]     [x]     [x]     32 screens 0.00-0.05%, theme.json engine byte-identical, HTML identical
  10   Divi -> BINA                     [~]     [~]     [~]     10a Divi in (Themes 0.01%) | 10b classic core: shortcodes, menus, widgets, lists, archive blocks (REST identical), classic template lookup | 10c public site: 19 screens 0.00-0.09%, 37 page types HTML-identical (in and out), Customizer CSS = PHP on 6 option sets | 10d1 wp-admin with Divi: 15 screens 0.00-0.02% | 10d2-3 Menus: 8 states 0.00-0.01%, HTML identical | 10d4 Widgets: 5 states 0.00%, page HTML identical, REST sidebars/widgets/widget-types identical, /batch/v1 | 10d5 REST menus: menus, menu-items, menu-locations read+write, 33 calls identical | 10e1 Customizer pane with Divi: 14 states 0.00%, HTML identical | 10e2 Customizer preview + publish with Divi: preview HTML identical, publish 4 screens 0.00%, site HTML + Customizer CSS identical | 10e3a Customizer menus ajax (items to add, search): 20 calls identical | 10e3b Customizer menus made, previewed, published: 5 screens 0.00%, REST + HTML identical | 10e4 Customizer widgets: block added, previewed (selective refresh), published: 5 screens 0.00%, REST + HTML identical | 10f1 BINA renderer + Text: 2 pages, 4 screens 0.00%, HTML identical | 10f2 BINA batch 1 (Image, Button, Blurb, Divider, Code, CTA, Toggle, Accordion, Tabs, Testimonial): 17 pages, 34 screens 0.00%, HTML identical | 10f3 BINA batch 2 (Social Follow, Fullwidth Header, Slider, Contact Form, Menu; Blog, Gallery, Video throw): 10 pages, 20 screens 0.00%, HTML identical | 10f4a BINA batch 3 (counters, countdown, heading, icon, search, sidebar, team member, pricing tables): 20 pages, 40 screens <=0.09%, HTML identical
 
- NOW   BFB frame (lane 4, green) merge + installer --no-test-user + docs/install.md; then the review release (tag) on 25 Dec | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
+ NOW   Review release: final full suite on 25 Dec morning, then the GitHub tag (asks Aizu first) | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
  NEXT  10f BINA modules | 10g Divi admin | 10h Visual/Theme Builder | 10i branding
  LATER Posts list: the reference prints the editor's prefetch links on edit.php?s=… with Divi (seen 10e3, not checked further) | Revisions: 3 the reference saves and ours doesn't in a full run (see decisions) | BINA modules still throwing: Audio, Gallery, Video, Video Slider, Signup, Post Slider, Fullwidth Portfolio (oEmbed, library images, [audio]) | Divi: its one-time migrations (Library, presets, email providers; they write et_divi) | Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
@@ -24,6 +24,10 @@ WAUPRESS - PROGRESS                                     updated 2026-12-22
  ONLINE https://waupress-dev.aizu-ikmal.workers.dev (npx wrangler deploy --env dev; pinned to Singapore by the database: 2.7-3.7 s a page)
 
  DECISIONS MADE IN LOOP (low-risk, took the recommended option)
+ 2026-12-24 10h4b Backend builder frame (?et_bfb=1, lane 4) merged: boots, saves; Update keeps a published post published;
+                  Custom Fields "— Select —". tools/install.ts --no-test-user (real sites skip the test subscriber).
+                  docs/install.md (local run + own Cloudflare account) and README "Try it". Main full suite 175 +
+                  reruns 20/20. posts-list Quick Edit's reload step also opens on a search now.
  2026-12-24 10h7b Header layouts edited in the Visual Builder inside the Theme Builder (?et_tb=1): opened HTML identical,
                   screen 0.00%, saved through et_fb_ajax_save. Left (docs/divi.md): body/footer layouts in the VB, body
                   layouts rendered, template conditions, a layout's module styles, the VB on pages with TB templates.

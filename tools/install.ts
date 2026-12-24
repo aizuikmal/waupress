@@ -1,6 +1,7 @@
 // Create a fresh local site, as WordPress's installer does: WP tables, the default options and content
 // of a fresh install (schema/defaults.json: Hello world!, Sample Page, …) and the administrator.
 //   npm run install-site [-- --url http://localhost:8084 --user admin --pass admin --title "WauPress Dev"]
+// --no-test-user leaves out "resetme" (the test suite's subscriber): use it for a real site.
 // Refuses when the site is already installed; --reset empties the tables first.
 // Writes .wrangler/install.sql, loads it into the local D1 (wrangler dev uses the same store),
 // and creates .dev.vars with a random AUTH_KEY if there is none. Restart `npm run dev` afterwards.
@@ -21,6 +22,7 @@ const { values: a } = parseArgs({
 		email: { type: 'string', default: 'admin@example.com' },
 		title: { type: 'string', default: 'WauPress Dev' },
 		reset: { type: 'boolean', default: false },
+		'no-test-user': { type: 'boolean', default: false },
 	},
 });
 // INSTALL_PERSIST_TO=<dir> installs into another local store (e.g. to try the installer).
@@ -36,7 +38,7 @@ const defaults = JSON.parse(readFileSync(join(ROOT, 'schema/defaults.json'), 'ut
 // The site's own options on top of WordPress's defaults.
 const options: Record<string, string> = {
 	...Object.fromEntries(defaults.options.map(o => [o.option_name, o.option_value])),
-	siteurl: a.url!, home: a.url!, blogname: a.title!, admin_email: a.email!, user_count: '2',
+	siteurl: a.url!, home: a.url!, blogname: a.title!, admin_email: a.email!, user_count: a['no-test-user'] ? '1' : '2',
 	admin_email_lifespan: String(Math.floor(Date.now() / 1000) + 6 * 30 * 86400), // next admin email check
 	wp_random_base: randomBytes(16).toString('hex'),
 };
@@ -44,11 +46,11 @@ const autoload = Object.fromEntries(defaults.options.map(o => [o.option_name, o.
 const insert = (table: string, row: Record<string, string>) =>
 	`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(v => q(v ?? '')).join(', ')});`;
 
-// Users: the administrator, and "resetme" for the password-reset tests (as in reference/install.sh).
+// Users: the administrator, and "resetme" for the password-reset tests (as in reference/install.sh) unless --no-test-user.
 const users = [
 	{ id: 1, login: a.user!, pass: a.pass!, email: a.email!, role: 'administrator', extra: { dismissed_wp_pointers: '', show_welcome_panel: '1' } },
 	{ id: 2, login: 'resetme', pass: 'resetme-Pass-1', email: 'resetme@example.com', role: 'subscriber', extra: {} },
-];
+].filter(u => !(a['no-test-user'] && u.login === 'resetme'));
 
 const installed = (() => { try { return d1(['--command', "SELECT option_value FROM wp_options WHERE option_name = 'siteurl'"]).includes('option_value'); } catch { return false; } })();
 if (installed && !a.reset) {

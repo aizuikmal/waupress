@@ -31,7 +31,7 @@ Early, and built one feature at a time. Tracking WordPress **7.2**.
 | ✅ | Pages (the page tree, Quick and Bulk Edit of parent, order and template, the editor's parent), Categories and Tags (add without reload, Quick Edit, Edit Category/Tag, delete, bulk delete) | 42 screens at 0.00–0.10% |
 | ✅ | Users (list, roles, delete with reassign, Add User, Profile, Edit User, email change confirmation) and Settings (General, Writing, Reading, Discussion, Media, Permalinks, Privacy, All Settings, Site Icon), with their effects on the site | 54 screens at 0.00–0.19% |
 | ✅ | Site Editor, Themes, Customizer | Themes, theme.json engine, Site Editor, Customizer (block theme): 32 screens 0.00–0.05% |
-| 🔄 | Divi → BINA: Divi's public site (blog, posts and comments, pages, archives, search, 404, protected posts, toolbar), its fonts, CSS on demand, critical and Customizer CSS; wp-admin with Divi, Appearance → Menus and Widgets (the block widgets editor and its REST API), the menus REST API, the Customizer with Divi (its panels, menus and widgets, live preview and publish) | 37 page types HTML-identical, logged out and in; 28 admin screens at 0.00–0.02% |
+| 🔄 | Divi → BINA: Divi's public site (blog, posts, pages, archives, search, 404, comments), its fonts and CSS; wp-admin with Divi, Menus, Widgets and the Customizer (live preview and publish); the builder's modules on the site (sections, rows, specialty sections and 48 module files, responsive and hover values, presets); Theme Options, Role Editor, Projects, the Divi Library and saved layouts, the Divi Dashboard and Support Center (no calls home); the Visual Builder (open, edit, save), the backend builder in the post editor and the classic editor, the Theme Builder (templates, header templates on the site, header layouts in the Visual Builder). Not yet: body/footer layouts and template conditions in the Theme Builder, the Email Optin (Signup) module, module settings outside the cases tested so far (they stop with "not ported yet" rather than render wrongly), WooCommerce | Pages and admin screens HTML-identical to PHP Divi 4.27.6, screens at 0.00–0.09% |
 
 The full checklist (every WordPress page, interaction and function, ticked as they land):
 **https://886f39xfhu.publish.my**. Live notes: [PROGRESS.md](PROGRESS.md).
@@ -46,6 +46,12 @@ The full checklist (every WordPress page, interaction and function, ticked as th
   release changed, so security fixes and features can be carried over.
 - **WordPress's data.** D1 holds WordPress's own tables and columns; passwords, cookies, nonces, reset
   keys and serialized options are byte-compatible with PHP WordPress.
+
+## Try it
+
+From a release zip or a clone: **[docs/install.md](docs/install.md)** walks through running it locally (no
+Cloudflare account needed) and hosting it as a Worker on your own Cloudflare account (D1, R2, one secret).
+Divi is optional and comes from your own licensed zip; it is never in the repo.
 
 ## Run it
 
