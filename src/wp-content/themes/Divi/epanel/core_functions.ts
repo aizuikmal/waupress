@@ -549,7 +549,10 @@ async function epanel_save_data(wp: WP, source: 'ajax' | 'js_disabled', post: Re
 					const pairs = value.options ?? [];
 					const allowed_values = value.et_save_values ? pairs.map(([k]) => String(k)) : pairs.map(([, v]) => String(v));
 					const list: Record<string, PhpValue> = {};
-					for (const allowed of allowed_values) list[allowed] = raw_checked.includes(allowed) ? 'on' : 'off'; // in_array(): strings
+					// in_array(), loose: two numeric strings compare as numbers ("1" == "01"), others as strings.
+					const numeric = (v: string) => /^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?[ \t\n\r\v\f]*$/.test(v);
+					const loose_equal = (a: string, b: string) => (numeric(a) && numeric(b) ? Number(a) === Number(b) : a === b);
+					for (const allowed of allowed_values) list[allowed] = raw_checked.some(v => loose_equal(allowed, v)) ? 'on' : 'off';
 					if (Object.keys(list).some(k => /^(0|-?[1-9]\d*)$/.test(k))) throw new Error(`Divi's ePanel option ${id}: integer keys, whose order in PHP's array is not kept here.`);
 					new_value = list;
 				}

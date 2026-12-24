@@ -50,7 +50,7 @@ import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plug
 import { et_divi_version_rollback_enable } from './core/components/VersionRollback';
 import { et_add_divi_support_center } from './core/components/SupportCenter';
 import { add_admin_submenu_item, onboarding_scripts } from './onboarding/onboarding';
-import { et_theme_builder_add_admin_page, et_theme_builder_enqueue_scripts } from './includes/builder/frontend-builder/theme-builder/admin';
+import { et_theme_builder_add_admin_page, et_theme_builder_admin_hooks } from './includes/builder/frontend-builder/theme-builder/admin';
 import { et_bfb_frame_hooks } from './includes/builder/frontend-builder/bfb-template';
 import { et_divi_role_editor_page, et_pb_admin_hooks, et_pb_post_format } from './includes/builder/functions';
 import './includes/builder/ab-testing'; // the builder loads before the theme's init (et_divi_activate_features)
@@ -434,7 +434,8 @@ add_filter('admin_body_class', 'et_add_wp_version', (_wp: WP, classes: string) =
 
 // @ports wp-content/themes/Divi/functions.php et_add_divi_menu 4.27.6 (Theme Options is ePanel's page, whose hooks
 // epanel/core_functions.ts adds for that page, with the no-JavaScript save and reset; the Role Editor's is et_pb_display_role_editor
-// in includes/builder/functions.ts; the other pages come with Divi's admin screens)
+// in includes/builder/functions.ts; the Theme Builder's, et_theme_builder_admin_page in its admin.ts; the other pages come with
+// Divi's admin screens)
 add_action('admin_menu', 'et_add_divi_menu', async (wp: WP) => {
 	await add_menu_page(wp, brand_theme(wp, 'Divi'), brand_theme(wp, 'Divi'), 'edit_theme_options', 'et_divi_options', et_divi_options_page);
 	if (await et_pb_is_allowed(wp, 'edit_theme_options')) await add_submenu_page(wp, 'et_divi_options', 'Theme Options', 'Theme Options', 'edit_theme_options', 'et_divi_options');
@@ -588,8 +589,8 @@ add_action('et_customizer_footer_preview', 'et_load_social_icons', async (wp: WP
 // its functions.php, then the Theme Builder's admin.php) and et_add_divi_support_center (init) add, in that order.
 et_divi_version_rollback_enable();
 onboarding_scripts();
-// (the Theme Builder's admin.php adds its callback before the builder's functions.php callbacks run: the reference's order)
-add_action('admin_enqueue_scripts', 'et_theme_builder_enqueue_scripts', et_theme_builder_enqueue_scripts, 10, THEME);
+// (the Theme Builder's admin.php adds its callbacks before the builder's functions.php callbacks run: the reference's order)
+et_theme_builder_admin_hooks();
 et_pb_admin_hooks();
 et_bfb_frame_hooks();
 et_add_divi_support_center();

@@ -1,8 +1,10 @@
 // Dev aid: fetch the same URL from the reference and from ours and show where the HTML differs.
-//   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all] [--chrome] [--brand] [--server] [--editor]
+//   npx tsx tools/htmldiff.ts /2026/12/13/a-walk-in-the-park/ [--login] [--all] [--chrome] [--brand] [--server] [--editor] [--ids=<ref ids>:<our ids>]
 // With the theme's branding on (BRAND_THEME=1, src/brand.ts; no flag needed: the public pages carry it too) both pages go
 // through the same rename, so post content naming Divi stays alike; a rename ours missed is listed after the diff.
 // --chrome sends a Chromium user agent (the media screens then set up in-browser image processing).
+// --ids=12,13:40,41 numbers the posts a test made on each site (comma-separated, in the order made) as #1, #2, … in both pages,
+// where each site's ids differ.
 // Hosts and nonces are normalised; one tag per line so the diff points at the element.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -54,7 +56,10 @@ async function page(base: string): Promise<string> {
 		.replace(/(\n:: )\d{4}-\d\d-\d\d @ \d\d:\d\d:\d\d \w+/, '$1TIME');
 	// --editor: the block editor's post lock (the time this request took it) reads as LOCK on both sides.
 	const edited = !flags.includes('--editor') ? served : served.replace(/("activePostLock":")\d+:\d+"/g, '$1LOCK"');
-	return edited.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
+	const ids = (flags.find(f => f.startsWith('--ids='))?.slice('--ids='.length).split(':')[base === REF ? 0 : 1] ?? '').split(',').filter(Boolean);
+	// (numbered after the nonces are normalised: an id can stand inside one)
+	const number_ids = (html: string) => ids.reduce((h, id, i) => h.replace(new RegExp(`(?<![0-9A-Za-z])${id}(?![0-9A-Za-z])`, 'g'), `#${i + 1}`), html);
+	return number_ids(edited.replaceAll(base, 'SITE').replaceAll(encodeURIComponent(base), 'SITE').replaceAll(host, 'HOST').replaceAll(host.replace('/', '\\/'), 'HOST')
 		.replace(/(nonce|_wpnonce)(["'=:\\]+)[0-9a-f]{10}/gi, '$1$2NONCE')
 		.replace(/(name="(?:_wp_unfiltered_html_comment_disabled|_ajax_linking_nonce|screenoptionnonce)" value=")[0-9a-f]{10}/g, '$1NONCE')
 		.replace(/(name="_wpnonce-et-pb-contact-form-submitted-\d+" value=")[0-9a-f]{10}/g, '$1NONCE') // Divi's contact forms
@@ -70,7 +75,7 @@ async function page(base: string): Promise<string> {
 		.replace(/(\/et-cache\/[^"'?]+\.css\?ver=)\d+/g, '$1TIME') // Divi's cache files: when each site wrote them
 		.replace(/(var userSettings = \{[^}]*"time":")\d+/g, '$1TIME') // utils' userSettings: the second each page was made
 		.replace(/("_modified":")\d{4}-\d\d-\d\dT[\d:.]+Z/g, '$1TIME') // the editor's saved preferences: when the browser saved them
-		.replace(/>\s*</g, '>\n<');
+		.replace(/>\s*</g, '>\n<'));
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'htmldiff-'));

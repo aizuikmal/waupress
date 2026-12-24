@@ -12,7 +12,7 @@ import { add_shortcode_condition } from '../../../../../wp-includes/shortcodes';
 import { et_get_option, et_update_option, php_empty } from '../../epanel/custom_functions';
 import { add_post_meta, add_post_type_support, get_post, get_post_meta, register_post_type, theme_post_types, wp_insert_post, type PostTypeObject } from '../../../../../wp-includes/post';
 import { get_taxonomy, get_the_terms, register_taxonomy, wp_insert_term, wp_set_object_terms } from '../../../../../wp-includes/taxonomy';
-import { get_editable_roles, get_user_role } from '../../../../../wp-includes/user';
+import { get_editable_roles, get_user_meta, get_user_role } from '../../../../../wp-includes/user';
 import { ajax_die, et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et_core_parse_google_fonts_json, et_core_use_google_fonts, php_json, type EtFont } from '../../core/functions';
 import { esc_html } from '../../../../../html';
 import { get_edit_post_link } from '../../../../../wp-includes/link-template';
@@ -118,11 +118,29 @@ export async function et_builder_email_maybe_migrate_accounts(wp: WP) {
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_get_role_settings 4.27.6
 const et_pb_get_role_settings = async (wp: WP) => (await get_option(wp, 'et_pb_role_settings', {})) as Record<string, Record<string, PhpValue>>;
 
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_get_current_user_role 4.27.6
+// @ports wp-includes/class-wp-user.php WP_User::get_role_caps 7.2 (roles: the keys of the user's capabilities that are registered roles)
+// The current user's first role, or the one et_pb_determine_current_user_role() finds ('' for none).
+async function et_pb_get_current_user_role(wp: WP): Promise<string> {
+	if (!wp.user) return '';
+	const caps = await get_user_meta(wp.db, wp.user.ID, 'wp_capabilities');
+	const registered = await get_editable_roles(wp); // $wp_roles->is_role()
+	const user_roles = caps && typeof caps === 'object' ? Object.keys(caps).filter(r => Object.hasOwn(registered, r)) : [];
+	return user_roles.length ? user_roles[0] : et_pb_determine_current_user_role(wp);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_determine_current_user_role 4.27.6
+// The first of the builder's roles the current user can (current_user_can( $role )), or '' (PHP: null).
+async function et_pb_determine_current_user_role(wp: WP): Promise<string> {
+	for (const [role] of await et_pb_get_all_roles_list(wp)) if (await current_user_can(wp, role)) return role;
+	return '';
+}
+
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_is_allowed 4.27.6 (`role` empty: the current user's; no
 // multisite)
 export async function et_pb_is_allowed(wp: WP, capabilities: string | string[], role = ''): Promise<boolean> {
 	const saved = await et_pb_get_role_settings(wp);
-	if (role === '') role = wp.user ? await get_user_role(wp.db, wp.user.ID) : ''; // et_pb_get_current_user_role
+	if (role === '') role = await et_pb_get_current_user_role(wp);
 	if (!role) return false;
 	const dangerous = ['theme_builder', 'read_dynamic_content_custom_fields'];
 	const allowlist = ['administrator', 'et_support_elevated', 'et_support'];

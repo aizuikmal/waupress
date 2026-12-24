@@ -23,12 +23,29 @@ export async function get_option(wp: WP, name: string, fallback: PhpValue = fals
 	return maybe_unserialize(wp.options.get(name)!);
 }
 
-// @ports wp-includes/option.php update_option 7.2
-export async function update_option(wp: WP, name: string, value: PhpValue): Promise<void> {
+// @ports wp-includes/option.php wp_determine_option_autoload_value 7.2
+// @ports wp-includes/option.php wp_filter_default_autoload_value_via_option_size 7.2 (the wp_default_autoload_value filter
+// default-filters.php adds: a value over 150000 bytes is not autoloaded; no wp_max_autoloaded_option_size filters)
+export function wp_determine_option_autoload_value(serialized_value: string, autoload: boolean | 'on' | 'yes' | 'off' | 'no' | null): string {
+	if (typeof autoload === 'boolean') return autoload ? 'on' : 'off';
+	if (autoload === 'on' || autoload === 'yes') return 'on';
+	if (autoload === 'off' || autoload === 'no') return 'off';
+	return new TextEncoder().encode(serialized_value).length > 150000 ? 'auto-off' : 'auto';
+}
+
+// @ports wp-includes/option.php update_option 7.2 (a write each time; no pre_update_option or update_option hooks)
+// @ports wp-includes/option.php add_option 7.2 (an option not there yet: added with its autoload value, 'auto' by default)
+export async function update_option(wp: WP, name: string, value: PhpValue, autoload: boolean | 'on' | 'yes' | 'off' | 'no' | null = null): Promise<void> {
 	const v = maybe_serialize(value);
-	await wp.db.prepare(
-		'INSERT INTO wp_options (option_name, option_value) VALUES (?, ?) ON CONFLICT(option_name) DO UPDATE SET option_value = excluded.option_value',
-	).bind(name, v).run();
+	const raw_autoload = (await wp.db.prepare('SELECT autoload FROM wp_options WHERE option_name = ?').bind(name).first<{ autoload: string }>())?.autoload ?? null;
+	if (raw_autoload === null) {
+		await wp.db.prepare('INSERT INTO wp_options (option_name, option_value, autoload) VALUES (?, ?, ?)').bind(name, v, wp_determine_option_autoload_value(v, autoload)).run();
+	} else {
+		// An autoload value given is set; one set automatically is worked out again.
+		const next = autoload !== null ? wp_determine_option_autoload_value(v, autoload)
+			: ['auto-on', 'auto-off', 'auto'].includes(raw_autoload) ? wp_determine_option_autoload_value(v, null) : raw_autoload;
+		await wp.db.prepare('UPDATE wp_options SET option_value = ?, autoload = ? WHERE option_name = ?').bind(v, next, name).run();
+	}
 	wp.options.set(name, v);
 }
 

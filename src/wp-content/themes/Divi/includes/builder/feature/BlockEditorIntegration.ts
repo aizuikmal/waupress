@@ -210,5 +210,63 @@ add_filter('use_block_editor_for_post_type', 'et_builder_load_framework (post.ph
 	return use;
 }, -1e9, THEME);
 
+// ---- ET_GB_Editor_Typography (feature/gutenberg/EditorTypography.php) ----
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_generate_css_style 4.27.6
+const css_style = (style: string, value: PhpValue, suffix = '') => (value === '' || value === 0 || value === '0' || value === null || value === false ? '' : `${style}: ${value}${suffix};`);
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_generate_css 4.27.6
+const css_rule = (selector: string, style: string, value: number, suffix = '') => (value ? `${selector} { ${style}: ${value}${suffix}; }` : '');
+const option = async (wp: WP, name: string) => {
+	const { et_get_option } = await import('../../../epanel/custom_functions'); // (loaded here: this file loads early)
+	const v = await et_get_option(wp, name);
+	return v === false || v === null || v === undefined ? '' : esc_html(String(v));
+};
+// A Divi font set for the editor's text (et_builder_enqueue_font, et_builder_get_font_family) is not ported.
+const no_font = (font: string) => {
+	if (font !== '' && font !== 'none') throw new Error(`BINA's block editor typography with a theme font (${font}) is not ported yet.`);
+};
+// @ports wp-content/themes/Divi/includes/builder/feature/gutenberg/EditorTypography.php ET_GB_Editor_Typography::get_body_styles 4.27.6
+async function get_body_styles(wp: WP): Promise<string> {
+	no_font(await option(wp, 'body_font'));
+	const styles = css_style('line-height', await option(wp, 'body_font_height')) + css_style('font-size', await option(wp, 'body_font_size'), 'px');
+	return styles ? `body { ${styles} }` : '';
+}
+// @ports wp-content/themes/Divi/includes/builder/feature/gutenberg/EditorTypography.php ET_GB_Editor_Typography::get_title_styles 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/gutenberg/EditorTypography.php ET_GB_Editor_Typography::get_heading_levels_font_size_style 4.27.6
+async function get_title_styles(wp: WP): Promise<string> {
+	const heading_font = await option(wp, 'heading_font');
+	no_font(heading_font === '' || heading_font === 'none' ? await option(wp, 'body_font') : heading_font);
+	let styles = css_style('letter-spacing', await option(wp, 'body_header_spacing'), 'px');
+	const height = await option(wp, 'body_header_height');
+	if (height !== '1') styles += css_style('line-height', height);
+	const header_style = await option(wp, 'body_header_style');
+	if (header_style !== '') {
+		const parts = header_style.split('|');
+		for (const [property, value] of [['font-weight', 'bold'], ['font-style', 'italic'], ['text-transform', 'uppercase'], ['text-decoration', 'underline']]) {
+			if (parts.includes(value)) styles += css_style(property, value);
+		}
+	}
+	let out = styles ? `h1,h2,h3,h4,h5,h6,.editor-post-title__block .editor-post-title__input { ${styles} }` : '';
+	const size = await option(wp, 'body_header_size');
+	if (size !== '') {
+		const n = parseFloat(size) || 0; // (PHP's string arithmetic: a leading number)
+		for (const [selector, f] of [['h1,.editor-post-title__block .editor-post-title__input', 1], ['h2', .86], ['h3', .73], ['h4', .60], ['h5', .53], ['h6', .47]] as const) {
+			out += ',' + css_rule(selector, 'font-size', Math.trunc(n * f), 'px');
+		}
+	}
+	return out;
+}
+// @ports wp-content/themes/Divi/includes/builder/feature/gutenberg/EditorTypography.php ET_GB_Editor_Typography::block_editor_settings_all 4.27.6
+// (the editor's settings come from the reference's dump, which holds this entry as the reference's options made it: its css made
+// again from ours. A Theme Builder body layout's styles, get_tb_styles, are not ported)
+add_filter('block_editor_settings_all', 'ET_GB_Editor_Typography::block_editor_settings_all', async (wp: WP, settings: { styles?: { css?: string; __unstableType?: string; isGlobalStyles?: boolean }[] }) => {
+	const entry = [...(settings.styles ?? [])].reverse().find(s => s.__unstableType === 'theme' && !('isGlobalStyles' in s));
+	if (!entry) throw new Error("BINA's block editor typography: the editor's dump has no ET_GB_Editor_Typography styles (npm run upstream editor-theme Divi).");
+	const tb = await wp.db.prepare("SELECT COUNT(*) AS n FROM wp_posts WHERE post_type = 'et_template'").first<{ n: number }>();
+	if (tb?.n) throw new Error("BINA's block editor typography with Theme Builder templates is not ported yet.");
+	entry.css = (await get_body_styles(wp)) + (await get_title_styles(wp));
+	return settings;
+}, 10, THEME);
+
 // ET_Builder_Classic_Editor::instance(): its actions (on init at 20, after the builder has loaded).
 et_builder_classic_editor_register_actions();

@@ -118,9 +118,13 @@ export async function header_php(wp: WP): Promise<string> {
 	const user_logo = await et_get_option(wp, 'divi_logo');
 	// (the theme's own logo is Divi's wordmark: BINA's while branding is on, src/brand.ts)
 	const logo = user_logo && !php_empty(user_logo) ? strval(user_logo) : brand_theme_on(wp) ? brand.theme.logo : `${template_directory_uri}/images/logo.png`;
-	// et_get_attachment_size_by_url(): the size of an uploaded logo; the theme's own logo is 93 × 43.
+	// Get logo image size based on attachment URL (93 × 43 is the default logo's).
+	// (imported here: core/functions adds hooks when it loads, a static import could change the order they are added in)
+	const { et_get_attachment_size_by_url } = await import('./core/functions');
 	const logo_size = await et_get_attachment_size_by_url(wp, logo);
-	const logo_width = logo_size ? String(logo_size[0]) : '93', logo_height = logo_size ? String(logo_size[1]) : '43';
+	const is_numeric = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v));
+	const logo_width = logo_size && is_numeric(logo_size[0]) ? String(logo_size[0]) : '93';
+	const logo_height = logo_size && is_numeric(logo_size[1]) ? String(logo_size[1]) : '43';
 	const logo_container = `\t\t\t\t<div class="logo_container">\n\t\t\t\t\t<span class="logo_helper"></span>\n\t\t\t\t\t<a href="${esc_url(home_url(wp, '/'))}">\n\t\t\t\t\t\t<img src="${esc_attr(logo)}" width="${esc_attr(logo_width)}" height="${esc_attr(logo_height)}" alt="${esc_attr(wp.options.get('blogname') ?? '')}" id="logo" data-height-percentage="${esc_attr(strval(await et_get_option(wp, 'logo_height', '54')))}" />\n\t\t\t\t\t</a>\n\t\t\t\t</div>\n\t\t\t`;
 	main += strval(await apply_filters(wp, 'et_html_logo_container', logo_container));
 	main += `\t\t\t\t<div id="et-top-navigation" data-height="${esc_attr(strval(await et_get_option(wp, 'menu_height', '66')))}" data-fixed-height="${esc_attr(strval(await et_get_option(wp, 'minimized_menu_height', '40')))}">\n\t\t\t\t\t`;
@@ -172,15 +176,3 @@ async function elegant_seo(wp: WP): Promise<string> {
 // @ports wp-content/themes/Divi/core/functions.php et_sanitize_html_input_text 4.27.6 (wp_kses with a few inline tags)
 const et_sanitize_html_input_text = (s: string) => s.replace(/<(?!\/?(?:a|span|strong|em|b|i|br)\b)[^>]*>/gi, '');
 
-// @ports wp-content/themes/Divi/core/functions.php et_get_attachment_size_by_url 4.27.6 (an uploaded image's full size; none
-// for the theme's own files)
-async function et_get_attachment_size_by_url(wp: WP, url: string): Promise<[number, number] | false> {
-	const uploads = `${wp.siteurl}/wp-content/uploads/`;
-	if (!url.startsWith(uploads)) return false;
-	const file = url.slice(uploads.length);
-	const row = await wp.db.prepare("SELECT post_id FROM wp_postmeta WHERE meta_key = '_wp_attached_file' AND meta_value = ? LIMIT 1").bind(file).first<{ post_id: number }>();
-	if (!row) return false;
-	const { wp_get_attachment_metadata } = await import('../../../wp-includes/post');
-	const meta = await wp_get_attachment_metadata(wp, row.post_id) as { width?: number; height?: number } | false;
-	return meta && meta.width && meta.height ? [meta.width, meta.height] : false;
-}

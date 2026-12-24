@@ -21,6 +21,7 @@ import type { ThemeAjaxRequest } from '../../../../wp-admin/admin-ajax';
 import { apply_dumped_assets } from './dumped-assets';
 import EPANEL_DUMP from '../epanel/epanel.json' with { type: 'json' };
 import LIBRARY_DUMP from '../includes/builder/feature/library.json' with { type: 'json' };
+import { tb_dump } from '../includes/builder/frontend-builder/theme-builder/dump'; // (no hooks)
 
 export const ET_CORE_VERSION = '4.27.6';
 
@@ -77,12 +78,15 @@ add_action('admin_enqueue_scripts', 'et_core_register_admin_assets', et_core_reg
 
 // @ports wp-content/themes/Divi/core/functions.php et_code_snippets_admin_enqueue_scripts 4.27.6 (the Code Snippets app,
 // ET_Code_Snippets_App::load_js, as the reference registers it: epanel.json on Theme Options; on the Divi Library list, after
-// the Divi Cloud app (ET_Cloud_App::load_js): library.json, npm run upstream divi-library; with the backend builder on, the
-// editor's own step (BlockEditorIntegration.ts). The Theme Builder comes with its own step)
+// the Divi Cloud app (ET_Cloud_App::load_js): library.json, npm run upstream divi-library; on the Theme Builder: theme-builder.json,
+// npm run upstream theme-builder; with the backend builder on, the editor's own step (BlockEditorIntegration.ts))
 add_action('admin_enqueue_scripts', 'et_code_snippets_admin_enqueue_scripts', async (wp: WP, hook_suffix: string) => {
 	const is_templates_page = wp.url.searchParams.get('page') === 'et_theme_builder';
 	const is_layouts_library_page = wp.url.pathname === '/wp-admin/edit.php' && wp.url.searchParams.get('post_type') === 'et_pb_layout';
-	if (is_templates_page) throw new Error("BINA's Code Snippets app on the Theme Builder is not ported yet.");
+	if (is_templates_page) {
+		apply_dumped_assets(wp, tb_dump().code_snippets);
+		return;
+	}
 	if (is_layouts_library_page) {
 		const dump = LIBRARY_DUMP as { code_snippets?: unknown };
 		if (!dump.code_snippets) throw new Error('The Divi Library list needs its reference dump: npm run upstream divi-library.');

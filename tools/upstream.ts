@@ -1236,7 +1236,7 @@ $out['all_admin_notices'] = $list('all_admin_notices');
 $out['nonces'] = $GLOBALS['wau_nonces'] ?? [];
 echo wp_json_encode($out);`;
 function divi_library() {
-	const site = process.env.REF_URL ?? 'http://localhost:8081'; // (a test lane's reference: tools/lane*.env)
+	const site = REF_SITE; // (a test lane's reference: tools/lane*.env)
 	let text = refPhpTheme('Divi', LIBRARY_PHP, 'admin', 'admin', LIBRARY_PRE);
 	const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
 	for (const [token, action] of Object.entries(nonces)) text = text.replaceAll(token, `{{nonce:${action}}}`);
@@ -1245,6 +1245,126 @@ function divi_library() {
 	if (o.footer) throw new Error(`the Code Snippets step prints in admin_footer, not ported yet: ${String(o.footer).slice(0, 200)}`);
 	writeFileSync(join(ROOT, 'src/wp-content/themes/Divi/includes/builder/feature/library.json'), JSON.stringify({ version: '4.27.6', ...o }) + '\n');
 	console.log(`library.json: hooks the Code Snippets step adds: ${JSON.stringify(o.hooks_added)}`);
+}
+
+// Divi's Theme Builder page (admin.php?page=et_theme_builder) ->
+// src/wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.json:
+// - The page's admin_enqueue_scripts callbacks are run one by one, in order, as do_action runs them (so each starts from
+//   the state the page has by then), and two of them are recorded as steps (what they register, change and queue, as for
+//   epanel): `code_snippets` (et_code_snippets_admin_enqueue_scripts: the Code Snippets app) and `bundle`
+//   (et_theme_builder_enqueue_scripts: the theme-builder.js app, its data blob et_theme_builder_bundle, the builder's main
+//   assets, React 16, the Divi Library, Cloud and AI apps). Its first lines (Open Sans, the bundle's stylesheet,
+//   et_builder_enqueue_assets_head: wp_enqueue_media and the builder's media library script) are run first as their own
+//   step, `pre`, which the port does itself (the media settings are per request); the bundle's own calls of them change
+//   nothing then. `footer`: what the callbacks the bundle adds to admin_footer print.
+// - In the data blob the per-request values are markers the port fills in: "%templates%" (live and draft templates,
+//   hasDraft), "%preloaded%" (the conditions' child options), "%capabilities%" (the user's role settings), "%etAccount%".
+//   The dump checks it is made on a site with no layout categories or tags and no domain token (the port throws there).
+// - `setting_ids`: every template setting id (et_theme_builder_get_flat_template_settings_options), so the port knows a
+//   condition with child options (it throws there); `common_data`: et_common_global_js_vars() on this page.
+// - To check the port against: the page's admin_enqueue_scripts callbacks, the registered portabilities, the final queue.
+// Nonces and the site URL as for epanel. Run as admin with Divi as the theme for that run, with no saved role settings.
+const THEME_BUILDER_PRE = `$GLOBALS['wp_filter']['admin_init'][PHP_INT_MIN][] = ['function' => function () { $_GET['page'] = 'et_theme_builder'; }, 'accepted_args' => 0];
+function wp_create_nonce($action = -1) { $n = substr(md5('waupress|' . $action), 0, 10); $GLOBALS['wau_nonces'][$n] = (string) $action; return $n; }
+$GLOBALS['wp_filter']['muplugins_loaded'][10][] = ['function' => function () { $_SERVER['PHP_SELF'] = '/wp-admin/admin.php'; $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=et_theme_builder'; $GLOBALS['pagenow'] = 'admin.php'; }, 'accepted_args' => 0];
+$GLOBALS['wp_filter']['pre_option_et_pb_role_settings'][10][] = ['function' => fn() => [], 'accepted_args' => 0];`;
+const THEME_BUILDER_PHP = `
+global $menu, $submenu, $_wp_submenu_nopriv, $_wp_menu_nopriv, $plugin_page, $hook_suffix, $pagenow;
+if ($pagenow !== 'admin.php') { fwrite(STDERR, "pagenow is $pagenow, not admin.php\\n"); exit(1); }
+$menu = $submenu = $_wp_submenu_nopriv = $_wp_menu_nopriv = [];
+do_action('admin_menu', '');
+$plugin_page = 'et_theme_builder';
+$hook_suffix = get_plugin_page_hook($plugin_page, 'admin.php');
+set_current_screen($hook_suffix);
+$out = ['hook' => $hook_suffix, 'errors' => []];
+if (et_theme_builder_get_terms('layout_category') || et_theme_builder_get_terms('layout_tag') || '' !== get_option('et_server_domain_token', '')) { fwrite(STDERR, "the reference has layout categories, tags or a domain token\\n"); exit(1); }
+$out['setting_ids'] = array_map('strval', array_keys(et_theme_builder_get_flat_template_settings_options()));
+$cbname = fn($cb) => is_string($cb['function']) ? $cb['function'] : (is_array($cb['function']) ? (is_object($cb['function'][0]) ? get_class($cb['function'][0]) : $cb['function'][0]) . '::' . $cb['function'][1] : 'closure');
+do_action("load-{$hook_suffix}");
+$out['portabilities'] = [];
+foreach ((array) et_core_cache_get_group('et_core_portability') as $context => $p) $out['portabilities'][] = [(string) $context, (bool) $p->view, $p->name];
+$snap = function () {
+	$o = [];
+	foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, $r->extra];
+	return $o;
+};
+$queue = fn() => ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+$callbacks = function () { $o = []; foreach ($GLOBALS['wp_filter'] as $hook => $h) foreach ($h->callbacks as $p => $cbs) foreach ($cbs as $id => $cb) $o["$hook|$p|$id"] = [$hook, $p, $cb]; return $o; };
+$step = function (callable $fn) use ($snap, $queue, $callbacks, $cbname) {
+	$before = $snap(); $q0 = $queue(); $c0 = $callbacks();
+	$fn();
+	$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+	foreach ($snap() as $k => $hs) foreach ($hs as $h => [$src, $deps, $ver, $args, $e]) {
+		$was = $before[$k][$h] ?? null;
+		if (!$was) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) []]; $was = [null, null, null, null, []]; }
+		elseif ([$src, $deps, $ver, $args] !== array_slice($was, 0, 4)) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) $e]; continue; }
+		foreach ($e as $f => $v) if (($was[4][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+	}
+	$q = $queue();
+	$added = array_diff_key($callbacks(), $c0);
+	$hooks = [];
+	foreach ($added as [$hook, $p, $cb]) $hooks[$hook][] = "$p " . $cbname($cb);
+	return [['registered' => $registered, 'extra' => $extra, 'queue' => ['scripts' => array_values(array_diff($q['scripts'], $q0['scripts'])), 'styles' => array_values(array_diff($q['styles'], $q0['styles']))]], (object) $hooks, $added];
+};
+// (wp_get_available_translations, for the AI app's and et_common_data's languages, caches wordpress.org's list: removed again.)
+$had_translations = get_site_transient('available_translations') !== false;
+// admin_enqueue_scripts, callback by callback.
+$out['admin_enqueue_scripts'] = [];
+$all = $GLOBALS['wp_filter']['admin_enqueue_scripts']->callbacks;
+ksort($all);
+$added = [];
+foreach ($all as $p => $cbs) foreach ($cbs as $cb) {
+	$out['admin_enqueue_scripts'][] = "$p " . $cbname($cb);
+	if ($cb['function'] === 'et_code_snippets_admin_enqueue_scripts') { [$out['code_snippets'], $out['hooks_added']['code_snippets']] = $step(fn() => et_code_snippets_admin_enqueue_scripts($hook_suffix)); continue; }
+	if ($cb['function'] === 'et_theme_builder_enqueue_scripts') {
+		[$out['pre'], $out['hooks_added']['pre']] = $step(function () { et_builder_enqueue_open_sans(); et_fb_enqueue_bundle('et-theme-builder', 'theme-builder.css', array('et-core-admin')); et_builder_enqueue_assets_head(); });
+		[$out['bundle'], $out['hooks_added']['bundle'], $added] = $step(fn() => et_theme_builder_enqueue_scripts());
+		continue;
+	}
+	try { call_user_func_array($cb['function'], array_slice([$hook_suffix], 0, (int) $cb['accepted_args'])); }
+	catch (Throwable $e) { $out['errors'][] = "$p " . $cbname($cb) . ': ' . $e->getMessage(); }
+}
+$out['queue'] = ['scripts' => array_values(wp_scripts()->queue), 'styles' => array_values(wp_styles()->queue)];
+if (!isset($out['bundle'])) { fwrite(STDERR, "et_theme_builder_enqueue_scripts did not run\\n"); exit(1); }
+// The data blob's per-request values, as markers (encoded as wp_localize_script encodes them).
+$enc = fn($v) => wp_json_encode($v, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES);
+$preloaded = et_theme_builder_get_template_settings_options_for_preloading(0);
+foreach ($preloaded as $k => $s) unset($preloaded[$k]['validate']);
+$role_settings = et_pb_get_role_settings();
+$role = et_pb_get_current_user_role();
+$markers = [
+	'templates' => ['hasDraft' => 0 !== et_theme_builder_get_theme_builder_post_id(false, false), 'live' => et_theme_builder_get_theme_builder_templates(true, 0), 'draft' => et_theme_builder_get_theme_builder_templates(false, 0)],
+	'preloaded' => $preloaded,
+	'capabilities' => isset($role_settings[$role]) ? $role_settings[$role] : array(),
+	'etAccount' => et_core_get_et_account(),
+];
+$data = $out['bundle']['extra']['scripts']['et-theme-builder']['data'];
+foreach ($markers as $key => $value) {
+	$needle = '"' . $key . '":' . $enc($value);
+	if (substr_count($data, $needle) !== 1) { fwrite(STDERR, "marker $key: " . substr_count($data, $needle) . " matches of $needle\\n"); exit(1); }
+	$data = str_replace($needle, '"' . $key . '":"%' . $key . '%"', $data);
+}
+$out['bundle']['extra']['scripts']['et-theme-builder']['data'] = $data;
+foreach (['code_snippets', 'pre', 'bundle'] as $s) $out[$s]['extra'] = (object) $out[$s]['extra'];
+$footer = [];
+foreach ($added as [$hook, $p, $cb]) if ($hook === 'admin_footer') $footer[] = [$p, $cb];
+usort($footer, fn($a, $b) => $a[0] <=> $b[0]);
+ob_start(); foreach ($footer as [, $cb]) call_user_func($cb['function'], ''); $out['footer'] = ob_get_clean();
+ob_start(); et_common_global_js_vars(); $out['common_data'] = ob_get_clean();
+if (!$had_translations) delete_site_transient('available_translations');
+$out['nonces'] = $GLOBALS['wau_nonces'] ?? [];
+echo wp_json_encode($out);`;
+function theme_builder() {
+	const site = REF_SITE;
+	let text = refPhpTheme('Divi', THEME_BUILDER_PHP, 'admin', 'admin', THEME_BUILDER_PRE);
+	const { nonces } = JSON.parse(text) as { nonces: Record<string, string> };
+	for (const [token, action] of Object.entries(nonces)) text = text.replaceAll(token, `{{nonce:${action}}}`);
+	const o = JSON.parse(text.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')) as Record<string, unknown>;
+	delete o.nonces;
+	o.common_data = (o.common_data as string).replaceAll(site.replaceAll('/', '\\/'), '{{siteurl_json}}');
+	if (o.hook !== 'divi_page_et_theme_builder') throw new Error(`the Theme Builder page hook is ${String(o.hook)}`);
+	writeFileSync(join(ROOT, 'src/wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.json'), JSON.stringify({ version: '4.27.6', ...o }) + '\n');
+	console.log(`theme-builder.json: hooks the steps add ${JSON.stringify(o.hooks_added)}; portabilities ${JSON.stringify(o.portabilities)}; errors ${JSON.stringify(o.errors)}`);
 }
 
 // Divi's Visual Builder opened on a page (/<page>/?et_fb=1&PageSpeed=off, as admin) -> src/wp-content/themes/Divi/includes/builder/
@@ -1828,8 +1948,9 @@ else if (cmd === 'divi-customizer-css') divi_customizer_css();
 else if (cmd === 'epanel') epanel();
 else if (cmd === 'role-editor') role_editor();
 else if (cmd === 'divi-library') divi_library();
+else if (cmd === 'theme-builder') theme_builder();
 else if (cmd === 'visual-builder') visual_builder();
 else if (cmd === 'divi-dashboard') divi_dashboard();
 else if (cmd === 'editor-theme' && x) editor_theme(x);
 else if (cmd === 'divi-editor') divi_editor();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library | visual-builder | divi-dashboard | editor-theme <slug> | divi-editor');
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library | visual-builder | divi-dashboard | editor-theme <slug> | divi-editor | theme-builder');

@@ -55,8 +55,8 @@ export async function et_get_option(wp: WP, name: string, default_value: PhpValu
 }
 
 // update_option(), as WordPress answers it: nothing is written when the value is the same (false), an option that is not
-// there yet is added ('added': add_option's hooks, not update_option_<name>'s), else 'updated'. `autoload`: 'off' as
-// update_option( …, false ) sets it.
+// there yet is added ('added': add_option's hooks, not update_option_<name>'s; autoload 'auto'), else 'updated'. `autoload`:
+// 'off' as update_option( …, false ) sets it.
 // (wp-includes/option.php update_option's unchanged check; the update_option_<name> callbacks Divi has are run by the caller.)
 export async function update_option_if_changed(wp: WP, name: string, value: PhpValue, autoload?: 'off'): Promise<'added' | 'updated' | false> {
 	const raw = wp.options.has(name) ? wp.options.get(name)! : (await wp.db.prepare('SELECT option_value FROM wp_options WHERE option_name = ?').bind(name).first<{ option_value: string }>())?.option_value ?? null;
@@ -65,11 +65,8 @@ export async function update_option_if_changed(wp: WP, name: string, value: PhpV
 	if (previewed !== undefined && previewed === maybe_serialize(value)) return false;
 	if (previewed === undefined && raw !== null && raw === maybe_serialize(value)) return false;
 	if (raw === null && value === false) return false; // get_option() is false already
-	if (autoload) {
-		await wp.db.prepare('INSERT INTO wp_options (option_name, option_value, autoload) VALUES (?, ?, ?) ON CONFLICT(option_name) DO UPDATE SET option_value = excluded.option_value, autoload = excluded.autoload')
-			.bind(name, maybe_serialize(value), autoload).run();
-		wp.options.set(name, maybe_serialize(value));
-	} else await update_option(wp, name, value);
+	// (update_option: an option added gets 'auto', or the autoload value given)
+	await update_option(wp, name, value, autoload ?? null);
 	return raw === null ? 'added' : 'updated';
 }
 
@@ -131,6 +128,15 @@ export const et_update_product_setting = (wp: WP, name: string, value: PhpValue,
 // into ePanel's divi_custom_css whenever it is saved)
 add_filter('update_custom_css_data', 'et_back_sync_custom_css_options', async (wp: WP, data: { css?: string }) => {
 	if (data && data.css !== undefined) await et_update_option(wp, 'divi_custom_css', data.css);
+	return data;
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_update_custom_css_data_cb 4.27.6 (ET_Core_PageResource::remove_static_resources(
+// 'all', 'all' ): et-cache emptied whenever the custom CSS is saved, by a user who can edit posts)
+add_filter('update_custom_css_data', 'et_update_custom_css_data_cb', async (wp: WP, data: unknown) => {
+	// (imported here: the page resources' module adds hooks when it loads, a static import would change the order they are added in)
+	const { remove_static_resources } = await import('../core/components/PageResource');
+	await remove_static_resources(wp);
 	return data;
 }, 10, THEME);
 

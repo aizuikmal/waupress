@@ -18,7 +18,7 @@ import { rest_preload_api_request } from '../wp-includes/rest-api/class-wp-rest-
 import { get_user_by, get_user_meta } from '../wp-includes/user';
 import editor_default from '../wp-includes/block-editor.json' with { type: 'json' };
 import editor_themes from '../wp-includes/block-editor-themes.json' with { type: 'json' };
-import { do_action } from '../wp-includes/plugin';
+import { apply_filters, do_action } from '../wp-includes/plugin';
 import { do_block_editor_meta_boxes } from './includes/template';
 import { admin_url, type WP } from '../wp-settings';
 import { admin_page } from './admin-header';
@@ -114,6 +114,9 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 	};
 	const settings = JSON.parse(JSON.stringify(editor.settings).replaceAll('{{siteurl}}', wp.siteurl)) as Extra;
 	for (const k of Object.keys(page_values)) settings[k] = page_values[k];
+	// get_block_editor_settings(): the block_editor_settings_all filter (the dump holds what the reference's filters made; a
+	// theme's filter makes its own part again from this site's state)
+	const filtered = (await apply_filters(wp, 'block_editor_settings_all', settings, post)) as Extra;
 
 	// What WordPress's editor assets change in registered scripts and styles (media, TinyMCE, block styles).
 	// The block editor's screen is isolated (wp_set_up_cross_origin_isolation), so the browser can resize uploads.
@@ -147,7 +150,7 @@ export async function edit_form_blocks(wp: WP, post: Post, page: { title: string
 	const init = `( function() {
 	window._wpLoadBlockEditor = new Promise( function( resolve ) {
 		wp.domReady( function() {
-			resolve( wp.editPost.initializeEditor( 'editor', "${type}", ${post.ID}, ${json(settings)}, ${Object.keys(initial_edits).length ? json(initial_edits) : "[]"} ) );
+			resolve( wp.editPost.initializeEditor( 'editor', "${type}", ${post.ID}, ${json(filtered)}, ${Object.keys(initial_edits).length ? json(initial_edits) : "[]"} ) );
 		} );
 	} );
 } )();`;

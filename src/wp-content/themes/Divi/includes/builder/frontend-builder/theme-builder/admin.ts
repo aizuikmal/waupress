@@ -1,30 +1,165 @@
-// ← wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/admin.php: the Theme Builder's admin page.
-// Here its menu item and what it adds to Divi's Dashboard; the page comes with the Theme Builder (Feature 10h).
+// ← wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/admin.php: the Theme Builder's admin page
+// (Divi → Theme Builder, admin.php?page=et_theme_builder): its menu item, its import/export dialog, its scripts (the prebuilt
+// theme-builder.js app and its data blob, et_theme_builder_bundle) and the page (the app's mount point), and what it adds to
+// Divi's Dashboard. What the reference registers for the app comes from theme-builder.json (npm run upstream theme-builder) and,
+// on the Dashboard, dashboard.json; the blob's per-request values (the templates, the user's role settings, the Elegant Themes
+// account) are made here, from the site's posts (theme-builder.ts). The ajax actions are api.php's (api.ts, loaded when one runs).
 import type { WP } from '../../../../../../../wp-settings';
+import type { ThemeAjaxRequest } from '../../../../../../../wp-admin/admin-ajax';
+import { admin_page } from '../../../../../../../wp-admin/admin-header';
 import { add_submenu_page } from '../../../../../../../wp-admin/includes/plugin';
 import { current_user_can } from '../../../../../../../wp-includes/capabilities';
+import { wp_enqueue_script, wp_enqueue_style, wp_register_script, wp_register_style } from '../../../../../../../wp-includes/class-wp-scripts';
+import { wp_enqueue_media, wp_print_media_templates } from '../../../../../../../wp-includes/media';
 import { get_option } from '../../../../../../../wp-includes/option';
-import { not_ported } from '../../../../theme';
-import { et_pb_is_allowed } from '../../core';
-import { et_get_option } from '../../../../epanel/custom_functions';
-import { apply_dumped_assets, fill_values, localized_json } from '../../../../core/dumped-assets';
+import { add_action, add_filter } from '../../../../../../../wp-includes/plugin';
+import { get_user_role } from '../../../../../../../wp-includes/user';
+import type { PhpValue } from '../../../../../../../php';
+import { apply_dumped_assets, fill_dumped, fill_values, localized_json, type DumpedAssets } from '../../../../core/dumped-assets';
 import { et_core_get_et_account } from '../../../../core/functions';
+import { et_get_option } from '../../../../epanel/custom_functions';
 import { DASHBOARD, dashboard_dumped, et_builder_is_et_onboarding_page } from '../../../../onboarding/onboarding';
+import { THEME } from '../../../../theme';
+import { et_pb_is_allowed } from '../../core';
+import { tb_dump } from './dump';
+import {
+	et_theme_builder_get_template_settings_options_for_preloading, et_theme_builder_get_terms, et_theme_builder_get_theme_builder_post_id,
+	et_theme_builder_get_theme_builder_templates,
+} from './theme-builder';
+
+const TB_PAGE = 'divi_page_et_theme_builder'; // the page hook of add_submenu_page( 'et_divi_options', …, 'et_theme_builder' )
+const ET_BUILDER_URI = (wp: WP) => `${wp.siteurl}/wp-content/themes/Divi/includes/builder`;
+const ET_BUILDER_VERSION = '4.27.6';
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_is_tb_admin_screen 4.27.6
+const et_builder_is_tb_admin_screen = (wp: WP) => wp.url.pathname === '/wp-admin/admin.php' && wp.url.searchParams.get('page') === 'et_theme_builder';
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/admin.php et_theme_builder_add_admin_page 4.27.6
 export async function et_theme_builder_add_admin_page(wp: WP, parent: string) {
 	if (!(await et_pb_is_allowed(wp, 'theme_builder')) || !(await current_user_can(wp, 'edit_theme_options')) || !(await current_user_can(wp, 'edit_others_posts'))) return;
-	await add_submenu_page(wp, parent, 'Theme Builder', 'Theme Builder', 'edit_others_posts', 'et_theme_builder', not_ported('Theme Builder'));
+	await add_submenu_page(wp, parent, 'Theme Builder', 'Theme Builder', 'edit_others_posts', 'et_theme_builder', et_theme_builder_admin_page);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/admin.php et_theme_builder_admin_page 4.27.6
+// @ports wp-admin/admin.php 7.2 (the page hook's callback, printed between admin-header.php and admin-footer.php)
+// @ports wp-admin/includes/plugin.php get_admin_page_title 7.2 (the Theme Builder submenu item's title)
+// The library item editor (?tb_template=, ?tb_set=: et_theme_builder_library_is_item_editor, the et-library-item-editor body
+// class) is not ported yet.
+export async function et_theme_builder_admin_page(wp: WP): Promise<Response> {
+	if (wp.url.searchParams.has('tb_template') || wp.url.searchParams.has('tb_set')) throw new Error("BINA's Theme Builder library item editor (?tb_template, ?tb_set) is not ported yet.");
+	const dump = tb_dump();
+	return admin_page(wp, {
+		title: 'Theme Builder', hook_suffix: TB_PAGE, screen_id: TB_PAGE, parent_file: 'et_divi_options', submenu_file: 'et_theme_builder',
+		screen: { help_tabs: [], help_sidebar: '', nonce: '' },
+		body: '<div id="et-theme-builder"></div>',
+		// admin_footer callbacks added while the page's scripts were queued, in the order added: wp_print_media_templates
+		// (wp_enqueue_media), then the Library's, Cloud's and AI apps' (theme-builder.json)
+		late: async () => wp_print_media_templates(wp) + fill_dumped(wp, dump.footer),
+	});
+}
+
+// ET_AI_App::get_ai_app_helpers() reads these options (theme-builder.json has them as the reference had them: unset, so
+// et_get_option() gives false).
+const AI_APP_OPTIONS = ['et_ai_layout_heading_font', 'et_ai_layout_body_font', 'et_ai_layout_heading_font_color', 'et_ai_layout_body_font_color', 'et_ai_layout_primary_color',
+	'et_ai_layout_secondary_color', 'et_ai_layout_site_description', 'font_color', 'header_color', 'body_font', 'heading_font'];
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/admin.php et_theme_builder_enqueue_scripts 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_enqueue_open_sans 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_enqueue_assets_head 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_enqueue_bundle 4.27.6 (a stylesheet)
+// On the Theme Builder page: its first lines here; the rest (et_builder_enqueue_assets_main, the app and its data blob, React 16,
+// the Library, Cloud and AI apps) as theme-builder.json's `bundle` step, with the blob's markers filled in. On Divi's Dashboard:
+// dashboard_enqueue_scripts below.
+export async function et_theme_builder_enqueue_scripts(wp: WP) {
+	if (!et_builder_is_tb_admin_screen(wp)) return dashboard_enqueue_scripts(wp);
+	const dump = tb_dump();
+	if (!wp.assets.styles.queue.includes('et-core-main-fonts')) {
+		wp_register_style(wp, 'et-fb-fonts', `${wp.url.protocol === 'https:' ? 'https' : 'http'}://fonts.googleapis.com/css?family=Open+Sans:300italic,400italic,600italic,700italic,800italic,400,300,600,700,800&subset=latin,latin-ext`, [], null);
+		wp_enqueue_style(wp, 'et-fb-fonts');
+	}
+	wp_register_style(wp, 'et-theme-builder', `${ET_BUILDER_URI(wp)}/frontend-builder/build/theme-builder.css`, ['et-core-admin'], ET_BUILDER_VERSION);
+	wp_enqueue_style(wp, 'et-theme-builder');
+	await wp_enqueue_media(wp);
+	wp_register_script(wp, 'et_pb_media_library', `${ET_BUILDER_URI(wp)}/scripts/ext/media-library.js`, ['media-editor'], ET_BUILDER_VERSION, true);
+	wp_enqueue_script(wp, 'et_pb_media_library');
+
+	// What the dumped blob holds as the reference had it, checked here.
+	if (String(await get_option(wp, 'et_server_domain_token', '')) !== '') throw new Error("BINA's Theme Builder with a Divi Cloud domain token is not ported yet.");
+	for (const tax of ['layout_category', 'layout_tag']) {
+		if ((await et_theme_builder_get_terms(wp, tax)) !== '[]') throw new Error(`BINA's Theme Builder with ${tax} terms (et_theme_builder_get_terms) is not ported yet.`);
+	}
+	const animation = await et_get_option(wp, 'et_fb_pref_builder_animation', 'true'); // et_fb_app_preferences()
+	if (animation !== 'true' && animation !== true) throw new Error("BINA's Theme Builder with the builder's animations turned off is not ported yet.");
+	for (const name of AI_APP_OPTIONS) {
+		if ((await et_get_option(wp, name, '')) !== false) throw new Error(`BINA's Theme Builder with Divi's ${name} set (the AI app's data) is not ported yet.`);
+	}
+
+	// The blob's per-request values.
+	const role_settings = await get_option(wp, 'et_pb_role_settings', []); // et_pb_get_role_settings()
+	const role = wp.user ? await get_user_role(wp.db, wp.user.ID) : ''; // et_pb_get_current_user_role()
+	const saved = role_settings && typeof role_settings === 'object' && !Array.isArray(role_settings) ? (role_settings as Record<string, PhpValue>)[role] : undefined;
+	const values: Record<string, unknown> = {
+		templates: {
+			hasDraft: (await et_theme_builder_get_theme_builder_post_id(wp, false, false)) !== 0,
+			live: await et_theme_builder_get_theme_builder_templates(wp, true, 0),
+			draft: await et_theme_builder_get_theme_builder_templates(wp, false, 0),
+		},
+		preloaded: await et_theme_builder_get_template_settings_options_for_preloading(wp, 0),
+		capabilities: saved === undefined || saved === null ? [] : saved,
+		etAccount: await et_core_get_et_account(wp),
+	};
+	const bundle = JSON.parse(JSON.stringify(dump.bundle)) as DumpedAssets;
+	const extra = bundle.extra.scripts?.['et-theme-builder'] as { data: string } | undefined;
+	if (!extra) throw new Error('theme-builder.json: the bundle step has no et_theme_builder_bundle data.');
+	for (const [key, value] of Object.entries(values)) {
+		const marker = `"${key}":"%${key}%"`;
+		if (!extra.data.includes(marker)) throw new Error(`theme-builder.json: the data blob has no ${marker} marker.`);
+		extra.data = extra.data.replace(marker, () => `"${key}":${localized_json(value)}`);
+	}
+	apply_dumped_assets(wp, bundle);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/admin.php et_theme_builder_load_portability 4.27.6
+// @ports wp-content/themes/Divi/core/components/Portability.php et_core_portability_register 4.27.6 (et_theme_builder: shown on
+// this page, for a user allowed the Theme Builder and its portability; registered on admin_init, after the builder's)
+const ET_THEME_BUILDER_PORTABILITY = { context: 'et_theme_builder', title: 'Portability', name: 'Divi Theme Builder', type: 'options' as const };
+const et_theme_builder_portability_view = async (wp: WP) =>
+	et_builder_is_tb_admin_screen(wp) && await et_pb_is_allowed(wp, 'theme_builder') && await et_pb_is_allowed(wp, ['portability', 'et_theme_builder_portability']);
+
+// The ajax actions api.php adds (api.ts: the ported ones; the others throw).
+const API_ACTIONS = ['et_theme_builder_api_create_layout', 'et_theme_builder_api_duplicate_layout', 'et_theme_builder_api_get_layout_url', 'et_theme_builder_api_save',
+	'et_theme_builder_api_drop_autosave', 'et_theme_builder_api_get_template_settings', 'et_theme_builder_api_reset', 'et_theme_builder_api_export_theme_builder',
+	'et_theme_builder_api_export_theme_builder_step', 'et_theme_builder_api_export_theme_builder_download', 'et_theme_builder_api_import_theme_builder',
+	'et_theme_builder_api_import_theme_builder_step', 'et_theme_builder_api_save_template_to_library', 'et_theme_builder_api_save_preset_to_library',
+	'et_theme_builder_api_get_terms', 'et_theme_builder_api_use_library_item', 'et_theme_builder_trash_theme_builder', 'et_theme_builder_library_get_items_data',
+	'et_theme_builder_library_update_terms', 'et_theme_builder_library_update_item', 'et_theme_builder_library_save_temp_layout', 'et_theme_builder_library_remove_temp_layout',
+	'et_theme_builder_library_get_item', 'et_theme_builder_library_get_set_items', 'et_theme_builder_get_preset_default_template_id', 'et_theme_builder_library_toggle_cloud_status',
+	'et_theme_builder_library_clear_temp_data', 'et_theme_builder_library_get_cloud_token'];
+
+// What the Theme Builder adds to wp-admin's hooks: functions.ts calls this where Divi's builder adds them (theme-builder.php
+// loads with the builder: after VersionRollback's, before et_pb_admin_scripts_styles). The import/export dialog's hooks come
+// after the theme's own (admin_init); api.ts is loaded when one of its actions runs.
+export function et_theme_builder_admin_hooks() {
+	add_action('admin_enqueue_scripts', 'et_theme_builder_enqueue_scripts', et_theme_builder_enqueue_scripts, 10, THEME);
+	add_filter('admin_enqueue_scripts', 'ET_Core_Portability::assets (et_theme_builder)', async (wp: WP) => {
+		if (await et_theme_builder_portability_view(wp)) (await import('../../../../core/components/Portability')).portability_assets(wp);
+	}, 5, THEME, true);
+	add_filter('admin_footer', 'ET_Core_Portability::modal (et_theme_builder)', async (wp: WP) =>
+		((await et_theme_builder_portability_view(wp)) ? (await import('../../../../core/components/Portability')).modal(wp, ET_THEME_BUILDER_PORTABILITY) : ''), 10, THEME, true);
+	for (const action of API_ACTIONS) {
+		add_action(`wp_ajax_${action}`, action, async (wp: WP, r: ThemeAjaxRequest) => {
+			const handler = (await import('./api')).ACTIONS[action];
+			if (!handler) throw new Error(`BINA's Theme Builder ajax action ${action} is not ported yet.`);
+			return handler(wp, r);
+		}, 10, THEME);
+	}
 }
 
 // A value as wp_localize_script encodes a nested one.
 const enc = localized_json;
-// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/admin.php et_theme_builder_enqueue_scripts 4.27.6
-// (on the Dashboard; the Theme Builder page is Feature 10h. Its data as the reference has it for a site with no Theme
-// Builder templates, layout categories or tags, Divi Cloud domain token or Role Editor settings and the AI app's defaults
-// unset, from dashboard.json, with this site's name, tagline and Elegant Themes account; any other state throws)
-export async function et_theme_builder_enqueue_scripts(wp: WP) {
-	if (wp.url.searchParams.get('page') === 'et_theme_builder') throw new Error("BINA's Theme Builder page is not ported yet.");
+// et_theme_builder_enqueue_scripts on Divi's Dashboard: its data as the reference has it for a site with no Theme Builder
+// templates, layout categories or tags, Divi Cloud domain token or Role Editor settings and the AI app's defaults unset, from
+// dashboard.json, with this site's name, tagline and Elegant Themes account; any other state throws.
+async function dashboard_enqueue_scripts(wp: WP) {
 	if (!et_builder_is_et_onboarding_page(wp)) return;
 	dashboard_dumped();
 	const tb = await wp.db.prepare("SELECT COUNT(*) AS n FROM wp_posts WHERE post_type IN ('et_template', 'et_theme_builder', 'et_header_layout', 'et_body_layout', 'et_footer_layout')").first<{ n: number }>();

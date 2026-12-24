@@ -558,7 +558,7 @@ the old Custom Background screen.
 - Viewing the page makes the reference cache wordpress.org's translations list (`_site_transient_available_translations`),
   which General Settings' language list then shows: the dump and `tests/divi-epanel.spec.ts` remove it again.
 - Still throwing: version rollback with a previous version, the "support" box and taxonomy-term checkboxes, the memory-limit callback; the Code Snippets app and
-  `et_common_data` on the Theme Builder and the Divi Library (their steps).
+  `et_common_data` on the Divi Library (its step; the Theme Builder's: 10h6).
 - `tests/divi-epanel.spec.ts`: the page, every main tab and sub tab, the reset and import/export dialogs (19 screens
   ≤0.01%), and its HTML identical (`--login --brand`).
 
@@ -600,8 +600,10 @@ the old Custom Background screen.
 
 ## Role Editor, the page and its save (10g3)
 
-*Drafted from source, not run yet: the page throws "not dumped yet" until `npm run upstream role-editor` has written
-`includes/builder/role-editor.json`.*
+*Verified on a test lane (screens, HTML, the saved rows identical). The page throws "not dumped yet" until `npm run upstream
+theme-builder` has written `includes/builder/frontend-builder/theme-builder/theme-builder.json`. `et_theme_builder_enqueue_scripts`
+serves both this page and Divi's Dashboard (10g6). The spec copies the reference's `et_account_status` into ours: the reference's
+Divi sets it from Elegant Themes' answer to its update check where that call is not blocked.*
 
 - The page (`admin.php?page=et_divi_role_editor`, hook `divi_page_et_divi_role_editor`): Divi's menu adds it with
   `et_divi_role_editor_page` (includes/builder/functions.ts): `et_pb_display_role_editor`, `et_pb_generate_roles_tab`,
@@ -771,3 +773,64 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   (`wp.globals.post_data`); `wp_insert_post` / `wp_update_post` now fire `save_post_{type}`, `save_post`, `wp_insert_post`. Divi:
   `et_divi_post_settings_save_details` (the Page Settings fields written or deleted) and `ET_Core_PageResource::save_post_cb`
   (the post's et-cache files from R2, its four meta caches, DONOTCACHEPAGE) on every save, REST ones included.
+## Fidelity fixes after the 10g/10f4c review
+
+- `wp_kses()` is 7.2's default, the HTML API sanitizer (`wp_sanitize_html_kses`; `wp_kses_force_legacy_parser` is
+  `__return_false` in default-filters.php), for the 'strip' context (`wp_filter_nohtml_kses`: ePanel's nohtml and date-format
+  boxes) and the 'post' context (`wp_kses_post`): text and attribute values keep their character references (an invalid one's
+  `&` escaped, numeric ones rebuilt, a named one's missing semicolon added: `src/wp-includes/html-api/class-wp-html-decoder.ts`
+  with the WHATWG names), no entity normalisation; disallowed tags go (a script's or style's contents with them); allowed ones
+  are rebuilt from `$allowedposttags` (`kses-allowed-post-tags.json`) with their allowed attributes, URI attributes through
+  `wp_kses_bad_protocol`, `download` valueless only. What the sanitizer here does not read throws "not ported yet": svg, math,
+  template, noscript, plaintext, an allowed textarea or title, a pre/listing followed by a newline, DOCTYPEs, CDATA, bogus and
+  funky comments, block delimiter comments, unclosed tags.
+- `esc_url()` / `esc_url_raw()` (shared): 7.2's whole function: characters a URL cannot hold dropped, %0a/%0d removed (not in
+  mailto:), `http://` added to a URL without a scheme (`vimeo.com/1` is a Vimeo oEmbed URL again: the Video modules throw, as
+  they should), `$allowedentitynames`-only entity normalisation, brackets after the host encoded, a disallowed protocol giving
+  ''. No clean_url filters.
+- `update_option()` (shared): a new option gets 7.2's autoload ('auto', 'auto-off' over 150000 bytes; an explicit value
+  'on'/'off'), and an automatically set autoload is worked out again on update (`wp_determine_option_autoload_value`).
+- Divi: the logo's size is `core/functions.ts`'s `et_get_attachment_size_by_url` (sub-size file names, guid and `-scaled.`);
+  `et_update_custom_css_data_cb` (et-cache emptied when the custom CSS is saved); `et_pb_get_current_user_role` (the first
+  registered role among the user's capabilities, else `et_pb_determine_current_user_role`); ePanel checkbox lists compare as
+  `in_array()` does (loosely).
+- Left as they are (notes):
+  - `php.ts`: arrays are JavaScript objects, so integer-like keys come first (a reordered 0..n set even reads as a list); only
+    `et_divi`'s top-level keys are guarded (a throw). Floats print as JavaScript does (`d:1e-7`, PHP `d:1.0E-7`) and integers past
+    2^53 lose precision. Re-saving such an option writes another key order (same data).
+  - Hook order: `epanel/core_functions.ts` imports `class-et-builder-settings` statically, so `ET_Builder_Settings::update_option_cb`
+    is added at load (and on every request), before `et_epanel_flush_rewrite_rules_on_post_type_integration`; PHP adds it later,
+    in wp-admin only. No visible difference (our flush has nothing to do).
+  - `sanitize_option( 'date_format' )` strips tags with a regex, not PHP's `strip_tags` (an unclosed `<b` stays and then makes
+    the ePanel save's `wp_kses` throw); the HTML API's own `decode_attribute` in `class-wp-html-tag-processor.ts` still knows
+    the common named references only.
+## Theme Builder, the page and its save (10h6)
+
+*Drafted from source, not run yet: the page throws "not dumped yet" until `npm run upstream theme-builder` has written
+`includes/builder/frontend-builder/theme-builder/theme-builder.json`.*
+
+- The page (`admin.php?page=et_theme_builder`, hook `divi_page_et_theme_builder`; `theme-builder/admin.ts`): the app's mount point,
+  `et_theme_builder_enqueue_scripts` (its first lines ported: Open Sans, the bundle's stylesheet, `wp_enqueue_media`, the builder's
+  media library script; the rest, `et_builder_enqueue_assets_main`, theme-builder.js, React 16, the Library, Cloud and AI apps, as the
+  dump's `bundle` step), the `et_theme_builder` import/export dialog (registered after the builder's), the Code Snippets app
+  (`core/functions.ts`) and `et_common_data` (`common/admin.ts`) from the same dump. The dump runs the page's admin_enqueue_scripts
+  callbacks one by one, so each step starts from the page's own state.
+- The data blob `et_theme_builder_bundle` is dumped with markers for what is per request: `%templates%` (live and draft, `hasDraft`),
+  `%preloaded%`, `%capabilities%` (the role's `et_pb_role_settings`), `%etAccount%`; filled from D1 (`theme-builder/theme-builder.ts`).
+  Throws: layout categories or tags, a domain token, the builder's animations off, the AI app's options set, conditions with child
+  options (a specific page, a category, …), the library item editor (`?tb_template`, `?tb_set`).
+- Ajax (`theme-builder/api.ts`, loaded when an action runs): `et_theme_builder_api_create_layout` (the layout post, its `layout_type`
+  term "layout", `_et_pb_use_builder` / `_et_pb_show_page_creation`), `_get_layout_url`, `_save` (the Theme Builder post made on the
+  first save, `et_theme_builder_store_template`'s posts and meta, `_et_template` on the Theme Builder post, the backup option made and
+  removed, on a live save `et_theme_builder_trash_draft_and_unused_posts`, then `remove_static_resources( 'all', 'all', false,
+  'dynamic' )`: the dynamic et-cache files, the Google Fonts and dynamic assets feature caches, the builder's post meta caches),
+  `_drop_autosave`, `_get_terms`. The other 23 actions throw. Answers as `wp_send_json` prints them; a failed
+  `et_builder_security_check` answers `{"success":false,"data":{"error":"Configuration Error"}}`.
+- WordPress on insert, for these post types (not registered here): the layouts take the site's comment status (they support
+  comments), the others closed; the guid is `get_post_permalink()`: `/<post type>/<slug>/` when published with pretty permalinks,
+  else `?post_type=<type>&p=<id>`; a published post with no slug gets its id. A trashed auto-draft (the draft Theme Builder post) is
+  dated then, as `wp_update_post` does.
+- `tests/divi-theme-builder.spec.ts`: the empty page (screen, HTML); then through the app's ajax with its nonces (jQuery.post): a
+  header layout, its URL, two templates saved live (default, and all pages with the header), the library's terms: answers, posts,
+  meta, terms numbered and identical, the feature caches gone on both; the page again (screen, HTML with the new
+  posts' ids numbered: `htmldiff --ids=<ref ids>:<our ids>`). Rows put back.

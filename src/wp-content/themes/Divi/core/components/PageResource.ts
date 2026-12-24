@@ -215,16 +215,45 @@ export async function remove_all_static_resources(wp: WP) {
 }
 add_action('switch_theme', 'et_core_page_resource_auto_clear', remove_all_static_resources, 10, THEME);
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::remove_static_resources 4.27.6 (for 'all'
-// posts and owners: a user who can edit posts (not cron), all of et-cache; the post meta caches it deletes are not kept here, the
-// builder's feature caches only once its classes have loaded (not yet at after_setup_theme, its only caller here), and the
-// remove-all flag goes when forced)
-export async function remove_static_resources(wp: WP, force = false) {
+// posts and owners, not forced unless asked: a user who can edit posts (not cron). Slug 'all' (after_setup_theme): all of
+// et-cache; the builder's feature caches are not loaded yet there, and the remove-all flag goes when forced. Slug 'dynamic' (the
+// Theme Builder's save, a request where the builder has loaded): the files its globs match, then the feature and post meta caches)
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (post 'all':
+// the files its globs match for the slug; then, as for no post, the Google Fonts and dynamic assets feature caches and the
+// builder's post meta caches go. Its DONOTCACHEPAGE marker file is for caching plugins: not written here)
+export async function remove_static_resources(wp: WP, force = false, slug: 'all' | 'dynamic' = 'all') {
 	// Dynamic imports: this file loads early, its static imports must not change which modules load first.
 	const { current_user_can } = await import('../../../../../wp-includes/capabilities');
-	if (!(await current_user_can(wp, 'edit_posts'))) return;
-	await remove_all_static_resources(wp);
+	if (!wp.user || !(await current_user_can(wp, 'edit_posts'))) return;
 	const { delete_option } = await import('../../../../../wp-includes/option');
-	if (force) await delete_option(wp, 'et_core_page_resource_remove_all');
+	if (slug === 'all') {
+		await remove_all_static_resources(wp);
+		if (force) await delete_option(wp, 'et_core_page_resource_remove_all');
+		return;
+	}
+	const own = new RegExp(`^et-.*-${slug}`), dynamic = /^et-.*-dynamic/, tb_or_wpe = new RegExp(`^et-.*-${slug}-.*(tb|wpe)-`);
+	const matches = (key: string) => {
+		const dirs = key.slice('wp-content/et-cache/'.length).split('/');
+		const file = dirs.pop()!;
+		if (!dirs.length) return /^et-.*-/.test(file); // {cache}/et-*-*
+		if (dirs.length === 1) return own.test(file); // {cache}/*/et-*-{slug}* (and the archive pages' dynamic files)
+		if (dirs.length === 2 && dirs[0] === 'author' && dynamic.test(file)) return true;
+		if (dirs.length === 3 && dirs[0] === 'taxonomy' && dynamic.test(file)) return true;
+		return dirs.length <= 3 && tb_or_wpe.test(file); // the Theme Builder's and WP templates' files, up to three folders down
+	};
+	let cursor: string | undefined;
+	do {
+		const page = await wp.env.UPLOADS.list({ prefix: 'wp-content/et-cache/', cursor });
+		const keys = page.objects.map(o => o.key).filter(matches);
+		if (keys.length) await wp.env.UPLOADS.delete(keys);
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	await delete_option(wp, '_et_builder_gf_feature_cache'); // ET_Builder_Google_Fonts_Feature::purge_cache()
+	await delete_option(wp, '_et_builder_da_feature_cache'); // ET_Builder_Dynamic_Assets_Feature::purge_cache()
+	// ET_Builder_Module_Features::purge_cache() and the post meta caches (delete_post_meta_by_key).
+	for (const key of ['et_enqueued_post_fonts', '_et_dynamic_cached_shortcodes', '_et_dynamic_cached_attributes', '_et_builder_module_features_cache']) {
+		await wp.db.prepare('DELETE FROM wp_postmeta WHERE meta_key = ?').bind(key).run();
+	}
 }
 
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (one post,

@@ -1,4 +1,5 @@
 // ← wp-includes/formatting.php (esc_html / esc_attr live in src/html.ts)
+import { wp_allowed_protocols, wp_kses_bad_protocol, wp_kses_normalize_entities } from './kses';
 
 // @ports wp-includes/formatting.php wp_strip_all_tags 7.2
 export const wp_strip_all_tags = (s: string) =>
@@ -56,9 +57,68 @@ export function is_email(email: string): boolean {
 	return subs.every(sub => sub.replace(/^[ \t\n\r\0\x0B-]+|[ \t\n\r\0\x0B-]+$/g, '') === sub && /^[a-z0-9-]+$/i.test(sub));
 }
 
-// @ports wp-includes/formatting.php esc_url 7.2 (for URLs we built: a bare & and &amp; become &#038;, ' becomes &#039;)
-export const esc_url = (url: string) => url.replace(/ /g, '%20')
-	.replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9]*|#[0-9]+|#[xX][0-9a-fA-F]+);)/g, '&amp;').replaceAll('&amp;', '&#038;').replaceAll("'", '&#039;');
+// wp_parse_url( $url )'s parts esc_url() puts back in front of a URL with brackets: scheme://user:pass@host:port (PHP's
+// parse_url(): an authority after "//"; a scheme alone, as in mailto:).
+function url_front(url: string): string {
+	const scheme_m = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(url);
+	let front = '', authority: string | null = null;
+	if (scheme_m && url.startsWith('//', scheme_m[0].length)) {
+		front += `${scheme_m[1]}://`;
+		authority = /^[^/?#]*/.exec(url.slice(scheme_m[0].length + 2))![0];
+	} else if (url.startsWith('//')) {
+		front += '//';
+		authority = /^[^/?#]*/.exec(url.slice(2))![0];
+	} else if (scheme_m && !/^\d+$/.test(url.slice(scheme_m[0].length).split(/[/?#]/)[0])) {
+		front += `${scheme_m[1]}://`;
+	} else if (url[0] === '/') {
+		front += '//';
+	}
+	if (authority !== null) {
+		const at = authority.lastIndexOf('@');
+		if (at >= 0) {
+			const userinfo = authority.slice(0, at), colon = userinfo.indexOf(':');
+			front += colon >= 0 ? `${userinfo.slice(0, colon)}:${userinfo.slice(colon + 1)}@` : `${userinfo}@`;
+		}
+		const hostport = authority.slice(at + 1);
+		const port = /^(\[[^\]]*\]|[^:]*)(?::(\d+))?$/.exec(hostport);
+		if (!port) throw new Error(`esc_url of a URL with brackets (${url}): its authority is not ported yet.`);
+		front += port[1] + (port[2] !== undefined && port[2] !== '' ? `:${Number(port[2])}` : '');
+	}
+	return front;
+}
+
+// @ports wp-includes/formatting.php esc_url 7.2 (no clean_url filters)
+// @ports wp-includes/formatting.php _deep_replace 7.2
+// A URL made safe: characters a URL cannot have dropped, line breaks' octets removed, http:// added to a URL with no scheme,
+// brackets after the host encoded, a protocol that is not allowed answering ''; for display, entities normalized and & and '
+// escaped.
+export function esc_url(url: string, protocols: string[] | null = null, _context: 'display' | 'db' = 'display'): string {
+	if (url === '') return url;
+	url = url.replace(/^[ \t\n\r\0\x0B]+/, '').replaceAll(' ', '%20');
+	// (PHP's \x80-\xff are the bytes of every non-ASCII character)
+	url = url.replace(/[^a-z0-9\-~+_.?#=!&;,/:%@$|*'()[\]\u0080-\uffff]/gi, '');
+	if (url === '') return url;
+	if (url.slice(0, 7).toLowerCase() !== 'mailto:') {
+		for (let prev = ''; prev !== url;) { prev = url; url = url.replace(/%0d|%0a|%0D|%0A/g, ''); }
+	}
+	url = url.replaceAll(';//', '://');
+	// If the URL doesn't appear to contain a scheme, we presume it needs http:// prepended (unless it's a relative link
+	// starting with /, # or ?, or a PHP file).
+	if (!url.includes(':') && !['/', '#', '?'].includes(url[0]) && !/^[a-z0-9-]+?\.php/i.test(url)) {
+		url = `${protocols && protocols[0] === 'https' ? 'https://' : 'http://'}${url}`;
+	}
+	// Replace ampersands and single quotes only when displaying.
+	if (_context === 'display') url = wp_kses_normalize_entities(url).replaceAll('&amp;', '&#038;').replaceAll("'", '&#039;');
+	if (url.includes('[') || url.includes(']')) {
+		const front = url_front(url);
+		const end_dirty = url.replace(front, '');
+		const end_clean = end_dirty.replaceAll('[', '%5B').replaceAll(']', '%5D');
+		url = url.replace(end_dirty, end_clean);
+	}
+	if (url[0] === '/') return url;
+	const good_protocol_url = wp_kses_bad_protocol(url, protocols ?? wp_allowed_protocols());
+	return good_protocol_url.toLowerCase() !== url.toLowerCase() ? '' : good_protocol_url;
+}
 
 // @ports wp-includes/formatting.php wp_spaces_regexp 7.2
 const SPACES = '[\\r\\n\\t ]|\\u00a0|&nbsp;';
@@ -299,12 +359,9 @@ export function sanitize_email(email: string): string {
 	return `${local}@${domain}`;
 }
 
-// @ports wp-includes/formatting.php sanitize_url 7.2 (esc_url for the database: no entities)
-export const sanitize_url = (url: string) => {
-	url = url.trim().replace(/ /g, '%20').replace(/[^a-z0-9-~+_.?#=!&;,/:%@$|*'()[\]\x80-\xff]/gi, '');
-	if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith('/') && !url.startsWith('#') && !url.startsWith('?') && !/^[a-z0-9-]+?\.php/i.test(url)) url = `http://${url}`;
-	return url;
-};
+// @ports wp-includes/formatting.php sanitize_url 7.2
+// @ports wp-includes/formatting.php esc_url_raw 7.2
+export const sanitize_url = (url: string, protocols: string[] | null = null) => esc_url(url, protocols, 'db');
 
 // @ports wp-includes/formatting.php sanitize_option 7.2 (the options the Settings screens save)
 // An invalid value keeps the old one and reports `error` (add_settings_error).
@@ -343,7 +400,7 @@ export function sanitize_option(option: string, value: string | null, current: (
 			out = out.replace(/<[^>]*>/g, '');
 			break;
 		case 'ping_sites':
-			out = out.split('\n').map(s => s.trim()).filter(Boolean).map(sanitize_url).filter(Boolean).join('\n');
+			out = out.split('\n').map(s => s.trim()).filter(Boolean).map(u => sanitize_url(u)).filter(Boolean).join('\n');
 			break;
 		case 'gmt_offset':
 			out = out !== '' && !Number.isNaN(Number(out)) ? out.replace(/[^0-9:.-]/g, '') : '';
