@@ -31,7 +31,7 @@ Early, and built one feature at a time. Tracking WordPress **7.2**.
 | ✅ | Pages (the page tree, Quick and Bulk Edit of parent, order and template, the editor's parent), Categories and Tags (add without reload, Quick Edit, Edit Category/Tag, delete, bulk delete) | 42 screens at 0.00–0.10% |
 | ✅ | Users (list, roles, delete with reassign, Add User, Profile, Edit User, email change confirmation) and Settings (General, Writing, Reading, Discussion, Media, Permalinks, Privacy, All Settings, Site Icon), with their effects on the site | 54 screens at 0.00–0.19% |
 | ✅ | Site Editor, Themes, Customizer | Themes, theme.json engine, Site Editor, Customizer (block theme): 32 screens 0.00–0.05% |
-| 🔄 | Divi → BINA: Divi's public site (blog, posts, pages, archives, search, 404, comments), its fonts and CSS; wp-admin with Divi, Menus, Widgets and the Customizer (live preview and publish); the builder's modules on the site (sections, rows, specialty sections and 48 module files, responsive and hover values, presets); Theme Options, Role Editor, Projects, the Divi Library and saved layouts, the Divi Dashboard and Support Center (no calls home); the Visual Builder (open, edit, save), the backend builder in the post editor and the classic editor, the Theme Builder (templates, header templates on the site, header layouts in the Visual Builder). Not yet: body/footer layouts and template conditions in the Theme Builder, the Email Optin (Signup) module, module settings outside the cases tested so far (they stop with "not ported yet" rather than render wrongly), WooCommerce | Pages and admin screens HTML-identical to PHP Divi 4.27.6, screens at 0.00–0.09% |
+| 🔄 | BINA, the page builder theme: its public site (blog, posts, pages, archives, search, 404, comments), fonts and CSS; wp-admin with BINA, Menus, Widgets and the Customizer (live preview and publish); the builder's modules on the site (sections, rows, specialty sections and 48 module files, responsive and hover values, presets); Theme Options, Role Editor, Projects, the Library and saved layouts; the Visual Builder (open, edit, save), the backend builder in the post editor and the classic editor, the Theme Builder (templates, header templates on the site, header layouts in the Visual Builder). Not yet: body/footer layouts and template conditions in the Theme Builder, the Email Optin (Signup) module, module settings outside the cases tested so far (they stop with "not ported yet" rather than render wrongly), WooCommerce | Pages and admin screens HTML-identical to the original theme 4.27.6, screens at 0.00–0.09% |
 
 The full checklist (every WordPress page, interaction and function, ticked as they land):
 **https://886f39xfhu.publish.my**. Live notes: [PROGRESS.md](PROGRESS.md).
@@ -49,16 +49,22 @@ The full checklist (every WordPress page, interaction and function, ticked as th
 
 ## Try it
 
-From a release zip or a clone: **[docs/install.md](docs/install.md)** walks through running it locally (no
-Cloudflare account needed) and hosting it as a Worker on your own Cloudflare account (D1, R2, one secret).
-Divi is optional and comes from your own licensed zip; it is never in the repo.
+```sh
+npx waupress my-site
+```
 
-## Run it
+One command, Node.js 22.5 or newer. It asks where the site runs (a Node.js server, or Cloudflare Workers
+with D1 and R2), the site's title and its administrator, then fetches the 7.2 core files, creates the
+database and the first user, and prints where to log in. Every question is also a flag (`--yes` takes the
+defaults). Step by step, with screenshots: **https://waupress.com/install**. The manual route, for a clone:
+[docs/install.md](docs/install.md).
+
+## Develop it
 
 ```sh
 npm install
 npm run upstream fetch 7.2 && npm run upstream assets   # WordPress's static files -> public/
-npm run upstream theme vendor/Divi.zip                  # your own Divi zip -> vendor/themes/Divi (reference) + public/ (never committed)
+unzip -q -o themes/bina.zip -d public/wp-content/themes  # the BINA theme's files
 npm run install-site                                    # local D1 with a fresh install, admin / admin
 npm run dev                                             # http://localhost:8084
 npm run ref:up                                          # optional: PHP WordPress 7.2 on :8081 for the tests
