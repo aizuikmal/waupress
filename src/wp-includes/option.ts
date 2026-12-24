@@ -1,9 +1,10 @@
 // ← wp-includes/option.php
+import type { Database } from '../drivers/types';
 import { maybe_serialize, maybe_unserialize, type PhpValue } from '../php';
 import type { WP } from '../wp-settings';
 
 // @ports wp-includes/option.php wp_load_alloptions 7.2
-export async function wp_load_alloptions(db: D1Database): Promise<Map<string, string>> {
+export async function wp_load_alloptions(db: Database): Promise<Map<string, string>> {
 	const { results } = await db.prepare(
 		`SELECT option_name, option_value FROM wp_options WHERE autoload IN ('yes','on','auto-on','auto')`,
 	).all<{ option_name: string; option_value: string }>();

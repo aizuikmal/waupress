@@ -2,6 +2,7 @@
 // save an image in the uploads. The pixel work is Cloudflare Images (env.IMAGES); the size maths is WordPress's,
 // so file names and metadata come out the same.
 // Note: wrangler's local Images emulator only resizes and rotates; crop (trim) and flip need the real service.
+import type { ImageOutputOptions, ImageTransform } from '../drivers/types';
 import type { WP } from '../wp-settings';
 import { wp_constrain_dimensions } from './media';
 
@@ -128,7 +129,7 @@ export class WP_Image_Editor {
 		const images = this.wp.env.IMAGES;
 		const run = async (bytes: Uint8Array, ops: Op[], out: ImageOutputOptions) => {
 			let t = images.input(new Blob([bytes]).stream());
-			for (const op of ops) t = t.transform(op as ImageTransform);
+			for (const op of ops) t = t.transform(op);
 			return new Uint8Array(await (await t.output(out)).response().arrayBuffer());
 		};
 		// wrangler's local Images emulator cannot trim or flip: in local dev (LOCAL_IMAGE_OPS) those steps run here,

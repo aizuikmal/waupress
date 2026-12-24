@@ -1,4 +1,5 @@
 // ← wp-includes/user.php and class-wp-user.php
+import type { Database } from '../drivers/types';
 import { esc_html } from '../html';
 import { maybe_serialize, maybe_unserialize, serialize, type PhpValue } from '../php';
 import { client_ip, type WP } from '../wp-settings';
@@ -18,21 +19,21 @@ export type WP_User = {
 };
 
 // @ports wp-includes/pluggable.php get_user_by 7.2
-export async function get_user_by(db: D1Database, field: 'id' | 'login' | 'email', value: string | number): Promise<WP_User | null> {
+export async function get_user_by(db: Database, field: 'id' | 'login' | 'email', value: string | number): Promise<WP_User | null> {
 	const col = { id: 'ID', login: 'user_login', email: 'user_email' }[field];
 	return db.prepare(`SELECT ID, user_login, user_pass, user_email, user_nicename, display_name, user_activation_key FROM wp_users WHERE ${col} = ?`)
 		.bind(value).first<WP_User>();
 }
 
 // @ports wp-includes/meta.php get_metadata 7.2 (user meta, single value)
-export async function get_user_meta(db: D1Database, user_id: number, key: string): Promise<PhpValue> {
+export async function get_user_meta(db: Database, user_id: number, key: string): Promise<PhpValue> {
 	const row = await db.prepare('SELECT meta_value FROM wp_usermeta WHERE user_id = ? AND meta_key = ? ORDER BY umeta_id LIMIT 1')
 		.bind(user_id, key).first<{ meta_value: string }>();
 	return row ? maybe_unserialize(row.meta_value) : '';
 }
 
 // @ports wp-includes/meta.php update_metadata 7.2 (user meta)
-export async function update_user_meta(db: D1Database, user_id: number, key: string, value: PhpValue): Promise<void> {
+export async function update_user_meta(db: Database, user_id: number, key: string, value: PhpValue): Promise<void> {
 	const v = maybe_serialize(value);
 	const res = await db.prepare('UPDATE wp_usermeta SET meta_value = ? WHERE user_id = ? AND meta_key = ?').bind(v, user_id, key).run();
 	if (!res.meta.changes) {
@@ -48,7 +49,7 @@ export type LoginError = { code: string; message: string; data?: 'message' };
 // @ports wp-includes/user.php wp_authenticate_username_password 7.2
 // @ports wp-includes/user.php wp_authenticate_email_password 7.2
 export async function wp_authenticate(
-	db: D1Database, login: string, password: string, lostPasswordUrl: string,
+	db: Database, login: string, password: string, lostPasswordUrl: string,
 	check: (pw: string, hash: string) => Promise<boolean>,
 ): Promise<WP_User | LoginError[]> {
 	login = login.trim();
@@ -79,12 +80,12 @@ const DAY_IN_SECONDS = 86400;
 const NO_ACCOUNT = '<strong>Error:</strong> There is no account with that username or email address.';
 
 // @ports wp-includes/user.php username_exists 7.2
-export const username_exists = async (db: D1Database, login: string) => (await get_user_by(db, 'login', login))?.ID ?? false;
+export const username_exists = async (db: Database, login: string) => (await get_user_by(db, 'login', login))?.ID ?? false;
 // @ports wp-includes/user.php email_exists 7.2
-export const email_exists = async (db: D1Database, email: string) => (await get_user_by(db, 'email', email))?.ID ?? false;
+export const email_exists = async (db: Database, email: string) => (await get_user_by(db, 'email', email))?.ID ?? false;
 
 // The role a user has, from the wp_capabilities usermeta ('' when none).
-export async function get_user_role(db: D1Database, user_id: number): Promise<string> {
+export async function get_user_role(db: Database, user_id: number): Promise<string> {
 	const caps = await get_user_meta(db, user_id, 'wp_capabilities');
 	return caps && typeof caps === 'object' ? Object.keys(caps).find(r => (caps as Record<string, PhpValue>)[r]) ?? '' : '';
 }

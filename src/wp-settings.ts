@@ -1,4 +1,5 @@
 // ← wp-settings.php: per-request bootstrap. Every handler gets one `wp` object.
+import type { Database } from './drivers/types';
 import type { Customizer } from './wp-includes/class-wp-customize-manager';
 import { wp_timezone_override_offset } from './wp-includes/functions';
 import { wp_theme_json, type ResolvedThemeJson } from './wp-includes/class-wp-theme-json-resolver';
@@ -54,7 +55,7 @@ export type LateStyles = { placeholder: string; core: string; other: string; glo
 
 export type WP = {
 	env: Env;
-	db: D1Database;
+	db: Database;
 	req: Request;
 	url: URL;
 	options: Map<string, string>;   // raw option_value by name (autoloaded, then cached on read)

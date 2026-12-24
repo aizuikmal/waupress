@@ -1,5 +1,6 @@
 // ← wp-includes/class-wp-session-tokens.php + class-wp-user-meta-session-tokens.php
 // Sessions live in wp_usermeta 'session_tokens', keyed by sha256(token), exactly as WordPress stores them.
+import type { Database } from '../drivers/types';
 import { createHash, randomBytes } from 'node:crypto';
 import type { PhpValue } from '../php';
 import { get_user_meta, update_user_meta } from './user';
@@ -7,7 +8,7 @@ import { get_user_meta, update_user_meta } from './user';
 type Session = { expiration: number; ip: string; ua: string; login: number };
 
 export class WP_Session_Tokens {
-	constructor(private db: D1Database, private user_id: number) {}
+	constructor(private db: Database, private user_id: number) {}
 
 	private hash = (token: string) => createHash('sha256').update(token).digest('hex');
 

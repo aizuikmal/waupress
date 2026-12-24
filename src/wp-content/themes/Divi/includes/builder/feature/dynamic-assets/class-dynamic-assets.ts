@@ -6,6 +6,7 @@
 // are kept in R2 (wp-content/et-cache/…) the same way. Divi's per-page caches of what it detected
 // (_et_dynamic_cached_shortcodes / _attributes) are not kept: the modules are read from the content on every request, and
 // nothing is detected late (the ported modules render no other shortcodes and no attributes that need assets).
+import type { StorageObject } from '../../../../../../../drivers/types';
 import type { WP } from '../../../../../../../wp-settings';
 import {
 	wp_add_inline_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
@@ -548,12 +549,12 @@ async function cache_stamp(wp: WP): Promise<string> {
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::generate_dynamic_assets_files 4.27.6
 // The page folder's files in et-cache (R2): made when the folder has none but the late one, then kept; nothing is
 // detected late without builder modules, so the late file is empty.
-async function dynamic_assets_files(wp: WP, folder: string): Promise<R2Object[]> {
+async function dynamic_assets_files(wp: WP, folder: string): Promise<StorageObject[]> {
 	const prefix = `wp-content/et-cache/${folder}/`;
 	const stamp = await cache_stamp(wp);
 	// glob( "…/et*-dynamic*{$this->_tb_prefix}*" ): with Theme Builder layouts in use, only their files
 	const tb_prefix = (await state(wp)).tb_template_ids.length ? '-tb' : '';
-	const listed = (await wp.env.UPLOADS.list({ prefix, include: ['customMetadata'] } as R2ListOptions)).objects
+	const listed = (await wp.env.UPLOADS.list({ prefix, include: ['customMetadata'] })).objects
 		.filter(o => !o.key.slice(prefix.length).includes('/') && new RegExp(`^et.*-dynamic.*${tb_prefix}`).test(o.key.slice(prefix.length)));
 	const current = listed.filter(o => o.customMetadata?.stamp === stamp);
 	if (current.some(o => !o.key.includes('-late'))) return current.sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -562,7 +563,7 @@ async function dynamic_assets_files(wp: WP, folder: string): Promise<R2Object[]>
 	const tb_ids = (await state(wp)).tb_template_ids.map(id => `-tb-${id}`).join('');
 	const post_id = tb_ids + (wp.globals.wp_query!.is_singular ? `-${wp.globals.post?.ID ?? -1}` : '');
 	const put = (name: string, css: string) => wp.env.UPLOADS.put(`${prefix}${name}`, css, { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
-	const files: R2Object[] = [];
+	const files: StorageObject[] = [];
 	if (critical !== null) files.push((await put(`et-divi-dynamic${post_id}-critical.css`, critical))!);
 	files.push((await put(`et-divi-dynamic${post_id}.css`, rest))!);
 	files.push((await put(`et-divi-dynamic${post_id}-late.css`, ''))!);
