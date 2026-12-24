@@ -28,7 +28,7 @@ export async function wp_prepare_themes_for_js(wp: WP): Promise<PreparedTheme[]>
 	// The page to come back to: this request, less the one-off notice arguments (urlencode()d, as add_query_arg gets it).
 	const back = encodeURIComponent(remove_query_arg(wp_removable_query_args(), wp.url.pathname + wp.url.search))
 		.replace(/[!'()*~]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/g, '+');
-	const out = wp_get_themes().map(theme => {
+	const out = wp_get_themes(wp).map(theme => {
 		const slug = theme.stylesheet;
 		// A block theme opens the Site Editor (a preview of it when not active); a classic one the Customizer (wp_customize_url).
 		const customize = (theme.block_theme

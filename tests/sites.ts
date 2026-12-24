@@ -1,6 +1,7 @@
 // Test helpers that reach behind the UI of either site: options, SQL, and the emails in Mailpit.
 import { execFileSync } from 'node:child_process';
 import { REF } from './compare';
+import { query } from '../tools/local-site';
 
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025';
 
@@ -9,10 +10,8 @@ export const wpcli = (...args: string[]) => execFileSync('docker',
 	['compose', '-f', 'reference/compose.yml', 'run', '--rm', '-T', 'cli', 'wp', ...args],
 	{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 
-// SQL on our local D1.
-export const d1 = (sql: string) => (JSON.parse(execFileSync('npx',
-	['wrangler', 'd1', 'execute', 'waupress', '--local', '--json', '--command', sql],
-	{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) as { results: Record<string, unknown>[] }[])[0].results;
+// SQL on our local database (D1, or the SQLite file with OURS_DRIVER=sqlite).
+export const d1 = (sql: string) => query(sql);
 
 // Same SQL on either site (WordPress table names, so it reads the same).
 export function sql(base: string, query: string): void {

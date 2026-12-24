@@ -1,13 +1,39 @@
 {
   "name": "waupress",
   "version": "0.0.1",
-  "private": true,
+  "description": "WauPress: a familiar CMS, run on Cloudflare, Node.js or Vercel. Install: npx waupress",
+  "homepage": "https://waupress.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aizuikmal/waupress.git"
+  },
   "license": "GPL-2.0-or-later",
   "type": "module",
+  "bin": {
+    "waupress": "bin/waupress.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "tools",
+    "schema",
+    "themes",
+    "assets",
+    "docs",
+    "tsconfig.json",
+    "wrangler.jsonc",
+    "upstream.lock",
+    "!tools/*.env"
+  ],
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
+    "setup": "tsx tools/setup.ts",
     "upstream": "tsx tools/upstream.ts",
     "install-site": "tsx tools/install.ts",
     "dev": "wrangler dev --port ${OURS_PORT:-8084}",
+    "start:node": "tsx --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/adapters/node.ts",
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "ref:up": "docker compose -f reference/compose.yml up -d && sh reference/install.sh",
@@ -15,10 +41,14 @@
     "todo:publish": "tsx tools/todo.ts --publish 886f39xfhu"
   },
   "dependencies": {
+    "@hono/node-server": "^2.2.0",
     "@noble/hashes": "^1.8.0",
     "bcryptjs": "^3.0.2",
     "fast-png": "^8.0.0",
     "hono": "^4.7.0"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250601.0",

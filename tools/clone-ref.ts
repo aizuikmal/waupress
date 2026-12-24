@@ -2,10 +2,12 @@
 // (same IDs, dates, terms, users). Used by the tests; also a small "import a WordPress site" demo.
 //   npx tsx tools/clone-ref.ts            (needs `npm run ref:up`; replaces our local tables)
 // URLs of the reference (http://localhost:8081) become ours (http://localhost:8084).
+// OURS_DRIVER=sqlite clones into the Node.js adapter's SQLite file and uploads folder instead (tools/local-site.ts).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { exec_file, storage } from './local-site';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const FROM = process.env.REF_URL ?? 'http://localhost:8081', TO = process.env.OURS_URL ?? 'http://localhost:8084';
@@ -40,16 +42,14 @@ for (const { name, n } of data._auto_increment as unknown as { name: string; n: 
 mkdirSync(join(ROOT, '.wrangler'), { recursive: true });
 const file = join(ROOT, '.wrangler/clone.sql');
 writeFileSync(file, sql.join('\n'));
-execFileSync('npx', ['wrangler', 'd1', 'execute', 'waupress', '--local', '--file', file], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
+exec_file(file);
 console.log(`cloned ${TABLES.map(t => `${t} ${data[t].length}`).join(', ')}`);
 
-// The uploaded files too: the reference's wp-content/uploads replaces what our local R2 holds
-// (wrangler dev reads the same local state).
+// The uploaded files too: the reference's wp-content/uploads replaces what our local uploads store holds
+// (the running site reads the same local state).
 const tmp = mkdtempSync(join(tmpdir(), 'waupress-uploads-'));
 execFileSync('docker', ['compose', '-f', join(ROOT, 'reference/compose.yml'), 'cp', 'wp:/var/www/html/wp-content/uploads', tmp], { stdio: 'ignore' });
-const { getPlatformProxy } = await import('wrangler');
-const proxy = await getPlatformProxy<{ UPLOADS: R2Bucket }>({ configPath: join(ROOT, 'wrangler.jsonc') });
-const bucket = proxy.env.UPLOADS;
+const { storage: bucket, dispose } = await storage();
 for (let cursor: string | undefined, more = true; more;) {
 	const list = await bucket.list({ prefix: 'wp-content/uploads/', cursor });
 	if (list.objects.length) await bucket.delete(list.objects.map(o => o.key));
@@ -62,5 +62,5 @@ for (const rel of readdirSync(join(tmp, 'uploads'), { recursive: true, encoding:
 	await bucket.put(`wp-content/uploads/${rel}`, readFileSync(path), { httpMetadata: { contentType: MIME[extname(rel).slice(1).toLowerCase()] ?? 'application/octet-stream' } });
 	files++;
 }
-await proxy.dispose();
+await dispose();
 console.log(`cloned ${files} uploaded files`);

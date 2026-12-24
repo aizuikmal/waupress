@@ -15,6 +15,7 @@
 //   npm run upstream frontend           dump the public site's theme-made styles, block assets and
 //                                       global settings for the active theme (needs ref:up)
 //   npm run upstream theme <zip>        unpack a theme zip (Divi) into vendor/themes/ + public/ (BRAND_THEME=1: branded copy)
+//   npm run upstream theme-pack <zip>   write themes/bina.zip, the branded served files that are committed (tools/setup.ts unpacks it)
 //
 // Our code marks what it ports with:  // @ports wp-includes/user.php wp_authenticate 7.2
 import { execFileSync } from 'node:child_process';
@@ -29,9 +30,10 @@ const UP = join(ROOT, '.upstream');
 const LOCK = join(ROOT, 'upstream.lock');
 
 type Lock = { wordpress: string; sha1: string };
+export { readLock };
 const readLock = (): Lock => JSON.parse(readFileSync(LOCK, 'utf8'));
 
-async function fetchRelease(version: string) {
+export async function fetchRelease(version: string) {
 	const dir = join(UP, version);
 	if (existsSync(join(dir, 'wordpress'))) return console.log(`already have ${version}`);
 	mkdirSync(dir, { recursive: true });
@@ -56,7 +58,7 @@ export function walk(dir: string, base = dir, out: string[] = []): string[] {
 	return out;
 }
 
-function assets() {
+export function assets() {
 	const { wordpress } = readLock();
 	const src = join(UP, wordpress, 'wordpress');
 	if (!existsSync(src)) throw new Error(`run: npm run upstream fetch ${wordpress}`);
@@ -79,7 +81,7 @@ function assets() {
 // unpacks the whole theme into vendor/themes/<Name>/ (gitignored; the reference mounts it, see reference/compose.yml)
 // and copies its non-PHP files into public/wp-content/themes/<Name>/, as `assets` does for WordPress's.
 const VENDOR_THEMES = join(ROOT, 'vendor/themes');
-function theme(zip: string) {
+export function theme(zip: string) {
 	mkdirSync(VENDOR_THEMES, { recursive: true });
 	const top = execFileSync('unzip', ['-Z1', zip], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')[0].split('/')[0];
 	execFileSync('unzip', ['-q', '-o', zip, '-d', VENDOR_THEMES]);
@@ -94,7 +96,8 @@ function theme_assets(slug: string) {
 	let n = 0, b = 0;
 	for (const f of walk(src)) {
 		if (f.endsWith('.php')) continue;
-		if (branded && /\.(js|css|json)$/.test(f)) {
+		if (branded && f === 'screenshot.jpg') cpSync(join(ROOT, 'assets/bina-screenshot.jpg'), join(dest, f)); // the Themes screen's picture: ours
+		else if (branded && /\.(js|css|json)$/.test(f)) {
 			const text = readFileSync(join(src, f), 'utf8'), out = brand_theme_text(text);
 			mkdirSync(join(dest, f, '..'), { recursive: true });
 			writeFileSync(join(dest, f), out);
@@ -109,6 +112,33 @@ export function brand_theme_flag(): boolean {
 	if (process.env.BRAND_THEME !== undefined) return process.env.BRAND_THEME === '1';
 	const vars = join(ROOT, '.dev.vars');
 	return existsSync(vars) && /^BRAND_THEME\s*=\s*["']?1["']?\s*$/m.test(readFileSync(vars, 'utf8'));
+}
+
+// The theme as WauPress ships it: Divi's non-PHP files (what the site serves), branded (src/brand.ts: names, the
+// screenshot), with its licence, in one zip committed at themes/bina.zip. Setup unpacks it into public/; the PHP stays
+// out (it is only the porting reference, from the developer's own zip in vendor/).
+export function theme_pack(zip: string) {
+	const tmp = join(ROOT, '.upstream/theme-pack');
+	rmSync(tmp, { recursive: true, force: true });
+	mkdirSync(tmp, { recursive: true });
+	execFileSync('unzip', ['-q', zip, '-d', join(tmp, 'src')]);
+	const slug = readdirSync(join(tmp, 'src')).find(n => !n.startsWith('.') && !n.startsWith('__'))!;
+	const src = join(tmp, 'src', slug), dest = join(tmp, 'out', slug);
+	let n = 0;
+	for (const f of walk(src).sort()) {
+		if (f.endsWith('.php')) continue;
+		mkdirSync(join(dest, f, '..'), { recursive: true });
+		if (f === 'screenshot.jpg') cpSync(join(ROOT, 'assets/bina-screenshot.jpg'), join(dest, f));
+		else if (/\.(js|css|json)$/.test(f)) writeFileSync(join(dest, f), brand_theme_text(readFileSync(join(src, f), 'utf8')));
+		else cpSync(join(src, f), join(dest, f));
+		n++;
+	}
+	const out = join(ROOT, 'themes/bina.zip');
+	mkdirSync(join(ROOT, 'themes'), { recursive: true });
+	rmSync(out, { force: true });
+	execFileSync('zip', ['-q', '-r', '-X', '-9', out, slug], { cwd: join(tmp, 'out') });
+	rmSync(tmp, { recursive: true, force: true });
+	console.log(`themes/bina.zip: ${n} files (${(statSync(out).size / 1e6).toFixed(1)} MB)`);
 }
 
 // PHP functions and methods in one file: name -> source text (from its line to the next one).
@@ -180,7 +210,7 @@ function diff(from: string, to: string) {
 
 async function lock(version: string) {
 	const sha1 = (await (await fetch(`https://wordpress.org/wordpress-${version}.zip.sha1`)).text()).trim();
-	writeFileSync(LOCK, JSON.stringify({ wordpress: version, sha1 }, null, 2) + '\n');
+	writeFileSync(LOCK, JSON.stringify({ ...readLock(), wordpress: version, sha1 }, null, 2) + '\n');
 	console.log(`upstream.lock -> ${version}`);
 }
 
@@ -2162,6 +2192,7 @@ else if (cmd === 'site-editor') site_editor();
 else if (cmd === 'customize') customize();
 else if (cmd === 'widgets') widgets();
 else if (cmd === 'theme' && x) theme(x);
+else if (cmd === 'theme-pack' && x) theme_pack(x);
 else if (cmd === 'shortcodes') shortcodes();
 else if (cmd === 'divi-customizer-css') divi_customizer_css();
 else if (cmd === 'epanel') epanel();

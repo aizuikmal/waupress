@@ -1,5 +1,5 @@
 // ← wp-admin/includes/dashboard.php: the dashboard widgets, the Welcome panel and their boxes.
-import { brand } from '../../brand';
+import { brand, brand_theme } from '../../brand';
 import { esc_attr, esc_html } from '../../html';
 import type { WP } from '../../wp-settings';
 import { admin_url } from '../../wp-settings';
@@ -98,7 +98,7 @@ async function wp_dashboard_right_now(wp: WP): Promise<string> {
 	return `	<div class="main">
 	<ul>
 	${items}	</ul>
-	<p id='wp-version-message'><span id="wp-version">${brand.name} ${WP_VERSION} running <a href="themes.php">${esc_html(themeName)}</a> theme.</span></p>${discouraged}	</div>
+	<p id='wp-version-message'><span id="wp-version">${brand.name} ${WP_VERSION} running <a href="themes.php">${esc_html(brand_theme(wp, themeName))}</a> theme.</span></p>${discouraged}	</div>
 	`;
 }
 

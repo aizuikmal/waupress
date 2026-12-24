@@ -16,6 +16,7 @@ import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
 import { add_action, add_filter } from '../../../../../wp-includes/plugin';
 import { get_user_by, get_user_meta } from '../../../../../wp-includes/user';
 import { admin_url } from '../../../../../wp-settings';
+import { brand_theme_on } from '../../../../../brand';
 import { et_pb_is_allowed } from '../../includes/builder/core';
 import { et_get_option } from '../../epanel/custom_functions';
 import { THEME } from '../../theme';
@@ -434,8 +435,9 @@ export function et_add_divi_support_center() {
 	}, 10, THEME);
 
 	// @ports wp-content/themes/Divi/core/components/SupportCenter.php ET_Core_SupportCenter::add_admin_menu_item 4.27.6 (divi_theme)
+	// With the theme's branding on (src/brand.ts) the page is left out: it sells the vendor's hosting and support.
 	add_action('admin_menu', 'ET_Core_SupportCenter::add_admin_menu_item', async (wp: WP) => {
-		if (!(await sc_can(wp, 'et_support_center'))) return;
+		if (brand_theme_on(wp) || !(await sc_can(wp, 'et_support_center'))) return;
 		const capability = (await current_user_can(wp, 'manage_options')) ? 'manage_options' : 'edit_theme_options';
 		if (!(await et_pb_is_allowed(wp, 'support_center'))) return;
 		await add_submenu_page(wp, 'et_divi_options', 'Support Center', 'Support Center', capability, 'et_support_center_divi', support_center_page);

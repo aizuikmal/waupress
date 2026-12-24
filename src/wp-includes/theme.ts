@@ -7,6 +7,7 @@ import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
 import { get_option, update_option } from './option';
 import manifest from './themes.json' with { type: 'json' };
+import { brand, brand_theme_on, brand_theme_text } from '../brand';
 
 type Headers = Record<string, string>;
 type Installed = { headers: Headers; screenshot: string; block_theme: boolean; wporg: boolean };
@@ -15,16 +16,27 @@ const FEATURES = manifest.features as Record<string, string>;
 
 export type WP_Theme = { stylesheet: string; template: string; headers: Headers; screenshot: string; block_theme: boolean; wporg: boolean };
 
+// A theme's headers as shown: with the theme's branding on (src/brand.ts), its name, description and maker read as ours,
+// and the maker's links point to ours. The stored values (current_theme, mods_<Name>) keep the real name: switch_theme
+// reads THEMES directly.
+function shown(wp: WP | undefined, stylesheet: string, t: Installed): WP_Theme {
+	let headers = t.headers;
+	if (wp && brand_theme_on(wp) && /\bDivi\b|Elegant Themes/.test(JSON.stringify(headers))) {
+		headers = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, /URI$/.test(k) && /elegantthemes\.com/.test(v) ? brand.url : brand_theme_text(v)]));
+	}
+	return { stylesheet, template: t.headers.Template || stylesheet, ...t, headers };
+}
+
 // @ports wp-includes/theme.php wp_get_themes 7.2 (sorted by name, like the Themes screen)
-export const wp_get_themes = (): WP_Theme[] => Object.entries(THEMES)
-	.map(([stylesheet, t]) => ({ stylesheet, template: t.headers.Template || stylesheet, ...t }))
+export const wp_get_themes = (wp?: WP): WP_Theme[] => Object.entries(THEMES)
+	.map(([stylesheet, t]) => shown(wp, stylesheet, t))
 	.sort((a, b) => a.headers.Name.localeCompare(b.headers.Name, 'en', { sensitivity: 'base' }));
 
 // @ports wp-includes/theme.php wp_get_theme 7.2
 export function wp_get_theme(wp: WP, stylesheet?: string): WP_Theme | null {
 	const slug = stylesheet ?? wp.options.get('stylesheet') ?? '';
 	const t = THEMES[slug];
-	return t ? { stylesheet: slug, template: t.headers.Template || slug, ...t } : null;
+	return t ? shown(wp, slug, t) : null;
 }
 
 // @ports wp-includes/class-wp-theme.php WP_Theme::display 7.2 (Tags: the feature names WordPress translates, the rest as written)
@@ -39,7 +51,7 @@ export const theme_author_and_uri = (theme: WP_Theme) =>
 export async function switch_theme(wp: WP, stylesheet: string): Promise<void> {
 	const { registered_sidebars } = await import('./widgets');
 	const { get_theme_mod, set_theme_mod } = await import('./class-wp-customize-manager');
-	const theme = wp_get_theme(wp, stylesheet)!;
+	const theme = shown(undefined, stylesheet, THEMES[stylesheet]); // the real name: stored, not shown
 	const old = String(await get_option(wp, 'stylesheet', ''));
 	const old_template = String(await get_option(wp, 'template', ''));
 	// global $sidebars_widgets: the layout the old theme had, kept in its theme mods.

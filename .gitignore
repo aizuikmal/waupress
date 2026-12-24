@@ -11,3 +11,11 @@ todo/
 
 # Licensed third-party themes (Divi): kept locally, never committed.
 vendor/
+
+# Node.js adapter: its secret and its local site (SQLite file, uploads).
+.env
+data/
+# Written by setup for this site (tools/setup.ts).
+waupress.site.json
+wrangler.site.jsonc
+waupress.service

@@ -20,9 +20,11 @@ Read this page before changing anything. It is the whole rulebook.
    no framework beyond Hono. A newcomer (or an LLM) should follow any file top to bottom.
 6. **Proof = what the user sees.** Each feature has a Playwright spec in `tests/` that runs the same
    flow on the reference PHP site and on ours and compares screenshots (`tests/compare.ts`).
-7. **No third-party themes or plugins in the repo.** Commercial ones (Divi) are loaded from the
-   user's own zip at build time, the same way `npm run upstream` fetches WordPress. Nothing of
-   theirs is committed.
+7. **Third-party files: only the one theme, branded, in one zip.** WordPress's own files come from
+   wordpress.org at setup (`npm run upstream`). The theme behind BINA (Divi, GPL v2) ships as
+   `themes/bina.zip`: its served files (no PHP), already branded, with its licence and credits kept
+   as they are. Rebuild it with `npm run upstream theme-pack vendor/Divi.zip` only when the theme
+   version changes. Its PHP, the porting reference, stays out of the repo (`vendor/`, gitignored).
 
 ## Building a feature
 
@@ -41,7 +43,7 @@ functions tick themselves from the `@ports` tags.
 ```sh
 npm install
 npm run upstream fetch 7.2 && npm run upstream assets   # WordPress's static files -> public/
-npm run upstream theme vendor/Divi.zip                  # your own Divi zip -> vendor/themes/Divi (reference) + public/ (never committed)
+npm run upstream theme vendor/Divi.zip                  # your own Divi zip -> vendor/themes/Divi (the PHP reference) + public/
 npm run install-site                                    # local D1: tables, options, admin/admin
 npm run dev                                             # ours:      http://localhost:8084
 # Email from both sites lands in Mailpit (http://localhost:8025, started by ref:up; ours via MAILPIT_URL in .dev.vars)

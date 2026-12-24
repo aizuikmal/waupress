@@ -36,6 +36,7 @@ import { et_builder_framework_returns_early, et_builder_should_load_framework, e
 import { ET_CORE_VERSION, et_core_use_google_fonts } from '../../core/functions';
 import { ET_INIT, THEME } from '../../theme';
 import { google_fonts_feature } from './class-et-builder-google-fonts-feature';
+import { brand_theme } from '../../../../../brand';
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_preconnect_google_fonts 4.27.6
 add_action('wp_enqueue_scripts', 'et_builder_preconnect_google_fonts', async (wp: WP) => {
@@ -476,7 +477,7 @@ export async function et_divi_role_editor_page(wp: WP): Promise<Response> {
 	return admin_page(wp, {
 		title: 'Role Editor', hook_suffix: ROLE_EDITOR_PAGE, screen_id: ROLE_EDITOR_PAGE, parent_file: 'et_divi_options', submenu_file: 'et_divi_role_editor',
 		screen: { help_tabs: [], help_sidebar: '', nonce: '' },
-		body: await et_pb_display_role_editor(wp),
+		body: brand_theme(wp, await et_pb_display_role_editor(wp)),
 	});
 }
 

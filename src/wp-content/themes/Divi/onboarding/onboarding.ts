@@ -14,6 +14,7 @@ import { delete_transient, get_option, get_transient, set_transient } from '../.
 import { wp_create_nonce } from '../../../../wp-includes/pluggable';
 import { add_action } from '../../../../wp-includes/plugin';
 import { admin_url, type WP } from '../../../../wp-settings';
+import { brand_theme_on } from '../../../../brand';
 import { et_get_option, php_empty } from '../epanel/custom_functions';
 import { apply_dumped_assets, fill_dumped, type DumpedAssets } from '../core/dumped-assets';
 import { et_core_get_et_account, et_core_load_main_fonts, et_core_security_check, ET_CORE_VERSION, wp_send_json_error, wp_send_json_success } from '../core/functions';
@@ -57,7 +58,9 @@ export async function show_onboarding_notice_bubbles(wp: WP): Promise<number> {
 }
 
 // @ports wp-content/themes/Divi/onboarding/onboarding.php ET_Onboarding::add_admin_submenu_item 4.27.6
+// With the theme's branding on (src/brand.ts) the Dashboard is left out: it is about the vendor's licence and account.
 export async function add_admin_submenu_item(wp: WP) {
+	if (brand_theme_on(wp)) return;
 	const bubbles = await show_onboarding_notice_bubbles(wp);
 	return add_submenu_page(wp, 'et_divi_options', 'Dashboard', bubbles === 0 ? 'Dashboard' : `Dashboard <span class="awaiting-mod">${bubbles}</span>`,
 		'manage_options', 'et_onboarding', onboarding_page, 0);
@@ -250,7 +253,7 @@ add_action('after_switch_theme', 'et_onboarding_trigger_redirect', async (wp: WP
 	if (redirected) return;
 	await set_transient(wp, 'et_onboarding_redirect_done', true, 86400); // DAY_IN_SECONDS
 	const { WP_Exit } = await import('../../../../wp-includes/functions'); // (dynamic: this file loads early)
-	throw new WP_Exit(new Response(null, { status: 302, headers: { 'X-Redirect-By': 'WordPress', Location: admin_url(wp, 'admin.php?page=et_onboarding&content=disabled') } }));
+	throw new WP_Exit(new Response(null, { status: 302, headers: { 'X-Redirect-By': 'WordPress', Location: admin_url(wp, brand_theme_on(wp) ? 'admin.php?page=et_divi_options' : 'admin.php?page=et_onboarding&content=disabled') } }));
 }, 10, THEME);
 
 // @ports wp-content/themes/Divi/onboarding/functions.php et_onboarding_remove_transients 4.27.6 (switch_theme, with Divi's code)

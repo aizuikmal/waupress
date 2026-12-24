@@ -4,13 +4,15 @@ import { type Browser, type Page, expect } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
+import { SECRETS_FILE } from '../tools/local-site';
 
 export const REF = process.env.REF_URL ?? 'http://localhost:8081';
 export const OURS = process.env.OURS_URL ?? 'http://localhost:8084';
 
-// The theme's branding (src/brand.ts): on with BRAND_THEME=1 in this environment, else in .dev.vars (what our Worker reads).
+// The theme's branding (src/brand.ts): on with BRAND_THEME=1 in this environment, else in the site's secrets file (what
+// our server reads: .dev.vars, or .env on the Node.js adapter).
 export const BRAND_THEME = process.env.BRAND_THEME !== undefined ? process.env.BRAND_THEME === '1'
-	: existsSync('.dev.vars') && /^BRAND_THEME\s*=\s*["']?1["']?\s*$/m.test(readFileSync('.dev.vars', 'utf8'));
+	: existsSync(SECRETS_FILE) && /^BRAND_THEME\s*=\s*["']?1["']?\s*$/m.test(readFileSync(SECRETS_FILE, 'utf8'));
 // Where ours then prints BINA and the reference Divi: masked on both sides of every comparison (none match while off, or
 // with another theme active).
 export const BRAND_THEME_MASK = [

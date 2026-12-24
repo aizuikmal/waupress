@@ -17,7 +17,7 @@ WAUPRESS - PROGRESS                                     updated 2026-12-25
  11   Drivers (Node.js, Vercel)        [~]     [~]     [~]     11a interfaces + Cloudflare drivers: full suite 178/178 | 11b Node.js adapter (SQLite file, uploads folder, sharp): full suite on Node 176/178, the 2 = a test-order dependency also failing on Workers alone + a .dev.vars read (fixed) | 11c Vercel: not started
  12   Installer (npx waupress)         [~]     [~]     [~]     12a setup: Node.js path end to end from npx on a packed tarball (32 s), Cloudflare dry run; theme in repo as themes/bina.zip, no "Divi" on 18 screens | npm name waupress registered (0.0.1 placeholder)
 
- NOW   11a committed | merge 11b + 12a from ~/projects/waupress-wt-drivers | then the real npx waupress publish (Aizu, 2FA) and the step-by-step install page on waupress.com | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
+ NOW   11a, 11b, 12a committed | then the real npx waupress publish (Aizu, 2FA) and the step-by-step install page on waupress.com | plan: ~/.claude/plans/valiant-crafting-mccarthy.md
  NEXT  12b Cloudflare path real test deploy (asks Aizu) | 12d install page | 11c Vercel (Turso, Blob; needs Aizu's accounts)
  LATER divi-lists.spec.ts only passes after an earlier spec made an auto-draft (fails alone, on Workers too) | Theme Options "Updates" tab asks for the vendor account (hide when branded) | Posts list: the reference prints the editor's prefetch links on edit.php?s=… with Divi (seen 10e3, not checked further) | Revisions: 3 the reference saves and ours doesn't in a full run (see decisions) | BINA modules still throwing: Audio, Gallery, Video, Video Slider, Signup, Post Slider, Fullwidth Portfolio (oEmbed, library images, [audio]) | Divi: its one-time migrations (Library, presets, email providers; they write et_divi) | Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
@@ -29,6 +29,11 @@ WAUPRESS - PROGRESS                                     updated 2026-12-25
  2026-12-25 11a   Drivers: src/drivers/types.ts (Database, Storage, Images, Assets in D1/R2/Images/assets' shape),
                   the Cloudflare bindings pass as they are (src/drivers/cloudflare.ts proves it). Full suite 178/178
                   (first run died on a full disk: ENOSPC; Aizu OK'd deleting 6 GB of old scratch snapshots).
+ 2026-12-25 11b+12a Node.js adapter (SQLite file, uploads folder, sharp) and the installer (npx waupress, tools/setup.ts)
+                  merged from the drivers worktree; main full suite 177 + media detach rerun 1/1 (timed out in the full
+                  run only). Theme branding for setup users: Themes screen, details, dashboard line, Role Editor, BINA
+                  screenshot; Dashboard/Support Center hidden when branded (Aizu). themes/bina.zip committed (Aizu:
+                  the theme lives in the codebase; AGENTS.md rule 7 rewritten).
  2026-12-24 10h4b Backend builder frame (?et_bfb=1, lane 4) merged: boots, saves; Update keeps a published post published;
                   Custom Fields "— Select —". tools/install.ts --no-test-user (real sites skip the test subscriber).
                   docs/install.md (local run + own Cloudflare account) and README "Try it". Main full suite 175 +

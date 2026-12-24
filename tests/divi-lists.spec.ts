@@ -16,6 +16,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { compare, OURS, REF } from './compare';
 import { d1, sql, wpcli } from './sites';
+import { SECRETS_FILE } from '../tools/local-site';
 
 test.setTimeout(600_000);
 test.use({ actionTimeout: 30_000 });
@@ -148,7 +149,7 @@ function nonce(base: string, s: Session, action: string): string {
 		const value = decodeURIComponent(s.cookie.match(/wordpress_logged_in_[0-9a-f]+=([^;]+)/)![1]);
 		return wpcli('eval', `wp_set_current_user(1); $_COOKIE[LOGGED_IN_COOKIE] = base64_decode('${Buffer.from(value).toString('base64')}'); echo wp_create_nonce('${action}');`);
 	}
-	const key = readFileSync('.dev.vars', 'utf8').match(/AUTH_KEY\s*=\s*['"]?([^'"\n]+)/)![1];
+	const key = readFileSync(SECRETS_FILE, 'utf8').match(/AUTH_KEY\s*=\s*['"]?([^'"\n]+)/)![1];
 	const tick = Math.ceil(Date.now() / 1000 / 43200);
 	return createHmac('md5', `${key}|nonce`).update(`${tick}|${action}|1|${s.token}`).digest('hex').slice(-12, -2);
 }
