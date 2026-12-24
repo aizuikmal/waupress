@@ -47,7 +47,7 @@ import { sidebar_footer_php, sidebar_php } from './sidebar';
 import { theme_after_footer_php, theme_after_header_php, theme_after_wrappers_php, theme_before_wrappers_php, theme_footer_php } from './theme-before-wrappers';
 import { et_divi_theme_builder_hooks } from './includes/theme-builder';
 import { et_theme_builder_frontend_hooks } from './includes/builder/frontend-builder/theme-builder/frontend';
-import type { TemplateLayouts } from './includes/builder/frontend-builder/theme-builder/theme-builder';
+import { et_theme_builder_register_entities, type TemplateLayouts } from './includes/builder/frontend-builder/theme-builder/theme-builder';
 
 import { ET_INIT, not_ported, THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
@@ -600,6 +600,7 @@ et_divi_version_rollback_enable();
 onboarding_scripts();
 // (the Theme Builder's admin.php adds its callbacks before the builder's functions.php callbacks run: the reference's order)
 et_theme_builder_admin_hooks();
+et_theme_builder_register_entities();
 et_theme_builder_frontend_hooks();
 et_pb_admin_hooks();
 et_bfb_frame_hooks();

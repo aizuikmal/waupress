@@ -7,7 +7,7 @@ import { add_query_arg, mysql2date, number_format_i18n, wp_nonce_url } from './f
 import { esc_url, wptexturize } from './formatting';
 import { get_day_link, get_month_link, get_pagenum_link, get_permalink, get_year_link } from './link-template';
 import { html_entity_decode } from './class-wp-scripts';
-import { get_page_template_slug } from './post';
+import { get_page_template_slug, get_post_type_object } from './post';
 import { get_option } from './option';
 import { apply_filters } from './plugin';
 import { get_the_title } from './post-template';
@@ -147,8 +147,10 @@ export async function feed_links_extra(wp: WP, q: WP_Query): Promise<string> {
 }
 
 // @ports wp-includes/embed.php wp_oembed_add_discovery_links 7.2
+// @ports wp-includes/embed.php is_post_embeddable 7.2 (a type's embeddable is its public)
 export function wp_oembed_add_discovery_links(wp: WP, q: WP_Query): string {
 	if (!q.is_singular || !q.posts[0]) return '';
+	if (!['post', 'page', 'attachment'].includes(q.posts[0].post_type) && !get_post_type_object(wp, q.posts[0].post_type)?.public) return '';
 	const url = `${wp.siteurl}/wp-json/oembed/1.0/embed?url=${encodeURIComponent(get_permalink(wp, q.posts[0]))}`;
 	return `<link rel="alternate" title="oEmbed (JSON)" type="application/json+oembed" href="${url}" />\n<link rel="alternate" title="oEmbed (XML)" type="text/xml+oembed" href="${url}&#038;format=xml" />\n`;
 }
@@ -159,7 +161,10 @@ export async function rest_output_link_wp_head(wp: WP, q: WP_Query): Promise<str
 	let out = `<link rel="https://api.w.org/" href="${wp.siteurl}/wp-json/" />`;
 	const obj = await get_queried_object(wp, q);
 	let route = '';
-	if (q.is_singular && obj) route = `wp/v2/${(obj as Post).post_type === 'page' ? 'pages' : 'posts'}/${(obj as Post).ID}`;
+	// (rest_get_route_for_post: a theme's type only with show_in_rest, at its name)
+	const type = q.is_singular && obj ? (obj as Post).post_type : '';
+	const base = type === 'page' ? 'pages' : type === 'post' ? 'posts' : type === 'attachment' ? 'media' : get_post_type_object(wp, type)?.show_in_rest ? type : '';
+	if (q.is_singular && obj && base) route = `wp/v2/${base}/${(obj as Post).ID}`;
 	else if ((q.is_category || q.is_tag) && obj) route = `wp/v2/${q.is_category ? 'categories' : 'tags'}/${(obj as Term).term_id}`;
 	else if (q.is_author && obj) route = `wp/v2/users/${(obj as WP_User).ID}`;
 	if (route) out += `<link rel="alternate" title="JSON" type="application/json" href="${wp.siteurl}/wp-json/${route}" />`;
@@ -179,7 +184,9 @@ export function rel_canonical_and_shortlink(wp: WP, q: WP_Query): string {
 	let out = post.post_status === 'publish' ? `<link rel="canonical" href="${get_permalink(wp, post)}" />\n` : '';
 	// @ports wp-includes/link-template.php wp_get_shortlink 7.2
 	const front = post.post_type === 'page' && wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front')) === post.ID;
-	out += `<link rel='shortlink' href='${front ? wp.siteurl + '/' : `${wp.siteurl}/?p=${post.ID}`}' />\n`;
+	// (`?p=` for public post types only)
+	const is_public = ['post', 'page', 'attachment'].includes(post.post_type) || !!get_post_type_object(wp, post.post_type)?.public;
+	if (front || is_public) out += `<link rel='shortlink' href='${front ? wp.siteurl + '/' : `${wp.siteurl}/?p=${post.ID}`}' />\n`;
 	return out;
 }
 

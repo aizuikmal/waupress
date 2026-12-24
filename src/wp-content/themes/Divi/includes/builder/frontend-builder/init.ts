@@ -12,6 +12,7 @@ import { get_option } from '../../../../../../wp-includes/option';
 import { et_builder_bfb_enabled, et_pb_is_allowed, et_pb_is_pagebuilder_used } from '../core';
 import { register_assets_hooks } from './assets';
 import { register_view_hooks } from './view';
+import { et_theme_builder_is_layout_post_type } from './theme-builder/theme-builder';
 
 // et_fb_is_enabled()'s static cache, per request and post.
 const cache = new WeakMap<WP, Map<number | false, boolean>>();
@@ -56,10 +57,10 @@ export async function et_builder_tb_enabled(wp: WP): Promise<boolean> {
 	return await et_core_is_fb_enabled(wp) && await et_pb_is_allowed(wp, 'theme_builder') && wp.url.searchParams.get('et_tb') === '1';
 }
 
-// The Visual Builder's frame for the backend builder and the Theme Builder are later steps (10h4, 10h5).
+// The Visual Builder's frame for the backend builder is a later step (10h4); the Theme Builder's opens on its layouts (10h7b).
 export async function not_ported_builder_types(wp: WP) {
 	if (await et_builder_bfb_enabled(wp)) throw new Error("BINA's backend builder frame (?et_bfb) is not ported yet.");
-	if (await et_builder_tb_enabled(wp)) throw new Error("BINA's Visual Builder in the Theme Builder (?et_tb) is not ported yet.");
+	if (await et_builder_tb_enabled(wp) && !et_theme_builder_is_layout_post_type(wp.globals.post?.post_type ?? '')) throw new Error("BINA's Visual Builder in the Theme Builder (?et_tb) on a page that is not a layout is not ported yet.");
 }
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_frontend_builder 4.27.6 (the hooks of view.php

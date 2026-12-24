@@ -371,6 +371,18 @@ export async function et_builder_post_is_of_custom_post_type(wp: WP, post_id = 0
 	return et_builder_is_post_type_custom((await get_post(wp, post_id))?.post_type);
 }
 
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_wrap_css_selector 4.27.6 (whether selectors are wrapped,
+// outside a Theme Builder layout's rendering: the current post's builder content of a custom post type or a Theme Builder layout;
+// not the builder plugin, no custom post type archives (Divi's project archive is not ported); the wrapping is customizer-css.ts's)
+export async function et_builder_should_wrap_css_selectors(wp: WP): Promise<boolean> {
+	const { get_theme_builder_layout_id } = await import('./class-et-builder-element'); // (loaded late: this module loads early)
+	if (get_theme_builder_layout_id(wp)) throw new Error("BINA's builder selectors wrapped inside a Theme Builder layout are not ported yet.");
+	const post = wp.globals.post; // get_the_ID() / get_post_type() of post 0
+	if (!post || !(await et_pb_is_pagebuilder_used(wp, post.ID))) return false;
+	if (post.post_content.includes('<!-- wp:divi/layout')) throw new Error("BINA's Divi Layout block (has_block divi/layout) is not ported yet.");
+	return et_builder_is_post_type_custom(post.post_type);
+}
+
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_force_regenerate_templates 4.27.6 (et_fb_delete_builder_assets:
 // no builder assets in et-cache yet, 10h)
 const et_pb_force_regenerate_templates = async (wp: WP) => { await et_update_option(wp, 'et_pb_clear_templates_cache', true); };
@@ -428,7 +440,6 @@ async function et_builder_add_builder_content_wrapper(wp: WP, content: string): 
 	return content;
 }
 add_filter('the_content', 'et_builder_add_builder_content_wrapper', et_builder_add_builder_content_wrapper, 10, THEME);
-add_filter('et_builder_render_layout', 'et_builder_add_builder_content_wrapper', et_builder_add_builder_content_wrapper, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_render_layout 4.27.6
 // Its filters, as core.php, functions.php and framework.php add them: the_content's WordPress callbacks without do_blocks
@@ -446,6 +457,8 @@ add_filter('et_builder_render_layout', 'do_shortcode', (wp: WP, content: string)
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_filter_content_image_tags 4.27.6 (wp_filter_content_tags)
 add_filter('et_builder_render_layout', 'et_builder_filter_content_image_tags', async (wp: WP, content: string) =>
 	(await import('../../../../../wp-includes/media')).wp_filter_content_tags(wp, content, 'the_content'), 12, THEME);
+// (core.php adds the wrapper after the filters above: it runs after wpautop)
+add_filter('et_builder_render_layout', 'et_builder_add_builder_content_wrapper', et_builder_add_builder_content_wrapper, 10, THEME);
 
 // ---- The Code module and wpautop ----
 

@@ -862,8 +862,40 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
 - `tests/divi-theme-builder-site.spec.ts`: a global header with a Text module made through the API on both sites, then the home page,
   a post with a comment, a page, a category and the 404, logged out and in (each opened twice): screens, HTML identical (layout ids
   numbered). The template is saved again without its header (clearing the dynamic files) and the test's rows put back.
-- Not yet (10h7b): the Visual Builder inside the Theme Builder (`?et_tb=1`, the layout's edit URL from `_get_layout_url`): it needs
-  main's Visual Builder (10h1–10h3) plus frontend.php's VB branches (`et_fb_get_dynamic_asset` helpers/definitions for TB layouts,
-  the admin bar off, `et-tb-fb-footer`), `et_theme_builder_get_template_layouts` for a layout being edited, the post content
-  placeholder, the builder blob's Theme Builder keys and `et_fb_ajax_save` for layout post types; then body layouts
-  (frontend-body-template.php, `et_theme_builder_frontend_render_post_content`) and template conditions.
+- The Visual Builder inside the Theme Builder: 10h7b below.
+
+## The Visual Builder inside the Theme Builder (10h7b, a header layout)
+
+- The layout post types are registered (`et_theme_builder_register_entities`, theme-builder.ts): their permastructs give rewrite
+  rules (`class-wp-rewrite.ts`: a theme's post types with a rewrite, `post_type=<type>&name=`; no post type archive rules), and
+  `WP::parse_request` keeps a theme's `post_type` only when it is publicly queryable for the request (the templates and layouts:
+  `?et_fb=1` for a Visual Builder user, `publicly_queryable_on`); a theme's post type query vars (Divi's `project`) are read too.
+  Without `?et_fb=1` a layout's URL is a 404, as in PHP. Also from the registration: no shortlink, oEmbed or REST links for a
+  type that is not public / not in REST (general-template.ts).
+- `et_theme_builder_get_template_layouts` for a layout being edited: that layout enabled, the other areas overridden and off.
+  `template_include` gives frontend-body-template.php (a theme template registered under its path): get_header() (the header
+  override), `et_theme_builder_frontend_render_body` (no body layout: Divi's main-content wrappers only), get_footer();
+  frontend-footer-template.php hides wp_footer in `.et-tb-fb-footer`. The header layout renders empty content in the builder
+  (`et_fb_app_boot` on `et_builder_render_layout`: the app's mount point); the builder's helpers/definitions files are made at
+  template_include (a layout's are the pages': `et_theme_builder_cache_post_type`). `show_admin_bar` is a filter now
+  (`is_admin_bar_showing`), false in the Theme Builder's builder. `et_builder_render_layout`'s wrapper runs after wpautop (as
+  core.php adds them).
+- Custom post type pieces it needs: the Customizer CSS with wrapped selectors (`et_builder_maybe_wrap_css_selector`'s wrapping, in
+  customizer-css.ts, decided by `et_builder_should_wrap_css_selectors` in core.ts), its resource `et-core-unified-cpt-vb-tb-for-<main>-<id>`
+  (PageResource.ts), `style-static-cpt.min.css`, the cpt-modules-wrapper script (framework.ts), builder type "tb" (scroll
+  locations, no Maps callback).
+- Dump vs compute: `npm run upstream visual-builder-tb` -> `frontend-builder/visual-builder-tb.json`: the assets_main step (no top
+  window stylesheet) and the enqueue_assets step (bundle.js itself, no boot.js / app frame split; et_ai_data) of a header layout,
+  and its ETBuilderBackendDynamic (post type, conditional tags, Theme Builder areas, the Comments module's preview with its fake
+  comments, i18n), the layout's values as placeholders (helpers.ts fills them as for a page; `show_page_creation` and `postStatus`
+  are now the post's own). The page's own dump is unchanged.
+- Saving: `et_fb_ajax_save` for a layout (no app preferences saved, as PHP).
+- `tests/divi-theme-builder-vb.spec.ts`: a Default Website Template with a header layout made through the Theme Builder's ajax on
+  both sites, the layout's builder URL from `et_theme_builder_api_get_layout_url` identical, its page's HTML identical (normalised
+  as the Visual Builder spec does), the screen of the layout opened from the Theme Builder's Edit button (its modal and app frame),
+  and a save through `et_fb_ajax_save` (answer and post_content identical). Rows put back. `KEEP=1` leaves the rows for htmldiff;
+  the next run puts them back first (`CLEANUP=1` only that).
+- Not yet: body and footer layouts in the builder (their own dump: other post types' labels and conditional tags), a body layout
+  rendering (`et_theme_builder_frontend_render_post_content`), template conditions (use on / exclude from), a layout's own module
+  styles and custom CSS, the Visual Builder on a page that has Theme Builder templates (its unified styles `-tb-<id>`), the Theme
+  Builder's library item editor.

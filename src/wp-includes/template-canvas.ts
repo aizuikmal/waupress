@@ -216,10 +216,11 @@ function hoist_late_printed_styles(wp: WP, page: string, late: NonNullable<WP['g
 	return head + page.slice(head_end);
 }
 
-// @ports wp-includes/admin-bar.php is_admin_bar_showing 7.2 (logged in, and the user's "Show Toolbar when viewing site")
+// @ports wp-includes/admin-bar.php is_admin_bar_showing 7.2 (logged in, and the user's "Show Toolbar when viewing site"; then the
+// show_admin_bar filter)
 async function is_admin_bar_showing(wp: WP): Promise<boolean> {
 	if (!wp.user || wp.customize?.channel) return false; // hidden in the Customizer's preview frame (show_admin_bar( false ))
-	return String((await get_user_meta(wp.db, wp.user.ID, 'show_admin_bar_front')) ?? 'true') !== 'false';
+	return apply_filters(wp, 'show_admin_bar', String((await get_user_meta(wp.db, wp.user.ID, 'show_admin_bar_front')) ?? 'true') !== 'false');
 }
 const pending_comments = async (wp: WP) => (await wp.db.prepare("SELECT COUNT(*) n FROM wp_comments WHERE comment_approved = '0'").first<{ n: number }>())?.n ?? 0;
 

@@ -14,7 +14,8 @@ import { sanitize_text_field } from '../../../../../../../wp-includes/formatting
 import { current_time_mysql, wp_json_encode } from '../../../../../../../wp-includes/functions';
 import { get_option } from '../../../../../../../wp-includes/option';
 import { apply_filters } from '../../../../../../../wp-includes/plugin';
-import { add_post_meta, delete_post_meta, get_post, get_post_meta, update_post_meta, wp_insert_post, wp_trash_post, wp_unique_post_slug, wp_update_post, type PostInsert } from '../../../../../../../wp-includes/post';
+import { add_post_meta, delete_post_meta, get_post, get_post_meta, register_post_type, update_post_meta, wp_insert_post, wp_trash_post, wp_unique_post_slug, wp_update_post, type PostInsert } from '../../../../../../../wp-includes/post';
+import { THEME } from '../../../../theme';
 import { get_the_title } from '../../../../../../../wp-includes/post-template';
 import { tb_dump } from './dump';
 
@@ -70,6 +71,27 @@ export const et_theme_builder_get_valid_layout_post_type = (layout_type: string)
 	({ header: ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE, body: ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, footer: ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE } as Record<string, string>)[layout_type] ?? '';
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_is_layout_post_type 4.27.6
 export const et_theme_builder_is_layout_post_type = (post_type: string) => et_theme_builder_get_layout_post_types().includes(post_type);
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_register_entities 4.27.6
+// (init 11: registered once here; the templates' and layouts' publicly_queryable is the request's: the Visual Builder's, for a user
+// who may use it)
+export function et_theme_builder_register_entities() {
+	const publicly_queryable_on = async (wp: WP) => {
+		if (wp.url.searchParams.get('et_fb') !== '1') return false;
+		const { et_pb_is_allowed } = await import('../../core'); // (dynamic: core.ts loads this file's importers)
+		return et_pb_is_allowed(wp, 'use_visual_builder');
+	};
+	const labels = (plural: string, singular: string) => ({
+		name: plural, singular_name: singular, add_new: 'Add New', add_new_item: `Add New ${singular}`, edit_item: `Edit ${singular}`, new_item: `New ${singular}`,
+		all_items: `All ${plural}`, view_item: `View ${singular}`, search_items: `Search ${plural}`, not_found: 'Nothing found', not_found_in_trash: 'Nothing found in Trash', parent_item_colon: '',
+	});
+	const common = { capability_type: 'post', has_archive: false, hierarchical: false, public: false, query_var: false, show_ui: false, show_in_rest: false, rewrite: true } as const;
+	register_post_type(THEME, { ...common, name: ET_THEME_BUILDER_THEME_BUILDER_POST_TYPE, labels: labels('Theme Builders', 'Theme Builder'), publicly_queryable: false, supports: ['title', 'author'] });
+	register_post_type(THEME, { ...common, name: ET_THEME_BUILDER_TEMPLATE_POST_TYPE, labels: labels('Templates', 'Template'), publicly_queryable: false, publicly_queryable_on, supports: ['title', 'author'] });
+	for (const [name, area] of [[ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE, 'Header'], [ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, 'Body'], [ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE, 'Footer']]) {
+		register_post_type(THEME, { ...common, name, labels: labels(`${area} Templates`, `${area} Template`), publicly_queryable: false, publicly_queryable_on, supports: ['title', 'editor', 'author', 'revisions', 'comments'] });
+	}
+}
+
 export const TB_POST_TYPES = [ET_THEME_BUILDER_THEME_BUILDER_POST_TYPE, ET_THEME_BUILDER_TEMPLATE_POST_TYPE, ...et_theme_builder_get_layout_post_types()];
 
 // @ports wp-includes/link-template.php get_post_permalink 7.2 (the Theme Builder's post types: registered with `rewrite`, no
@@ -207,8 +229,7 @@ function et_theme_builder_request_get_template(templates: Template[]): Template 
 
 const template_layouts = new WeakMap<WP, TemplateLayouts | null>();
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_layouts 4.27.6
-// (the current request's, cached for it; null where PHP returns an empty array. Not while a layout is edited in the Visual
-// Builder (10h7b); no A/B testing subjects)
+// (the current request's, cached for it; null where PHP returns an empty array; no A/B testing subjects)
 export async function et_theme_builder_get_template_layouts(wp: WP): Promise<TemplateLayouts | null> {
 	if (template_layouts.has(wp)) return template_layouts.get(wp)!;
 	let layouts: TemplateLayouts | null = null;
@@ -216,11 +237,20 @@ export async function et_theme_builder_get_template_layouts(wp: WP): Promise<Tem
 	const ignored = wp.url.searchParams.has('cloudItem') || !!wp.globals.wp_query?.is_embed || wp.url.searchParams.has('et_pb_preview');
 	const request = ignored ? null : await et_theme_builder_request_from_current(wp);
 	if (request) {
-		const [type, subtype] = request;
+		const [type, subtype, id] = request;
 		const post_type = type === 'singular' ? subtype : '';
-		if (et_theme_builder_is_layout_post_type(post_type)) throw new Error("BINA's Theme Builder layout viewed on its own (the Visual Builder in the Theme Builder) is not ported yet.");
-		const found = await et_theme_builder_get_theme_builder_templates(wp, true, 0);
-		const template = et_theme_builder_request_get_template(Array.isArray(found) ? found : Object.values(found));
+		if (et_theme_builder_is_layout_post_type(post_type)) {
+			// We are currently editing a layout in the VB.
+			const off: Layout = { id: 0, enabled: false, override: true };
+			const edited: TemplateLayouts = {
+				[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: 0,
+				[ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE]: { ...off }, [ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE]: { ...off }, [ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE]: { ...off },
+			};
+			edited[post_type as typeof ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE] = { id, enabled: true, override: true };
+			layouts = edited;
+		}
+		const found = layouts ? null : await et_theme_builder_get_theme_builder_templates(wp, true, 0);
+		const template = found === null ? null : et_theme_builder_request_get_template(Array.isArray(found) ? found : Object.values(found));
 		if (template) {
 			const { header, body, footer } = template.layouts;
 			// The Default Website Template has a special case - it should not take over if it does not override any areas

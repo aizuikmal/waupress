@@ -2,6 +2,7 @@
 // The rewrite rules WordPress builds from the permalink structure: regex -> query string, in order.
 // The first rule that matches a request decides its query vars (WP::parse_request).
 import type { WP } from '../wp-settings';
+import { theme_post_types } from './post';
 
 const EP_PERMALINK = 1, EP_DATE = 4, EP_ROOT = 64, EP_COMMENTS = 128, EP_SEARCH = 256, EP_CATEGORIES = 512, EP_TAGS = 1024, EP_AUTHORS = 2048, EP_PAGES = 4096, EP_NONE = 0;
 const FEEDS = ['feed', 'rdf', 'rss', 'rss2', 'atom'];
@@ -35,12 +36,13 @@ const EXTRA_RULES_TOP: [string, string][] = [
 type Rules = Map<string, string>;
 // PHP's array_merge: a repeated key takes the later value and keeps its first position.
 const merge = (...maps: Rules[]): Rules => { const out: Rules = new Map(); for (const m of maps) for (const [k, v] of m) out.set(k, v); return out; };
-const replace_tags = (s: string, i: 1 | 2) => TAGS.reduce((acc, t) => acc.split(t[0]).join(t[i]), s);
+const replace_tags = (s: string, i: 1 | 2, extra: [string, string, string][] = []) => [...TAGS, ...extra].reduce((acc, t) => acc.split(t[0]).join(t[i]), s);
 const preg_index = (n: number) => `$matches[${n}]`;
 
 // @ports wp-includes/class-wp-rewrite.php WP_Rewrite::generate_rewrite_rules 7.2 (no endpoints)
-export function generate_rewrite_rules(permalink_structure: string, ep_mask = EP_NONE, paged = true, feed = true, forcomments = false, walk_dirs = true, page_on_front = 0, overrides: Record<string, string> = {}): Rules {
-	const replace = (s: string, i: 1 | 2) => { let out = s; if (i === 1) for (const [tag, v] of Object.entries(overrides)) out = out.split(tag).join(v); return replace_tags(out, i); };
+// (`tags`: rewrite tags added for this structure, add_rewrite_tag: a post type's)
+export function generate_rewrite_rules(permalink_structure: string, ep_mask = EP_NONE, paged = true, feed = true, forcomments = false, walk_dirs = true, page_on_front = 0, overrides: Record<string, string> = {}, tags: [string, string, string][] = []): Rules {
+	const replace = (s: string, i: 1 | 2) => { let out = s; if (i === 1) for (const [tag, v] of Object.entries(overrides)) out = out.split(tag).join(v); return replace_tags(out, i, tags); };
 	const feedregex2 = `(${FEEDS.join('|')})/?$`;
 	const feedregex = `feed/${feedregex2}`;
 	const trackbackregex = 'trackback/?$', pageregex = 'page/?([0-9]{1,})/?$', commentregex = 'comment-page-([0-9]{1,})/?$', embedregex = 'embed/?$';
@@ -79,6 +81,9 @@ export function generate_rewrite_rules(permalink_structure: string, ep_mask = EP
 				post = true;
 				if (struct.includes('%pagename%')) page = true;
 			}
+			// For custom post types, we need to add on endpoints as well (a hierarchical type's attachments are page style).
+			const type_tag = !post ? tags.find(t => struct.includes(t[0])) : undefined;
+			if (type_tag) { post = true; page = type_tag[1] === '(.+?)'; }
 			let trackbackmatch = '', trackbackquery = '', embedmatch = '', embedquery = '';
 			let sub1 = '', sub2 = '';
 			const subquery = `index.php?attachment=${preg_index(1)}`;
@@ -113,17 +118,41 @@ export function generate_rewrite_rules(permalink_structure: string, ep_mask = EP
 
 const cache = new Map<string, [string, string][]>();
 
+// @ports wp-includes/class-wp-post-type.php WP_Post_Type::add_rewrite_rules 7.2 (the active theme's post types with a rewrite, in the
+// order registered: their rewrite tag and permastruct; post type archives are not ported: no archive rules)
+// [struct, add_permastruct's args, the rewrite tag]
+function post_type_permastructs(wp: WP, front: string): [string, { ep_mask: number; paged: boolean; feed: boolean }, [string, string, string]][] {
+	const out: [string, { ep_mask: number; paged: boolean; feed: boolean }, [string, string, string]][] = [];
+	for (const t of theme_post_types(wp)) {
+		if (t.rewrite === false) continue;
+		const r = typeof t.rewrite === 'object' ? t.rewrite : {};
+		const slug = r.slug || t.name;
+		const with_front = r.with_front ?? true;
+		const feeds = r.feeds !== undefined && t.has_archive ? r.feeds : !!t.has_archive;
+		const publicly_queryable = t.publicly_queryable ?? t.public;
+		// (set_props: a query var of true is the type's name)
+		const query_var = t.query_var === false || (t.query_var === undefined && !publicly_queryable) ? false : typeof t.query_var === 'string' ? t.query_var : t.name;
+		const tag: [string, string, string] = t.hierarchical
+			? [`%${t.name}%`, '(.+?)', query_var ? `${query_var}=` : `post_type=${t.name}&pagename=`]
+			: [`%${t.name}%`, '([^/]+)', query_var ? `${query_var}=` : `post_type=${t.name}&name=`];
+		// add_permastruct(): with the front, the WP_Rewrite front ('/' when the structure starts with its tag), else the root.
+		out.push([(with_front ? front : '/') + `${slug}/%${t.name}%`, { ep_mask: EP_PERMALINK, paged: r.pages ?? true, feed: feeds }, tag]);
+	}
+	return out;
+}
+
 // @ports wp-includes/class-wp-rewrite.php WP_Rewrite::rewrite_rules 7.2 (permalinks without index.php, no custom post types)
 export function rewrite_rules(wp: WP): [string, string][] {
 	const permalink_structure = wp.options.get('permalink_structure') ?? '';
 	const page_on_front = Number(wp.options.get('page_on_front') ?? 0);
 	const random_base = (wp.options.get('wp_random_base') ?? '').replace(/^\/+|\/+$/g, '') || 'random';
-	const key = `${permalink_structure}|${page_on_front}|${term_base(wp, 'category')}|${term_base(wp, 'post_tag')}|${random_base}`;
+	const key = `${permalink_structure}|${page_on_front}|${term_base(wp, 'category')}|${term_base(wp, 'post_tag')}|${random_base}|${wp.options.get('template') ?? ''}`;
 	const hit = cache.get(key);
 	if (hit) return hit;
 	if (!permalink_structure) return [];
 	const front = permalink_structure.slice(0, permalink_structure.indexOf('%'));
-	const extra_top = merge(new Map(EXTRA_RULES_TOP), ...extra_permastructs(wp).map(([, struct, ep]) => generate_rewrite_rules(struct, ep, true, true, false, false, page_on_front)));
+	const extra_top = merge(new Map(EXTRA_RULES_TOP), ...extra_permastructs(wp).map(([, struct, ep]) => generate_rewrite_rules(struct, ep, true, true, false, false, page_on_front)),
+		...post_type_permastructs(wp, front).map(([struct, args, tag]) => generate_rewrite_rules(struct, args.ep_mask, args.paged, args.feed, false, true, page_on_front, {}, [tag])));
 	const date_endian = ['%year%/%monthnum%/%day%', '%day%/%monthnum%/%year%', '%monthnum%/%day%/%year%'].find(e => permalink_structure.includes(e)) ?? '%year%/%monthnum%/%day%';
 	const date_front = (permalink_structure.match(/%.+?%/g) ?? []).slice(0, 3).includes('%post_id%') ? front + 'date/' : front;
 	// @ports wp-includes/class-wp-rewrite.php WP_Rewrite::random_rewrite_rules 7.2 (no post type archives)

@@ -4,7 +4,7 @@ import { is_admin, type WP } from '../../../../../wp-settings';
 import { wp_enqueue_script, wp_localize_script, wp_register_script } from '../../../../../wp-includes/class-wp-scripts';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
 import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
-import { et_builder_email_maybe_migrate_accounts, et_builder_framework_returns_early, et_builder_maybe_enable_inline_styles, et_builder_should_load_framework, et_pb_is_pagebuilder_used } from './core';
+import { et_builder_email_maybe_migrate_accounts, et_builder_framework_returns_early, et_builder_maybe_enable_inline_styles, et_builder_post_is_of_custom_post_type, et_builder_should_load_framework, et_pb_is_pagebuilder_used } from './core';
 import { ET_CORE_UPDATED } from '../../core/functions';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { get_option } from '../../../../../wp-includes/option';
@@ -34,16 +34,18 @@ const builder_uri = (wp: WP) => `${wp.siteurl}/wp-content/themes/Divi/includes/b
 // site, builder type "fe", or the Visual Builder, "vb"; scrolled in the app)
 add_action('wp_enqueue_scripts', 'et_builder_load_global_functions_script', async (wp: WP) => {
 	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
-	const { ET_FB_ENABLED } = await import('./frontend-builder/init');
-	const builder_type = (await ET_FB_ENABLED(wp)) ? 'vb' : 'fe'; // et_builder_get_current_builder_type() (not the TB or the BFB: init.ts throws there)
-	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_builder_scroll_locations 4.27.6 (fe, vb)
+	const { ET_FB_ENABLED, et_builder_tb_enabled } = await import('./frontend-builder/init');
+	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_current_builder_type 4.27.6 (no Layout Block
+	// previews; not the BFB: init.ts throws there)
+	const builder_type = (await et_builder_tb_enabled(wp)) ? 'tb' : (await ET_FB_ENABLED(wp)) ? 'vb' : 'fe';
+	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_builder_scroll_locations 4.27.6 (fe, vb, tb)
 	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_onload_scroll_locations 4.27.6
 	// @ports wp-content/themes/Divi/includes/builder/feature/window.php et_builder_get_onload_scroll_location 4.27.6 (the Visual
 	// Builder's view mode preference, its default from et_fb_app_preferences_settings() in the dump)
-	const scroll_locations: Record<string, string> = builder_type === 'vb'
-		? { desktop: 'app', tablet: 'top', phone: 'top', zoom: 'top', wireframe: 'app' } : { desktop: 'app', tablet: 'app', phone: 'app' };
+	const scroll_locations: Record<string, string> = builder_type === 'vb' ? { desktop: 'app', tablet: 'top', phone: 'top', zoom: 'top', wireframe: 'app' }
+		: builder_type === 'tb' ? { desktop: 'top', tablet: 'top', phone: 'top', zoom: 'top', wireframe: 'top' } : { desktop: 'app', tablet: 'app', phone: 'app' };
 	let onload_scroll_location = 'app';
-	if (builder_type === 'vb') {
+	if (builder_type !== 'fe') {
 		const { vb_dump } = await import('./frontend-builder/dump');
 		const view_mode_default = vb_dump().app_preferences.find(([k]) => k === 'view_mode')?.[1].default ?? 'desktop';
 		const view_mode = String(await et_get_option(wp, 'et_fb_pref_view_mode', view_mode_default as string));
@@ -59,7 +61,8 @@ add_action('wp_enqueue_scripts', 'et_builder_load_global_functions_script', asyn
 }, 11, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_modules_styles 4.27.6 (no A/B tests, no
-// custom post types; in the Visual Builder the Maps API calls back ETBuilderInitGoogleMaps and jquery.visible loads)
+// custom post type archives; in the Visual Builder (not the Theme Builder's) the Maps API calls back ETBuilderInitGoogleMaps;
+// jquery.visible loads in the Visual Builder; the modules wrapper on a custom post type's page)
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_pb_get_google_api_key 4.27.6
 add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP) => {
 	const page_id: number | false = await apply_filters(wp, 'et_is_ab_testing_active_post_id', wp.globals.post?.ID ?? false); // get_the_ID(): false without a post
@@ -70,12 +73,19 @@ add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP
 	const google_api_option = await get_option(wp, 'et_google_api_settings', false) as Record<string, unknown> | false;
 	const google_api_key = google_api_option && typeof google_api_option === 'object' ? String(google_api_option.api_key ?? '') : '';
 	// (imported here: see et_builder_load_global_functions_script)
-	const is_fb_enabled = await (await import('./frontend-builder/init')).ET_FB_ENABLED(wp);
+	const { ET_FB_ENABLED, et_builder_tb_enabled } = await import('./frontend-builder/init');
+	const is_fb_enabled = await ET_FB_ENABLED(wp);
 	const google_maps_api_url_args: Record<string, string | number> = { v: 3, key: google_api_key };
-	if (is_fb_enabled) google_maps_api_url_args.callback = 'ETBuilderInitGoogleMaps';
+	if (is_fb_enabled && !(await et_builder_tb_enabled(wp))) google_maps_api_url_args.callback = 'ETBuilderInitGoogleMaps';
 	const google_maps_api_url = add_query_arg(google_maps_api_url_args, `${wp.url.protocol === 'https:' ? 'https' : 'http'}://maps.googleapis.com/maps/api/js`).replace(/=(&|$)/g, '$1');
 	wp_register_script(wp, 'google-maps-api', google_maps_api_url, [], version, true);
 	wp_localize_script(wp, COMBINED_SCRIPT_HANDLE, 'et_frontend_scripts', { builderCssContainerPrefix: ET_BUILDER_CSS_CONTAINER_PREFIX, builderCssLayoutPrefix: ET_BUILDER_CSS_LAYOUT_PREFIX });
+	// Load modules wrapper on CPT (get_the_ID(): the first post of an archive page).
+	if (wp.globals.post && await et_builder_post_is_of_custom_post_type(wp, wp.globals.post.ID)) {
+		wp_register_script(wp, 'et-builder-cpt-modules-wrapper', `${builder_uri(wp)}/scripts/cpt-modules-wrapper.js`, ['jquery'], version, true);
+		wp_enqueue_script(wp, 'et-builder-cpt-modules-wrapper');
+		wp_localize_script(wp, 'et-builder-cpt-modules-wrapper', 'et_modules_wrapper', { builderCssContainerPrefix: ET_BUILDER_CSS_CONTAINER_PREFIX, builderCssLayoutPrefix: ET_BUILDER_CSS_LAYOUT_PREFIX });
+	}
 	// jquery.visible: A/B tests (not ported) or the Visual Builder.
 	if (is_fb_enabled) {
 		wp_register_script(wp, 'et-jquery-visible-viewport', `${builder_uri(wp)}/scripts/ext/jquery.visible.min.js`, ['jquery', COMBINED_SCRIPT_HANDLE], version, true);

@@ -1207,7 +1207,8 @@ export async function et_builder_update_settings(wp: WP, settings: Item, post_id
 	}
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_ajax_save 4.27.6 (a post or page; not a layout block preview, a
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_ajax_save 4.27.6 (a post, page or Theme Builder layout (its
+// et_save_post callback clears caching plugins' caches: none here); not a layout block preview, a
 // return to the default editor, global module selective sync or A/B stats clearing, which throw)
 // @ports wp-content/themes/Divi/functions.php et_divi_save_post 4.27.6 (et_save_post)
 add_action('wp_ajax_et_fb_ajax_save', 'et_fb_ajax_save', async (wp: WP, r: ThemeAjaxRequest) => {
@@ -1240,7 +1241,9 @@ add_action('wp_ajax_et_fb_ajax_save', 'et_fb_ajax_save', async (wp: WP, r: Theme
 	const autosave = await wp_get_post_autosave(wp, post_id, post_author);
 	if (autosave) await wp_delete_post_revision(wp, autosave.ID);
 	if (r.post.settings && typeof r.post.settings === 'object') await et_builder_update_settings(wp, rec(r.post.settings), post_id);
-	if (r.post.preferences && typeof r.post.preferences === 'object') {
+	// (not a Theme Builder layout's save)
+	const is_theme_builder_layout = ['et_header_layout', 'et_body_layout', 'et_footer_layout'].includes((await get_post(wp, post_id))?.post_type ?? '');
+	if (r.post.preferences && typeof r.post.preferences === 'object' && !is_theme_builder_layout) {
 		const limited_prefix = str_of(r.post.et_builder_mode) === 'limited' ? 'limited_' : '';
 		const prefs = rec(r.post.preferences);
 		const { unsynced_preferences } = vb_dump();

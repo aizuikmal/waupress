@@ -7,17 +7,23 @@ import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
 import { THEME } from '../../../theme';
 import { et_pb_is_pagebuilder_used } from '../core';
 import { et_fb_enqueue_assets } from './assets';
-import { ET_FB_ENABLED, et_builder_bfb_enabled, not_ported_builder_types } from './init';
+import { ET_FB_ENABLED, et_builder_bfb_enabled, et_builder_tb_enabled, not_ported_builder_types } from './init';
+import { et_theme_builder_is_layout_post_type } from './theme-builder/theme-builder';
 
 // et_fb_app_boot()'s static $instances.
 const instances = new WeakMap<WP, number>();
 
 export function register_view_hooks() {
-	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_app_boot 4.27.6 (not a Theme Builder layout;
-	// not ?is_new_page; the main query's content; no et_fb_app_preloader_class filters but the backend builder's)
-	add_filter('the_content', 'et_fb_app_boot', async (wp: WP, content: string) => {
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_app_boot 4.27.6 (not ?is_new_page; the main
+	// query's content; no et_fb_app_preloader_class filters but the backend builder's; on the_content and et_builder_render_layout)
+	const et_fb_app_boot = async (wp: WP, content: string) => {
 		if (!(await ET_FB_ENABLED(wp))) return content;
 		if (wp.url.searchParams.get('is_new_page') === '1') throw new Error("BINA's Visual Builder on a new page (?is_new_page) is not ported yet.");
+		// Prevent boot if we are rendering a TB layout and not the real WP Query post (ET_Post_Stack::get_main_post(): the
+		// queried post, while a layout stands in as the global post).
+		const { is_theme_builder_layout } = await import('../class-et-builder-element');
+		const main_query_post_type = wp.globals.wp_query?.is_singular ? (wp.globals.wp_query.posts?.[0]?.post_type ?? '') : '';
+		if (is_theme_builder_layout(wp) && !et_theme_builder_is_layout_post_type(main_query_post_type) && wp.globals.wp_query?.is_singular) return content;
 		const post = wp.globals.post;
 		if (!post || !(await et_pb_is_pagebuilder_used(wp, post.ID))) return content;
 		// et_bfb_app_preloader_class: no class in the backend builder's frame.
@@ -28,14 +34,16 @@ export function register_view_hooks() {
 		instances.set(wp, n);
 		if (n > 1) throw new Error("BINA's Visual Builder with more than one app on the page (et_fb_fallback_content) is not ported yet.");
 		return `<div id="et-fb-app"${klass}></div>`;
-	}, 1, THEME);
+	};
+	add_filter('the_content', 'et_fb_app_boot', et_fb_app_boot, 1, THEME);
+	add_filter('et_builder_render_layout', 'et_fb_app_boot', et_fb_app_boot, 1, THEME);
 
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_add_body_class 4.27.6 (no RTL; not a Cloud item)
 	add_filter('body_class', 'et_fb_add_body_class', async (wp: WP, classes: string[]) => {
 		if (!(await ET_FB_ENABLED(wp))) return classes;
 		await not_ported_builder_types(wp);
 		if (wp.url.searchParams.has('cloudItem')) throw new Error("BINA's Divi Cloud item editor is not ported yet.");
-		return [...classes, 'et-fb'];
+		return [...classes, 'et-fb', ...(await et_builder_tb_enabled(wp) ? ['et-tb'] : [])];
 	}, 10, THEME);
 
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_builder_inject_preboot_script 4.27.6 (no ET_DEBUG,
@@ -45,7 +53,7 @@ export function register_view_hooks() {
 		await not_ported_builder_types(wp);
 		const res = await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-content/themes/Divi/includes/builder/frontend-builder/build/preboot.js`));
 		if (!res.ok) throw new Error("Divi's frontend-builder/build/preboot.js is missing (npm run upstream theme vendor/Divi.zip).");
-		const preboot = JSON.stringify({ debug: false, is_BFB: false, is_TB: false });
+		const preboot = JSON.stringify({ debug: false, is_BFB: false, is_TB: await et_builder_tb_enabled(wp) });
 		return `
 		<script id='et-builder-preboot'>
 			var et_fb_preboot = ${preboot};

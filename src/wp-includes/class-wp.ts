@@ -5,6 +5,10 @@ import type { WP } from '../wp-settings';
 import { get_queried_object, new_wp_query, set_404, type QV, type WP_Query } from './class-wp-query';
 import { get_page_by_path } from './class-wp-query';
 import { rewrite_rules } from './class-wp-rewrite';
+import { get_post_type_object, is_post_type_viewable, post_type_publicly_queryable, theme_post_types } from './post';
+
+// WordPress's own post types (the check below leaves them as the port had them).
+const CORE_POST_TYPES = ['post', 'page', 'attachment', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face', 'any'];
 
 // @ports wp-includes/class-wp.php WP::$public_query_vars 7.2
 const PUBLIC_QUERY_VARS = ['m', 'p', 'posts', 'w', 'cat', 'withcomments', 'withoutcomments', 's', 'search', 'exact', 'sentence', 'calendar', 'page', 'paged',
@@ -40,10 +44,24 @@ export async function parse_request(wp: WP): Promise<Request> {
 		}
 	}
 	const get = Object.fromEntries(wp.url.searchParams);
-	for (const v of PUBLIC_QUERY_VARS) {
+	// The theme's viewable post types' query vars (WP_Post_Type::add_rewrite_rules adds them to the public ones).
+	const post_type_query_vars = new Map<string, string>();
+	for (const t of theme_post_types(wp)) {
+		const qv = get_post_type_object(wp, t.name)?.query_var;
+		if (qv && is_post_type_viewable(wp, t.name)) post_type_query_vars.set(qv, t.name);
+	}
+	for (const v of [...PUBLIC_QUERY_VARS, ...[...post_type_query_vars.keys()].filter(k => !PUBLIC_QUERY_VARS.includes(k))]) {
 		const value = get[v] ?? perma?.[v];
 		if (value !== undefined) req.query_vars[v] = String(value);
+		if (value !== undefined && value !== '' && post_type_query_vars.has(v)) {
+			req.query_vars.post_type = post_type_query_vars.get(v)!;
+			req.query_vars.name = String(value);
+		}
 	}
+	// Limit publicly queried post_types to those that are 'publicly_queryable' (WordPress's own types: as before, left as
+	// they are; a theme's, or an unknown one, checked).
+	const pt = req.query_vars.post_type;
+	if (pt !== undefined && !CORE_POST_TYPES.includes(pt) && !(await post_type_publicly_queryable(wp, pt))) delete req.query_vars.post_type;
 	for (const v of ['tag', 'post_format']) if (req.query_vars[v] !== undefined) req.query_vars[v] = req.query_vars[v].replace(/ /g, '+');
 	if (req.query_vars.error === '404' && req.matched_rule) delete req.query_vars.error;
 	return req;

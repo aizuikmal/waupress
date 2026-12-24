@@ -14,7 +14,9 @@ import { et_get_option, strval } from '../../../epanel/custom_functions';
 import { fill_dumped } from '../../../core/dumped-assets';
 import { wp_localize_script } from '../../../../../../wp-includes/class-wp-scripts';
 import { et_fb_disable_product_tour, et_fb_get_builder_shortcode_object } from '../functions';
-import { vb_dump } from './dump';
+import { vb_dump, vb_tb_dump } from './dump';
+import { et_builder_tb_enabled } from './init';
+import { get_post_meta } from '../../../../../../wp-includes/post';
 
 // Characters a title or slug would be escaped differently in (esc_attr, esc_html, JSON): the dump's page has none.
 const NEEDS_ESCAPING = /[&<>"'\\/\u0080-￿]/;
@@ -62,12 +64,13 @@ async function et_fb_get_taxonomy_terms(wp: WP, taxonomies: string[]): Promise<R
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_dynamic_backend_helpers 4.27.6 (the dump's
-// helpers, the page's and user's values filled in; a page or post opened in the Visual Builder, not a layout, a 404, an
-// archive or the blog page)
+// helpers, the page's and user's values filled in; a page opened in the Visual Builder, or a header layout in the Theme
+// Builder's (its own dump); not a post, a body or footer layout, a 404, an archive or the blog page)
 async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Record<string, unknown>> {
 	const q = wp.globals.wp_query!;
 	if (!q.is_singular) throw new Error("BINA's Visual Builder outside a single post or page is not ported yet.");
-	if (post.post_type !== 'page') throw new Error(`BINA's Visual Builder data for the post type "${post.post_type}" is not ported yet (the dump is a page's).`);
+	const tb = await et_builder_tb_enabled(wp);
+	if (post.post_type !== (tb ? 'et_header_layout' : 'page')) throw new Error(`BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'a header layout' : 'a page'}'s).`);
 	for (const v of [post.post_title, post.post_name]) if (NEEDS_ESCAPING.test(v)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
 	const current_url = wp.url.href;
 	// The product tour is turned off on the app's launch, so it won't start next time; this view still shows it (the
@@ -76,7 +79,7 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	if (tour_enabled) await et_fb_disable_product_tour(wp);
 	const json_inner = (s: string) => JSON.stringify(s).slice(1, -1);
 	// The dump's page as this page: its values in the JSON text (as strings and numbers, the URL it was opened at in its forms).
-	const text = JSON.stringify(vb_dump().dynamic)
+	const text = JSON.stringify(tb ? vb_tb_dump().dynamic : vb_dump().dynamic)
 		.replaceAll('"{{page:id:int}}"', String(post.ID)).replaceAll('{{page:id}}', String(post.ID))
 		.replaceAll('{{page:title}}', json_inner(post.post_title)).replaceAll('{{page:name}}', json_inner(post.post_name))
 		.replaceAll('{{page:date}}', post.post_date).replaceAll('{{page:date_gmt}}', post.post_date_gmt)
@@ -84,12 +87,15 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 		.replaceAll('"{{page:date_u:int}}"', String(Math.floor(Date.parse(`${post.post_date_gmt.replace(' ', 'T')}Z`) / 1000)))
 		.replaceAll('{{current_url}}', json_inner(current_url))
 		.replaceAll('{{current_url_esc}}', json_inner(current_url.replaceAll('&', '&#038;')))
-		.replaceAll('{{current_url_enc}}', json_inner(encodeURIComponent(current_url))); // rawurlencode(): the same for a URL's characters
+		.replaceAll('{{current_url_enc}}', json_inner(encodeURIComponent(current_url))) // rawurlencode(): the same for a URL's characters
+		.replaceAll('{{siteurl_enc}}', json_inner(encodeURIComponent(wp.siteurl)));
 	const helpers = fill_dumped(wp, JSON.parse(text)) as Record<string, unknown>;
 	// The page itself, and what the user and the time decide.
 	helpers.postMeta = post_meta(post);
 	helpers.getTaxonomies = await et_fb_get_taxonomy_terms(wp, Object.keys(helpers.getTaxonomyLabels as Record<string, unknown>));
 	helpers.productTourStatus = tour_enabled ? 'on' : 'off';
+	helpers.postStatus = post.post_status;
+	helpers.show_page_creation = String((await get_post_meta(wp, post.ID, '_et_pb_show_page_creation')) ?? '');
 	helpers.currentUserDisplayName = wp.user?.display_name ?? '';
 	const set = (path: string[], value: unknown) => {
 		let o = helpers as Record<string, unknown>;

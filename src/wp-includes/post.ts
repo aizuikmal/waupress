@@ -531,7 +531,10 @@ export type PostTypeObject = {
 	labels: { name: string; singular_name: string; name_admin_bar?: string; menu_name?: string; all_items?: string; add_new_item?: string; archives?: string; search_items?: string } & Record<string, string | undefined>;
 	show_ui?: boolean; show_in_menu?: boolean; show_in_admin_bar?: boolean; show_in_nav_menus?: boolean; menu_position?: number | null; menu_icon?: string | null;
 	publicly_queryable?: boolean; query_var?: boolean | string; show_in_rest?: boolean; supports?: string[]; taxonomies?: string[];
-	rewrite?: { slug?: string; with_front?: boolean } | false;
+	rewrite?: { slug?: string; with_front?: boolean; pages?: boolean; feeds?: boolean } | boolean;
+	// A type whose publicly_queryable is decided per request (Divi's Theme Builder types: set at init from the request), in
+	// place of publicly_queryable where WordPress reads it for the request (WP::parse_request).
+	publicly_queryable_on?: (wp: WP) => Promise<boolean>;
 };
 const post_types_by_theme = new Map<string, PostTypeObject[]>();
 // @ports wp-includes/post.php register_post_type 7.2 (a theme's; show_in_admin_bar defaults to show_in_menu, which
@@ -601,12 +604,21 @@ export function get_post_type_object(wp: WP, name: string): PostTypeFull | null 
 	return {
 		name, public: t.public, hierarchical, show_ui: t.show_ui ?? t.public, publicly_queryable, show_in_rest: !!t.show_in_rest, has_archive: !!t.has_archive, show_in_admin_bar: !!t.show_in_admin_bar,
 		query_var: t.query_var === false || !publicly_queryable ? false : typeof t.query_var === 'string' ? t.query_var : name,
-		rewrite: t.rewrite === false ? false : { slug: t.rewrite?.slug ?? name, with_front: t.rewrite?.with_front ?? true },
+		rewrite: t.rewrite === false ? false : { slug: (t.rewrite === true ? undefined : t.rewrite?.slug) ?? name, with_front: (t.rewrite === true ? undefined : t.rewrite?.with_front) ?? true },
 		supports: t.supports ?? ['title', 'editor'], labels: _get_custom_object_labels(t.labels, name, hierarchical, POST_TYPE_DEFAULT_LABELS),
 		cap: caps(t.capability_type === 'page' ? 'pages' : 'posts'),
 	};
 }
 
+
+// get_post_types( array( 'publicly_queryable' => true ) ) holds the type, for this request: WordPress's post and attachment, a
+// theme's publicly queryable types.
+export async function post_type_publicly_queryable(wp: WP, post_type: string): Promise<boolean> {
+	if (post_type === 'post' || post_type === 'attachment') return true;
+	const t = theme_post_types(wp).find(p => p.name === post_type);
+	if (!t) return false;
+	return t.publicly_queryable_on ? t.publicly_queryable_on(wp) : (t.publicly_queryable ?? t.public);
+}
 
 // @ports wp-includes/post.php is_post_type_viewable 7.2 (publicly queryable, or a built-in public type)
 export function is_post_type_viewable(wp: WP, post_type: string): boolean {

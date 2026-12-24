@@ -95,11 +95,16 @@ async function unified_styles_output(wp: WP, post: Post): Promise<string> {
 // A builder page in the Visual Builder: et_divi_add_customizer_css's resource is "unified-vb" (et-core-unified-vb-<id>), with the
 // Customizer's CSS only: the builder's own styles manager is not set up there (ET_Builder_Element::set_style skips it when
 // et_fb_is_enabled()). Its file is written in the head and linked from the first view on.
+// A custom post type's (a Theme Builder layout's) is "unified-cpt-vb", its selectors wrapped (customizer-css.ts); a layout's slug
+// names the main post it is edited for (et_theme_builder_decorate_page_resource_slug: "-tb-for-<id>", here the layout itself).
 async function unified_vb_styles_output(wp: WP, post: Post): Promise<string> {
-	if (await et_builder_should_wrap_styles(wp)) throw new Error("BINA's unified styles of a custom post type (unified-cpt-vb) are not ported yet.");
+	const cpt = await et_builder_should_wrap_styles(wp);
+	const { et_theme_builder_is_layout_post_type } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
+	if (cpt && !et_theme_builder_is_layout_post_type(post.post_type)) throw new Error("BINA's unified styles of a custom post type (unified-cpt-vb) are not ported yet.");
 	const data = await customizer_css_resource_data(wp);
 	if (!data) return ''; // no data: moved on to the footer, empty there too
-	const filename = `et-core-unified-vb-${post.ID}`;
+	const main_post_id = wp.globals.wp_query?.posts[0]?.ID ?? post.ID; // ET_Post_Stack::get_main_post_id()
+	const filename = `et-core-unified${cpt ? '-cpt' : ''}-vb${et_theme_builder_is_layout_post_type(post.post_type) ? `-tb-for-${main_post_id}` : ''}-${post.ID}`;
 	const key = `wp-content/et-cache/${post.ID}/${filename}.min.css`;
 	const version = await et_cache_file(wp, key, data);
 	return `<link rel="stylesheet" id="${esc_attr(`${filename}-cached-inline-styles`)}" href="${esc_url(`${wp.siteurl}/${key}?ver=${version}`)}" />`;
@@ -163,7 +168,9 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	const { et_theme_builder_get_template_layouts } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
 	const layouts = await et_theme_builder_get_template_layouts(wp);
 	const tb_layouts = layouts ? (['et_header_layout', 'et_body_layout', 'et_footer_layout'] as const).filter(type => layouts[type].override).map(type => layouts[type].id) : [];
-	if (unified_styles && tb_layouts.length) throw new Error("BINA's unified styles of a builder page with Theme Builder layouts are not ported yet.");
+	const { et_theme_builder_is_layout_post_type } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
+	const editing_layout = !!post && et_theme_builder_is_layout_post_type(post.post_type); // the Visual Builder of the Theme Builder
+	if (unified_styles && tb_layouts.length && !(in_vb && editing_layout)) throw new Error("BINA's unified styles of a builder page with Theme Builder layouts are not ported yet.");
 	if (unified_styles && in_vb) return unified_vb_styles_output(wp, post!);
 	if (unified_styles) return unified_styles_output(wp, post!);
 	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}${in_vb ? '-vb' : ''}-global`; // et-{owner}-{slug}-{post_id}

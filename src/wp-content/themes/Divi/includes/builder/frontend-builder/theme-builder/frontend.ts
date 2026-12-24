@@ -2,17 +2,19 @@
 // A template's header and footer layouts replace the theme's header.php and footer.php: those still run (their output
 // discarded, wp_head / wp_footer skipped), then frontend-header-template.php / frontend-footer-template.php print the page's
 // head and the layouts, rendered through the builder in et-l--header / et-l--footer wrappers inside one #et-boc. Ported: the
-// header and footer layouts (10h7a). A body layout (frontend-body-template.php), the Visual Builder inside the Theme Builder
-// (?et_tb=1) and a layout's own module styles are not ported yet (10h7b) and throw.
+// header and footer layouts (10h7a); the Visual Builder inside the Theme Builder (?et_tb=1) on a header layout, through
+// frontend-body-template.php with no body layout (10h7b). A body layout that renders, template conditions and a layout's own
+// module styles are not ported yet and throw.
 // No hooks when the module loads: et_theme_builder_frontend_hooks() adds them where theme-builder.php loads (functions.ts).
 import type { WP } from '../../../../../../../wp-settings';
 import type { Post } from '../../../../../../../wp-includes/class-wp-query';
 import { add_action, add_filter, do_action, remove_action, restore_hook, unset_hook } from '../../../../../../../wp-includes/plugin';
 import { get_post, get_post_meta } from '../../../../../../../wp-includes/post';
 import { THEME } from '../../../../theme';
+import { register_theme_templates } from '../../../../../index';
 import {
 	ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE, ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE, ET_THEME_BUILDER_TEMPLATE_POST_TYPE,
-	et_theme_builder_get_template_layouts, et_theme_builder_overrides_layout, type TemplateLayouts,
+	et_theme_builder_get_template_layouts, et_theme_builder_is_layout_post_type, et_theme_builder_overrides_layout, type TemplateLayouts,
 } from './theme-builder';
 
 type LayoutType = typeof ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE | typeof ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE | typeof ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE;
@@ -34,15 +36,27 @@ async function et_theme_builder_frontend_add_body_classes(wp: WP, classes: strin
 // What et_theme_builder_frontend_override_template() decided for this request: the header and footer partials replaced.
 const overridden = new WeakSet<WP>();
 
+// The body template's name among the theme's templates (ET_THEME_BUILDER_DIR . 'frontend-body-template.php').
+const BODY_TEMPLATE = 'includes/builder/frontend-builder/theme-builder/frontend-body-template.php';
+
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_override_template 4.27.6
-// (not the Visual Builder: its helpers and definitions files are 10h7b; a body layout throws)
+// (Divi is the theme; a body layout on the site, outside the Visual Builder of the Theme Builder, throws in render_body)
 async function et_theme_builder_frontend_override_template(wp: WP, template: string): Promise<string> {
 	const layouts = await et_theme_builder_get_template_layouts(wp);
 	const override_header = await et_theme_builder_overrides_layout(wp, ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE);
 	const override_body = await et_theme_builder_overrides_layout(wp, ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE);
 	const override_footer = await et_theme_builder_overrides_layout(wp, ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE);
-	if (wp.url.searchParams.has('et_fb') || wp.url.searchParams.has('et_tb')) {
-		if (override_header || override_body || override_footer) throw new Error("BINA's Theme Builder templates in the Visual Builder are not ported yet.");
+	const is_visual_builder = wp.url.searchParams.has('et_fb');
+	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
+	const { et_builder_tb_enabled, et_core_is_fb_enabled } = await import('../init');
+	const is_theme_builder = await et_builder_tb_enabled(wp);
+	if ((override_header || override_body || override_footer) && await et_core_is_fb_enabled(wp)) {
+		// When cached assets/definitions do not exist, a VB/BFB page will generate them inline (here, before the early
+		// the_content() calls).
+		const { et_fb_get_dynamic_asset } = await import('../assets');
+		const post_type = wp.globals.post?.post_type ?? 'post'; // get_post_type()
+		await et_fb_get_dynamic_asset(wp, 'helpers', post_type);
+		await et_fb_get_dynamic_asset(wp, 'definitions', post_type);
 	}
 	if (override_header || override_footer) {
 		// wp-version >= 5.2
@@ -50,8 +64,33 @@ async function et_theme_builder_frontend_override_template(wp: WP, template: str
 		overridden.add(wp); // add_action( 'get_header' / 'get_footer', … ): et_theme_builder_frontend_hooks() checks this
 	}
 	et_theme_builder_frontend_enqueue_styles(wp, layouts);
-	if (override_body) throw new Error("BINA's Theme Builder body layouts (frontend-body-template.php) are not ported yet.");
+	if (override_body) {
+		const { et_pb_is_allowed } = await import('../../core');
+		if (is_theme_builder || !is_visual_builder || !layouts![ET_THEME_BUILDER_TEMPLATE_POST_TYPE] || !(await et_pb_is_allowed(wp, 'theme_builder'))) return BODY_TEMPLATE;
+		if (!wp.globals.wp_query?.is_home) throw new Error("BINA's Visual Builder on a page with a Theme Builder body layout (page.php) is not ported yet.");
+	}
 	return template;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend-body-template.php 4.27.6
+async function frontend_body_template(wp: WP): Promise<string> {
+	const layouts = (await et_theme_builder_get_template_layouts(wp))!;
+	const { get_header, get_footer } = await import('../../../../../index');
+	let out = await get_header(wp);
+	out += '\n\n';
+	const body = layouts[ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE];
+	out += await et_theme_builder_frontend_render_body(wp, body.id, body.enabled, layouts[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]);
+	out += '\n\n';
+	return out + await get_footer(wp);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_render_body 4.27.6
+// (a body layout that renders throws: its post content module, et_theme_builder_frontend_render_post_content, is not ported)
+async function et_theme_builder_frontend_render_body(wp: WP, layout_id: number, layout_enabled: boolean, template_id: number | false): Promise<string> {
+	let out = await do_action(wp, 'et_theme_builder_template_before_body', layout_id, layout_enabled, template_id);
+	if (layout_enabled) throw new Error("BINA's Theme Builder body layouts are not ported yet.");
+	out += await do_action(wp, 'et_theme_builder_template_after_body', layout_id, layout_enabled, template_id);
+	return out;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_enqueue_styles 4.27.6
@@ -99,15 +138,18 @@ async function frontend_header_template(wp: WP, tb_theme_head: string): Promise<
 	return out + '\n';
 }
 
-// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend-footer-template.php 4.27.6 (not the Visual
-// Builder editing a layout)
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend-footer-template.php 4.27.6
 async function frontend_footer_template(wp: WP): Promise<string> {
 	const layouts = (await et_theme_builder_get_template_layouts(wp))!;
 	const { wp_footer } = await import('../../../../../../../wp-includes/template-canvas');
 	const { et_get_option } = await import('../../../../epanel/custom_functions');
+	const { et_core_is_fb_enabled } = await import('../init');
 	const footer = layouts[ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE];
 	let out = '\t' + await et_theme_builder_frontend_render_footer(wp, footer.id, footer.enabled, layouts[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]);
-	out += '\n\n\t\n\t\t' + await wp_footer(wp) + '\t\n\t';
+	// Hide the footer when we are editing a TB layout.
+	if (await et_core_is_fb_enabled(wp) && et_theme_builder_is_layout_post_type(wp.globals.post?.post_type ?? '')) {
+		out += '\n\n\t\t\t\t<div class="et-tb-fb-footer" style="display: none;">\n\t\t\t' + await wp_footer(wp) + '\t\t</div>\n\t\n\t';
+	} else out += '\n\n\t\n\t\t' + await wp_footer(wp) + '\t\n\t';
 	if ((await et_get_option(wp, 'divi_back_to_top', 'false')) === 'on') out += '\t\t<span class="et_pb_scroll_top et-pb-icon"></span>\n\t';
 	return out + '</body>\n</html>\n';
 }
@@ -135,7 +177,11 @@ async function et_theme_builder_frontend_render_layout(wp: WP, layout_type: Layo
 	const main_post = wp.globals.post;
 	wp.globals.post = layout as Post;
 	try {
-		const post_content = layout.post_content; // get_the_content()
+		// Do not pass header and footer content here if visual builder is loaded, they will be loaded inside the builder itself.
+		const { et_pb_is_allowed } = await import('../../core');
+		const is_visual_builder = wp.url.searchParams.has('et_fb');
+		const in_builder = is_visual_builder && (layout_type === ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE || layout_type === ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE) && await et_pb_is_allowed(wp, 'theme_builder');
+		const post_content = in_builder ? '' : layout.post_content; // get_the_content()
 		out += await et_builder_render_layout(wp, post_content);
 		// Get dynamic content.
 		if (post_content.includes('@ET-DC@')) throw new Error("BINA's dynamic content in a Theme Builder layout is not ported yet.");
@@ -190,6 +236,14 @@ function et_theme_builder_frontend_render_common_wrappers(wp: WP, area: string, 
 // What frontend.php adds to WordPress's hooks, where theme-builder.php loads (functions.ts). The get_header / get_footer
 // callbacks PHP adds in template_include (so after every other one) are added here, late, and act when it decided so.
 export function et_theme_builder_frontend_hooks() {
+	register_theme_templates(THEME, { [BODY_TEMPLATE]: frontend_body_template });
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_disable_admin_bar 4.27.6
+	// (PHP adds show_admin_bar's __return_false on `wp` when the request opens the Visual Builder of the Theme Builder; hooks
+	// here are added once, so the filter is added once and checks it)
+	add_filter('show_admin_bar', 'et_theme_builder_frontend_disable_admin_bar', async (wp: WP, show: boolean) => {
+		const { et_builder_tb_enabled } = await import('../init');
+		return (await et_builder_tb_enabled(wp)) ? false : show;
+	}, 10, THEME);
 	add_filter('body_class', 'et_theme_builder_frontend_add_body_classes', et_theme_builder_frontend_add_body_classes, 9, THEME);
 	// Priority of 98 so it can be overridden by BFB.
 	add_filter('template_include', 'et_theme_builder_frontend_override_template', et_theme_builder_frontend_override_template, 98, THEME);

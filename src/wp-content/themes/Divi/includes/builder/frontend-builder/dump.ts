@@ -17,6 +17,7 @@
 // - `hooks_added` / `footer`: the callbacks the steps add and what the footer ones print, to show what is left to port.
 // Placeholders: {{siteurl}}, {{nonce:<action>}}.
 import dumped from './visual-builder.json' with { type: 'json' };
+import dumped_tb from './visual-builder-tb.json' with { type: 'json' };
 import type { DumpedAssets } from '../../../core/dumped-assets';
 
 export type VbField = [type: string, def: unknown, default_on_front: unknown];
@@ -50,4 +51,14 @@ export function vb_dump(): VbDump {
 	const d = dumped as unknown as { dumped?: boolean };
 	if (!d.dumped) throw new Error("BINA's Visual Builder data is not dumped yet (npm run upstream visual-builder).");
 	return dumped as unknown as VbDump;
+}
+
+// What the Visual Builder of the Theme Builder (a header layout opened with ?et_tb=1) has in place of the page's, as `npm run
+// upstream visual-builder-tb` dumps it into visual-builder-tb.json: the assets_main and enqueue_assets steps and
+// ETBuilderBackendDynamic (the layout's values as placeholders, as for the page; {{siteurl_enc}}: the site URL, urlencoded).
+export type VbTbDump = { version: string; dumped: true; steps: Record<'assets_main' | 'enqueue_assets', DumpedAssets>; dynamic: Record<string, unknown> };
+export function vb_tb_dump(): VbTbDump {
+	const d = dumped_tb as unknown as { dumped?: boolean };
+	if (!d.dumped) throw new Error("BINA's Visual Builder data of the Theme Builder is not dumped yet (npm run upstream visual-builder-tb).");
+	return dumped_tb as unknown as VbTbDump;
 }

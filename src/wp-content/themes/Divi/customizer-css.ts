@@ -32,9 +32,32 @@ const E = (v: unknown) => esc_html(typeof v === 'number' ? num(v) : strval(v));
 const empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === '0' || v === 0;
 const is_none = (v: string) => v === '' || v === 'none';
 
-// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_wrap_css_selector 4.27.6 (no custom post types
-// here: selectors are never wrapped)
-const css = (selector: string, suffix: string | false = '') => `${selector} ${suffix === false ? '' : suffix}`.trim();
+// et_builder_maybe_wrap_css_selector() as the CSS below calls it ($css): wrapped on a custom post type's builder page or a Theme
+// Builder layout's (core.ts), else as it is.
+type Css = (selector: string, suffix?: string | false) => string;
+const plain_css: Css = (selector, suffix = '') => `${selector} ${suffix === false ? '' : suffix}`.trim();
+const wrapped_css: Css = (selector, suffix = '') => et_builder_wrap_css_selector(selector, suffix);
+
+// ET_BUILDER_CSS_WRAPPER_PREFIX, ET_BUILDER_CSS_LAYOUT_PREFIX, ET_BUILDER_CSS_PREFIX (framework.php)
+const ET_BUILDER_CSS_WRAPPER_PREFIX = '.et-db', ET_BUILDER_CSS_LAYOUT_PREFIX = '#et-boc .et-l';
+const ET_BUILDER_CSS_PREFIX = `${ET_BUILDER_CSS_WRAPPER_PREFIX} ${ET_BUILDER_CSS_LAYOUT_PREFIX}`;
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_wrap_css_selector 4.27.6 (the wrapping, once it is decided
+// that selectors are wrapped: et_builder_should_wrap_css_selectors; no $inside_selectors)
+function et_builder_wrap_css_selector(selector: string, suffix: string | boolean = '', clone = true): string {
+	if (typeof suffix === 'boolean') { clone = suffix; suffix = ''; }
+	let result = '';
+	if (clone) result += suffix ? `${selector} ${suffix}, ` : `${selector}, `;
+	const m = /^(html[^ ]*)?(?: *)(body[^ ]*)?(?: *)(.*?)(?: *)([^ ]*(?:\.et[_-](?:pb|fb)[_-]).+)/.exec(selector);
+	if (suffix) {
+		// Selector targets html element using a custom class, else the body element either directly or using a custom class.
+		result += /et_fb_preview|et_fb_desktop_mode/.test(selector) ? `${selector} ${ET_BUILDER_CSS_PREFIX} ${suffix}` : `${selector}${ET_BUILDER_CSS_PREFIX} ${suffix}`;
+	} else if (m) {
+		// The selector includes elements outside builder content so we can't just prepend the wrapper to it.
+		const [, html = '', body = '', outside = '', inside = ''] = m;
+		result += [html, body + ET_BUILDER_CSS_WRAPPER_PREFIX, outside, ET_BUILDER_CSS_LAYOUT_PREFIX, inside].filter(p => p !== '').join(' ');
+	} else result += `${ET_BUILDER_CSS_PREFIX} ${selector}`;
+	return result.trim();
+}
 
 // @ports wp-content/themes/Divi/functions.php et_pb_print_font_style 4.27.6
 export function et_pb_print_font_style(styles: PhpValue = '', important = ''): string {
@@ -114,41 +137,44 @@ const H4_LIKE = ['.et_pb_circle_counter h3', '.et_pb_number_counter h3', '.et_pb
 // The grid titles that take h5's size.
 const GRID_TITLES = ['.et_pb_gallery_grid .et_pb_gallery_item h3', '.et_pb_portfolio_grid .et_pb_portfolio_item h2', '.et_pb_filterable_portfolio_grid .et_pb_portfolio_item h2',
 	'.et_pb_column_1_4 .et_pb_audio_module_content h2'];
-const list = (selectors: string[], suffix: string | false = false) => selectors.map(s => css(s, suffix)).join(',\n');
-const H1_LIKE = () => [css('h1'), css('h1.et_pb_contact_main_title'), css('.et_pb_title_container h1')].join(',\n');
-const H2_LIKE = () => [css('h2'), css('.product .related h2'), css('.et_pb_column_1_2 .et_quote_content blockquote p', false)].join(',\n');
+const list = (css: Css, selectors: string[], suffix: string | false = false) => selectors.map(s => css(s, suffix)).join(',\n');
+const H1_LIKE = (css: Css) => [css('h1'), css('h1.et_pb_contact_main_title'), css('.et_pb_title_container h1')].join(',\n');
+const H2_LIKE = (css: Css) => [css('h2'), css('.product .related h2'), css('.et_pb_column_1_2 .et_quote_content blockquote p', false)].join(',\n');
 
 // The heading sizes for a header font size (the main, tablet and phone blocks; the tablet and phone ones size h1
 // alone and the slide title in the slider module).
-function heading_sizes(size: number, responsive: boolean): string {
-	let out = responsive ? `${css('h1')} { font-size: ${E(size)}px; }` : `${H1_LIKE()} { font-size: ${E(size)}px; }`;
-	out += `${H2_LIKE()} { font-size: ${E(intval(size * 0.86))}px; }
+function heading_sizes(css: Css, size: number, responsive: boolean): string {
+	let out = responsive ? `${css('h1')} { font-size: ${E(size)}px; }` : `${H1_LIKE(css)} { font-size: ${E(size)}px; }`;
+	out += `${H2_LIKE(css)} { font-size: ${E(intval(size * 0.86))}px; }
 		${css('h3')} { font-size: ${E(intval(size * 0.73))}px; }
 		${css('h4')},
-		${list(H4_LIKE)} { font-size: ${E(intval(size * 0.6))}px; }`;
+		${list(css, H4_LIKE)} { font-size: ${E(intval(size * 0.6))}px; }`;
 	if (responsive) {
 		out += `${css('.et_pb_slider.et_pb_module .et_pb_slides .et_pb_slide_description .et_pb_slide_title', false)} { font-size: ${E(intval(size * 1.53))}px; }
-			${list(GRID_TITLES)} { font-size: ${E(intval(size * 0.53))}px; }
+			${list(css, GRID_TITLES)} { font-size: ${E(intval(size * 0.53))}px; }
 			${css('h5')} { font-size: ${E(intval(size * 0.53))}px; }
 			${css('h6')} { font-size: ${E(intval(size * 0.47))}px; }`;
 	} else {
 		out += `${css('h5')} { font-size: ${E(intval(size * 0.53))}px; }
 			${css('h6')} { font-size: ${E(intval(size * 0.47))}px; }
 			${css('.et_pb_slide_description .et_pb_slide_title', false)} { font-size: ${E(intval(size * 1.53))}px; }
-			${list(GRID_TITLES)} { font-size: ${E(intval(size * 0.53))}px; }`;
+			${list(css, GRID_TITLES)} { font-size: ${E(intval(size * 0.53))}px; }`;
 	}
 	return out;
 }
 
 // The body text sizes (the tablet and phone blocks).
-const body_sizes = (body: string, size: number) => `${body},
-	${list(BODY_TEXT)} { font-size: ${E(size)}px; }
+const body_sizes = (css: Css, body: string, size: number) => `${body},
+	${list(css, BODY_TEXT)} { font-size: ${E(size)}px; }
 	${css('.et_pb_slider.et_pb_module .et_pb_slides .et_pb_slide_content', false)},
 	${css('.et_pb_best_value', false)} { font-size: ${E(intval(size * 1.14))}px; }`;
 
 // @ports wp-content/themes/Divi/functions.php et_divi_add_customizer_css 4.27.6 (the CSS; the page resource is
 // et_divi_customizer_css_resource in core/components/PageResource.ts)
 export async function et_divi_customizer_css(wp: WP): Promise<string> {
+	// (imported here: the builder's core.ts adds hooks when it loads)
+	const { et_builder_should_wrap_css_selectors } = await import('./includes/builder/core');
+	const css = (await et_builder_should_wrap_css_selectors(wp)) ? wrapped_css : plain_css;
 	const opt = (name: string, fallback: PhpValue = '', force = false) => et_get_option(wp, name, fallback, force);
 	const str = async (name: string, fallback: PhpValue = '', force = false) => strval(await opt(name, fallback, force));
 	const css_output: string[] = [];
@@ -264,7 +290,7 @@ export async function et_divi_customizer_css(wp: WP): Promise<string> {
 	// --------->>> BEGIN THEME CUSTOMIZER CSS <<<---------
 	let o = '';
 	o += `${body},
-		${list(BODY_TEXT)},
+		${list(css, BODY_TEXT)},
 		${css('body', '.et_pb_bg_layout_light .et_pb_post p')},
 		${css('body', '.et_pb_bg_layout_dark .et_pb_post p')} { font-size: ${E(body_font_size)}px; }
 		${css('.et_pb_slide_content', false)},
@@ -274,7 +300,7 @@ export async function et_divi_customizer_css(wp: WP): Promise<string> {
 	if (body_font_height !== 1.7) o += `${body} { line-height: ${E(body_font_height)}em; }`;
 	if (body_font_weight !== 500) {
 		o += `${body},
-			${list(BODY_TEXT)},
+			${list(css, BODY_TEXT)},
 			${css('body', '.et_pb_bg_layout_light .et_pb_post p')},
 			${css('body', '.et_pb_bg_layout_dark .et_pb_post p')} { font-weight: ${E(body_font_weight)}; }
 			${css('.et_pb_slide_content', false)},
@@ -463,17 +489,17 @@ export async function et_divi_customizer_css(wp: WP): Promise<string> {
 			.single.et_pb_pagebuilder_layout.et_full_width_page .et_post_meta_wrapper { padding-top: ${E(intval(large_content_width * row_padding / 100 * 3))}px; }
 			${css('.et_pb_fullwidth_section', false)} { padding: 0; }
 		}`;
-	if (body_header_size !== 30) o += heading_sizes(body_header_size, false);
+	if (body_header_size !== 30) o += heading_sizes(css, body_header_size, false);
 	if (heading_font_weight !== 500) {
 		const w = E(heading_font_weight);
-		o += `${H1_LIKE()} { font-weight: ${w}; }
-			${H2_LIKE()} { font-weight: ${w}; }
+		o += `${H1_LIKE(css)} { font-weight: ${w}; }
+			${H2_LIKE(css)} { font-weight: ${w}; }
 			${css('h3')} { font-weight: ${w}; }
-			${css('h4')}, ${list(H4_LIKE)} { font-weight: ${w}; }
+			${css('h4')}, ${list(css, H4_LIKE)} { font-weight: ${w}; }
 			${css('h5')} { font-weight: ${w}; }
 			${css('h6')} { font-weight: ${w}; }
 			${css('.et_pb_slide_description .et_pb_slide_title', false)} { font-weight: ${w}; }
-			${list(GRID_TITLES)} { font-weight: ${w}; }`;
+			${list(css, GRID_TITLES)} { font-weight: ${w}; }`;
 	}
 	o += `@media only screen and ( max-width: 980px ) {`;
 	if (mobile_primary_nav_bg !== primary_nav_bg) o += `#main-header, #main-header .nav li ul, .et-search-form, #main-header .et_mobile_menu { background-color: ${E(mobile_primary_nav_bg)}; }`;
@@ -485,8 +511,8 @@ export async function et_divi_customizer_css(wp: WP): Promise<string> {
 			.et_search_form_container input::-webkit-input-placeholder { color: ${m}; }
 			.et_search_form_container input:-ms-input-placeholder { color: ${m}; }`;
 	}
-	if (tablet_body_font_size !== 14 && body_font_size !== tablet_body_font_size) o += body_sizes(body, tablet_body_font_size);
-	if (tablet_header_font_size !== 30 && tablet_header_font_size !== body_header_size) o += heading_sizes(tablet_header_font_size, true);
+	if (tablet_body_font_size !== 14 && body_font_size !== tablet_body_font_size) o += body_sizes(css, body, tablet_body_font_size);
+	if (tablet_header_font_size !== 30 && tablet_header_font_size !== body_header_size) o += heading_sizes(css, tablet_header_font_size, true);
 	if (tablet_section_height !== 50) {
 		o += `${css('.et_pb_section', false)} { padding: ${E(tablet_section_height)}px 0; }
 			${css('.et_pb_section.et_pb_fullwidth_section', false)} { padding: 0; }`;
@@ -494,8 +520,8 @@ export async function et_divi_customizer_css(wp: WP): Promise<string> {
 	if (tablet_row_height !== 30) o += `${css('.et_pb_row', false)}, ${css('.et_pb_column .et_pb_row_inner', false)} { padding: ${E(tablet_row_height)}px 0; }`;
 	o += `}
 		@media only screen and ( max-width: 767px ) {`;
-	if (phone_body_font_size !== 14 && phone_body_font_size !== tablet_body_font_size) o += body_sizes(body, phone_body_font_size);
-	if (phone_header_font_size !== 30 && tablet_header_font_size !== phone_header_font_size) o += heading_sizes(phone_header_font_size, true);
+	if (phone_body_font_size !== 14 && phone_body_font_size !== tablet_body_font_size) o += body_sizes(css, body, phone_body_font_size);
+	if (phone_header_font_size !== 30 && tablet_header_font_size !== phone_header_font_size) o += heading_sizes(css, phone_header_font_size, true);
 	if (phone_section_height !== 50 && tablet_section_height !== phone_section_height) {
 		o += `${css('.et_pb_section', false)} { padding: ${E(phone_section_height)}px 0; }
 			${css('.et_pb_section.et_pb_fullwidth_section', false)} { padding: 0; }`;
