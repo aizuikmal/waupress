@@ -1604,6 +1604,55 @@ function visual_builder() {
 	if (o.footer) console.log(`the steps' footer callbacks print (not ported):\n${String(o.footer).slice(0, 2000)}`);
 }
 
+// Each builder module's settings as the front end reads them -> src/wp-content/themes/Divi/includes/builder/module-fields.json:
+// - `fields`: every field after _add_additional_fields() (the advanced fields expanded: fonts, background, borders, box shadow, …),
+//   with what the port and `npm run bina-sweep` read: type, default, default_on_front, the option keys, mobile_options, hover,
+//   sticky, allowed units, range settings. The `_tablet` / `_phone` / `_last_edited` / `__hover` copies (type skip) are left out.
+// - `advanced_fields` (the processed config: each group's css selectors, defaults, toggles) and `custom_css_fields`, which
+//   process_additional_options() and process_custom_css_fields() walk.
+// Run on the front end with every module's data loaded (et_builder_should_load_all_module_data), Divi as the theme.
+const BINA_FIELDS_PHP = String.raw`add_filter('et_builder_should_load_all_module_data', '__return_true');
+et_builder_init_global_settings();
+et_builder_add_main_elements();
+$keep = ['type', 'default', 'default_on_front', 'mobile_options', 'responsive', 'hover', 'sticky', 'allowed_units', 'default_unit', 'range_settings', 'option_category', 'toggle_slug', 'tab_slug', 'sub_toggle', 'composite_type', 'context', 'validate_unit', 'fixed_unit'];
+$out = [];
+foreach (ET_Builder_Element::get_modules() as $slug => $m) {
+	// The option template fields (text shadow, borders, box shadow, …) expanded, as _render() does first.
+	Closure::bind(function () { $this->_maybe_rebuild_option_template(); }, $m, ET_Builder_Element::class)();
+	$fields = [];
+	foreach ((array) $m->fields_unprocessed as $k => $f) {
+		if (!is_array($f) || ($f['type'] ?? '') === 'skip') continue;
+		$e = array_intersect_key($f, array_flip($keep));
+		if (isset($f['options']) && is_array($f['options'])) $e['options'] = array_map('strval', array_keys($f['options']));
+		foreach ($e as $ek => $ev) if ($ev instanceof Closure) $e[$ek] = '{closure}';
+		$fields[$k] = (object) $e;
+		// A composite field's controls (border widths, styles, colors, radii): fields of their own, as the attributes are.
+		if (isset($f['composite_structure']) && is_array($f['composite_structure'])) foreach ($f['composite_structure'] as $tab) foreach (($tab['controls'] ?? []) as $ck => $c) {
+			$ce = array_intersect_key($c, array_flip($keep));
+			if (isset($c['options']) && is_array($c['options'])) $ce['options'] = array_map('strval', array_keys($c['options']));
+			$ce['composite_of'] = $k;
+			$fields[$ck] = (object) $ce;
+		}
+	}
+	$strip = function ($v) use (&$strip) { if ($v instanceof Closure) return '{closure}'; if (is_array($v)) return array_map($strip, $v); if (is_object($v)) return '{object}'; return $v; };
+	$out[$slug] = ['slug' => $m->slug, 'type' => $m->type, 'main_css_element' => $m->main_css_element, 'global_settings_slug' => $m->global_settings_slug ?? null, 'fields' => (object) $fields,
+		'advanced_fields' => $strip($m->advanced_fields), 'custom_css_fields' => $strip($m->custom_css_fields ?? []),
+		// get_default_props(): each field's default_on_front or default (a composite field's controls flattened), as _render starts its
+		// props; a conditional default stays [depend field, [value => default]] (resolve_conditional_defaults()).
+		'default_props' => (object) $strip($m->get_default_props())];
+}
+// ET_Global_Settings' defaults (each setting's 'default'; its 'actual' value comes from the site's options at render time).
+$p = new ReflectionProperty('ET_Global_Settings', '_settings'); $p->setAccessible(true);
+$globals = array_map(fn($s) => $s['default'] ?? null, $p->getValue());
+echo wp_json_encode(['modules' => $out, 'global_settings' => $globals]);`;
+function bina_fields() {
+	const { modules: o, ...rest } = JSON.parse(refPhpTheme('Divi', BINA_FIELDS_PHP, 'frontend').replaceAll(REF_SITE.replaceAll('/', '\\/'), '{{siteurl}}')) as
+		{ modules: Record<string, { fields: Record<string, unknown> }>; global_settings: Record<string, unknown> };
+	const file = join(ROOT, 'src/wp-content/themes/Divi/includes/builder/module-fields.json');
+	writeFileSync(file, JSON.stringify({ version: '4.27.6', modules: o, ...rest }) + '\n');
+	console.log(`module-fields.json: ${Object.keys(o).length} modules, ${Object.values(o).reduce((n, m) => n + Object.keys(m.fields).length, 0)} fields, ${readFileSync(file).length} bytes`);
+}
+
 // Divi's Visual Builder inside the Theme Builder (a header layout opened at /et_header_layout/<slug>/?et_fb=1&PageSpeed=off&et_tb=1,
 // the URL et_theme_builder_api_get_layout_url gives) -> src/wp-content/themes/Divi/includes/builder/frontend-builder/
 // visual-builder-tb.json (read by dump.ts: what differs from the page's dump in visual-builder.json). Run as visual_builder()
@@ -2201,8 +2250,9 @@ else if (cmd === 'divi-library') divi_library();
 else if (cmd === 'theme-builder') theme_builder();
 else if (cmd === 'visual-builder') visual_builder();
 else if (cmd === 'visual-builder-tb') visual_builder_tb();
+else if (cmd === 'bina-fields') bina_fields();
 else if (cmd === 'divi-dashboard') divi_dashboard();
 else if (cmd === 'editor-theme' && x) editor_theme(x);
 else if (cmd === 'divi-editor') divi_editor();
 else if (cmd === 'divi-classic') divi_classic();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library | visual-builder | visual-builder-tb | divi-dashboard | editor-theme <slug> | divi-editor | divi-classic | theme-builder');
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library | visual-builder | visual-builder-tb | bina-fields | divi-dashboard | editor-theme <slug> | divi-editor | divi-classic | theme-builder');

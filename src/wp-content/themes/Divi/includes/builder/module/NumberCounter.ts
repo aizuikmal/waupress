@@ -8,7 +8,7 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
-	process_advanced_fonts_options, video_background, type Element,
+	video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
@@ -65,9 +65,4 @@ add_shortcode('et_pb_number_counter', async (wp, atts, content) => _render(wp, '
 		title: '', number: '0', percent_sign: 'on', counter_color: '', title_level: 'h3', number_text_color: await et_builder_accent_color(wp), text_orientation: 'center',
 		background_layout: 'light', module_id: '',
 	},
-	// process_advanced_fonts_options(): the number's text color (its default; the old counter_color option is empty).
-	process_additional_options: async (wp, el, render_slug) => process_advanced_fonts_options(wp, el, render_slug, [
-		{ name: 'title', main: '%%order_class%%.et_pb_number_counter h3, %%order_class%%.et_pb_number_counter h1.title, %%order_class%%.et_pb_number_counter h2.title, %%order_class%%.et_pb_number_counter h4.title, %%order_class%%.et_pb_number_counter h5.title, %%order_class%%.et_pb_number_counter h6.title' },
-		{ name: 'number', main: '%%order_class%%.et_pb_number_counter .percent p', old_option_ref: 'counter_color', text_color_default: await et_builder_accent_color(wp) },
-	]),
 }), THEME);

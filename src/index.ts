@@ -115,11 +115,26 @@ app.get('/', async c => {
 	return template_canvas(await bootstrap(c.env, c.req.raw));
 });
 
+// A dev sweep's page (X-Wau-Not-Ported: list): the settings not ported yet listed at the end instead of stopping the page.
+async function public_page(c: Context<{ Bindings: Env }>): Promise<Response> {
+	const wp = await bootstrap(c.env, c.req.raw);
+	if (!wp.not_ported) return template_canvas(wp);
+	const res = await template_canvas(wp);
+	const body = await res.text();
+	return new Response(`${body}\n<!-- wau-not-ported ${JSON.stringify(wp.not_ported).replaceAll('--', '\\u002d\\u002d')} -->\n`, { status: res.status, headers: (h => (h.delete('content-length'), h))(new Headers(res.headers)) });
+}
+
 // Everything else is the public site (wp-blog-header.php): WP::main, then the template.
-app.get('*', async c => template_canvas(await bootstrap(c.env, c.req.raw)));
+app.get('*', public_page);
 // A POST to a page shows the page, as WordPress does (the Customizer's preview frame POSTs the settings being edited).
 app.post('*', async c => template_canvas(await bootstrap(c.env, c.req.raw)));
 
 app.notFound(c => c.text('Not Found', 404));
+// An error that carries its answer (WP_Exit: PHP's exit after a redirect) answers with it, as Hono's own handler does; a dev
+// sweep sees what stopped the page (the message only).
+app.onError((err, c) => {
+	if ('getResponse' in err && typeof err.getResponse === 'function') return err.getResponse() as Response;
+	return c.req.header('x-wau-not-ported') === 'list' ? c.text(`wau-error: ${err.message}`, 500) : c.text('Internal Server Error', 500);
+});
 
 export default app;

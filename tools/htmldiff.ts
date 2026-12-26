@@ -10,12 +10,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { brand_theme_text } from '../src/brand';
 import { brand_theme_flag } from './upstream';
 
 const REF = process.env.REF_URL ?? 'http://localhost:8081';
 const OURS = process.env.OURS_URL ?? 'http://localhost:8084';
-const [path = '/', ...flags] = process.argv.slice(2);
+const main = import.meta.url === pathToFileURL(process.argv[1] ?? '').href;
+const [path = '/', ...flags] = main ? process.argv.slice(2) : [];
 const THEME_BRAND = brand_theme_flag();
 const missed: string[] = [];
 // Where ours still prints the theme's names (a call site without brand_theme(), or post content that names it).
@@ -34,7 +36,11 @@ async function page(base: string): Promise<string> {
 	// OURS_PATH: another path on ours (a page whose id differs between the sites).
 	const res = await fetch(base + (base === OURS && process.env.OURS_PATH ? process.env.OURS_PATH : path), { headers, redirect: 'manual' });
 	const loc = res.headers.get('location');
-	const text = `${res.status}${loc ? ` -> ${loc}` : ''}\n${await res.text()}`;
+	return normalise(`${res.status}${loc ? ` -> ${loc}` : ''}\n${await res.text()}`, base, flags);
+}
+
+// A page's text as both sides are compared: hosts, nonces and per-request values normalised (the flags above), one tag per line.
+export function normalise(text: string, base: string, flags: string[]): string {
 	const host = base.replace(/^https?:\/\//, '');
 	// --brand: where WordPress names itself (logged in: the toolbar's logo and About items, the title, the footer) we print our
 	// brand; both read as WordPress's.
@@ -82,6 +88,7 @@ async function page(base: string): Promise<string> {
 		.replace(/>\s*</g, '>\n<'));
 }
 
+if (main) {
 const dir = mkdtempSync(join(tmpdir(), 'htmldiff-'));
 const [a, b] = await Promise.all([page(REF), page(OURS)]);
 writeFileSync(join(dir, 'ref.html'), a);
@@ -94,3 +101,4 @@ else {
 	console.log(flags.includes('--all') ? out : lines.slice(0, 80).join('\n') + (lines.length > 80 ? `\n… ${lines.length - 80} more lines (--all); files in ${dir}` : ''));
 }
 if (missed.length) console.log(`(BRAND_THEME=1: ours still names the theme in ${missed.length} places)\n${missed.slice(0, 20).map(s => `  ${s}`).join('\n')}`);
+}

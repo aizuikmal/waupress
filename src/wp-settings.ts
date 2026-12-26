@@ -78,6 +78,9 @@ export type WP = {
 	// Options a Customizer preview filters (WP_Customize_Setting::_multidimensional_preview_filter on option_{name}): get_option()
 	// answers this (serialized) for the rest of the request, whatever is written meanwhile, as the filter returns its root value.
 	previewed_options?: Map<string, string>;
+	// A dev sweep's request (header `X-Wau-Not-Ported: list`, tools/bina-sweep.ts): the settings not ported yet are listed here
+	// instead of stopping the page, and the page ends with them in a comment (src/index.ts).
+	not_ported?: string[];
 	globals: Globals;
 };
 
@@ -87,7 +90,7 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 	const wp = {
 		env, db: env.DB, req, url: new URL(req.url), options,
 		siteurl: (options.get('siteurl') ?? new URL(req.url).origin).replace(/\/$/, ''),
-		user: null, token: '', cookies: [], assets: new_assets(), admin_color: 'modern',
+		user: null, token: '', cookies: [], assets: new_assets(), not_ported: req.headers.get('x-wau-not-ported') === 'list' ? [] : undefined, admin_color: 'modern',
 		pages: new Map((await env.DB.prepare("SELECT ID, post_name, post_parent FROM wp_posts WHERE post_type = 'page'").all<{ ID: number; post_name: string; post_parent: number }>()).results.map(p => [p.ID, { name: p.post_name, parent: p.post_parent }])),
 		globals: {
 			post: null, wp_query: null, id_counter: 0, prefixed_ids: new Map(), style_stores: new Map(), block_to_render: null,

@@ -18,18 +18,22 @@ import { get_option } from '../../../../../wp-includes/option';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { esc_url } from '../../../../../wp-includes/formatting';
-import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_replace_code_content_entities, et_fb_process_shortcode, et_pb_fix_shortcodes } from './functions';
-import { generate_responsive_css, get_property_values } from './module/helpers/ResponsiveOptions';
+import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment } from './functions';
+import { generate_responsive_css, get_any_value, get_default_value, get_property_values, get_responsive_status, is_responsive_enabled } from './module/helpers/ResponsiveOptions';
+import * as sticky_options from './module/helpers/StickyOptions';
+import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
 import { process_extended_icon } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { vb_dump } from './frontend-builder/dump';
 import * as hover_options from './module/helpers/HoverOptions';
+import { et_global_settings_get_value, field_base_name, get_global_setting_name, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
 
 // A module instance while it renders ($this): its slug (the module class's: et_pb_toggle renders et_pb_accordion_item),
 // its unprocessed attributes, props, classes, processed content, and its styles' priority (a child module's is 11).
 export type Element = {
 	slug: string; attrs: ShortcodeAtts; props: Record<string, string>; classname: string[]; content: string; content_unprocessed: string;
 	style_priority: number;
+	is_sticky_module: boolean; // $this->is_sticky_module: a module that sticks (sticky_position), not inside another sticky one
 };
 export type Render = (wp: WP, el: Element, attrs: ShortcodeAtts, content: string, render_slug: string) => Promise<string>;
 // const DEFAULT_PRIORITY
@@ -184,13 +188,32 @@ const COMMON_DEFAULTS: Record<string, string[] | null> = {
 	sticky_enabled: ['0'],
 };
 
-// What BINA renders: the element's attributes are its defaults. Anything else is a feature not ported yet.
+// The settings whose processing is ported, beyond each module's own `allowed` list: a predicate per processor (a field of
+// that kind, by its name and definition), any value and any variant (tablet, phone, hover, sticky) rendered.
+type PortedSetting = (name: string, field: ModuleField, slug: string) => boolean;
+const ported_settings: PortedSetting[] = [];
+export const port_setting = (predicate: PortedSetting) => { ported_settings.push(predicate); };
+
+// What BINA renders: an attribute the module lists in `allowed` (or a common one), a setting of the module (its fields, from
+// module-fields.json) left at its default (or a variant left empty / off), or a setting whose processing is ported. Anything
+// else is a feature not ported yet, named.
 async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts, allowed: Record<string, string[] | null>, options: Pick<ModuleOptions, 'responsive' | 'hover'> = {}) {
+	const definition = module_definition(slug);
 	for (const [name, value] of attrs) {
 		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover)$/.exec(name);
 		if (variant && (variant[2].startsWith('__') ? options.hover : options.responsive)?.includes(variant[1])) continue;
 		const values = name in allowed ? allowed[name] : name in COMMON_DEFAULTS ? COMMON_DEFAULTS[name] : undefined;
-		if (values === undefined || (values !== null && !values.includes(value))) throw new Error(`BINA's [${slug}] attribute ${name}="${value}" is not ported yet.`);
+		if (values === null || (values !== undefined && values.includes(value))) continue;
+		const { base, variant: suffix } = field_base_name(name);
+		const field = definition?.fields[base] ?? (definition && base in definition.default_props ? { type: 'prop', default: definition.default_props[base] } : undefined);
+		if (field && !(base in allowed)) {
+			if (suffix === '' && [field.default, field.default_on_front].some(d => typeof d === 'string' && d === value)) continue;
+			if (suffix === '' && value === '' && [field.default, field.default_on_front].every(d => d === undefined || d === null || d === '')) continue;
+			if (suffix !== '' && (value === '' || (/_enabled$|_last_edited$/.test(suffix) && value.startsWith('off')))) continue;
+			if (ported_settings.some(p => p(base, field, slug))) continue;
+		}
+		if (wp.not_ported) { wp.not_ported.push(`[${slug}] ${name}="${value}"`); continue; }
+		throw new Error(`BINA's [${slug}] attribute ${name}="${value}" is not ported yet.`);
 	}
 	const version = attrs.get('_builder_version') ?? '';
 	if (!/^\d+(\.\d+)*$/.test(version) || version_compare(version, LAST_MIGRATION) < 0) {
@@ -273,6 +296,51 @@ async function maybe_add_global_presets_settings(wp: WP, render_slug: string, at
 	return merged;
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_maybe_remove_global_default_values_from_props 4.27.6
+// A prop equal to its global setting (ET_Global_Settings: "<module>-<field>") is cleared, unless the module's preset sets it;
+// text_orientation always prints.
+async function maybe_remove_global_default_values_from_props(wp: WP, el: Element) {
+	const definition = module_definition(el.slug);
+	if (!definition) return;
+	const props_map: ShortcodeAtts = new Map(Object.entries(el.props));
+	const module_preset_settings = await get_module_presets_settings(wp, maybe_convert_module_type(wp, el.slug, props_map), props_map);
+	for (const [field_key, field] of Object.entries(definition.fields)) {
+		if (field.composite_of || field_key === 'text_orientation') continue;
+		const global_setting_value = await et_global_settings_get_value(wp, get_global_setting_name(definition, field_key));
+		if (php_empty_value(global_setting_value)) continue;
+		const attr_value = !php_empty_value(el.props[field_key]) ? el.props[field_key] : '';
+		if (attr_value && attr_value === global_setting_value && !(field_key in module_preset_settings)) el.props[field_key] = '';
+	}
+}
+
+// A dumped default as the props hold it (a string: PHP's values print as strings; null is unset).
+const prop_string = (v: unknown): string | undefined => (v === null || v === undefined ? undefined : v === true ? '1' : v === false ? '' : String(v));
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::resolve_conditional_defaults 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_default_props 4.27.6
+// (get_default_props() from the dump; the multi view inheritance flags are not kept: nothing here reads them)
+function resolve_conditional_defaults(this_slug: string, render_slug: string, values: ShortcodeAtts): Record<string, string> {
+	const resolved: Record<string, unknown> = { ...(module_definition(this_slug)?.default_props ?? {}) };
+	if (render_slug !== this_slug) Object.assign(resolved, module_definition(render_slug)?.default_props ?? {});
+	const out: Record<string, string> = {};
+	for (const [field_name, field_default] of Object.entries(resolved)) {
+		let value = field_default;
+		if (Array.isArray(field_default) && field_default.length === 2 && field_default[0]) {
+			if (field_default[1] && typeof field_default[1] === 'object') {
+				// A conditional default: its depend field's value, or the first default if undefined.
+				const conditional = field_default[1] as Record<string, unknown>;
+				const default_key = values.get(String(field_default[0])) ?? Object.keys(conditional)[0];
+				value = conditional[default_key] ?? null;
+			} else if (field_default[0] === 'filter') throw new Error(`BINA's filtered defaults ([${render_slug}] ${field_name}) are not ported yet.`);
+		}
+		const v = prop_string(value);
+		if (v !== undefined) out[field_name] = v;
+	}
+	// Add hover, sticky and responsive attributes.
+	for (const [attr, value] of values) if (/(__hover|__hover_enabled|__sticky|__sticky_enabled|_last_edited|_tablet|_phone)$/.test(attr)) out[attr] = value;
+	return out;
+}
+
 // How a module renders: the attributes it accepts (null: any value) and its defaults ($this->props), and the parts of
 // ET_Builder_Module it overrides.
 export type ModuleOptions = {
@@ -282,7 +350,6 @@ export type ModuleOptions = {
 	slug?: string;              // $this->slug, when it differs from the shortcode's (another module's callback)
 	child?: boolean;            // $this->type === 'child'
 	use_raw_content?: boolean;  // $this->use_raw_content (the Code module)
-	global_defaults?: Record<string, string>; // the props' ET_Global_Settings values (not text_orientation)
 	// The settings whose tablet and phone values (_tablet, _phone, _last_edited) and hover values (__hover, __hover_enabled)
 	// the module renders (through generate_styles): their attributes take any value.
 	responsive?: string[];
@@ -310,13 +377,21 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	// et_is_ab_testing_active( $post_id ): the main post's A/B test.
 	const post_id = wp.globals.post?.ID ?? 0;
 	if (post_id && (await get_post_meta(wp, post_id, '_et_pb_use_ab_testing')) === 'on') throw new Error("BINA's A/B testing is not ported yet.");
-	// $this->props = shortcode_atts( resolve_conditional_defaults(), $attrs ): the defaults the render reads.
+	// $this->props = shortcode_atts( resolve_conditional_defaults(), $attrs ): the defaults the render reads (the module's own
+	// `defaults` over the dumped ones: those that are computed per request, as the accent color).
 	const el: Element = {
-		slug: options.slug ?? render_slug, attrs, props: { ...options.defaults, ...Object.fromEntries(attrs) }, classname: [], content: '', content_unprocessed: content,
-		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0),
+		slug: options.slug ?? render_slug, attrs, props: { ...resolve_conditional_defaults(options.slug ?? render_slug, render_slug, attrs), ...options.defaults, ...Object.fromEntries(attrs) },
+		classname: [], content: '', content_unprocessed: content,
+		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false,
 	};
-	// _maybe_remove_global_default_values_from_props(): a prop equal to its global setting is cleared (no presets).
-	for (const [key, value] of Object.entries(options.global_defaults ?? {})) if (el.props[key] && el.props[key] !== '0' && el.props[key] === value) el.props[key] = '';
+	// Sticky: whether this module sticks ($is_inside_sticky_module from $is_parent_sticky_module); a sticky module makes the modules
+	// rendered after it "inside" one (Divi's global is set, never reset, for the rest of the page). Not for a global module's parent.
+	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean };
+	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) {
+		el.is_sticky_module = sticky_options.is_sticky_module(el.props, !!sticky_state.is_parent_sticky_module);
+		if (el.is_sticky_module) sticky_state.is_parent_sticky_module = true;
+	}
+	await maybe_remove_global_default_values_from_props(wp, el);
 	await options.before_render?.(wp, el);
 	// _resolve_value( 'content' ): dynamic content.
 	if (content.includes('@ET-DC@')) throw new Error("BINA's dynamic content is not ported yet.");
@@ -331,9 +406,7 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		el.content = await do_shortcode(wp, content);
 	}
 	el.props.content = el.content;
-	await options.process_additional_options?.(wp, el, render_slug);
-	// (process_additional_options' last step, after the module's own advanced fields)
-	await process_hover_transitions(wp, el, render_slug);
+	await process_additional_options(wp, el, render_slug, options);
 	// Automatically add slug as classname for module that uses other module's shortcode callback.
 	if (el.slug !== render_slug) add_classname(el, el.slug);
 	// Automatically add default classnames.
@@ -688,46 +761,389 @@ async function process_hover_transitions(wp: WP, el: Element, function_name: str
 	set_style(wp, function_name, { selector: [...new Set(selectors)].join(', '), declaration: esc_html(style) });
 }
 
-// ---- Advanced fields that print with default settings (process_additional_options) ----
+// ---- The design settings (process_additional_options) ----
 
-// A font option group of a module's advanced_fields['fonts'] (its css main and color selectors, its old color option
-// and that option's default).
-export type FontGroup = {
-	name: string; main: string | string[]; color?: string; hide_text_color?: boolean; hide_text_align?: boolean; old_option_ref?: string; text_color_default?: string;
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_additional_options 4.27.6
+// (each advanced field group in Divi's order; the groups not ported generically yet are the module's own `process_additional_options`,
+// which prints what their default settings print: the settings check refuses any other value)
+async function process_additional_options(wp: WP, el: Element, function_name: string, options: ModuleOptions) {
+	const definition = element_definition(el, function_name);
+	if (!definition || definition.advanced_fields === (false as unknown)) return;
+	await process_advanced_fonts_options(wp, el, function_name);
+	await options.process_additional_options?.(wp, el, function_name);
+	await process_hover_transitions(wp, el, function_name);
+}
+
+// The module whose settings an element's processing reads: the render slug's (another module's callback renders with that
+// module's advanced fields, as process_additional_options() swaps $module), else the element's own.
+export const element_definition = (el: Element, function_name: string): ModuleDefinition | undefined => module_definition(function_name) ?? module_definition(el.slug);
+// PHP's empty() and intval() for setting values.
+const php_empty_value = (v: unknown) => v === undefined || v === null || v === '' || v === '0' || v === false || (Array.isArray(v) && !v.length);
+const php_intval = (v: unknown) => { const m = /^\s*([+-]?\d+)/.exec(String(v ?? '')); return m ? Number(m[1]) : 0; };
+const rtrim = (s: string) => s.replace(/[ \t\n\r\0\x0B]+$/, '');
+const php_trim = (s: string) => s.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+// et_()->array_get( $array, 'a.b', $default ) on an advanced field's settings.
+const array_get = (o: unknown, path: string, default_value: unknown = undefined): unknown => {
+	let v: unknown = o;
+	for (const key of path.split('.')) { if (!v || typeof v !== 'object' || !(key in (v as object))) return default_value; v = (v as Record<string, unknown>)[key]; }
+	return v ?? default_value;
+};
+const field_default = (definition: ModuleDefinition, name: string): string | undefined => {
+	const d = definition.fields[name]?.default;
+	return d === undefined || d === null ? undefined : String(d);
 };
 
 // The font option slugs (desktop, tablet and phone values, and the responsive toggles).
-const FONT_SLUGS = ['font', 'font_size', 'text_color', 'letter_spacing', 'line_height', 'text_align'].flatMap(s => [s, `${s}_tablet`, `${s}_phone`])
-	.concat(['font_last_edited', 'text_color_last_edited', 'font_size_last_edited', 'line_height_last_edited', 'letter_spacing_last_edited', 'text_align_last_edited']);
+const FONT_BASE_SLUGS = ['font', 'font_size', 'text_color', 'letter_spacing', 'line_height', 'text_align'];
+const FONT_MOBILE_SLUGS = ['font_tablet', 'font_phone', 'font_size_tablet', 'font_size_phone', 'text_color_tablet', 'text_color_phone', 'line_height_tablet', 'line_height_phone',
+	'letter_spacing_tablet', 'letter_spacing_phone', 'text_align_tablet', 'text_align_phone'];
+const FONT_SLUGS = [...FONT_BASE_SLUGS, ...FONT_MOBILE_SLUGS, 'font_last_edited', 'text_color_last_edited', 'font_size_last_edited', 'line_height_last_edited', 'letter_spacing_last_edited', 'text_align_last_edited'];
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::font_options_are_used 4.27.6
-const font_options_are_used = (props: Record<string, string>) => Object.entries(props).some(([attr, value]) => !!value && value !== '0'
-	&& FONT_SLUGS.some(slug => attr.includes(`_${slug}`) || attr.includes(`${slug}_`)));
+const font_options_are_used = (props: Record<string, string>, slugs: string[]) => Object.entries(props).some(([attr, value]) => !!value && value !== '0'
+	&& slugs.some(slug => attr.includes(`_${slug}`) || attr.includes(`${slug}_`)));
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_fonts_options 4.27.6
-// (default settings: the font, size, letter spacing and line height props are their defaults and print nothing, and the
-// list and quote options are empty on the front end; a text color that has a default prints; no hover, sticky or
-// responsive values, no all caps)
-export function process_advanced_fonts_options(wp: WP, el: Element, function_name: string, fonts: FontGroup[]) {
-	if (!font_options_are_used(el.props)) return;
-	for (const font of fonts) {
-		let style = '';
-		const text_color = el.props[`${font.name}_text_color`];
-		// handle the value from old option.
-		const old_option_val = font.old_option_ref ? el.props[font.old_option_ref] ?? '' : '';
-		const default_value = old_option_val !== '' && font.text_color_default !== undefined ? font.text_color_default : '';
-		if (text_color !== undefined && text_color !== '' && !font.hide_text_color && default_value !== text_color) {
-			const declaration = `color: ${esc_html(text_color)}${esc_html(' !important')};`;
-			if (font.color) set_style(wp, function_name, { selector: font.color, declaration, priority: el.style_priority });
-			else style += `${declaration} `;
-		}
-		const text_align = el.props[`${font.name}_text_align`];
-		if (text_align !== undefined && text_align !== '' && !font.hide_text_align) throw new Error(`BINA's font text alignment ([${function_name}] ${font.name}_text_align) is not ported yet.`);
-		if (style === '') continue;
-		for (const selector of Array.isArray(font.main) ? font.main : [font.main]) {
-			set_style(wp, function_name, { selector, declaration: style.replace(/[ \t\n\r\0\x0B]+$/, ''), priority: el.style_priority });
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::remove_suffix 4.27.6
+const remove_suffix = (s: string, separator = '_') => s.split(separator).slice(0, -1).join(separator);
+
+// $this->letter_spacing_fix_selectors: kept on the module class (a singleton for the page), so per module and request.
+const letter_spacing_fix_lists = new WeakMap<WP, Map<string, Map<string, string>>>();
+function letter_spacing_fix_selectors(wp: WP, module: string): Map<string, string> {
+	let lists = letter_spacing_fix_lists.get(wp);
+	if (!lists) letter_spacing_fix_lists.set(wp, lists = new Map());
+	if (!lists.has(module)) lists.set(module, new Map());
+	return lists.get(module)!;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::maybe_push_element_to_letter_spacing_fix_list 4.27.6
+// (the list keyed by the prefixed selector itself: PHP keys it by its crc32)
+function maybe_push_element_to_letter_spacing_fix_list(list: Map<string, string>, selector: string | string[], css_prefixes: string | string[], declaration: string, default_letter_spacing: string) {
+	if (!php_trim(declaration).includes('letter-spacing') || php_empty_value(css_prefixes) || php_empty_value(selector)) return;
+	for (const one of Array.isArray(selector) ? selector : [selector]) {
+		if (php_empty_value(one)) continue;
+		const css_value = declaration.replaceAll('letter-spacing', '').replace(/[^a-zA-Z0-9]/g, '');
+		for (const css_prefix of Array.isArray(css_prefixes) ? css_prefixes : [css_prefixes]) {
+			const selector_with_prefix = one.split(',').map(e => css_prefix + e).join(',');
+			if (php_empty_value(selector_with_prefix)) continue;
+			// The default value can be set in another unit than the current one ('0px' and '0em').
+			const has_default = (php_intval(default_letter_spacing) === 0 && php_intval(css_value) === 0) || css_value === default_letter_spacing;
+			if (!has_default) list.set(selector_with_prefix, selector_with_prefix);
+			else list.delete(selector_with_prefix);
 		}
 	}
+}
+
+// The font settings process_advanced_fonts_options() prints: each font group's font, size, color, letter spacing, line height,
+// alignment and all caps, and a list or quote group's extras (the Text module prints those itself).
+port_setting((name, _field, slug) => {
+	const fonts = module_definition(slug)?.advanced_fields.fonts;
+	if (!fonts || typeof fonts !== 'object') return false;
+	return Object.entries(fonts as Record<string, FontSettings>).some(([group, settings]) => {
+		if ([...FONT_BASE_SLUGS, 'all_caps'].some(s => name === `${group}_${s}`)) return true;
+		if (slug === 'et_pb_text') return false;
+		const extras = settings?.sub_toggle === 'ul' || settings?.sub_toggle === 'ol' ? ['type', 'position', 'item_indent'] : settings?.sub_toggle === 'quote' ? ['border_weight', 'border_color'] : [];
+		return extras.some(s => name === `${group}_${s}`);
+	});
+});
+
+type FontSettings = { css?: Record<string, unknown>; hide_text_color?: boolean; hide_text_align?: boolean; use_all_caps?: boolean; sub_toggle?: string; text_color?: { old_option_ref?: string; default?: string } };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_fonts_options 4.27.6
+// (not the builder plugin: no limited_main or forced important values; the module's advanced_fields['fonts'] from the dump)
+export async function process_advanced_fonts_options(wp: WP, el: Element, function_name: string) {
+	const definition = element_definition(el, function_name);
+	const fonts = definition?.advanced_fields.fonts;
+	if (!definition || !fonts || typeof fonts !== 'object') return;
+	const props = el.props;
+	if (!font_options_are_used(props, FONT_SLUGS)) return;
+	const main_css_element = definition.main_css_element;
+	const priority = el.style_priority;
+	const set = (selector: string, declaration: string, media_query?: string | false) => set_style(wp, function_name, { selector, declaration, priority, ...(media_query ? { media_query } : {}) });
+	const add_sticky = (selector: string | string[]) => sticky_options.add_sticky_to_selectors(selector, el.is_sticky_module);
+	const fix_list = letter_spacing_fix_selectors(wp, definition.slug);
+	const font_options: Record<string, string> = {};
+	let important = '';
+	for (const [option_name, settings] of Object.entries(fonts as Record<string, FontSettings>)) {
+		if (!settings || typeof settings !== 'object') continue;
+		let style = '', hover_style = '', sticky_style = '';
+		const css = (settings.css ?? {}) as Record<string, unknown>;
+		const css_str = (key: string) => (typeof css[key] === 'string' ? css[key] as string : '');
+		const is_important_set = css.important !== undefined && css.important !== null;
+		const is_placeholder = css.placeholder !== undefined && css.placeholder !== null;
+		const use_global_important = is_important_set && css.important === 'all';
+		const important_options = is_important_set && Array.isArray(css.important) ? css.important as string[] : [];
+		const imp = (name: string) => (important_options.includes(name) || use_global_important ? ' !important' : '');
+		for (const slug of FONT_SLUGS) if (props[`${option_name}_${slug}`] !== undefined) font_options[`${option_name}_${slug}`] = props[`${option_name}_${slug}`];
+
+		// Font.
+		const field_key = `${option_name}_${FONT_BASE_SLUGS[0]}`;
+		const global_setting_value = await et_global_settings_get_value(wp, get_global_setting_name(definition, field_key));
+		// Add default parameter to override global setting value, just in case we need to use another default.
+		const field_option_default = field_default(definition, field_key) ?? global_setting_value;
+		const field_option_value = font_options[field_key] ?? '';
+		if (field_option_value !== '' || php_empty_value(global_setting_value)) {
+			important = imp('font');
+			const font_styles = await et_builder_set_element_font(wp, field_option_value, important !== '', field_option_default === false ? false : String(field_option_default));
+			// Get font custom breakpoint if needed on desktop.
+			const breakpoint = get_breakpoint_by_font_value(font_options, field_key);
+			if (css.font !== undefined || breakpoint !== '') set(get_font_selector(settings, main_css_element), rtrim(font_styles), breakpoint ? get_media_query(breakpoint) : undefined);
+			else style += font_styles;
+		}
+
+		// Font size.
+		const size_option_name = `${option_name}_${FONT_BASE_SLUGS[1]}`;
+		const default_size = field_default(definition, size_option_name) ?? '';
+		let size_option_value = '';
+		if (font_options[size_option_name] !== undefined && !['', 'px', default_size].includes(php_trim(font_options[size_option_name]))) {
+			important = imp('size');
+			size_option_value = et_builder_process_range_value(font_options[size_option_name]);
+			style += `font-size: ${esc_html(size_option_value)}${esc_html(important)}; `;
+		}
+		const size_hover = php_trim(hover_options.get_value(size_option_name, props, '') ?? '');
+		if (!['', 'px', size_option_value].includes(size_hover)) {
+			important = imp('size');
+			hover_style += `font-size: ${esc_html(et_builder_process_range_value(size_hover))}${esc_html(important)}; `;
+		}
+		const size_sticky = php_trim(sticky_options.get_value(size_option_name, props, '') ?? '');
+		if (!['', 'px', size_option_value].includes(size_sticky)) {
+			important = imp('size');
+			sticky_style += `font-size: ${esc_html(et_builder_process_range_value(size_sticky))}${esc_html(important)}; `;
+		}
+
+		// Text color.
+		const text_color_option_name = `${option_name}_${FONT_BASE_SLUGS[2]}`;
+		const color_selector = css_str('color');
+		const hide_text_color = settings.hide_text_color === true;
+		// handle the value from old option.
+		const old_option_ref = settings.text_color?.old_option_ref ?? '';
+		const old_option_val = old_option_ref !== '' ? props[old_option_ref] ?? '' : '';
+		const default_value = old_option_val !== '' && settings.text_color?.default !== undefined ? settings.text_color.default : '';
+		if (font_options[text_color_option_name] !== undefined && font_options[text_color_option_name] !== '' && !hide_text_color) {
+			important = ' !important';
+			if (default_value !== font_options[text_color_option_name]) {
+				const declaration = `color: ${esc_html(font_options[text_color_option_name])}${esc_html(important)};`;
+				if (color_selector !== '') set(color_selector, declaration);
+				else style += `${declaration} `;
+			}
+		}
+		const text_color_hover = hover_options.get_value(text_color_option_name, props);
+		const hover_has_text_color = default_value !== text_color_hover && !php_empty_value(text_color_hover) && !hide_text_color;
+		const hover_text_color_selector = array_get(settings, 'css.color_hover', hover_options.add_hover_to_selectors(color_selector)) as string;
+		if (hover_has_text_color) {
+			important = ' !important';
+			const declaration = `color: ${esc_html(text_color_hover!)}${esc_html(important)};`;
+			if (color_selector !== '') set(hover_text_color_selector, declaration);
+			else hover_style += `${declaration} `;
+		}
+		const text_color_sticky = sticky_options.get_value(text_color_option_name, props);
+		if (default_value !== text_color_sticky && !php_empty_value(text_color_sticky) && !hide_text_color) {
+			important = ' !important';
+			const declaration = `color: ${esc_html(text_color_sticky!)}${esc_html(important)};`;
+			if (color_selector !== '') {
+				set(array_get(settings, 'css.color_sticky', add_sticky(color_selector)) as string, declaration);
+				// Add hover style in sticky state.
+				if (hover_has_text_color) set(add_sticky(hover_text_color_selector), `color: ${esc_html(text_color_hover!)}${esc_html(important)};`);
+			} else sticky_style += `${declaration} `;
+		}
+
+		// Letter spacing.
+		const letter_spacing_option_name = `${option_name}_${FONT_BASE_SLUGS[3]}`;
+		const default_letter_spacing = field_default(definition, letter_spacing_option_name) ?? '';
+		const letter_spacing_selector = css_str('letter_spacing');
+		let letter_spacing_value = '';
+		if (font_options[letter_spacing_option_name] !== undefined && !['', 'px', default_letter_spacing].includes(php_trim(font_options[letter_spacing_option_name]))) {
+			important = imp('letter-spacing');
+			letter_spacing_value = et_builder_process_range_value(font_options[letter_spacing_option_name], 'letter_spacing');
+			style += `letter-spacing: ${esc_html(letter_spacing_value)}${esc_html(important)}; `;
+			if (letter_spacing_selector !== '') set(letter_spacing_selector, `letter-spacing: ${esc_html(letter_spacing_value)}${esc_html(important)};`);
+		}
+		const letter_spacing_hover = php_trim(hover_options.get_value(letter_spacing_option_name, props, '') ?? '');
+		const hover_has_letter_spacing = !['', 'px', letter_spacing_value].includes(letter_spacing_hover);
+		const hover_letter_spacing_selector = css_str('letter_spacing_hover');
+		if (hover_has_letter_spacing) {
+			important = imp('letter-spacing');
+			if (hover_options.is_enabled(letter_spacing_option_name, props)) {
+				const declaration = `letter-spacing: ${esc_html(et_builder_process_range_value(letter_spacing_hover))}${esc_html(important)};`;
+				if (hover_letter_spacing_selector !== '') set(hover_letter_spacing_selector, declaration);
+				else hover_style += `${declaration} `;
+			}
+			if (css.letter_spacing !== undefined && hover_options.is_enabled(letter_spacing_option_name, props) && default_letter_spacing !== letter_spacing_hover && css.color !== undefined) {
+				// (Divi prints the hover letter spacing as a color here)
+				set(array_get(settings, 'css.letter_spacing_hover', hover_options.add_hover_to_selectors(letter_spacing_selector)) as string, `color: ${esc_html(letter_spacing_hover)}${esc_html(important)};`);
+			}
+		}
+		const letter_spacing_sticky = php_trim(sticky_options.get_value(letter_spacing_option_name, props, '') ?? '');
+		if (!['', 'px', letter_spacing_value].includes(letter_spacing_sticky)) {
+			important = imp('letter-spacing');
+			if (sticky_options.is_enabled(letter_spacing_option_name, props)) {
+				const declaration = `letter-spacing: ${esc_html(et_builder_process_range_value(letter_spacing_sticky))}${esc_html(important)};`;
+				if (css.letter_spacing_sticky !== undefined) {
+					set(css.letter_spacing_sticky as string, declaration);
+					// Add hover style in sticky state.
+					if (hover_has_letter_spacing && hover_letter_spacing_selector !== '') set(add_sticky(hover_letter_spacing_selector), `letter-spacing: ${esc_html(et_builder_process_range_value(letter_spacing_hover))}${esc_html(important)};`);
+				} else sticky_style += `${declaration} `;
+			}
+			if (css.letter_spacing !== undefined && sticky_options.is_enabled(letter_spacing_option_name, props) && default_letter_spacing !== letter_spacing_sticky && css.color !== undefined) {
+				set(array_get(settings, 'css.letter_spacing_sticky', add_sticky(letter_spacing_selector)) as string, `color: ${esc_html(letter_spacing_sticky)}${esc_html(important)};`);
+			}
+		}
+
+		// Line height.
+		const line_height_option_name = `${option_name}_${FONT_BASE_SLUGS[4]}`;
+		const line_height_selector = css_str('line_height');
+		let line_height_value = '';
+		if (font_options[line_height_option_name] !== undefined) {
+			const default_line_height = field_default(definition, line_height_option_name) ?? '';
+			if (!['', 'px', default_line_height].includes(php_trim(font_options[line_height_option_name]))) {
+				important = imp('line-height');
+				line_height_value = et_builder_process_range_value(font_options[line_height_option_name], 'line_height');
+				style += `line-height: ${esc_html(line_height_value)}${esc_html(important)}; `;
+				if (css.line_height !== undefined) set(css.line_height as string, `line-height: ${esc_html(line_height_value)}${esc_html(important)};`);
+			}
+		}
+		const line_height_hover = php_trim(hover_options.get_value(line_height_option_name, props, '') ?? '');
+		const hover_has_line_height = !['', 'px', line_height_value].includes(line_height_hover);
+		const hover_line_height_selector = array_get(settings, 'css.line_height_hover', hover_options.add_hover_to_selectors(line_height_selector)) as string;
+		if (hover_has_line_height) {
+			important = imp('line-height');
+			if (hover_options.is_enabled(line_height_option_name, props)) hover_style += `line-height: ${esc_html(et_builder_process_range_value(line_height_hover, 'line_height'))}${esc_html(important)}; `;
+			if (line_height_selector !== '' && hover_options.is_enabled(line_height_option_name, props) && css.color !== undefined) {
+				set(hover_line_height_selector, `line-height: ${esc_html(line_height_hover)}${esc_html(important)};`);
+			}
+		}
+		const line_height_sticky = php_trim(sticky_options.get_value(line_height_option_name, props, '') ?? '');
+		if (!['', 'px', line_height_value].includes(line_height_sticky)) {
+			important = imp('line-height');
+			if (sticky_options.is_enabled(line_height_option_name, props)) sticky_style += `line-height: ${esc_html(et_builder_process_range_value(line_height_sticky, 'line_height'))}${esc_html(important)}; `;
+			if (line_height_selector !== '' && sticky_options.is_enabled(line_height_option_name, props) && css.color !== undefined) {
+				set(array_get(settings, 'css.line_height_sticky', add_sticky(line_height_selector)) as string, `line-height: ${esc_html(line_height_sticky)}${esc_html(important)};`);
+				// Add hover style in sticky state.
+				if (hover_has_line_height) set(add_sticky(hover_line_height_selector), `line-height: ${esc_html(line_height_hover)}${esc_html(important)};`);
+			}
+		}
+
+		// Text align.
+		const text_align_option_name = `${option_name}_${FONT_BASE_SLUGS[5]}`;
+		const hide_text_align = !!array_get(settings, 'hide_text_align', false);
+		if (font_options[text_align_option_name] !== undefined && font_options[text_align_option_name] !== '' && !hide_text_align) {
+			important = imp('text-align');
+			const text_align = et_pb_get_alignment(font_options[text_align_option_name]);
+			const declaration = `text-align: ${esc_html(text_align)}${esc_html(important)};`;
+			if (css.text_align !== undefined) set(css.text_align as string, declaration);
+			else style += `${declaration} `;
+		}
+
+		if (settings.use_all_caps && props[`${option_name}_all_caps`] === 'on') {
+			important = imp('all_caps');
+			style += `text-transform: uppercase${esc_html(important)}; `;
+		}
+
+		// apply both default and hover styles.
+		for (const state of ['default', 'hover', 'sticky'] as const) {
+			const is_hover = state === 'hover', is_sticky = state === 'sticky';
+			const current = is_hover ? hover_style : is_sticky ? sticky_style : style;
+			if (current === '') continue;
+			const css_element = !php_empty_value(css.main) ? css.main as string | string[] : main_css_element;
+			// $css_element might be an array, for example to apply the css for placeholders.
+			for (let selector of Array.isArray(css_element) ? css_element : [css_element]) {
+				const hover_selector = array_get(settings, 'css.hover', hover_options.add_hover_to_selectors(selector)) as string;
+				if (is_hover) selector = hover_selector;
+				if (is_sticky) {
+					selector = array_get(settings, 'css.sticky', add_sticky(selector)) as string;
+					// Add hover style in sticky state.
+					if (hover_style !== '' && hover_selector !== '') set(add_sticky(hover_selector), rtrim(hover_style));
+				}
+				set(selector, rtrim(current));
+				maybe_push_element_to_letter_spacing_fix_list(fix_list, selector, ['body.safari ', 'body.iphone ', 'body.uiwebview '], rtrim(current), default_letter_spacing);
+				if (is_placeholder && !Array.isArray(css_element)) {
+					for (const pseudo of ['::-webkit-input-placeholder', '::-moz-placeholder', '::-ms-input-placeholder']) {
+						set(is_hover ? hover_options.add_hover_to_order_class(selector + pseudo) : selector + pseudo, rtrim(current));
+					}
+				}
+			}
+		}
+
+		// process mobile options.
+		for (const mobile_option of FONT_MOBILE_SLUGS) {
+			const current_option_name = `${option_name}_${mobile_option}`;
+			if (font_options[current_option_name] === undefined || font_options[current_option_name] === '') continue;
+			const current_desktop_option = remove_suffix(mobile_option);
+			const current_last_edited = font_options[`${option_name}_${current_desktop_option}_last_edited`] ?? '';
+			// Don't print mobile styles if responsive UI isn't toggled on.
+			if (!get_responsive_status(current_last_edited)) continue;
+			const current_media_query = mobile_option.includes('phone') ? 'max_width_767' : 'max_width_980';
+			const main_option_name = mobile_option.replace('_tablet', '').replace('_phone', '');
+			// 1. Generate CSS property.
+			const css_property = main_option_name === 'text_color' ? 'color' : main_option_name.replaceAll('_', '-');
+			// 2. Custom important (text color is important on tablet and phone).
+			important = main_option_name === 'text_color' ? ' !important' : imp(css_property === 'font-size' ? 'size' : css_property);
+			// Allow specific selector tablet and mobile, simply add _tablet or _phone suffix.
+			let selector: string | string[];
+			if (css[mobile_option] !== undefined && css[mobile_option] !== '') selector = css[mobile_option] as string;
+			else if (main_option_name === 'text_color' && !php_empty_value(css.color)) selector = css.color as string;
+			else if (css[main_option_name] !== undefined || css.main !== undefined) selector = (css[main_option_name] ?? css.main) as string | string[];
+			else selector = main_css_element;
+			// 3. Process value based on property name.
+			let processed_value = font_options[current_option_name];
+			if (['font_size', 'line_height', 'letter_spacing'].includes(main_option_name)) processed_value = et_builder_process_range_value(font_options[current_option_name]);
+			// 4. Declare CSS property, value, and important status.
+			let declaration: string;
+			if (main_option_name === 'font') {
+				const global_font_value = await et_global_settings_get_value(wp, get_global_setting_name(definition, current_option_name));
+				declaration = await et_builder_set_element_font(wp, processed_value, important !== '', global_font_value);
+				// Reset font style: a font option group can inherit its style from another one.
+				declaration += et_builder_set_reset_font_style(processed_value, get_default_value(props, current_option_name), important !== '');
+			} else {
+				declaration = `${esc_html(css_property)}: ${esc_html(processed_value)}${esc_html(important)};`;
+			}
+			const media_query = get_media_query(current_media_query);
+			if (Array.isArray(selector)) {
+				for (const item of selector) set(item, declaration, media_query);
+				continue;
+			}
+			set(selector, declaration, media_query);
+			if (!php_empty_value(selector) && (mobile_option === 'letter_spacing_phone' || mobile_option === 'letter_spacing_tablet')) {
+				maybe_push_element_to_letter_spacing_fix_list(fix_list, selector, mobile_option === 'letter_spacing_phone' ? 'body.iphone ' : 'body.uiwebview ', declaration, default_letter_spacing);
+			}
+			if (is_placeholder) for (const pseudo of ['::-webkit-input-placeholder', '::-moz-placeholder', '::-ms-input-placeholder']) set(selector + pseudo, declaration, media_query);
+		}
+
+		// The Text module prints its lists and quotes itself.
+		if (function_name === 'et_pb_text') continue;
+		const sub_toggle = settings.sub_toggle ?? '';
+		const sub_toggle_selector = css.main !== undefined ? css.main as string : '';
+		const responsive_values = (name: string, tablet_name: string, phone_name: string) => {
+			const responsive = is_responsive_enabled(props, name);
+			return { desktop: esc_html(get_any_value(props, name)), tablet: responsive ? esc_html(get_any_value(props, tablet_name)) : '', phone: responsive ? esc_html(get_any_value(props, phone_name)) : '' };
+		};
+		if (sub_toggle === 'ul' || sub_toggle === 'ol') {
+			const list_selector = sub_toggle_selector !== '' ? sub_toggle_selector : `${main_css_element} ${sub_toggle}`;
+			// Option ul / ol type (Divi reads the tablet value for the phone too).
+			const list_type_name = `${option_name}_type`;
+			generate_responsive_css(wp, responsive_values(list_type_name, `${list_type_name}_tablet`, `${list_type_name}_tablet`), list_selector, 'list-style-type', function_name, ' !important;', 'select');
+			const list_position_name = `${option_name}_position`;
+			generate_responsive_css(wp, responsive_values(list_position_name, `${list_position_name}_tablet`, `${list_position_name}_phone`), list_selector, 'list-style-position', function_name, '', 'select');
+			const list_indent_name = `${option_name}_item_indent`;
+			generate_responsive_css(wp, responsive_values(list_indent_name, `${list_indent_name}_tablet`, `${list_indent_name}_phone`), array_get(settings, 'css.item_indent', list_selector) as string, 'padding-left', function_name, ' !important;');
+		}
+		if (sub_toggle === 'quote') {
+			const quote_selector = sub_toggle_selector !== '' ? sub_toggle_selector : `${main_css_element} blockquote`;
+			const border_weight_name = `${option_name}_border_weight`;
+			generate_responsive_css(wp, responsive_values(border_weight_name, `${border_weight_name}_tablet`, `${border_weight_name}_phone`), quote_selector, 'border-width', function_name);
+			const border_weight_hover_value = hover_options.get_value(border_weight_name, props);
+			if (border_weight_hover_value && hover_options.is_enabled(border_weight_name, props)) {
+				set_style(wp, function_name, { selector: `${quote_selector}:hover`, declaration: `border-width: ${esc_html(et_builder_process_range_value(border_weight_hover_value))}${esc_html(important)};` });
+			}
+			const border_color_name = `${option_name}_border_color`;
+			generate_responsive_css(wp, responsive_values(border_color_name, `${border_color_name}_tablet`, `${border_color_name}_phone`), quote_selector, 'border-color', function_name, '', 'color');
+			const border_color_hover_value = hover_options.get_value(border_color_name, props);
+			if (border_color_hover_value && hover_options.is_enabled(border_color_name, props)) {
+				set_style(wp, function_name, { selector: `${quote_selector}:hover`, declaration: `border-color: ${esc_html(border_color_hover_value)}${esc_html(important)};` });
+			}
+		}
+	}
+	// sets ligatures disabling for all selectors from the list $this->letter_spacing_fix_selectors.
+	for (const selector_with_prefix of fix_list.values()) set(selector_with_prefix, 'font-variant-ligatures: no-common-ligatures;');
 }
 
 // What a module's advanced_fields['margin_padding'] says: its css selectors (and whether it has selective padding

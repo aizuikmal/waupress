@@ -13,7 +13,7 @@ import { et_get_option, et_update_option, php_empty } from '../../epanel/custom_
 import { add_post_meta, add_post_type_support, get_post, get_post_meta, register_post_type, theme_post_types, wp_insert_post, type PostTypeObject } from '../../../../../wp-includes/post';
 import { get_taxonomy, get_the_terms, register_taxonomy, wp_insert_term, wp_set_object_terms } from '../../../../../wp-includes/taxonomy';
 import { get_editable_roles, get_user_meta, get_user_role } from '../../../../../wp-includes/user';
-import { ajax_die, et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et_core_parse_google_fonts_json, et_core_use_google_fonts, php_json, type EtFont } from '../../core/functions';
+import { ajax_die, et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et_core_parse_google_fonts_json, et_core_use_google_fonts, ksort, php_json, type EtFont } from '../../core/functions';
 import { esc_html } from '../../../../../html';
 import { get_edit_post_link } from '../../../../../wp-includes/link-template';
 import { THEME } from '../../theme';
@@ -355,6 +355,40 @@ export async function et_builder_get_google_fonts(wp: WP): Promise<Record<string
 	const cache = cached && typeof cached === 'object' ? cached as Record<string, EtFont> : et_core_parse_google_fonts_json(cached);
 	if (Object.keys(cache).length) return cache;
 	return et_core_get_saved_google_fonts(wp);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_fonts 4.27.6 (websafe fonts first: prepend_standard_fonts)
+export async function et_builder_get_fonts(wp: WP): Promise<Record<string, EtFont>> {
+	if (!(await et_core_use_google_fonts(wp))) return et_builder_get_websafe_fonts();
+	return ksort({ ...et_builder_get_websafe_fonts(), ...(await et_builder_get_google_fonts(wp)) });
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_websafe_font_stack 4.27.6
+export function et_builder_get_websafe_font_stack(type = 'sans-serif'): string {
+	return ({ 'sans-serif': 'Helvetica, Arial, Lucida, sans-serif', serif: 'Georgia, "Times New Roman", serif', cursive: 'cursive' } as Record<string, string>)[type] ?? type;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_old_fonts_mapping 4.27.6
+export const et_builder_old_fonts_mapping = (): Record<string, { parent_font: string; styles: string }> => ({
+	'Raleway Light': { parent_font: 'Raleway', styles: '300' }, 'Roboto Light': { parent_font: 'Roboto', styles: '100' },
+	'Source Sans Pro Light': { parent_font: 'Source Sans Pro', styles: '300' }, 'Lato Light': { parent_font: 'Lato', styles: '300' },
+	'Open Sans Light': { parent_font: 'Open Sans', styles: '300' },
+});
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_font_family 4.27.6 (no uploaded fonts: they throw)
+export async function et_builder_get_font_family(wp: WP, font_name: string, use_important = false): Promise<string> {
+	if (font_name === '--et_global_heading_font' || font_name === '--et_global_body_font') {
+		font_name = String(await et_get_option(wp, font_name === '--et_global_heading_font' ? 'heading_font' : 'body_font', ''));
+	}
+	const user_fonts = await et_builder_get_custom_fonts(wp);
+	if (user_fonts && typeof user_fonts === 'object' && font_name in user_fonts) throw new Error("BINA's uploaded fonts (et_uploaded_fonts) are not ported yet.");
+	const fonts = await et_builder_get_fonts(wp);
+	const removed_fonts_mapping = et_builder_old_fonts_mapping();
+	let font_style = '', font_weight = '';
+	const font_name_ms = fonts[font_name]?.add_ms_version !== undefined ? `'${font_name} MS', ` : '';
+	if (removed_fonts_mapping[font_name]) ({ styles: font_style, parent_font: font_name } = removed_fonts_mapping[font_name]);
+	if (font_style !== '') font_weight = ` font-weight: ${esc_html(font_style)};`;
+	return `font-family: '${esc_html(font_name)}', ${font_name_ms}${fonts[font_name] ? et_builder_get_websafe_font_stack(fonts[font_name].type) : 'sans-serif'}${use_important ? ' !important' : ''};${font_weight}`;
 }
 
 // ---- Post types ----

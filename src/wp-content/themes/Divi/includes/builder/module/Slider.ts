@@ -80,7 +80,6 @@ add_shortcode('et_pb_slider', (wp, atts, content) => _render(wp, 'et_pb_slider',
 		background_position: 'center', background_size: 'cover', 'overflow-x': 'hidden', 'overflow-y': 'hidden', module_id: '',
 	},
 	// ET_Global_Settings: et_pb_slider-background_size, et_pb_slider-background_position.
-	global_defaults: { background_size: 'cover', background_position: 'center' },
 	before_render,
 	// The background color is "fields_only" (the slides print it); the overflow prints.
 	process_additional_options: process_overflow_options,

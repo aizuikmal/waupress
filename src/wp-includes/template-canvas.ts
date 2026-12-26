@@ -354,6 +354,7 @@ export async function template_canvas(wp: WP): Promise<Response> {
 		wp_add_inline_style(wp, 'wp-block-library', placeholder);
 		let page = await template(wp);
 		page = hoist_late_printed_styles(wp, page, wp.globals.late_styles);
+		await do_action(wp, 'shutdown'); // (PHP's shutdown, once the page is made)
 		for (const c of wp.cookies) headers.append('Set-Cookie', c);
 		return new Response(page, { status, headers });
 	}

@@ -57,5 +57,4 @@ add_shortcode('et_pb_divider', async (wp, atts, content) => _render(wp, 'et_pb_d
 	is_structure_element: false,
 	allowed: { show_divider: ['on', 'off'], color: null, divider_style: null, divider_weight: null, divider_position: ['top', 'center', 'bottom'] },
 	defaults: { show_divider: 'on', color: await et_builder_accent_color(wp), ...DEFAULTS, module_id: '' },
-	global_defaults: DEFAULTS,
 }), THEME);

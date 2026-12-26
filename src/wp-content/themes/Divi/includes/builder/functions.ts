@@ -21,7 +21,7 @@ import { wp_create_nonce, wp_verify_nonce } from '../../../../../wp-includes/plu
 import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
 import { vb_dump } from './frontend-builder/dump';
 import { et_builder_portability_link, et_pb_get_all_roles_list, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './core';
-import { convert_smart_quotes_and_amp, fb_processing, get_style, is_theme_builder_layout, module_slugs, set_fb_processing, type BuilderData } from './class-et-builder-element';
+import { builder_state, convert_smart_quotes_and_amp, fb_processing, get_style, is_theme_builder_layout, module_slugs, set_fb_processing, type BuilderData } from './class-et-builder-element';
 import { et_get_option, et_update_option, php_empty, strval } from '../../epanel/custom_functions';
 import { admin_page } from '../../../../../wp-admin/admin-header';
 import { current_user_can } from '../../../../../wp-includes/capabilities';
@@ -32,7 +32,7 @@ import ROLE_EDITOR_DUMP from './role-editor.json' with { type: 'json' };
 import CLASSIC from './feature/classic-editor.json' with { type: 'json' };
 import { get_option, set_transient, update_option } from '../../../../../wp-includes/option';
 import type { PhpValue } from '../../../../../php';
-import { et_builder_framework_returns_early, et_builder_should_load_framework, et_pb_prep_code_module_for_wpautop } from './core';
+import { et_builder_framework_returns_early, et_builder_get_custom_fonts, et_builder_get_font_family, et_builder_get_fonts, et_builder_get_websafe_fonts, et_builder_old_fonts_mapping, et_builder_should_load_framework, et_pb_prep_code_module_for_wpautop } from './core';
 import { ET_CORE_VERSION, et_core_use_google_fonts } from '../../core/functions';
 import { ET_INIT, THEME } from '../../theme';
 import { google_fonts_feature } from './class-et-builder-google-fonts-feature';
@@ -586,6 +586,176 @@ export function et_builder_process_range_value(range: string, option_type = ''):
 	if (range_string === '') range_string = option_type === 'line_height' && Number(range_digit) <= 3 ? 'em' : 'px';
 	return range_digit + range_string;
 }
+
+// ---- Fonts ----
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_set_element_font_style 4.27.6
+function et_builder_set_element_font_style(property: string, is_default: boolean, value: boolean, property_default: string, property_value: string, use_important: boolean): string {
+	if (value && !is_default) return `${esc_html(property)}: ${property_value}${use_important ? ' !important' : ''}; `;
+	if (!value && is_default) return `${esc_html(property)}: ${property_default}${use_important ? ' !important' : ''}; `;
+	return '';
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_set_element_font 4.27.6
+// A font setting ("family|weight|italic|uppercase|underline|small caps|line through|line color|line style") as its
+// declarations, against the default's; a family other than the default is queued (et_builder_enqueue_font).
+export async function et_builder_set_element_font(wp: WP, font: string, use_important = false, default_value: string | false = false): Promise<string> {
+	if (font === '') return '';
+	const font_values = font.split('|');
+	const font_values_default = (!default_value ? '||||||||' : default_value).split('|');
+	// backward compatibility with old version of theme.
+	if (font_values[1] !== undefined) font_values[1] = font_values[1] === 'on' ? '700' : font_values[1];
+	const trim = (v: string) => v.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+	const v = font_values.map(trim);
+	const on = (a: string[], i: number) => a[i] === 'on';
+	const font_name = v[0];
+	let font_weight = v[1] ?? '';
+	const font_line_color = v[7] ?? '', font_line_style = v[8] ?? '';
+	const d = font_values_default;
+	const font_name_default = d[0], font_weight_default = d[1] ?? '';
+	const font_line_color_default = d[7] ?? '', font_line_style_default = d[8] ?? '';
+	let style = '';
+	if (font_name !== '' && font_name_default !== font_name && font_name !== 'Default') {
+		const cache = (builder_state(wp).globals.font_family_cache ??= new Map<string, string>()) as Map<string, string>;
+		let font_family = cache.get(font_name) ?? '';
+		if (!font_family) {
+			await et_builder_enqueue_font(wp, font_name);
+			font_family = await et_builder_get_font_family(wp, font_name);
+			cache.set(font_name, font_family);
+		}
+		if (use_important) font_family = `${font_family.replace(/;+$/, '')} !important;`;
+		style += `${font_family} `;
+	}
+	// Parse global font weight value.
+	if (font_weight === '--et_global_heading_font_weight' || font_weight === '--et_global_body_font_weight') {
+		font_weight = String(await et_get_option(wp, font_weight === '--et_global_heading_font_weight' ? 'heading_font_weight' : 'body_font_weight', ''));
+	}
+	style += et_builder_set_element_font_style('font-weight', font_weight_default !== '' && (font_weight === '' || font_weight_default === font_weight), font_weight !== '', 'normal', font_weight, use_important);
+	style += et_builder_set_element_font_style('font-style', on(d, 2), on(v, 2), 'normal', 'italic', use_important);
+	style += et_builder_set_element_font_style('text-transform', on(d, 3), on(v, 3), 'none', 'uppercase', use_important);
+	style += et_builder_set_element_font_style('text-decoration', on(d, 4), on(v, 4), 'none', 'underline', use_important);
+	style += et_builder_set_element_font_style('font-variant', on(d, 5), on(v, 5), 'none', 'small-caps', use_important);
+	style += et_builder_set_element_font_style('text-decoration', on(d, 6), on(v, 6), 'none', 'line-through', use_important);
+	style += et_builder_set_element_font_style('text-decoration-style', font_line_style_default !== '', font_line_style !== '', 'solid', font_line_style, use_important);
+	style += et_builder_set_element_font_style('-webkit-text-decoration-color', font_line_color_default !== '', font_line_color !== '', '', font_line_color, use_important);
+	style += et_builder_set_element_font_style('text-decoration-color', font_line_color_default !== '', font_line_color !== '', '', font_line_color, use_important);
+	return style.replace(/[ \t\n\r\0\x0B]+$/, '');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_set_reset_font_style 4.27.6
+export function et_builder_set_reset_font_style(current_value: unknown, compared_value: unknown, use_important = false): string {
+	if (typeof current_value !== 'string' || typeof compared_value !== 'string') return '';
+	const c = current_value.split('|'), p = compared_value.split('|');
+	const on = (a: string[], i: number) => a[i] === 'on';
+	const important = use_important ? ' !important' : '';
+	let style = '';
+	if (!on(c, 2) && on(p, 2)) style += `font-style: normal${important};`;
+	if (!on(c, 3) && on(p, 3)) style += `text-transform: none${important};`;
+	if (!on(c, 5) && on(p, 5)) style += `font-variant: none${important};`;
+	if (!on(c, 4) && on(p, 4)) style += `text-decoration: ${on(c, 6) || on(p, 6) ? 'line-through' : 'none'}${important};`;
+	if (!on(c, 6) && on(p, 6)) style += `text-decoration: ${on(c, 4) || on(p, 4) ? 'underline' : 'none'}${important};`;
+	return style;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-google-fonts-feature.php ET_Builder_Google_Fonts_Feature::get_google_fonts_url 4.27.6
+// (add_query_arg() leaves the values as they are; esc_url_raw() keeps their characters; no et_builder_google_fonts_get_url filters)
+const et_builder_google_fonts_url = (family: string, subset: string) => `https://fonts.googleapis.com/css?family=${family}&subset=${subset}&display=swap`;
+
+// global $et_fonts_queue: the Google Fonts the page's settings name, by their et-gf-<name> slug.
+type FontQueue = Record<string, { font: string; subset: string }>;
+const fonts_queue = (wp: WP): FontQueue => (builder_state(wp).globals.et_fonts_queue ??= {}) as FontQueue;
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_enqueue_font 4.27.6 (no uploaded fonts: they throw; no
+// et_builder_set_styles / et_builder_set_character_set filters)
+export async function et_builder_enqueue_font(wp: WP, font_name: string) {
+	const fonts = await et_builder_get_fonts(wp);
+	const websafe_fonts = et_builder_get_websafe_fonts();
+	const user_fonts = await et_builder_get_custom_fonts(wp);
+	const removed_fonts_mapping = et_builder_old_fonts_mapping();
+	if (user_fonts && typeof user_fonts === 'object' && font_name in user_fonts) throw new Error("BINA's uploaded fonts (et_uploaded_fonts) are not ported yet.");
+	// Skip enqueueing if font name is not found. Possibly happen if support for particular font need to be dropped.
+	if (!fonts[font_name] && !removed_fonts_mapping[font_name]) return;
+	// Skip enqueueing for websafe fonts.
+	if (websafe_fonts[font_name]) return;
+	if (removed_fonts_mapping[font_name]) font_name = removed_fonts_mapping[font_name].parent_font;
+	let font_character_set = fonts[font_name].character_set;
+	// Force enabled subsets for existing sites once.
+	if (php_empty(await et_get_option(wp, 'divi_skip_font_subset_force', false))) {
+		await et_update_option(wp, 'divi_gf_enable_all_character_sets', 'on');
+		await et_update_option(wp, 'divi_skip_font_subset_force', true);
+	}
+	// By default, only latin and latin-ext subsets are loaded, all available subsets can be enabled in ePanel.
+	if ((await et_get_option(wp, 'divi_gf_enable_all_character_sets', 'false')) === 'false') {
+		font_character_set = `latin${fonts[font_name].character_set.includes('latin-ext') ? ',latin-ext' : ''}`;
+	}
+	fonts_queue(wp)[`et-gf-${font_name.replaceAll(' ', '-').toLowerCase()}`] = { font: `${font_name.replaceAll(' ', '+')}:${fonts[font_name].styles}`, subset: font_character_set };
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_print_font 4.27.6
+// The page's queued Google Fonts, in one request (inline from the Google Fonts cache), unless the post's cache of them (its
+// et_enqueued_post_fonts meta, printed in the head by et_builder_preprint_font) already has them all; that meta is written
+// at shutdown (et_builder_update_fonts_cache).
+add_action('wp_footer', 'et_builder_print_font', async (wp: WP) => {
+	const queue = Object.values(fonts_queue(wp));
+	if (!queue.length) return '';
+	const fonts = queue.map(q => q.font);
+	const unique_subsets = [...new Set(queue.map(q => q.subset).join(',').split(','))];
+	const post_id = wp.globals.wp_query?.is_singular ? wp.globals.post?.ID ?? 0 : 0;
+	let post_fonts_data = (post_id ? await get_post_meta(wp, post_id, 'et_enqueued_post_fonts') : '') as PhpValue;
+	const as_list = (x: PhpValue) => (x && typeof x === 'object' ? Object.values(x as Record<string, PhpValue>).map(String) : null);
+	if (!post_fonts_data || typeof post_fonts_data !== 'object' || !as_list((post_fonts_data as Record<string, PhpValue>).family) || !as_list((post_fonts_data as Record<string, PhpValue>).subset)) {
+		post_fonts_data = { family: [], subset: [] };
+	}
+	const data = post_fonts_data as Record<string, PhpValue>;
+	const feature = await google_fonts_feature(wp);
+	const cache_key = await feature.get_cache_index();
+	const cached_fonts = as_list(data.family)!, cached_subsets = as_list(data.subset)!;
+	const unique_cached_subsets = [...new Set(cached_subsets.join(',').split(','))];
+	const cached_cache_key = data.cache_key ? String(data.cache_key) : cache_key;
+	const fonts_diff = fonts.filter(f => !cached_fonts.includes(f));
+	const subsets_diff = unique_subsets.filter(x => !unique_cached_subsets.includes(x));
+	if (!fonts_diff.length && !subsets_diff.length) {
+		if (fonts.length !== cached_fonts.length || cached_cache_key !== cache_key) builder_state(wp).globals.et_fonts_cache = { family: fonts, subset: unique_subsets };
+		return '';
+	}
+	let out = '';
+	if (await et_core_use_google_fonts(wp)) {
+		const google_fonts_url = et_builder_google_fonts_url(fonts.join('|'), unique_subsets.join(','));
+		const contents = await feature.is_option_enabled('google_fonts_inline')
+			? await feature.get('google-fonts', async () => feature.fetch(google_fonts_url), sanitize_text_field(google_fonts_url)) : false;
+		if (contents === false) { wp_register_style(wp, 'et-builder-googlefonts', google_fonts_url, [], null); wp_enqueue_style(wp, 'et-builder-googlefonts'); }
+		else out = `<style id="et-builder-googlefonts-inline">${String(contents)}</style>`;
+	}
+	builder_state(wp).globals.et_fonts_cache = { family: [...new Set([...fonts, ...cached_fonts])], subset: [...new Set([...unique_subsets, ...cached_subsets])], cache_key };
+	return out;
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_update_fonts_cache 4.27.6
+add_action('shutdown', 'et_builder_update_fonts_cache', async (wp: WP) => {
+	const cache = builder_state(wp).globals.et_fonts_cache as Record<string, PhpValue> | undefined;
+	if (!cache) return;
+	const post_id = wp.globals.wp_query?.is_singular ? wp.globals.post?.ID ?? 0 : 0;
+	if (post_id) await update_post_meta(wp, post_id, 'et_enqueued_post_fonts', cache);
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_preprint_font 4.27.6
+add_action('wp_enqueue_scripts', 'et_builder_preprint_font', async (wp: WP) => {
+	if (!wp.globals.wp_query?.is_singular || !(await et_core_use_google_fonts(wp))) return '';
+	const data = await get_post_meta(wp, wp.globals.post?.ID ?? 0, 'et_enqueued_post_fonts') as PhpValue;
+	if (!data || typeof data !== 'object') return '';
+	const { family, subset } = data as Record<string, PhpValue>;
+	if (!family || typeof family !== 'object' || !subset || typeof subset !== 'object') return '';
+	const unique_subsets = Object.values(subset as Record<string, PhpValue>).map(String).filter(x => x !== '' && x !== '0');
+	const feature = await google_fonts_feature(wp);
+	const google_fonts_url = et_builder_google_fonts_url(Object.values(family as Record<string, PhpValue>).map(String).join('|'), unique_subsets.join(','));
+	if (await feature.is_option_enabled('google_fonts_inline')) {
+		const contents = await feature.get('google-fonts', async () => feature.fetch(google_fonts_url), sanitize_text_field(google_fonts_url));
+		if (contents !== false) return `<style id="et-builder-googlefonts-cached-inline">${String(contents)}</style>`;
+	}
+	wp_register_style(wp, 'et-builder-googlefonts-cached', google_fonts_url, [], null);
+	wp_enqueue_style(wp, 'et-builder-googlefonts-cached');
+	return '';
+}, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_element_style_css 4.27.6
 // A margin or padding value ("top|right|bottom|left|…") as its four declarations.

@@ -2,7 +2,7 @@
 // settings (et_divi[…]), checked against the choices each control offers.
 import type { PhpValue } from '../../../../../php';
 import { php_floatval, php_intval, register_sanitize_callback } from '../../../../../wp-includes/class-wp-customize-manager';
-import { et_builder_get_custom_fonts, et_builder_get_font_weight_list, et_builder_get_google_fonts, et_builder_get_websafe_fonts } from '../builder/core';
+import { et_builder_get_custom_fonts, et_builder_get_font_weight_list, et_builder_get_fonts } from '../builder/core';
 import { et_core_use_google_fonts, ksort } from '../../core/functions';
 import type { WP } from '../../../../../wp-settings';
 
@@ -32,12 +32,6 @@ const BACKGROUND_ATTACHMENT = ['scroll', 'fixed'];
 // @ports wp-content/themes/Divi/includes/functions/sanitization.php et_sanitize_key_based_option 4.27.6 (isset( $options[ $choosen ] ))
 const et_sanitize_key_based_option = (choosen: PhpValue, options: string[], fallback: PhpValue = false): PhpValue =>
 	(choosen !== null && typeof choosen !== 'object' && options.includes(typeof choosen === 'boolean' ? (choosen ? '1' : '') : String(choosen)) ? choosen : fallback);
-
-// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_fonts 4.27.6 (websafe fonts first)
-async function et_builder_get_fonts(wp: WP) {
-	if (!(await et_core_use_google_fonts(wp))) return et_builder_get_websafe_fonts();
-	return ksort({ ...et_builder_get_websafe_fonts(), ...(await et_builder_get_google_fonts(wp)) });
-}
 
 // @ports wp-content/themes/Divi/includes/functions/sanitization.php et_sanitize_float_number 4.27.6
 register_sanitize_callback('et_sanitize_float_number', (_wp, v) => php_floatval(v));
