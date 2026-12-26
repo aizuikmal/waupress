@@ -105,6 +105,8 @@ function theme_assets(slug: string) {
 		} else cpSync(join(src, f), join(dest, f));
 		n++;
 	}
+	// The background patterns' and masks' SVG data (dumped from the reference: `npm run upstream bina-backgrounds`), served.
+	if (slug === 'Divi' && existsSync(join(ROOT, BINA_BACKGROUNDS))) cpSync(join(ROOT, BINA_BACKGROUNDS), join(dest, 'includes/builder/feature/background-masks/styles.json'));
 	console.log(`public/wp-content/themes/${slug}: ${n} files${branded ? `, ${b} branded (BRAND_THEME=1)` : ''}`);
 }
 // BRAND_THEME=1 in this process's environment, else in .dev.vars (what the Worker reads).
@@ -1656,15 +1658,19 @@ function bina_fields() {
 	console.log(`module-fields.json: ${Object.keys(o).length} modules, ${Object.values(o).reduce((n, m) => n + Object.keys(m.fields).length, 0)} fields, ${readFileSync(file).length} bytes`);
 }
 
-// The background patterns' and masks' settings (each style file's width, height, viewBox and SVG content) ->
-// src/wp-content/themes/Divi/includes/builder/feature/background-masks/styles.json, which get_svg() reads.
+// The background patterns' and masks' settings (each style file's width, height, viewBox and SVG content, without the
+// builder's thumbnails) -> src/wp-content/themes/Divi/includes/builder/feature/background-masks/styles.json. Too big for the
+// Worker's bundle (~770 KB gzipped): it is not imported but served, copied into public/ beside the theme's files (theme
+// assets here, setup's themes step), and bgmask/Functions.ts reads it through ASSETS.
 const BINA_BACKGROUNDS_PHP = String.raw`$o = ['patterns' => [], 'masks' => []];
 foreach (et_pb_background_pattern_options()->settings()['styles'] as $name => $s) $o['patterns'][$name] = array_intersect_key($s, array_flip(['width', 'height', 'svgContent']));
 foreach (et_pb_background_mask_options()->settings()['styles'] as $name => $s) $o['masks'][$name] = array_intersect_key($s, array_flip(['viewBox', 'svgContent']));
 echo wp_json_encode($o);`;
+export const BINA_BACKGROUNDS = 'src/wp-content/themes/Divi/includes/builder/feature/background-masks/styles.json';
 function bina_backgrounds() {
 	const o = JSON.parse(refPhpTheme('Divi', BINA_BACKGROUNDS_PHP, 'frontend')) as { patterns: Record<string, unknown>; masks: Record<string, unknown> };
-	const file = join(ROOT, 'src/wp-content/themes/Divi/includes/builder/feature/background-masks/styles.json');
+	for (const group of [o.patterns, o.masks]) for (const style of Object.values(group) as { svgContent: Record<string, unknown> }[]) delete style.svgContent.thumbnail;
+	const file = join(ROOT, BINA_BACKGROUNDS);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, JSON.stringify({ version: '4.27.6', ...o }) + '\n');
 	console.log(`styles.json: ${Object.keys(o.patterns).length} patterns, ${Object.keys(o.masks).length} masks, ${readFileSync(file).length} bytes`);

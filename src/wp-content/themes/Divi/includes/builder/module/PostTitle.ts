@@ -18,7 +18,6 @@ import {
 } from '../class-et-builder-element';
 import { et_pb_postinfo_meta, et_pb_process_header_level } from '../functions';
 import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
-import { process_advanced_background_options } from './helpers/Background';
 
 // The post the module shows: the main query's (get_the_ID()); none outside a singular page.
 const current_post = (wp: WP): Post | null => (wp.globals.wp_query?.is_singular ? wp.globals.post ?? null : null);
@@ -150,17 +149,6 @@ const options = (fullwidth: boolean) => ({
 		title: 'on', meta: 'on', author: 'on', date: 'on', date_format: 'M j, Y', categories: 'on', comments: 'on', featured_image: 'on', featured_placement: 'below',
 		force_fullwidth: 'on', image_width: '100%', image_max_width: 'none', image_height: 'auto', image_max_height: 'none', image_alignment: 'center', text_color: 'dark',
 		text_background: 'off', text_bg_color: 'rgba(255,255,255,0.9)', title_level: 'h1', text_orientation: 'left', module_id: '',
-	},
-	// process_advanced_background_options(): featured_image_background, the main post's featured image as the background.
-	process_additional_options: async (wp: WP, el: Element, render_slug: string) => {
-		let image: string | undefined;
-		const main_query = wp.globals.wp_query;
-		const main_post = main_query?.post_count ? main_query.posts[0] : wp.globals.post; // _get_main_post_id()
-		const thumbnail_id = main_post ? Number(await get_post_meta(wp, main_post.ID, '_thumbnail_id')) || 0 : 0;
-		const attachment = thumbnail_id ? await get_post(wp, thumbnail_id) : null;
-		const featured_image_src = attachment ? (await wp_get_attachment_image_src(wp, attachment as Post, 'full') || [''])[0] : '';
-		if (el.props.featured_image === 'on' && el.props.featured_placement === 'background' && featured_image_src !== '') image = featured_image_src;
-		process_advanced_background_options(wp, el, render_slug, '%%order_class%%, %%order_class%%.et_pb_featured_bg', false, true, { image });
 	},
 	before_render: (_wp: WP, el: Element) => {
 		if (el.props.text_bg_color.startsWith('gcid-')) throw new Error(`BINA's global colors (gcid-) in [${fullwidth ? 'et_pb_fullwidth_post_title' : 'et_pb_post_title'}] are not ported yet.`);

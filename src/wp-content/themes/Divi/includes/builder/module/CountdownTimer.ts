@@ -11,7 +11,6 @@ import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, get_parallax_image_background, module_classname, module_id, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
-import { process_advanced_background_options } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
@@ -95,6 +94,4 @@ add_shortcode('et_pb_countdown_timer', async (wp, atts, content) => _render(wp, 
 		title: '', date_time: '', header_level: 'h4', use_background_color: 'on', background_color: await et_builder_accent_color(wp), text_orientation: 'center',
 		background_layout: 'dark', module_id: '',
 	},
-	// process_advanced_background_options(): the background color, on the main element.
-	process_additional_options: (wp, el, render_slug) => process_advanced_background_options(wp, el, render_slug, '%%order_class%%.et_pb_countdown_timer'),
 }), THEME);

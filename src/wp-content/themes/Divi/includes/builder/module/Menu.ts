@@ -18,7 +18,6 @@ import {
 	set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color } from '../functions';
-import { process_advanced_background_options } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
 
@@ -170,7 +169,5 @@ for (const menu_slug of ['et_pb_menu', 'et_pb_fullwidth_menu']) {
 			menu_icon_font_size: '', dropdown_menu_animation: 'fade', background_color: '#ffffff', use_background_color: 'on', text_orientation: 'left', background_layout: 'light',
 			...(fullwidth ? { fullwidth_menu: '' } : {}), module_id: '',
 		},
-		// process_advanced_background_options(): the background color, on the module's main element.
-		process_additional_options: (w, el, render_slug) => process_advanced_background_options(w, el, render_slug, `%%order_class%%.${menu_slug}`),
 	}), THEME);
 }

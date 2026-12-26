@@ -11,7 +11,6 @@ import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname,
 	module_classname, module_id, set_style, video_background, type Element,
 } from '../class-et-builder-element';
-import { process_advanced_background_options } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
@@ -84,6 +83,4 @@ add_shortcode('et_pb_testimonial', (wp, atts, content) => _render(wp, 'et_pb_tes
 		portrait_width: '', portrait_height: '', quote_icon_color: '', quote_icon_background_color: '', font_icon: '', use_icon_font_size: 'off', text_orientation: 'left',
 		background_layout: 'light', module_id: '',
 	},
-	// process_advanced_background_options(): the background color, on the main element.
-	process_additional_options: (wp, el, render_slug) => process_advanced_background_options(wp, el, render_slug, '%%order_class%%.et_pb_testimonial'),
 }), THEME);

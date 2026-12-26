@@ -11,7 +11,6 @@ import { THEME } from '../../../theme';
 import {
 	_render, add_classname, generate_styles, get_parallax_image_background, module_classname, remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
-import { process_advanced_background_options } from './helpers/Background';
 import { et_pb_multi_view_options, has_value } from './helpers/MultiViewOptions';
 import { social_media_follow_globals } from './SocialMediaFollow';
 
@@ -100,6 +99,4 @@ add_shortcode('et_pb_social_media_follow_network', (wp, atts, content) => _rende
 		social_network: '', url: '#', skype_url: '', skype_action: 'call', icon_color: '', use_icon_font_size: 'off', background_color: '', follow_button: '',
 		url_new_window: '', module_id: '',
 	},
-	// process_advanced_background_options(): the network's color, on its icon (css.important 'all').
-	process_additional_options: (wp, el, render_slug) => process_advanced_background_options(wp, el, render_slug, '%%order_class%% a.icon', true),
 }), THEME);

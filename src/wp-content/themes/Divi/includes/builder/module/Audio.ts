@@ -12,7 +12,6 @@ import {
 	remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
-import { process_advanced_background_options } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
@@ -88,6 +87,4 @@ add_shortcode('et_pb_audio', async (wp, atts, content) => _render(wp, 'et_pb_aud
 		// get_audio() puts the file in a shortcode's attribute: a quote or bracket would end it.
 		if (/["\]]/.test(el.props.audio)) throw new Error(`BINA's [et_pb_audio] audio="${el.props.audio}" is not ported yet.`);
 	},
-	// process_advanced_background_options(): the background color, on the main element (css important).
-	process_additional_options: (wp, el, render_slug) => process_advanced_background_options(wp, el, render_slug, '%%order_class%%.et_pb_audio_module', true),
 }), THEME);

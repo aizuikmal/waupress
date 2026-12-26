@@ -9,9 +9,10 @@ import {
 	remove_classname, render_button, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
-import { process_advanced_background_options } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_element } from './helpers/MultiViewOptions';
+import { get_composite_property_values, get_field_name } from './helpers/ResponsiveOptions';
+import { get_compose_value } from './helpers/HoverOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/CTA.php ET_Builder_Module_CTA::render 4.27.6 (default settings and the
 // main attributes: see the top of this file)
@@ -26,7 +27,18 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	add_classname(el, ['et_pb_promo', get_text_orientation_classname(el)]);
 	// Background layout class names.
 	add_classname(el, get_background_layout_class(el.props));
-	// Background color class: on desktop "on" needs none (no responsive or hover values).
+	// Background color class.
+	for (const [mode, value] of Object.entries(get_composite_property_values(el.props, 'background', 'use_background_color'))) {
+		// Ensure value is not empty.
+		if (!value) continue;
+		const is_value_on = value === 'on';
+		// Desktop doesn't need has background class.
+		if (mode === 'desktop' && is_value_on) continue;
+		add_classname(el, get_field_name(`et_pb_${is_value_on ? 'has' : 'no'}_bg`, mode));
+	}
+	const use_background_color_hover = get_compose_value('use_background_color', 'background', el.props, '');
+	// (Divi's: "on", not "no", when hover is off)
+	if (use_background_color_hover) add_classname(el, `et_pb_${use_background_color_hover === 'on' ? 'has' : 'on'}_bg_hover`);
 	// Remove automatically added classname
 	remove_classname(el, 'et_pb_cta');
 	const button = render_button({
@@ -50,6 +62,4 @@ add_shortcode('et_pb_cta', async (wp, atts, content) => _render(wp, 'et_pb_cta',
 		title: '', button_url: '', button_rel: '', button_text: '', url_new_window: 'off', custom_button: 'off', header_level: 'h2', background_color: await et_builder_accent_color(wp),
 		use_background_color: 'on', text_orientation: 'center', background_layout: 'dark', module_id: '',
 	},
-	// process_advanced_background_options(): the background color, on the main element.
-	process_additional_options: (wp, el, render_slug) => process_advanced_background_options(wp, el, render_slug, '%%order_class%%.et_pb_promo'),
 }), THEME);

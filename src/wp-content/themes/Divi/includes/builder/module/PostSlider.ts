@@ -27,7 +27,7 @@ import {
 	module_id, render_button, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_get_the_author_posts_link, et_pb_process_header_level } from '../functions';
-import { process_advanced_background_options, reapply_module_background_on_slide } from './helpers/Background';
+import { reapply_module_background_on_slide } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { filter_include_categories } from './Blog';
@@ -139,7 +139,7 @@ function make_render(fullwidth: boolean) {
 				slide_class += ` ${background_layout_class_names.join(' ')}`;
 				// Reapply module background on slide item with featured image
 				slide_class += ` et_pb_post_slide-${post.ID}`;
-				reapply_module_background_on_slide(wp, el, { slide_post_id: post.ID, post_featured_image: post.post_featured_image, render_slug });
+				await reapply_module_background_on_slide(wp, el, { slide_post_id: post.ID, post_featured_image: post.post_featured_image, render_slug });
 				const multi_view_attrs_wrapper = ''; // render_attrs(): one view
 				const should_apply_bg_image = is_show_image && image_placement === 'background';
 				const inline_background = should_apply_bg_image && post.post_featured_image ? `style="background-image: url(${esc_url(post.post_featured_image)});"` : '';
@@ -236,12 +236,9 @@ const before_render = (_wp: WP, el: Element) => {
 add_shortcode('et_pb_post_slider', async (wp, atts, content) => _render(wp, 'et_pb_post_slider', atts, content ?? '', make_render(false), {
 	is_structure_element: false, allowed: ALLOWED, before_render,
 	defaults: { ...DEFAULTS, background_color: await et_builder_accent_color(wp) },
-	// process_advanced_background_options(): the background color, on the background's css.main.
-	process_additional_options: (wp, el, render_slug) => process_advanced_background_options(wp, el, render_slug, '%%order_class%%.et_pb_slider, %%order_class%%.et_pb_slider.et_pb_bg_layout_dark'),
 }), THEME);
 
 add_shortcode('et_pb_fullwidth_post_slider', async (wp, atts, content) => _render(wp, 'et_pb_fullwidth_post_slider', atts, content ?? '', make_render(true), {
 	is_structure_element: false, allowed: ALLOWED, before_render,
 	defaults: { ...DEFAULTS, background_color: await et_builder_accent_color(wp) },
-	process_additional_options: (wp, el, render_slug) => process_advanced_background_options(wp, el, render_slug, '%%order_class%%, %%order_class%%.et_pb_bg_layout_dark, %%order_class%%.et_pb_bg_layout_light'),
 }), THEME);

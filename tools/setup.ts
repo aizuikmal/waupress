@@ -11,13 +11,13 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:net';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { INSTALLED_CHECK, install_sql } from './install-site';
-import { assets, fetchRelease, readLock } from './upstream';
+import { assets, BINA_BACKGROUNDS, fetchRelease, readLock } from './upstream';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 // node:sqlite is still marked experimental in Node 22-24; its one-line warning would only confuse here.
@@ -159,10 +159,16 @@ async function themes() {
 	if (!existsSync(zip)) return;
 	const sum = createHash('sha256').update(readFileSync(zip)).digest('hex');
 	const stamp = join(THEME_DIR, '.bina-zip');
+	// Its background patterns' and masks' SVG data, from the repo (tools/upstream.ts BINA_BACKGROUNDS): copied every run, as it
+	// can change without the zip.
+	const backgrounds = join(THEME_DIR, 'includes/builder/feature/background-masks/styles.json');
+	if (!DRY && existsSync(THEME_DIR)) { mkdirSync(dirname(backgrounds), { recursive: true }); cpSync(join(ROOT, BINA_BACKGROUNDS), backgrounds); }
 	if (existsSync(stamp) && readFileSync(stamp, 'utf8').trim() === sum) return skip('Themes', 'already there');
 	if (DRY) return skip('Themes', 'would unpack');
 	await step('Installing themes', () => {
 		execFileSync('unzip', ['-q', '-o', zip, '-d', join(ROOT, 'public/wp-content/themes')]);
+		mkdirSync(dirname(backgrounds), { recursive: true });
+		cpSync(join(ROOT, BINA_BACKGROUNDS), backgrounds);
 		writeFileSync(stamp, sum + '\n');
 	}, true);
 }

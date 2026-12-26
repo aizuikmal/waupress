@@ -12,28 +12,32 @@ import {
 	module_classname, remove_classname, render_button, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
-import { process_advanced_background_options } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
 import { slider_globals } from './Slider';
+import { module_definition } from '../module-fields';
 
 // ET_Builder_Element::HIDE_ON_MOBILE
 const HIDE_ON_MOBILE = 'et-hide-mobile';
 
 // @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::maybe_inherit_values 4.27.6
-// (on the front end; what the Slider passes with default settings: its background color and its toggle)
+// (on the front end; the overlay, arrow and dot colors' responsive inheritance after the loop is not ported: those settings
+// throw on the Slider)
 async function maybe_inherit_values(wp: WP, el: Element) {
 	const et_pb_slider = slider_globals(wp).et_pb_slider;
 	if (!et_pb_slider || !Object.keys(et_pb_slider).length) return;
-	const defaults: Record<string, string> = { background_color: await et_builder_accent_color(wp) };
+	const fields = module_definition('et_pb_slide')?.fields ?? {};
+	// (the background color's default is the accent color, read per request; the dump holds the reference's)
+	const accent = await et_builder_accent_color(wp);
 	for (const [slider_attr, slider_attr_value] of Object.entries(et_pb_slider)) {
 		// Do not inherit the background color off from the parent slider
-		if (slider_attr === 'background_enable_color') {
+		if (['', '__hover', '_phone', '_tablet'].some(mode => slider_attr === `background_enable_color${mode}`)) {
 			el.props[slider_attr] = el.props[slider_attr] === 'off' ? 'off' : 'on';
 			continue;
 		}
-		const default_value = defaults[slider_attr] ?? '';
+		// Get default value
+		const default_value = slider_attr === 'background_color' ? accent : String(fields[slider_attr]?.default ?? '');
 		// Slide item isn't empty nor default; slider value is equal to empty or slide item's default
 		if (!['', default_value].includes(el.props[slider_attr] ?? '')) continue;
 		if (['', default_value].includes(slider_attr_value)) continue;
@@ -145,6 +149,4 @@ add_shortcode('et_pb_slide', async (wp, atts, content) => _render(wp, 'et_pb_sli
 		use_background_color: 'on', background_enable_color: 'on', background_layout: 'dark', module_id: '',
 	},
 	before_render: maybe_inherit_values,
-	// process_advanced_background_options(): the background color, on the background's css.main.
-	process_additional_options: (wp, el, render_slug) => process_advanced_background_options(wp, el, render_slug, '.et_pb_slider %%order_class%%'),
 }), THEME);

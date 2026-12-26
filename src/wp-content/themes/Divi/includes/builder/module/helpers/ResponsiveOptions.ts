@@ -148,6 +148,60 @@ export const get_field = (setting: string, mode: string) => { const m = validate
 export const get_last_edited_field = (setting: string) => `${setting}_last_edited`;
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::is_enabled 4.27.6
 export const is_enabled = (setting: string, props: Attrs) => get_responsive_status(props[get_last_edited_field(get_field_base_name(setting))] ?? '');
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_inheritance_background_value 4.27.6
+// (no video backgrounds: those throw)
+// A background setting's value in a mode, inherited from the wider modes (phone from tablet from desktop; hover and sticky
+// from desktop), unless the mode switched that background tab off.
+export function get_inheritance_background_value(attrs: Attrs, base_setting: string, preview_mode: string, background_base = 'background',
+	fields: Record<string, { default?: unknown }> = {}, value = ''): string {
+	const enable_fields: Record<string, string> = {
+		[`${background_base}_color`]: `${background_base}_enable_color`, use_background_color_gradient: 'use_background_color_gradient',
+		[`${background_base}_use_color_gradient`]: `${background_base}_use_color_gradient`, [`${background_base}_image`]: `${background_base}_enable_image`,
+		[`video_${background_base}_values`]: `video_${background_base}_values`, [`${background_base}_pattern_style`]: `${background_base}_enable_pattern_style`,
+		[`${background_base}_mask_style`]: `${background_base}_enable_mask_style`,
+	};
+	// Empty string is slug for desktop.
+	const map_slugs: Record<string, string[]> = { desktop: [''], hover: ['__hover', ''], sticky: ['__sticky', ''], tablet: ['_tablet', ''], phone: ['_phone', '_tablet', ''] };
+	// Bail early if setting name is different.
+	if (empty(enable_fields[base_setting]) || !map_slugs[preview_mode]) return value;
+	if (base_setting === `video_${background_base}_values`) throw new Error("BINA's video backgrounds are not ported yet.");
+	let new_value = '';
+	for (const slug of map_slugs[preview_mode]) {
+		if ([`${background_base}_color`, `${background_base}_image`, `${background_base}_pattern_style`, `${background_base}_mask_style`].includes(base_setting)) {
+			// BG Color, BG Image, BG Pattern, BG Mask.
+			const base_type = base_setting.replace(`${background_base}_`, '');
+			const enable_key = `${background_base}_enable_${base_type}${slug}`;
+			const enable_default = !empty(fields[enable_key]?.default) ? String(fields[enable_key].default) : '';
+			const enable_value = !empty(attrs[enable_key]) ? attrs[enable_key] : enable_default;
+			const setting_value = !empty(attrs[`${background_base}_${base_type}${slug}`]) ? attrs[`${background_base}_${base_type}${slug}`] : '';
+			const is_tab_enabled = enable_value !== 'off';
+			if (setting_value !== '' && is_tab_enabled) { new_value = setting_value; break; }
+			else if (!is_tab_enabled) { new_value = ''; break; }
+		} else {
+			// BG Gradient.
+			new_value = 'off';
+			const field_value = base_setting === 'use_background_color_gradient' ? `use_background_color_gradient${slug}` : `${background_base}_use_color_gradient${slug}`;
+			const field_start = `${background_base}_color_gradient_start${slug}`, field_end = `${background_base}_color_gradient_end${slug}`;
+			const field_stops = `${background_base}_color_gradient_stops${slug}`;
+			let use_gradient_value = get_any_value(attrs, field_value, 'off', true);
+			let gradient_start_value = get_any_value(attrs, field_start, '', true);
+			let gradient_end_value = get_any_value(attrs, field_end, '', true);
+			let gradient_stops_value = get_any_value(attrs, field_stops, '', true);
+			// Set value from attrs, otherwise, assign value from desktop.
+			if (slug === '__hover' || slug === '__sticky') {
+				if (!empty(attrs[field_value])) use_gradient_value = attrs[field_value];
+				if (!empty(attrs[field_start])) gradient_start_value = attrs[field_start];
+				if (!empty(attrs[field_end])) gradient_end_value = attrs[field_end];
+				if (!empty(attrs[field_stops])) gradient_stops_value = attrs[field_stops];
+			}
+			const is_gradient_enabled = use_gradient_value !== 'off';
+			if ((gradient_stops_value !== '' || gradient_start_value !== '' || gradient_end_value !== '') && is_gradient_enabled) { new_value = 'on'; break; }
+			else if (!is_gradient_enabled) { new_value = 'off'; break; }
+		}
+	}
+	return new_value;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_value 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_mode_or_default 4.27.6
 export function get_value(setting: string, props: Attrs, mode: string | null = null, default_value: string | null = ''): string | null {

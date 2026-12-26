@@ -15,7 +15,6 @@ import {
 	video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
-import { process_advanced_background_options } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
@@ -112,6 +111,4 @@ add_shortcode('et_pb_login', async (wp, atts, content) => _render(wp, 'et_pb_log
 		title: '', current_page_redirect: 'off', custom_button: 'off', use_focus_border_color: 'off', header_level: 'h2', background_color: await et_builder_accent_color(wp),
 		use_background_color: 'on', text_orientation: 'left', background_layout: 'dark', module_id: '',
 	},
-	// process_advanced_background_options(): the background color, on the main element.
-	process_additional_options: (w, el, render_slug) => process_advanced_background_options(w, el, render_slug, '%%order_class%%.et_pb_login'),
 }), THEME);

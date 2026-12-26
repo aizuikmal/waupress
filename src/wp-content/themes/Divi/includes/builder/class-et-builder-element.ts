@@ -20,7 +20,7 @@ import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../
 import { esc_url, sanitize_url } from '../../../../../wp-includes/formatting';
 import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit } from './functions';
 import { generate_responsive_css, get_any_value, get_checked_property_value, get_default_value, get_property_values, get_responsive_status, is_any_responsive_enabled, is_enabled as responsive_is_enabled, is_responsive_enabled,
-	get_value as responsive_get_value, type DeviceValues } from './module/helpers/ResponsiveOptions';
+	get_value as responsive_get_value, get_inheritance_background_value, type DeviceValues } from './module/helpers/ResponsiveOptions';
 import * as text_shadow from './module/field/TextShadow';
 import * as border_field from './module/field/Border';
 import * as box_shadow from './module/field/BoxShadow';
@@ -28,6 +28,7 @@ import * as position_field from './module/field/Position';
 import * as transform_field from './module/field/Transform';
 import * as transition_options from './module/helpers/TransitionOptions';
 import * as sticky_options from './module/helpers/StickyOptions';
+import { process_advanced_background_options } from './module/helpers/Background';
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
 import { process_extended_icon } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
@@ -156,10 +157,16 @@ export const get_module_data_attributes = (_el: Element) => '';
 export const video_background = (_el: Element) => '';
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_parallax_image_background 4.27.6 (no image)
 export const get_parallax_image_background = (_el: Element) => '';
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::background_pattern 4.27.6 (no pattern)
-export const background_pattern = (_el: Element) => '';
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::background_mask 4.27.6 (no mask)
-export const background_mask = (_el: Element) => '';
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::background_pattern 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::background_mask 4.27.6
+// The pattern's or mask's element, when a mode (desktop, hover, sticky, tablet, phone) has a style for it.
+function background_layer(el: Element, kind: 'pattern' | 'mask', props: Record<string, string> = el.props, base_name = 'background'): string {
+	const fields = module_definition(el.slug)?.fields ?? {};
+	const is_active = ['desktop', 'hover', 'sticky', 'tablet', 'phone'].some(mode => !php_empty_value(get_inheritance_background_value(props, `${base_name}_${kind}_style`, mode, 'background', fields)));
+	return is_active ? `<span class="et_pb_background_${kind}"></span>` : '';
+}
+export const background_pattern = (el: Element, props?: Record<string, string>, base_name?: string) => background_layer(el, 'pattern', props, base_name);
+export const background_mask = (el: Element, props?: Record<string, string>, base_name?: string) => background_layer(el, 'mask', props, base_name);
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_text_orientation_classname 4.27.6
 // (one orientation for every device)
@@ -360,8 +367,6 @@ export type ModuleOptions = {
 	responsive?: string[];
 	hover?: string[];
 	before_render?: (wp: WP, el: Element) => void | Promise<void>;
-	// The styles the module's advanced fields set with its default settings (process_additional_options).
-	process_additional_options?: (wp: WP, el: Element, render_slug: string) => void | Promise<void>;
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_decode_double_quotes 4.27.6
@@ -434,7 +439,7 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		el.content = await do_shortcode(wp, content);
 	}
 	el.props.content = el.content;
-	await process_additional_options(wp, el, render_slug, options);
+	await process_additional_options(wp, el, render_slug);
 	// Automatically add slug as classname for module that uses other module's shortcode callback.
 	if (el.slug !== render_slug) add_classname(el, el.slug);
 	// Automatically add default classnames.
@@ -769,14 +774,13 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 // ---- The design settings (process_additional_options) ----
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_additional_options 4.27.6
-// (each advanced field group in Divi's order; the groups not ported generically yet are the module's own `process_additional_options`,
-// which prints what their default settings print: the settings check refuses any other value)
-async function process_additional_options(wp: WP, el: Element, function_name: string, options: ModuleOptions) {
+// (each advanced field group in Divi's order)
+async function process_additional_options(wp: WP, el: Element, function_name: string) {
 	const definition = element_definition(el, function_name);
 	if (!definition || definition.advanced_fields === (false as unknown)) return;
 	await process_advanced_fonts_options(wp, el, function_name);
 	process_text_shadow(wp, el, function_name, definition);
-	await options.process_additional_options?.(wp, el, function_name); // (the background, until its generic port)
+	await process_advanced_background_options(wp, el, function_name, definition);
 	process_advanced_text_options(wp, el, function_name, definition);
 	process_advanced_borders_options(wp, el, function_name, definition);
 	process_advanced_filter_options(wp, el, function_name, definition);
@@ -802,6 +806,15 @@ port_setting(name => /_?text_shadow_(style|horizontal_length|vertical_length|blu
 	|| /^(z_index|positioning|position_origin_[afr]|vertical_offset|horizontal_offset)$/.test(name)
 	|| /^transform_(scale|translate|rotate|skew|origin|styles)$/.test(name)
 	|| /^hover_transition_(duration|delay|speed_curve)$/.test(name));
+
+// The background settings get_background_style() prints: color, gradient, image (not parallax), pattern, mask, their tabs'
+// toggles and the background's own responsive / hover / sticky toggles. Video backgrounds and parallax are not ported.
+port_setting(name => name === 'background' || name === 'use_background_color' || name === 'use_background_color_gradient'
+	|| /^background_(color|image|size|image_width|image_height|position|horizontal_offset|vertical_offset|repeat|blend)$/.test(name)
+	|| /^background_enable_(color|image|pattern_style|mask_style)$/.test(name)
+	|| /^background_color_gradient_(repeat|type|direction|direction_radial|stops|unit|overlays_image|start|end|start_position|end_position)$/.test(name)
+	|| /^background_pattern_(style|color|transform|size|width|height|repeat_origin|horizontal_offset|vertical_offset|repeat|blend_mode)$/.test(name)
+	|| /^background_mask_(style|color|transform|aspect_ratio|size|width|height|position|horizontal_offset|vertical_offset|blend_mode)$/.test(name));
 
 // The module whose settings an element's processing reads: the render slug's (another module's callback renders with that
 // module's advanced fields, as process_additional_options() swaps $module), else the element's own.

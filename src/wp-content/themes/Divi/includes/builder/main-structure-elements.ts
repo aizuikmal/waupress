@@ -8,9 +8,13 @@ import { add_shortcode, do_shortcode, type ShortcodeAtts } from '../../../../../
 import { THEME } from '../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, get_module_data_attributes, get_parallax_image_background,
-	module_classname, module_id, remove_classname, video_background, type Element,
+	module_classname, module_id, remove_classname, set_style, video_background, type Element,
 } from './class-et-builder-element';
 import { et_pb_fix_shortcodes } from './functions';
+import { module_definition } from './module-fields';
+import * as responsive from './module/helpers/ResponsiveOptions';
+import * as hover from './module/helpers/HoverOptions';
+import * as sticky from './module/helpers/StickyOptions';
 
 const STRUCTURE = { is_structure_element: true };
 // ET_Builder_Element::contains( $content, array( 'et_pb_menu', 'et_pb_fullwidth_menu' ) )
@@ -23,6 +27,25 @@ const specialty_state = (wp: WP): SpecialtyState => {
 	const g = builder_state(wp).globals;
 	return (g.specialty ??= { rendering_specialty_section: false, specialty_column_type: '', all_column_settings_inner: {} }) as SpecialtyState;
 };
+
+// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::is_transparent_background 4.27.6
+// (no layout block, no page setting section background (et_pb_section_background_color: the Divi Builder plugin's), the theme)
+const is_transparent_background = (background_color = '') => background_color === 'rgba(255,255,255,0)';
+
+// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::is_initial_background_color 4.27.6
+function is_initial_background_color(el: Element, mode = 'desktop'): boolean {
+	mode = mode === '' ? 'desktop' : mode;
+	const device_suffix = mode !== 'desktop' && mode !== 'hover' ? `_${mode}` : '';
+	const parallax = mode === 'hover' ? hover.get_raw_value('parallax', el.props) : responsive.get_any_value(el.props, `parallax${device_suffix}`, '', true);
+	const background_blend = mode === 'hover' ? hover.get_raw_value('background_blend', el.props) : responsive.get_any_value(el.props, `background_blend${device_suffix}`, '', true);
+	const use_gradient_value = responsive.get_inheritance_background_value(el.props, 'use_background_color_gradient', mode);
+	const background_image = responsive.get_inheritance_background_value(el.props, 'background_image', mode);
+	const bg_blend_default = String(module_definition(el.slug)?.fields.background_blend?.default ?? '');
+	const is_gradient_active = use_gradient_value === 'on';
+	const is_image_active = background_image !== '' && parallax !== 'on';
+	const is_image_blend = !!background_blend && background_blend !== bg_blend_default;
+	return is_gradient_active && is_image_active && is_image_blend;
+}
 
 // @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::render 4.27.6 (a regular,
 // fullwidth or specialty section with default settings: no background, video, parallax, inner shadow, divider, positioning,
@@ -41,6 +64,48 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 	} else {
 		sp.rendering_specialty_section = false;
 	}
+	const is_background_responsive = responsive.is_responsive_enabled(el.props, 'background');
+	// Check Background Image.
+	let background_image = el.props.background_image ?? '';
+	if (background_image === '' && is_background_responsive) {
+		const tablet = responsive.get_inheritance_background_value(el.props, 'background_image', 'tablet');
+		background_image = tablet !== '' ? tablet : responsive.get_inheritance_background_value(el.props, 'background_image', 'phone');
+	}
+	// Background Color.
+	const background_color = responsive.get_inheritance_background_value(el.props, 'background_color', 'desktop');
+	let background_color_tablet = '', background_color_phone = '';
+	const processed_background_color = is_initial_background_color(el) ? 'inherit' : background_color;
+	let processed_background_color_tablet = '', processed_background_color_phone = '';
+	if (is_background_responsive) {
+		background_color_tablet = responsive.get_inheritance_background_value(el.props, 'background_color', 'tablet');
+		background_color_phone = responsive.get_inheritance_background_value(el.props, 'background_color', 'phone');
+		processed_background_color_tablet = is_initial_background_color(el, 'tablet') ? 'inherit' : background_color_tablet;
+		processed_background_color_phone = is_initial_background_color(el, 'phone') ? 'inherit' : background_color_phone;
+	}
+	const background_video = video_background(el);
+	const parallax_image = get_parallax_image_background(el);
+	const not_transparent = (v: string) => (v !== 'rgba(255,255,255,0)' ? esc_html(v) : '');
+	responsive.generate_responsive_css(wp, { desktop: not_transparent(processed_background_color), tablet: not_transparent(processed_background_color_tablet), phone: not_transparent(processed_background_color_phone) },
+		'%%order_class%%.et_pb_section', 'background-color', function_name, ' !important;', 'color');
+	// Background hover styles.
+	const hover_background_color = hover.get_value('background_color', el.props, background_color);
+	const hover_background_selector = '%%order_class%%.et_pb_section:hover';
+	if (hover_background_color !== background_color) {
+		set_style(wp, function_name, { selector: hover_background_selector, declaration: `background-color:${esc_attr(hover_background_color ?? '')} !important;` });
+	}
+	// Background sticky styles.
+	const sticky_background_color = sticky.get_value('background_color', el.props, background_color);
+	if (sticky_background_color !== background_color) {
+		set_style(wp, function_name, { selector: sticky.add_sticky_to_order_class('%%order_class%%.et_pb_section', el.is_sticky_module), declaration: `background-color:${esc_attr(sticky_background_color ?? '')} !important;` });
+		// Add hover style in sticky state.
+		if (hover_background_color !== background_color) {
+			set_style(wp, function_name, { selector: sticky.add_sticky_to_order_class(hover_background_selector, el.is_sticky_module), declaration: `background-color:${esc_attr(hover_background_color ?? '')} !important;` });
+		}
+	}
+	// Transparent is default for Builder Plugin, but not for theme.
+	const is_background_color = (background_color !== '' && !is_transparent_background(background_color)) || (background_color_tablet !== '' && !is_transparent_background(background_color_tablet))
+		|| (background_color_phone !== '' && !is_transparent_background(background_color_phone));
+	if (background_video !== '' || is_background_color || background_image !== '') add_classname(el, 'et_pb_with_background');
 	// CSS Filters.
 	add_classname(el, generate_css_filters(wp, el, function_name));
 	if (el.props.fullwidth === 'on') add_classname(el, 'et_pb_fullwidth_section');
@@ -54,8 +119,8 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 	const gutter_class = '', gutter_hover_data = '';
 	const output = `<div${module_id(el)} class="${module_classes}"${get_module_data_attributes(el)} ${muti_view_attributes}>
 				${top}
-				${get_parallax_image_background(el)}
-				${video_background(el)}
+				${parallax_image}
+				${background_video}
 				${background_pattern(el)}
 				${background_mask(el)}
 				${specialty === 'on' ? `<div class="et_pb_row${gutter_class}"${gutter_hover_data}>` : ''}
