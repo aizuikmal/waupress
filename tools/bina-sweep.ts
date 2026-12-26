@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalise } from './htmldiff';
-import { query } from './local-site';
+import { exec_file, query } from './local-site';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const REF = process.env.REF_URL ?? 'http://localhost:8081';
@@ -160,8 +160,9 @@ async function session(base: string): Promise<Session> {
 	await fetch_retry(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } });
 	return { cookie, nonce: await (await fetch_retry(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
 }
-const wpcli = (...args: string[]) => execFileSync('docker', ['compose', '-f', join(ROOT, 'reference/compose.yml'), 'run', '--rm', '-T', 'cli', 'wp', ...args],
-	{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }).trim();
+// wp-cli on the reference; `input` goes to its stdin (a round of pages is too long for an argument).
+const wpcli = (args: string[], input = '') => execFileSync('docker', ['compose', '-f', join(ROOT, 'reference/compose.yml'), 'run', '--rm', '-T', 'cli', 'wp', ...args],
+	{ encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 1 << 28 }).trim();
 
 let page_count = 0;
 // Builder pages, made on a site: the reference in one wp-cli run, ours over REST with their meta in one statement. The same
@@ -169,25 +170,31 @@ let page_count = 0;
 async function make_pages(base: string, s: Session, contents: string[], slugs?: string[]): Promise<{ id: number; slug: string }[]> {
 	const pages = contents.map((content, i) => ({ slug: slugs?.[i] ?? `bina-sweep-${++page_count}`, content }));
 	if (base === REF) {
-		const b64 = Buffer.from(JSON.stringify(pages)).toString('base64');
-		const ids = JSON.parse(wpcli('eval', `$out = []; foreach (json_decode(base64_decode('${b64}'), true) as $p) { $id = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => $p['slug'], 'post_name' => $p['slug'], 'post_content' => $p['content'], 'post_date_gmt' => '2026-12-01 10:00:00', 'post_date' => '2026-12-01 10:00:00'], true); update_post_meta($id, '_et_pb_use_builder', 'on'); $out[] = $id; } echo json_encode($out);`)) as number[];
+		const ids = JSON.parse(wpcli(['--user=admin', 'eval', `$out = []; foreach (json_decode(file_get_contents('php://stdin'), true) as $p) { $id = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => $p['slug'], 'post_name' => $p['slug'], 'post_content' => $p['content'], 'post_date_gmt' => '2026-12-01 10:00:00', 'post_date' => '2026-12-01 10:00:00'], true); $GLOBALS['wpdb']->update($GLOBALS['wpdb']->posts, ['post_modified' => '2026-12-01 10:00:00', 'post_modified_gmt' => '2026-12-01 10:00:00'], ['ID' => $id]); clean_post_cache($id); update_post_meta($id, '_et_pb_use_builder', 'on'); $out[] = $id; } echo json_encode($out);`], JSON.stringify(pages))) as number[];
 		return pages.map((p, i) => ({ id: ids[i], slug: p.slug }));
 	}
+	// Ours: the rows wp_insert_post() writes for a page, straight into the database (over REST the page would be rendered for the
+	// answer, and a setting that is not ported yet would stop it there).
 	const made: { id: number; slug: string }[] = [];
+	const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
+	const date = q('2026-12-01 10:00:00');
+	// (as a file: a page's content is longer than a statement the local D1 takes on the command line)
+	const file = join(OUT, `pages-${process.pid}.sql`);
+	writeFileSync(file, pages.map(p => `INSERT INTO wp_posts (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status, post_password, post_name, to_ping, pinged,
+		post_modified, post_modified_gmt, post_content_filtered, post_parent, guid, menu_order, post_type, post_mime_type, comment_count)
+		VALUES (1, ${date}, ${date}, ${q(p.content)}, ${q(p.slug)}, '', 'publish', 'closed', 'closed', '', ${q(p.slug)}, '', '', ${date}, ${date}, '', 0, '', 0, 'page', '', 0);`).join('\n'));
+	exec_file(file);
 	for (const p of pages) {
-		const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, { method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json', 'x-wau-not-ported': 'list' },
-			body: JSON.stringify({ title: p.slug, slug: p.slug, content: p.content, status: 'publish', date_gmt: '2026-12-01T10:00:00' }) });
-		const body = await res.text();
-		const id = (JSON.parse(body.startsWith('{') ? body : '{}') as { id?: number }).id;
-		if (!id) throw new Error(`ours did not make the page (${res.status}): ${body.slice(0, 400)}`);
+		const id = Number(query(`SELECT ID FROM wp_posts WHERE post_name = ${q(p.slug)} AND post_type = 'page' ORDER BY ID DESC LIMIT 1`)[0].ID);
 		made.push({ id, slug: p.slug });
 	}
+	query(`UPDATE wp_posts SET guid = '${OURS}/?page_id=' || ID WHERE ID IN (${made.map(p => p.id).join(',')})`);
 	query(`INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES ${made.map(p => `(${p.id}, '_et_pb_use_builder', 'on')`).join(', ')}`);
 	return made;
 }
 async function remove_pages(base: string, ids: number[], always = false) {
 	if (!ids.length || (flag('keep') && !always)) return;
-	if (base === REF) { wpcli('eval', `foreach ([${ids.join(',')}] as $id) wp_delete_post($id, true);`); return; }
+	if (base === REF) { wpcli(['eval', `foreach ([${ids.join(',')}] as $id) wp_delete_post($id, true);`]); return; }
 	const list = ids.join(',');
 	for (const t of ['wp_postmeta WHERE post_id', 'wp_posts WHERE ID']) query(`DELETE FROM ${t} IN (${list})`);
 }
@@ -205,8 +212,9 @@ async function view(base: string, slug: string, ids: string, headers: Record<str
 	// files), not any number that happens to be the same (a colour, a width).
 	const id = ids.split(':')[base === REF ? 0 : 1];
 	const numbered = normalise(`${res.status}\n${text}`, base, [])
-		.replace(new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id)":"?)${id}(?![0-9])`, 'g'), '$1#1');
-	return { status: res.status, text: numbered };
+		.replace(new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g'), '$1#1');
+	// (the round's other sweep pages show in Divi's page menu, with each site's own ids)
+	return { status: res.status, text: numbered.replace(/page-item-\d+/g, 'page-item-N') };
 }
 // The lines only one side has; a long line's pair shown around where they part.
 function diff(a: string, b: string): string[] {
@@ -257,7 +265,8 @@ async function sweep_module(slug: string, sessions: Record<string, Session>): Pr
 			if (names.some(n => refused.has(n))) results.push({ ...c, status: 'not_ported', detail: listed.filter(l => names.some(n => l.includes(`] ${n}="`))).slice(0, 2) });
 		}
 	};
-	if (cases.length) await sort(cases);
+	// (60 cases a page: a page is one statement, and the local D1 takes about 100 KB in one)
+	for (let i = 0; i < cases.length; i += 60) await sort(cases.slice(i, i + 60));
 	const rendered = cases.filter(c => !results.some(r => r.attrs === c.attrs));
 	// 2. The cases ours renders, compared with the reference a group per page, all of a round's pages made at once on each site; the
 	// groups that differ are split in halves for the next round, until each differing case stands alone.
@@ -286,7 +295,7 @@ execFileSync('npx', ['tsx', join(ROOT, 'tools/activate-theme.ts'), 'Divi'], { st
 mkdirSync(OUT, { recursive: true });
 const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 // The sweep's own pages an earlier run left (stopped part-way, or --keep): removed first, as they would show in the page menus.
-const left_ref = wpcli('post', 'list', '--post_type=page', '--post_status=any', '--s=bina-sweep-', '--fields=ID,post_name', '--format=json');
+const left_ref = wpcli(['post', 'list', '--post_type=page', '--post_status=any', '--s=bina-sweep-', '--fields=ID,post_name', '--format=json']);
 await remove_pages(REF, (JSON.parse(left_ref || '[]') as { ID: number; post_name: string }[]).filter(p => p.post_name.startsWith('bina-sweep-')).map(p => p.ID), true);
 await remove_pages(OURS, query("SELECT ID FROM wp_posts WHERE post_type = 'page' AND post_name LIKE 'bina-sweep-%'").map(r => Number(r.ID)), true);
 const totals = { identical: 0, differs: 0, not_ported: 0, error: 0 };

@@ -52,7 +52,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	add_classname(el, generate_css_filters(render_slug));
+	add_classname(el, generate_css_filters(wp, el, render_slug));
 	let header_content = '';
 	if (has_value(multi_view, 'title') || has_value(multi_view, 'subhead') || has_value(multi_view, 'content') || button_output !== '' || has_value(multi_view, 'logo_image_url')) {
 		const title = await render_element(wp, multi_view, { tag: et_pb_process_header_level(p.title_level, 'h1'), content: '{{title}}', attrs: { class: 'et_pb_module_header' } });

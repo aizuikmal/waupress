@@ -12,7 +12,7 @@ import type { WP } from '../../../../../wp-settings';
 import { et_get_option, strval } from '../../epanel/custom_functions';
 
 export type ModuleField = {
-	type: string; default?: unknown; default_on_front?: unknown; options?: string[]; mobile_options?: boolean; responsive?: boolean;
+	type: string; default?: unknown; default_on_front?: unknown; default_tablet?: unknown; default_phone?: unknown; default_sticky?: unknown; options?: string[]; mobile_options?: boolean; responsive?: boolean;
 	hover?: string | boolean; sticky?: boolean; allowed_units?: string[]; default_unit?: string; range_settings?: Record<string, string>;
 	option_category?: string; toggle_slug?: string; tab_slug?: string; sub_toggle?: string; composite_type?: string;
 	composite_of?: string; // a composite field's control (its own attribute): the composite field's name
@@ -20,6 +20,8 @@ export type ModuleField = {
 };
 export type ModuleDefinition = {
 	slug: string; type: string; main_css_element: string; global_settings_slug: string | null; fields: Record<string, ModuleField>;
+	wrapper_settings: { order_class_wrapper?: boolean } & Record<string, unknown>; // the module's own wrapper settings (not the defaults merged in)
+	featured_image_background: boolean;
 	advanced_fields: Record<string, unknown>; custom_css_fields: Record<string, unknown>;
 	default_props: Record<string, unknown>; // get_default_props() (a conditional default as [depend field, { value: default }])
 };
@@ -54,3 +56,6 @@ export async function et_global_settings_get_value(wp: WP, name: string, get_val
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_global_setting_name 4.27.6
 export const get_global_setting_name = (definition: ModuleDefinition, option_slug: string) => `${definition.global_settings_slug ?? definition.slug}-${option_slug}`;
+
+// ET_Global_Settings::get_value( $name, 'default' ): a setting's default ('' when there is none: false prints as '').
+export const global_setting_default = (name: string): string => { const v = global_settings[name]; return v === null || v === undefined ? '' : String(v); };

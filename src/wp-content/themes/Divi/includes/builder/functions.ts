@@ -549,18 +549,6 @@ export const et_pb_get_alignment = (key: string) => (key === 'force_left' ? 'lef
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_accent_color 4.27.6 (no et_builder_accent_color filters)
 export const et_builder_accent_color = async (wp: WP, default_color = '#7EBEC5') => String(await et_get_option(wp, 'accent_color', default_color));
 
-// floatval() of a string, printed as PHP prints a float.
-const floatval_string = (value: string) => String(Number.parseFloat(value) || 0);
-
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_sanitize_input_unit 4.27.6 (no !important, no default unit)
-export function et_sanitize_input_unit(value: string): string {
-	if (value.endsWith('!important')) throw new Error(`BINA's !important values ("${value}") are not ported yet.`);
-	for (const units of [['deg', 'rem'], ['em', 'px', 'cm', 'mm', 'in', 'pt', 'pc', 'ex', 'vh', 'vw', 'ms'], ['%', 'x']]) {
-		const unit = value.slice(-units[0].length);
-		if (units.includes(unit)) return floatval_string(value) + unit;
-	}
-	return `${floatval_string(value)}px`;
-}
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_acceptable_css_string_values 4.27.6 (no filters)
 const ACCEPTABLE_CSS_STRING_VALUES: Record<string, string[]> = {
@@ -570,8 +558,8 @@ const ACCEPTABLE_CSS_STRING_VALUES: Record<string, string[]> = {
 	'font-size': ['%', 'em', 'rem', 'px', 'cm', 'mm', 'in', 'pt', 'pc', 'ex', 'vh', 'vw'], 'background-size': ['auto', ''],
 };
 
-// A PHP float as a string (strval( floatval() )): whole numbers without a decimal point.
-const php_float_string = (n: number) => (Number.isFinite(n) ? String(n) : '0');
+// A float as PHP prints it (precision 14: 0.99, not 0.9900000000000001; whole numbers without a decimal point).
+export const php_float_string = (n: number) => (!Number.isFinite(n) ? '0' : Number.isInteger(n) ? String(n) : String(Number(n.toPrecision(14))));
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_process_range_value 4.27.6 (no
 // et_builder_processed_range_value filters)
@@ -756,6 +744,25 @@ add_action('wp_enqueue_scripts', 'et_builder_preprint_font', async (wp: WP) => {
 	wp_enqueue_style(wp, 'et-builder-googlefonts-cached');
 	return '';
 }, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_sanitize_input_unit 4.27.6
+export function et_sanitize_input_unit(value: string = '', auto_important = false, default_unit: string | false = false): string {
+	value = String(value);
+	const important = '!important';
+	let has_important = false;
+	if (value.endsWith(important)) {
+		has_important = true;
+		value = value.slice(0, value.length - important.length).replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+	}
+	const float = php_float_string(Number.parseFloat(value) || 0); // floatval() printed as PHP prints it
+	const with_unit = (unit: string) => `${float}${unit}${has_important && !auto_important ? ` ${important}` : ''}`;
+	if (['deg', 'rem'].includes(value.slice(-3))) return with_unit(value.slice(-3));
+	if (['em', 'px', 'cm', 'mm', 'in', 'pt', 'pc', 'ex', 'vh', 'vw', 'ms'].includes(value.slice(-2))) return with_unit(value.slice(-2));
+	if (['%', 'x'].includes(value.slice(-1))) return with_unit(value.slice(-1));
+	if (default_unit === 'no_default_unit') return float;
+	return `${float}${default_unit || 'px'}`;
+}
+
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_element_style_css 4.27.6
 // A margin or padding value ("top|right|bottom|left|…") as its four declarations.

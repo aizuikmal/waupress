@@ -28,8 +28,37 @@ async function above_the_fold_height(wp: WP): Promise<number> {
 	return height === 'High' ? 1500 : height === 'Medium' ? 1000 : 500;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::extract 4.27.6 (no custom
-// margin or padding attributes: those are not ported)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_value_unit 4.27.6
+function et_pb_get_value_unit(value: string = '', default_unit = 'px'): string {
+	if (value === '' || /^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?[ \t\n\r\v\f]*$/.test(value)) return default_unit;
+	if (value.endsWith('!important')) value = value.slice(0, -'!important'.length).trim();
+	if (['deg', 'rem'].includes(value.slice(-3))) return value.slice(-3);
+	if (['em', 'px', 'cm', 'mm', 'in', 'pt', 'pc', 'ex', 'vh', 'vw', 'ms'].includes(value.slice(-2))) return value.slice(-2);
+	if (['%', 'x'].includes(value.slice(-1))) return value.slice(-1);
+	return default_unit;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::get_margin_padding_height 4.27.6
+// A custom margin or padding's top + bottom, in px (em/rem at 16px a line, vh of a 1000px viewport, other units count 0).
+function get_margin_padding_height(value: string): number {
+	const values = value.split('|');
+	let total = 0;
+	// Only top/bottom values are needed.
+	for (let v of [values[0], values[2] ?? ''].map(x => x.trim())) {
+		if (v === '') continue;
+		const unit = et_pb_get_value_unit(v);
+		// Remove the unit, if present.
+		if (v.includes(unit)) v = v.slice(0, -unit.length);
+		let n = parseInt(v.trim(), 10) || 0; // ((int) cast)
+		if (unit === 'rem' || unit === 'em') n *= 16;
+		else if (unit === 'vh') n = (n * 1000) / 100;
+		else if (unit !== 'px') n = 0;
+		total += n;
+	}
+	return total;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::extract 4.27.6
 // The shortcodes met before the fold (the tags, for the modules' assets) and the content split at the fold.
 export async function extract(wp: WP, content: string): Promise<{ tags: string[]; content: FoldContent | null }> {
 	const fold = await above_the_fold_height(wp);
@@ -56,7 +85,11 @@ export async function extract(wp: WP, content: string): Promise<{ tags: string[]
 		}
 		if (tag === 'et_pb_section') { section = attrs; section_shortcode = raw; }
 		const props = shortcode_parse_atts(attrs);
-		if (props.has('custom_margin') || props.has('custom_padding')) throw new Error(`BINA's [${tag}] custom margin and padding are not ported yet.`);
+		for (const key of ['custom_margin', 'custom_padding']) {
+			if (!props.has(key)) continue;
+			const extra = get_margin_padding_height(String(props.get(key)));
+			if (extra > 0) element.height += extra;
+		}
 		if (children !== false) {
 			// Non empty structure element.
 			element.count = children.length;

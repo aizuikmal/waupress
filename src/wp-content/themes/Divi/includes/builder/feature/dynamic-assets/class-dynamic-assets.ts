@@ -30,6 +30,13 @@ import {
 	et_disable_js_on_demand, et_get_dynamic_assets_path, et_is_media_embedded_in_content, et_should_generate_dynamic_assets, et_use_dynamic_css,
 } from './dynamic-assets';
 
+// ET_Dynamic_Assets::init_hooks(): the class is loaded by the builder's framework.php (et_setup_builder, after_setup_theme), so
+// its callbacks come after those the theme's functions.php added at the same priority. Added when functions.ts calls
+// et_dynamic_assets_hooks() at that point, not when this module is imported (the import order would decide otherwise).
+const registrations: (() => void)[] = [];
+const later_hook = <A extends unknown[]>(add: (...args: A) => void, ...args: A) => { registrations.push(() => add(...args)); };
+export function et_dynamic_assets_hooks() { for (const register of registrations.splice(0)) register(); }
+
 type State = {
 	all_content: string; page_builder_used: boolean; early_shortcodes: string[]; tb_template_ids: number[];
 	processed_files: Set<string>;  // $_processed_files: the files the early generation read for its (non-critical) file on this request
@@ -194,7 +201,7 @@ async function enqueue_dynamic_scripts(wp: WP, shortcodes: string[]) {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::enqueue_dynamic_scripts_early 4.27.6
-add_action('wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_early', async (wp: WP) => {
+later_hook(add_action, 'wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_early', async (wp: WP) => {
 	await enqueue_dynamic_scripts(wp, (await state(wp)).early_shortcodes);
 }, 10, THEME);
 
@@ -210,7 +217,7 @@ const check_if_attribute_exits = (attribute: string, content: string) => new Reg
 // puts it in the head on every view (late generation runs each time: the late attributes are always looked at), and it is
 // linked from the next view on. Late attributes and the late global assets (icons, gutters' grid items, animations) are
 // not ported: modules that would need them throw.
-add_action('wp_footer', 'ET_Dynamic_Assets::process_late_detection_and_output', async (wp: WP) => {
+later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_and_output', async (wp: WP) => {
 	if (!(await et_use_dynamic_css(wp)) || !(await et_should_generate_dynamic_assets(wp))) return '';
 	const folder = await folder_name(wp);
 	if (!folder) return '';
@@ -240,7 +247,7 @@ add_action('wp_footer', 'ET_Dynamic_Assets::process_late_detection_and_output', 
 // The late request (wp_footer): motion effects and sticky elements, with what the modules collected (ET_Builder_Element's
 // $_scroll_effects_fields and $sticky_elements: none until the modules render, 10f). The early scripts the late request
 // would add for missed shortcodes are queued already.
-add_action('wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_late', async (wp: WP) => {
+later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_late', async (wp: WP) => {
 	const s = await state(wp);
 	const disable_js = await et_disable_js_on_demand(wp);
 	const js = (file: string) => `${et_get_dynamic_assets_path(wp)}/js/${file}`;
@@ -572,7 +579,7 @@ async function dynamic_assets_files(wp: WP, folder: string): Promise<StorageObje
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::enqueue_dynamic_assets 4.27.6
 // The critical CSS prints inline; the rest is linked from et-cache (deferred, preloaded, when there is critical CSS).
-add_action('wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic_assets', async (wp: WP) => {
+later_hook(add_action, 'wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic_assets', async (wp: WP) => {
 	if (!(await et_use_dynamic_css(wp)) || !(await et_should_generate_dynamic_assets(wp))) return;
 	const folder = await folder_name(wp);
 	if (!folder) return;
@@ -600,7 +607,7 @@ add_action('wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic_assets', as
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::defer_head_style 4.27.6
 const deferred = new WeakSet<WP>();
-add_filter('style_loader_tag', 'ET_Dynamic_Assets::defer_head_style', (wp: WP, tag: string, handle: string, href: string, media: string) => {
+later_hook(add_filter, 'style_loader_tag', 'ET_Dynamic_Assets::defer_head_style', (wp: WP, tag: string, handle: string, href: string, media: string) => {
 	if (!deferred.has(wp) || handle !== 'divi-dynamic') return tag;
 	return `<link rel='preload' id='${handle}-css' href='${href}' as='style' media='${media}' onload="this.onload=null;this.rel='stylesheet'" />\n`;
 }, 10, THEME);

@@ -181,7 +181,7 @@ function make_render(fullwidth: boolean) {
 			if (!fullwidth) s.globals[rendering_key] = false;
 		}
 		if (!content) content = `<div class="${fullwidth ? 'et_pb_row ' : ''}et_pb_no_results">${await no_results_php()}</div>`;
-		if (!fullwidth) add_classname(el, generate_css_filters(render_slug)); // Images: CSS Filters and Mix Blend Mode (none)
+		if (!fullwidth) add_classname(el, generate_css_filters(wp, el, render_slug)); // Images: CSS Filters and Mix Blend Mode (none)
 		// Module classnames
 		add_classname(el, fullwidth ? ['et_pb_slider', 'et_pb_post_slider', `et_pb_post_slider_image_${image_placement}`] : ['et_pb_slider', `et_pb_post_slider_image_${image_placement}`]);
 		if (!fullwidth) add_classname(el, 'et_pb_slider_fullwidth_off');

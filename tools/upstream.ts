@@ -21,7 +21,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { brand_theme_text } from '../src/brand';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -1614,9 +1614,10 @@ function visual_builder() {
 const BINA_FIELDS_PHP = String.raw`add_filter('et_builder_should_load_all_module_data', '__return_true');
 et_builder_init_global_settings();
 et_builder_add_main_elements();
-$keep = ['type', 'default', 'default_on_front', 'mobile_options', 'responsive', 'hover', 'sticky', 'allowed_units', 'default_unit', 'range_settings', 'option_category', 'toggle_slug', 'tab_slug', 'sub_toggle', 'composite_type', 'context', 'validate_unit', 'fixed_unit'];
+$keep = ['type', 'default', 'default_on_front', 'default_tablet', 'default_phone', 'default_sticky', 'mobile_options', 'responsive', 'hover', 'sticky', 'allowed_units', 'default_unit', 'range_settings', 'option_category', 'toggle_slug', 'tab_slug', 'sub_toggle', 'composite_type', 'context', 'validate_unit', 'fixed_unit'];
 $out = [];
 foreach (ET_Builder_Element::get_modules() as $slug => $m) {
+	$strip_early = function ($v) use (&$strip_early) { if ($v instanceof Closure) return '{closure}'; if (is_array($v)) return array_map($strip_early, $v); if (is_object($v)) return '{object}'; return $v; };
 	// The option template fields (text shadow, borders, box shadow, …) expanded, as _render() does first.
 	Closure::bind(function () { $this->_maybe_rebuild_option_template(); }, $m, ET_Builder_Element::class)();
 	$fields = [];
@@ -1635,7 +1636,9 @@ foreach (ET_Builder_Element::get_modules() as $slug => $m) {
 		}
 	}
 	$strip = function ($v) use (&$strip) { if ($v instanceof Closure) return '{closure}'; if (is_array($v)) return array_map($strip, $v); if (is_object($v)) return '{object}'; return $v; };
-	$out[$slug] = ['slug' => $m->slug, 'type' => $m->type, 'main_css_element' => $m->main_css_element, 'global_settings_slug' => $m->global_settings_slug ?? null, 'fields' => (object) $fields,
+	$private = fn($o, $p) => Closure::bind(function () use ($p) { return property_exists($this, $p) ? $this->$p : null; }, $o, ET_Builder_Element::class)();
+	$out[$slug] = ['slug' => $m->slug, 'type' => $m->type, 'main_css_element' => $m->main_css_element, 'global_settings_slug' => $m->global_settings_slug ?? null,
+		'wrapper_settings' => $strip_early($private($m, 'wrapper_settings') ?? []), 'featured_image_background' => !empty($m->featured_image_background), 'fields' => (object) $fields,
 		'advanced_fields' => $strip($m->advanced_fields), 'custom_css_fields' => $strip($m->custom_css_fields ?? []),
 		// get_default_props(): each field's default_on_front or default (a composite field's controls flattened), as _render starts its
 		// props; a conditional default stays [depend field, [value => default]] (resolve_conditional_defaults()).
@@ -1651,6 +1654,20 @@ function bina_fields() {
 	const file = join(ROOT, 'src/wp-content/themes/Divi/includes/builder/module-fields.json');
 	writeFileSync(file, JSON.stringify({ version: '4.27.6', modules: o, ...rest }) + '\n');
 	console.log(`module-fields.json: ${Object.keys(o).length} modules, ${Object.values(o).reduce((n, m) => n + Object.keys(m.fields).length, 0)} fields, ${readFileSync(file).length} bytes`);
+}
+
+// The background patterns' and masks' settings (each style file's width, height, viewBox and SVG content) ->
+// src/wp-content/themes/Divi/includes/builder/feature/background-masks/styles.json, which get_svg() reads.
+const BINA_BACKGROUNDS_PHP = String.raw`$o = ['patterns' => [], 'masks' => []];
+foreach (et_pb_background_pattern_options()->settings()['styles'] as $name => $s) $o['patterns'][$name] = array_intersect_key($s, array_flip(['width', 'height', 'svgContent']));
+foreach (et_pb_background_mask_options()->settings()['styles'] as $name => $s) $o['masks'][$name] = array_intersect_key($s, array_flip(['viewBox', 'svgContent']));
+echo wp_json_encode($o);`;
+function bina_backgrounds() {
+	const o = JSON.parse(refPhpTheme('Divi', BINA_BACKGROUNDS_PHP, 'frontend')) as { patterns: Record<string, unknown>; masks: Record<string, unknown> };
+	const file = join(ROOT, 'src/wp-content/themes/Divi/includes/builder/feature/background-masks/styles.json');
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, JSON.stringify({ version: '4.27.6', ...o }) + '\n');
+	console.log(`styles.json: ${Object.keys(o.patterns).length} patterns, ${Object.keys(o.masks).length} masks, ${readFileSync(file).length} bytes`);
 }
 
 // Divi's Visual Builder inside the Theme Builder (a header layout opened at /et_header_layout/<slug>/?et_fb=1&PageSpeed=off&et_tb=1,
@@ -2251,8 +2268,9 @@ else if (cmd === 'theme-builder') theme_builder();
 else if (cmd === 'visual-builder') visual_builder();
 else if (cmd === 'visual-builder-tb') visual_builder_tb();
 else if (cmd === 'bina-fields') bina_fields();
+else if (cmd === 'bina-backgrounds') bina_backgrounds();
 else if (cmd === 'divi-dashboard') divi_dashboard();
 else if (cmd === 'editor-theme' && x) editor_theme(x);
 else if (cmd === 'divi-editor') divi_editor();
 else if (cmd === 'divi-classic') divi_classic();
-else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library | visual-builder | visual-builder-tb | bina-fields | divi-dashboard | editor-theme <slug> | divi-editor | divi-classic | theme-builder');
+else console.log('usage: upstream fetch <ver> | assets | diff <from> <to> | lock <ver> | registry | defaults | editor | frontend | media | settings | themes | theme-json | theme-rest | site-editor | customize | widgets | theme <zip> | shortcodes | divi-customizer-css | epanel | role-editor | divi-library | visual-builder | visual-builder-tb | bina-fields | bina-backgrounds | divi-dashboard | editor-theme <slug> | divi-editor | divi-classic | theme-builder');

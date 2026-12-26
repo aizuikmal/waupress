@@ -32,15 +32,6 @@ function before_render(wp: WP, el: Element) {
 	g.et_pb_slider = { background_enable_color: el.props.background_enable_color, background_color: el.props.background_color };
 }
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_overflow_options 4.27.6
-// (desktop: the Slider's overflow default, hidden, differs from the overflow fields' own default, so it prints; no hover
-// or sticky values)
-function process_overflow_options(wp: WP, el: Element, function_name: string) {
-	for (const field of ['overflow-x', 'overflow-y']) {
-		generate_responsive_css(wp, get_property_values(el.props, field, ''), '%%order_class%%.et_pb_slider', field, function_name, '', 'overflow');
-	}
-}
-
 // @ports wp-content/themes/Divi/includes/builder/module/Slider.php ET_Builder_Module_Slider::render 4.27.6 (default settings
 // and the main attributes: see the top of this file)
 // @ports wp-content/themes/Divi/includes/builder/module/Slider.php ET_Builder_Module_Slider::inner_shadow_back_compatibility 4.27.6
@@ -81,6 +72,4 @@ add_shortcode('et_pb_slider', (wp, atts, content) => _render(wp, 'et_pb_slider',
 	},
 	// ET_Global_Settings: et_pb_slider-background_size, et_pb_slider-background_position.
 	before_render,
-	// The background color is "fields_only" (the slides print it); the overflow prints.
-	process_additional_options: process_overflow_options,
 }), THEME);

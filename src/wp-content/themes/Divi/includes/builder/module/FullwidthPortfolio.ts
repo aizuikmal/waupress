@@ -58,7 +58,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	add_classname(el, generate_css_filters(render_slug));
+	add_classname(el, generate_css_filters(wp, el, render_slug));
 	const data_background_layout = get_background_layout_attrs(el.props);
 	add_classname(el, get_background_layout_class(el.props));
 	// Module classnames

@@ -17,16 +17,23 @@ import { esc_attr, esc_html } from '../../../../../html';
 import { get_option } from '../../../../../wp-includes/option';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
-import { esc_url } from '../../../../../wp-includes/formatting';
-import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment } from './functions';
-import { generate_responsive_css, get_any_value, get_default_value, get_property_values, get_responsive_status, is_responsive_enabled } from './module/helpers/ResponsiveOptions';
+import { esc_url, sanitize_url } from '../../../../../wp-includes/formatting';
+import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit } from './functions';
+import { generate_responsive_css, get_any_value, get_checked_property_value, get_default_value, get_property_values, get_responsive_status, is_any_responsive_enabled, is_enabled as responsive_is_enabled, is_responsive_enabled,
+	get_value as responsive_get_value, type DeviceValues } from './module/helpers/ResponsiveOptions';
+import * as text_shadow from './module/field/TextShadow';
+import * as border_field from './module/field/Border';
+import * as box_shadow from './module/field/BoxShadow';
+import * as position_field from './module/field/Position';
+import * as transform_field from './module/field/Transform';
+import * as transition_options from './module/helpers/TransitionOptions';
 import * as sticky_options from './module/helpers/StickyOptions';
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
 import { process_extended_icon } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { vb_dump } from './frontend-builder/dump';
 import * as hover_options from './module/helpers/HoverOptions';
-import { et_global_settings_get_value, field_base_name, get_global_setting_name, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
+import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
 
 // A module instance while it renders ($this): its slug (the module class's: et_pb_toggle renders et_pb_accordion_item),
 // its unprocessed attributes, props, classes, processed content, and its styles' priority (a child module's is 11).
@@ -34,6 +41,8 @@ export type Element = {
 	slug: string; attrs: ShortcodeAtts; props: Record<string, string>; classname: string[]; content: string; content_unprocessed: string;
 	style_priority: number;
 	is_sticky_module: boolean; // $this->is_sticky_module: a module that sticks (sticky_position), not inside another sticky one
+	inside_sticky_module: boolean; // global $is_inside_sticky_module while it renders (rendered after a sticky module)
+	position_locations?: Record<string, string>; // set_position_locations(): the position origin per view, which the transforms read
 };
 export type Render = (wp: WP, el: Element, attrs: ShortcodeAtts, content: string, render_slug: string) => Promise<string>;
 // const DEFAULT_PRIORITY
@@ -142,10 +151,6 @@ export function module_id(el: Element, include_attribute = true): string {
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_module_data_attributes 4.27.6
 // (no {$slug}_data_attributes filters on the front end)
 export const get_module_data_attributes = (_el: Element) => '';
-
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_css_filters 4.27.6
-// (default settings: no blend mode and no filters, so no styles; a column passes the blend mode through)
-export const generate_css_filters = (function_name: string) => (function_name === 'et_pb_column' ? ' et_pb_css_mix_blend_mode_passthrough' : '');
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::video_background 4.27.6 (no video)
 export const video_background = (_el: Element) => '';
@@ -359,6 +364,27 @@ export type ModuleOptions = {
 	process_additional_options?: (wp: WP, el: Element, render_slug: string) => void | Promise<void>;
 };
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_decode_double_quotes 4.27.6
+// (front end: no entity decoding, which is for the backend builder without the visual editor; no dynamic content)
+// Double quotes are saved as "%22" in shortcode attributes (and backslashes, brackets): decoded back. URLs are escaped instead.
+function decode_double_quotes(el: Element) {
+	const fields = module_definition(el.slug)?.fields ?? {};
+	for (const [key, value] of Object.entries(el.props)) {
+		if (typeof value !== 'string') continue;
+		// The icon settings are fine (and their tablet, phone and hover values).
+		if (fields[key]?.type === 'select_icon' || fields[field_base_name(key).base]?.type === 'select_icon') continue;
+		if (key === 'url' || key === 'button_link' || key === 'button_url') {
+			// URLs are weird since they can allow non-ascii characters so we escape those separately.
+			let url = value;
+			const query = /\?([^#]*)/.exec(url)?.[1]; // wp_parse_url()'s query
+			if (query) url = url.replaceAll(query, query.replaceAll('%91', '&#91;').replaceAll('%93', '&#93;'));
+			el.props[key] = sanitize_url(url);
+		} else {
+			el.props[key] = value.replaceAll('%22', '"').replaceAll('%92', '\\').replaceAll('%91', '&#91;').replaceAll('%93', '&#93;').replaceAll('%5c', '\\');
+		}
+	}
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_render 4.27.6
 // (front end, default settings: see the top of this file)
 export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts, content: string, render: Render, options: ModuleOptions): Promise<string> {
@@ -382,15 +408,17 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	const el: Element = {
 		slug: options.slug ?? render_slug, attrs, props: { ...resolve_conditional_defaults(options.slug ?? render_slug, render_slug, attrs), ...options.defaults, ...Object.fromEntries(attrs) },
 		classname: [], content: '', content_unprocessed: content,
-		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false,
+		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false, inside_sticky_module: false,
 	};
 	// Sticky: whether this module sticks ($is_inside_sticky_module from $is_parent_sticky_module); a sticky module makes the modules
 	// rendered after it "inside" one (Divi's global is set, never reset, for the rest of the page). Not for a global module's parent.
 	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean };
 	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) {
-		el.is_sticky_module = sticky_options.is_sticky_module(el.props, !!sticky_state.is_parent_sticky_module);
+		el.inside_sticky_module = !!sticky_state.is_parent_sticky_module;
+		el.is_sticky_module = sticky_options.is_sticky_module(el.props, el.inside_sticky_module);
 		if (el.is_sticky_module) sticky_state.is_parent_sticky_module = true;
 	}
+	decode_double_quotes(el);
 	await maybe_remove_global_default_values_from_props(wp, el);
 	await options.before_render?.(wp, el);
 	// _resolve_value( 'content' ): dynamic content.
@@ -738,29 +766,6 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 	// Sticky Option: sticky values are refused by _render's check.
 }
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_hover_transitions 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_hover_transitions 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_transition_style 4.27.6
-// (the module's transition fields from the Visual Builder dump; the transition duration, easing and delay at their defaults
-// (300ms ease 0ms: their attributes are refused by _render's check), so the same on every device; no sticky)
-async function process_hover_transitions(wp: WP, el: Element, function_name: string) {
-	if (!Object.entries(el.props).some(([k, v]) => k.endsWith('__hover_enabled') && v.startsWith('on'))) return; // (nothing to transition)
-	const module = vb_dump().modules[el.slug];
-	if (!module?.transitions) throw new Error(`BINA's hover transitions of [${el.slug}] are not ported yet (not in the dump).`);
-	const transitions: string[] = [], selectors: string[] = [];
-	for (const [prop_name, css_props] of Object.entries(module.transitions)) {
-		if (prop_name === 'background') {
-			if (!hover_options.get_value('background_color', el.props) && !hover_options.get_value('background_image', el.props)) continue;
-		} else if (!el.props[`${prop_name}__hover`]) continue;
-		if (!hover_options.is_enabled(prop_name, el.props)) continue;
-		transitions.push(...Object.keys(css_props));
-		for (const selector of Object.values(css_props)) selectors.push(...(Array.isArray(selector) ? selector : [selector]));
-	}
-	if (!transitions.length) return;
-	const style = `transition: ${[...new Set(transitions)].map(p => `${esc_attr(p)} 300ms ease 0ms`).join(', ')};`;
-	set_style(wp, function_name, { selector: [...new Set(selectors)].join(', '), declaration: esc_html(style) });
-}
-
 // ---- The design settings (process_additional_options) ----
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_additional_options 4.27.6
@@ -770,9 +775,33 @@ async function process_additional_options(wp: WP, el: Element, function_name: st
 	const definition = element_definition(el, function_name);
 	if (!definition || definition.advanced_fields === (false as unknown)) return;
 	await process_advanced_fonts_options(wp, el, function_name);
-	await options.process_additional_options?.(wp, el, function_name);
-	await process_hover_transitions(wp, el, function_name);
+	process_text_shadow(wp, el, function_name, definition);
+	await options.process_additional_options?.(wp, el, function_name); // (the background, until its generic port)
+	process_advanced_text_options(wp, el, function_name, definition);
+	process_advanced_borders_options(wp, el, function_name, definition);
+	process_advanced_filter_options(wp, el, function_name, definition);
+	process_height_options(wp, el, function_name, definition);
+	process_overflow_options(wp, el, function_name, definition);
+	process_advanced_custom_margin_options(wp, el, function_name, definition);
+	process_max_width_options(wp, el, function_name, definition);
+	process_box_shadow(wp, el, function_name, definition);
+	process_position(wp, el, function_name, definition);
+	process_transform(wp, el, function_name, definition);
+	process_hover_transitions(wp, el, function_name);
 }
+
+// The settings the generic processors above print (any value, any variant): text shadows, borders, filters (not a module's own
+// image filters, child_*), sizing, overflow, spacing, widths and alignment, box shadows, position, transforms, transitions.
+port_setting(name => /_?text_shadow_(style|horizontal_length|vertical_length|blur_strength|color)$/.test(name)
+	|| /^border_(radii|width|style|color)(_all|_top|_right|_bottom|_left)?(_[a-z_]+)?$/.test(name) && !name.startsWith('border_radii_')
+	|| /^border_radii(_[a-z_]+)?$/.test(name)
+	|| /^(filter_(hue_rotate|saturate|brightness|contrast|invert|sepia|opacity|blur)|mix_blend_mode)$/.test(name)
+	|| /^(inner_)?(height|min_height|max_height|width|max_width|module_alignment)$/.test(name)
+	|| name === 'overflow-x' || name === 'overflow-y' || name === 'custom_margin' || name === 'custom_padding'
+	|| /^box_shadow_(style|horizontal|vertical|blur|spread|color|position)(_[a-z_]+)?$/.test(name)
+	|| /^(z_index|positioning|position_origin_[afr]|vertical_offset|horizontal_offset)$/.test(name)
+	|| /^transform_(scale|translate|rotate|skew|origin|styles)$/.test(name)
+	|| /^hover_transition_(duration|delay|speed_curve)$/.test(name));
 
 // The module whose settings an element's processing reads: the render slug's (another module's callback renders with that
 // module's advanced fields, as process_additional_options() swaps $module), else the element's own.
@@ -1146,46 +1175,718 @@ export async function process_advanced_fonts_options(wp: WP, el: Element, functi
 	for (const selector_with_prefix of fix_list.values()) set(selector_with_prefix, 'font-variant-ligatures: no-common-ligatures;');
 }
 
-// What a module's advanced_fields['margin_padding'] says: its css selectors (and whether it has selective padding
-// selectors) and which values are !important.
-export type MarginPadding = { main_css_element: string; main?: string; margin?: string; padding?: string; important?: 'all' | string[]; selective_padding?: boolean };
+// ---- The other advanced field groups ----
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::custom_margin_is_used 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_custom_margin_options 4.27.6
-// (desktop: the custom margin and padding a module has by default; no responsive, hover or sticky values, not a sticky
-// module)
-export function process_advanced_custom_margin_options(wp: WP, el: Element, function_name: string, css: MarginPadding) {
-	const used = Object.entries(el.props).some(([attr, value]) => !!value && value !== '0' && (attr.includes('custom_margin') || attr.includes('custom_padding')));
-	if (!used) return;
-	const important_options = Array.isArray(css.important) ? css.important : [];
-	const use_global_important = css.important === 'all';
-	let style = '', style_padding = '', style_margin = '';
-	const custom_margin = el.props.custom_margin ?? '', custom_padding = el.props.custom_padding ?? '';
-	if (custom_padding !== '') {
-		const padding_styling = et_builder_get_element_style_css(custom_padding, 'padding', important_options.includes('custom_padding') || use_global_important);
-		if (css.padding) style_padding += padding_styling;
-		else style += padding_styling;
-		// Selective Paddings.
-		if (css.selective_padding) throw new Error(`BINA's selective paddings ([${function_name}] custom_padding) are not ported yet.`);
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_text_shadow 4.27.6
+function process_text_shadow(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	if (!text_shadow.is_used(el.props)) return;
+	text_shadow.process_advanced_css(wp, el, definition, !!definition.wrapper_settings?.order_class_wrapper, function_name);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_text_orientation 4.27.6
+export function get_text_orientation(el: Element, device = 'desktop', desktop_default = ''): string {
+	const text_orientation = device === 'desktop' ? el.props.text_orientation ?? '' : get_any_value(el.props, `text_orientation_${device}`, desktop_default);
+	return et_pb_get_alignment(text_orientation);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_text_options 4.27.6
+function process_advanced_text_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const text_options = definition.advanced_fields.text as { css?: Record<string, unknown> } | false | undefined;
+	if (!text_options || typeof text_options !== 'object' || !text_options.css || typeof text_options.css !== 'object' || Array.isArray(text_options.css)) return;
+	const text_orientation_default = field_default(definition, 'text_orientation') ?? '';
+	const desktop = get_text_orientation(el);
+	if (text_options.css.text_orientation === undefined || text_options.css.text_orientation === null) return;
+	// Only prints styling if selector is given (the classname is the module's own business).
+	generate_responsive_css(wp, {
+		desktop: esc_attr(desktop !== text_orientation_default ? desktop : ''),
+		tablet: esc_attr(get_text_orientation(el, 'tablet', text_orientation_default)),
+		phone: esc_attr(get_text_orientation(el, 'phone', text_orientation_default)),
+	}, text_options.css.text_orientation as string, 'text-align', function_name, '', 'alignment', el.style_priority);
+}
+
+type BorderSettings = { css?: Record<string, unknown>; depends_on?: string[]; depends_show_if?: string };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_is_field_applicable 4.27.6
+function is_field_applicable(el: Element, field: BorderSettings | null | undefined): boolean {
+	if (!field) return true;
+	const { depends_on, depends_show_if } = field;
+	if (depends_on && depends_on.length && depends_show_if) return depends_on.every(attr_name => el.props[attr_name] === depends_show_if);
+	return true;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_borders_options 4.27.6
+// (no et_builder_process_advanced_borders_options_radii_overflow_enabled filters; official modules only: the et_pb_with_border class)
+function process_advanced_borders_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	if (!border_field.has_any_border_attrs(wp, el.props)) return;
+	const borders = (definition.advanced_fields.borders ?? { default: [] }) as Record<string, BorderSettings | false>;
+	const main = definition.main_css_element;
+	const priority = el.style_priority;
+	const set = (selector: string, declaration: string, media_query?: string | false) => set_style(wp, function_name, { selector, declaration, priority, ...(media_query ? { media_query } : {}) });
+	const css_main = (border: BorderSettings, key: string, fallback: string) => {
+		const m = border.css?.main;
+		return m && typeof m === 'object' && (m as Record<string, unknown>)[key] !== undefined ? (m as Record<string, unknown>)[key] as string : fallback;
+	};
+	if (borders && typeof borders === 'object') {
+		for (const [border_name, raw] of Object.entries(borders)) {
+			if (raw === false) continue;
+			const border = (raw && typeof raw === 'object' ? raw : {}) as BorderSettings;
+			if (border_name === 'fullwidth' && definition.slug === 'et_pb_blog' && el.props.fullwidth !== 'on') continue;
+			if (border_name === 'fields_focus' && ['et_pb_login', 'et_pb_signup'].includes(definition.slug) && el.props.use_focus_border_color !== 'on') continue;
+			// Check field visibility against its dependency.
+			if (!is_field_applicable(el, border)) continue;
+			const suffix = border_name === 'default' ? '' : `_${border_name}`;
+			// Do not add overflow:hidden for some modules.
+			let overflow: boolean | string = !['et_pb_social_media_follow', 'et_pb_social_media_follow_network', 'et_pb_menu', 'et_pb_fullwidth_menu'].includes(function_name);
+			const overflow_x = !['', 'hidden'].includes(el.props['overflow-x'] ?? '');
+			const overflow_y = !['', 'hidden'].includes(el.props['overflow-y'] ?? '');
+			// Remove "overflow: hidden" if both overflow-x and overflow-y are set; keep the other axis hidden if one is.
+			if (overflow_x && overflow_y) overflow = false;
+			else if (overflow_x) overflow = 'overflow-y';
+			else if (overflow_y) overflow = 'overflow-x';
+			// Render border radii for all devices.
+			for (const device of ['desktop', 'tablet', 'phone']) {
+				set(css_main(border, 'border_radii', main), border_field.get_radii_style(definition, el.props, suffix, overflow, false, device),
+					device !== 'desktop' ? get_media_query(device === 'tablet' ? 'max_width_980' : 'max_width_767') : undefined);
+			}
+			if (hover_options.is_enabled(`border_radii${suffix}`, el.props)) {
+				let m = css_main(border, 'border_radii', (border.css?.hover as string | undefined) ?? main);
+				m = border_name !== 'default' ? hover_options.add_hover_to_selectors(m) : hover_options.add_hover_to_order_class(m);
+				set(css_main(border, 'border_radii_hover', m), border_field.get_radii_style(definition, el.props, suffix, overflow, true));
+			}
+			if (sticky_options.is_enabled(`border_radii${suffix}`, el.props)) {
+				let m = css_main(border, 'border_radii', (border.css?.sticky as string | undefined) ?? main);
+				m = border_name !== 'default' ? sticky_options.add_sticky_to_selectors(m, el.is_sticky_module) : sticky_options.add_sticky_to_order_class(m, el.is_sticky_module);
+				set(css_main(border, 'border_radii_sticky', m), border_field.get_radii_style(definition, el.props, suffix, overflow, false, 'desktop', true));
+			}
+			// Render border styles for all devices.
+			for (const device of ['desktop', 'tablet', 'phone']) {
+				set(css_main(border, 'border_styles', main), border_field.get_borders_style(wp, definition, el.props, suffix, false, device),
+					device !== 'desktop' ? get_media_query(device === 'tablet' ? 'max_width_980' : 'max_width_767') : undefined);
+			}
+			let m = css_main(border, 'border_styles', (border.css?.hover as string | undefined) ?? main);
+			m = border_name !== 'default' ? hover_options.add_hover_to_selectors(m) : hover_options.add_hover_to_order_class(m);
+			set(css_main(border, 'border_styles_hover', m), border_field.get_borders_style(wp, definition, el.props, suffix, true));
+			m = css_main(border, 'border_styles', (border.css?.sticky as string | undefined) ?? main);
+			m = border_name !== 'default' ? sticky_options.add_sticky_to_selectors(m, el.is_sticky_module) : sticky_options.add_sticky_to_order_class(m, el.is_sticky_module);
+			set(css_main(border, 'border_styles_sticky', m), border_field.get_borders_style(wp, definition, el.props, suffix, false, 'desktop', true));
+		}
 	}
-	if (custom_margin !== '') {
-		const margin_styling = et_builder_get_element_style_css(custom_margin, 'margin', important_options.includes('custom_margin') || use_global_important);
-		if (css.margin) style_margin += margin_styling;
-		else style += margin_styling;
+	if (border_field.needs_border_reset_class(wp, function_name, el.props)) add_classname(el, 'et_pb_with_border');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::are_filters_used 4.27.6
+const FILTER_KEYS: Record<string, string> = { filter_hue_rotate: '0deg', filter_saturate: '100%', filter_brightness: '100%', filter_contrast: '100%', filter_invert: '0%',
+	filter_sepia: '0%', filter_opacity: '100%', filter_blur: '0px', mix_blend_mode: 'normal' };
+const are_filters_used = (props: Record<string, string>) => Object.entries(props).some(([attr, value]) => !!value && value !== '0'
+	&& Object.entries(FILTER_KEYS).some(([key, default_value]) => attr.includes(key) && value !== default_value));
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_filter_options 4.27.6
+function process_advanced_filter_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	// Module has to explicitly set false to disable filters options.
+	const filters = definition.advanced_fields.filters as { css?: { main?: string } } | false | undefined;
+	if (filters === false || filters === undefined) return;
+	// Needed to use custom css selectors for Filter in Icon Module.
+	if (definition.slug === function_name && function_name === 'et_pb_icon' && filters && typeof filters === 'object' && filters.css?.main) {
+		generate_css_filters(wp, el, function_name, '', filters.css.main);
+		return;
 	}
-	const rtrim = (s: string) => s.replace(/[ \t\n\r\0\x0B]+$/, '');
-	if (style_padding !== '') set_style(wp, function_name, { selector: css.padding!, declaration: rtrim(style_padding), priority: el.style_priority });
-	if (style_margin !== '') set_style(wp, function_name, { selector: css.margin ?? css.main_css_element, declaration: rtrim(style_margin), priority: el.style_priority });
-	if (style !== '') set_style(wp, function_name, { selector: css.main || css.main_css_element, declaration: rtrim(style), priority: el.style_priority });
+	if (!are_filters_used(el.props)) return;
+	generate_css_filters(wp, el, function_name);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_height_options 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/Sizing.php ET_Builder_Module_Helper_Sizing::get_value 4.27.6
+function process_height_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const height = definition.advanced_fields.height as Record<string, unknown> | undefined;
+	if (!height || typeof height !== 'object' || Array.isArray(height) && !height) return;
+	const groups: [string, Record<string, unknown>][] = [['', height], ...Object.entries((height.extra ?? {}) as Record<string, Record<string, unknown>>)];
+	for (const [raw_prefix, settings] of groups) {
+		const prefix = raw_prefix ? `${raw_prefix}_` : ''; // et_builder_add_prefix( $prefix, '' )
+		const default_selector = array_get(settings, 'css.main', definition.main_css_element) as string;
+		for (const key of ['height', 'min_height', 'max_height']) {
+			if (array_get(settings, `use_${key}`, true) === false) continue;
+			const slug = `${prefix}${key}`;
+			const field = definition.fields[slug] as Record<string, unknown> | undefined;
+			const css_props = key.replaceAll('_', '-');
+			let selector = array_get(settings, `css.${key}`, default_selector) as string;
+			const field_get = (k: string) => (field?.[k] === undefined || field?.[k] === null ? undefined : String(field[k]));
+			const value_of = (default_value: string | undefined) => String(el.props[slug] ?? default_value ?? '');
+			if (responsive_is_enabled(slug, el.props)) {
+				const values: DeviceValues = {};
+				for (const mode of ['desktop', 'tablet', 'phone'] as const) values[mode] = responsive_get_value(slug, el.props, mode, field_get(mode === 'desktop' ? 'default' : `default_${mode}`) ?? null) ?? '';
+				generate_responsive_css(wp, values, selector, css_props, function_name);
+			} else {
+				const default_value = field_get('default');
+				const value = value_of(default_value);
+				if (value !== '' && value !== default_value) set_style(wp, function_name, { selector, declaration: `${css_props}: ${esc_attr(value)};` });
+			}
+			if (hover_options.is_enabled(slug, el.props)) {
+				const value = value_of(field_get('default'));
+				const hover_value = hover_options.get_value(slug, el.props, value) ?? '';
+				selector = hover_options.add_hover_to_selectors(selector);
+				if (hover_value !== '' && hover_value !== value) set_style(wp, function_name, { selector, declaration: `${css_props}: ${esc_attr(hover_value)};` });
+			}
+			if (sticky_options.is_enabled(slug, el.props)) {
+				const value = value_of(field_get('default'));
+				const sticky_value = sticky_options.get_value(slug, el.props, value) ?? '';
+				selector = sticky_options.add_sticky_to_selectors(selector, el.is_sticky_module);
+				if (sticky_value !== '' && value !== sticky_value) set_style(wp, function_name, { selector, declaration: `${css_props}: ${esc_attr(sticky_value)};` });
+			}
+		}
+	}
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_overflow_options 4.27.6
-// (desktop: a module whose overflow default differs from the overflow fields' own, '', prints it; no hover or sticky
-// values)
-export function process_overflow_options(wp: WP, el: Element, function_name: string, selector: string) {
+export function process_overflow_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const overflow = definition.advanced_fields.overflow;
+	if (overflow !== undefined && (typeof overflow !== 'object' || overflow === null)) return; // (array_get( …, array() ): a missing group still prints)
+	const selector = array_get(definition.advanced_fields, 'overflow.css.main', definition.main_css_element) as string;
 	for (const field of ['overflow-x', 'overflow-y']) {
+		// (the default of the generic Overflow field's controls, ET_Builder_Module_Helper_Overflow::OVERFLOW_DEFAULT, not the module's)
 		generate_responsive_css(wp, get_property_values(el.props, field, ''), selector, field, function_name, '', 'overflow');
+		if (hover_options.is_enabled(field, el.props)) {
+			const value = hover_options.get_value(field, el.props, '') ?? '';
+			if (value !== '') set_style(wp, function_name, { selector: hover_options.add_hover_to_selectors(selector), declaration: `${field}: ${esc_attr(value)};` });
+		}
+		if (sticky_options.is_enabled(field, el.props)) {
+			const value = sticky_options.get_value(field, el.props, '') ?? '';
+			if (value !== '') set_style(wp, function_name, { selector: sticky_options.add_sticky_to_selectors(selector, el.is_sticky_module), declaration: `${field}: ${esc_attr(value)};` });
+		}
 	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_css_filters 4.27.6
+// The filter and blend mode settings as styles (per device, hover and sticky; the Visual Builder's hover rules too), and the
+// classes they add (et_pb_css_mix_blend_mode, et_pb_css_filters; a column passes the blend mode through).
+export function generate_css_filters(wp: WP, el: Element, function_name: string, prefix = '', selectors: string | string[] = ['%%order_class%%']): string {
+	const props = el.props;
+	let selectors_prepared = Array.isArray(selectors) ? selectors : selectors.split(',');
+	let additional_classes = '';
+	if (!selectors_prepared.length) return additional_classes;
+	const filter_keys = ['hue_rotate', 'saturate', 'brightness', 'contrast', 'invert', 'sepia', 'opacity', 'blur'];
+	let filters_default: Record<string, string> = {}, filters_default_fb: Record<string, string> = {}, filters_hover: Record<string, string> = {};
+	const hover_selectors: string[] = [];
+	const set = (selector: string, declaration: string, media_query?: string | false) => set_style(wp, function_name, { selector, declaration, ...(media_query ? { media_query } : {}) });
+	for (let suffix of ['', 'tablet', 'phone', '__hover', '__sticky']) {
+		const sticky_mode = suffix === '__sticky';
+		if (suffix === '__hover') selectors_prepared = selectors_prepared.map(s => hover_options.add_hover_to_selectors(s));
+		if (sticky_mode) selectors_prepared = (Array.isArray(selectors) ? selectors : selectors.split(',')).map(s => sticky_options.add_sticky_to_selectors(s, el.is_sticky_module));
+		// Mobile: the suffix is reset (desktop values are the defaults merged with the device's), with a media query.
+		let device_suffix = '';
+		let media_query: string | false = false;
+		const is_mobile = suffix === 'tablet' || suffix === 'phone';
+		if (is_mobile) {
+			media_query = get_media_query(suffix === 'tablet' ? 'max_width_980' : 'max_width_767');
+			device_suffix = `_${suffix}`;
+			suffix = '';
+		}
+		// Some web browser glitches with filters and blend modes can be improved this way.
+		const backface_visibility = 'backface-visibility:hidden;';
+		const backface_visibility_added: string[] = [];
+		additional_classes = '';
+		let mix_blend_mode = props[`${prefix}mix_blend_mode`] ?? '';
+		let filter: Record<string, string> = {};
+		const filter_names: string[] = [];
+		for (const key of filter_keys) {
+			filter_names.push(`${prefix}filter_${key}`);
+			filter[key] = props[`${prefix}filter_${key}${suffix}`] ?? '';
+		}
+		const is_any_filter_responsive = is_any_responsive_enabled(props, filter_names);
+		const is_any_filter_hover_enabled = hover_options.is_any_hover_enabled(props, filter_names);
+		// For mobile, it should return any value exist if current device value is empty.
+		if (is_mobile) {
+			mix_blend_mode = is_responsive_enabled(props, `${prefix}mix_blend_mode`) ? get_any_value(props, `${prefix}mix_blend_mode${suffix}`, '', true) : '';
+			let filters_mobile: Record<string, string> = {};
+			for (const key of Object.keys(filter)) {
+				if (!is_responsive_enabled(props, `${prefix}filter_${key}`)) continue;
+				filters_mobile[key] = get_any_value(props, `${prefix}filter_${key}${device_suffix}`, '', true);
+			}
+			// If any responsive settings active on filter settings, set desktop value as default.
+			if (is_any_filter_responsive) filters_mobile = { ...filter, ...filters_mobile };
+			filter = filters_mobile;
+		}
+		// Remove any filters with null or default values (array_filter( …, 'strlen' )).
+		filter = Object.fromEntries(Object.entries(filter).filter(([, v]) => v !== ''));
+		const mix_blend_mode_default = global_setting_default('all_mix_blend_mode');
+		if (mix_blend_mode && mix_blend_mode !== '0' && mix_blend_mode !== mix_blend_mode_default) {
+			if (!sticky_mode) {
+				for (const selector of selectors_prepared) {
+					set(selector, `mix-blend-mode: ${esc_html(mix_blend_mode)};${backface_visibility}`, media_query);
+					backface_visibility_added.push(selector);
+				}
+			}
+			additional_classes += ' et_pb_css_mix_blend_mode';
+		} else if (function_name === 'et_pb_column') additional_classes += ' et_pb_css_mix_blend_mode_passthrough'; // Columns need to pass through.
+		if (!Object.keys(filter).length) continue;
+		let css_value: Record<string, string> = {};
+		let css_value_fb_hover: Record<string, string> = {};
+		for (const [label, raw] of Object.entries(filter)) {
+			// Only for the default state a value at its default prints nothing.
+			if (global_setting_default(`all_filter_${label}`) === raw && suffix !== '__hover' && !sticky_mode && !is_mobile && !(is_any_filter_responsive && is_any_filter_hover_enabled)) continue;
+			if (suffix === '__hover' && !hover_options.is_enabled(`${prefix}filter_${label}${suffix}`, props)) continue;
+			if (sticky_mode && !sticky_options.is_enabled(`${prefix}filter_${label}${suffix}`, props)) continue;
+			const value = et_sanitize_input_unit(raw, false, 'deg');
+			const label_css_format = label.replaceAll('_', '-');
+			css_value[label] = esc_html(`${label_css_format}(${value})`);
+			// Visual Builder hover rules (opacity and blur mess with its controls).
+			if (label !== 'opacity' && label !== 'blur') css_value_fb_hover[label] = esc_html(`${label_css_format}(${value})`);
+		}
+		if (Object.keys(css_value).length) {
+			if (suffix === '') filters_default = css_value;
+			// Merge the hover filters onto the default ones so that filters with no hover value stay.
+			if (suffix === '__hover') { css_value = { ...filters_default, ...css_value }; filters_hover = css_value; }
+			let backface_visibility_declaration = backface_visibility;
+			for (let selector of selectors_prepared) {
+				backface_visibility_declaration = backface_visibility_added.includes(selector) ? '' : backface_visibility;
+				// Allow custom child filter target hover selector.
+				if (suffix === '__hover') {
+					if (prefix === 'child_') {
+						const filters = element_definition(el, function_name)?.advanced_fields.filters;
+						selector = array_get(filters, 'child_filters_target.css.hover', selector) as string;
+					}
+					hover_selectors.push(selector);
+				}
+				set(selector, `filter: ${Object.values(css_value).join(' ')};${backface_visibility_declaration}`, media_query);
+			}
+			// Add css for hover styles in sticky state.
+			if (sticky_mode && Object.keys(filters_hover).length && hover_selectors.length) {
+				for (const hover_selector of hover_selectors) {
+					set(sticky_options.add_sticky_to_order_class(hover_selector, el.is_sticky_module), `filter: ${Object.values(filters_hover).join(' ')};${backface_visibility_declaration}`, media_query);
+				}
+			}
+			additional_classes += ' et_pb_css_filters';
+		}
+		// The Visual Builder's hover-friendly rules.
+		if (Object.keys(css_value_fb_hover).length) {
+			if (suffix === '') filters_default_fb = css_value_fb_hover;
+			if (suffix === '__hover') css_value_fb_hover = { ...filters_default_fb, ...css_value_fb_hover };
+			if (!sticky_mode) {
+				for (const selector of selectors_prepared) {
+					set(selector.replaceAll('%%order_class%%', 'html:not(.et_fb_edit_enabled) #et-fb-app %%order_class%%:hover'), esc_html(`filter: ${Object.values(css_value_fb_hover).join(' ')};`));
+				}
+				additional_classes += ' et_pb_css_filters_hover';
+			}
+		}
+	}
+	return additional_classes;
+}
+
+type MarginPaddingSettings = { use_margin?: boolean; use_padding?: boolean; css?: Record<string, unknown> };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::custom_margin_is_used 4.27.6
+const custom_margin_is_used = (props: Record<string, string>) => Object.entries(props).some(([attr, value]) => !!value && value !== '0' && (attr.includes('custom_margin') || attr.includes('custom_padding')));
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_mobile_margin_options 4.27.6
+function process_advanced_mobile_margin_options(wp: WP, el: Element, function_name: string, style_mobile: Record<string, string[]>, css_element: string) {
+	for (const [device, style] of Object.entries(style_mobile)) {
+		if (!style.length) continue;
+		const current_media_css = style.join('');
+		if (current_media_css === '') continue;
+		set_style(wp, function_name, { selector: css_element, declaration: rtrim(current_media_css), priority: el.style_priority, media_query: get_media_query(device === 'tablet' ? 'max_width_980' : 'max_width_767') });
+	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_custom_margin_options 4.27.6
+function process_advanced_custom_margin_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const mp = definition.advanced_fields.margin_padding as MarginPaddingSettings | false | undefined;
+	if (!mp || typeof mp !== 'object') return;
+	if (!custom_margin_is_used(el.props)) return;
+	const props = el.props;
+	const main = definition.main_css_element;
+	let style = '', style_padding = '', style_margin = '';
+	const style_mobile: Record<string, string[]> = {}, style_mobile_padding: Record<string, string[]> = {}, style_mobile_margin: Record<string, string[]> = {};
+	const css = (mp.css ?? {}) as Record<string, unknown>;
+	const is_important_set = css.important !== undefined && css.important !== null;
+	const use_global_important = is_important_set && css.important === 'all';
+	const important_options = is_important_set && Array.isArray(css.important) ? css.important as string[] : [];
+	const item_mappings: Record<string, number> = { top: 0, right: 1, bottom: 2, left: 3 };
+	const custom_margin = mp.use_margin ? props.custom_margin ?? '' : '';
+	const custom_padding = mp.use_padding ? props.custom_padding ?? '' : '';
+	const mobile_of = (name: string, use: boolean | undefined) => (props[`${name}_last_edited`] !== undefined && get_responsive_status(props[`${name}_last_edited`]) && use && (props[`${name}_tablet`] !== undefined || props[`${name}_phone`] !== undefined)
+		? { tablet: props[`${name}_tablet`] ?? '', phone: props[`${name}_phone`] ?? '' } : null);
+	const custom_margin_mobile = mobile_of('custom_margin', mp.use_margin);
+	const custom_padding_responsive_active = props.custom_padding_last_edited !== undefined && get_responsive_status(props.custom_padding_last_edited);
+	const custom_padding_mobile = mobile_of('custom_padding', mp.use_padding);
+	const push = (list: Record<string, string[]>, device: string, v: string) => { (list[device] ??= []).push(v); };
+	if (custom_padding !== '' || custom_padding_mobile) {
+		const important = important_options.includes('custom_padding') || use_global_important;
+		const has_padding_selector = css.padding !== undefined && css.padding !== null;
+		const padding_styling = custom_padding !== '' ? et_builder_get_element_style_css(custom_padding, 'padding', important) : '';
+		if (has_padding_selector) style_padding += padding_styling;
+		else style += padding_styling;
+		if (custom_padding_mobile) {
+			for (const [device, settings] of Object.entries(custom_padding_mobile)) {
+				const padding_mobile_styling = settings !== '' ? et_builder_get_element_style_css(settings, 'padding', important) : '';
+				push(has_padding_selector ? style_mobile_padding : style_mobile, device, padding_mobile_styling);
+			}
+		}
+		// Selective Paddings: a filtered custom_padding value (10px||| for padding-top) for the side's own selector.
+		const selective_paddings = Object.entries({ top: css['padding-top'], right: css['padding-right'], bottom: css['padding-bottom'], left: css['padding-left'] })
+			.filter(([, v]) => v !== undefined && v !== null && v !== false && v !== '' && v !== '0') as [string, string][];
+		for (const [corner, selectors] of selective_paddings) {
+			const selective_padding = ['', '', '', ''];
+			const key = item_mappings[corner];
+			selective_padding[key] = custom_padding.split('|')[key] ?? '';
+			if (selective_padding.some(v => v !== '' && v !== '0')) {
+				set_style(wp, function_name, { selector: selectors, declaration: rtrim(et_builder_get_element_style_css(selective_padding.join('|'), 'padding')), priority: el.style_priority });
+			}
+			if (custom_padding_responsive_active && custom_padding_mobile) {
+				let has_mobile = false;
+				const selective_padding_mobile: Record<string, string[]> = {};
+				for (const [breakpoint, value] of Object.entries(custom_padding_mobile)) {
+					const sides = ['', '', '', ''];
+					sides[key] = value.split('|')[key] ?? '';
+					// (array_filter() keeps the side's index: et_builder_get_element_style_css() reads the values in order)
+					const kept = sides.filter(v => v !== '' && v !== '0');
+					if (kept.length) {
+						selective_padding_mobile[breakpoint] = [et_builder_get_element_style_css(kept.join('|'), 'padding')];
+						has_mobile = true;
+					} else selective_padding_mobile[breakpoint] = [];
+				}
+				if (has_mobile) process_advanced_mobile_margin_options(wp, el, function_name, selective_padding_mobile, selectors);
+			}
+		}
+	}
+	if (custom_margin !== '' || custom_margin_mobile) {
+		const important = important_options.includes('custom_margin') || use_global_important;
+		const has_margin_selector = css.margin !== undefined && css.margin !== null;
+		const margin_styling = custom_margin !== '' ? et_builder_get_element_style_css(custom_margin, 'margin', important) : '';
+		if (has_margin_selector || el.is_sticky_module) style_margin += margin_styling;
+		else style += margin_styling;
+		if (custom_margin_mobile) {
+			for (const [device, settings] of Object.entries(custom_margin_mobile)) {
+				push(has_margin_selector || el.is_sticky_module ? style_mobile_margin : style_mobile, device, settings !== '' ? et_builder_get_element_style_css(settings, 'margin', important) : '');
+			}
+		}
+	}
+	const main_selector = !php_empty_value(css.main) ? css.main as string : main;
+	if (style_padding !== '') set_style(wp, function_name, { selector: css.padding as string, declaration: rtrim(style_padding), priority: el.style_priority });
+	if (style_margin !== '') set_style(wp, function_name, { selector: (css.margin ?? main) as string, declaration: rtrim(style_margin), priority: el.style_priority });
+	if (style !== '') set_style(wp, function_name, { selector: main_selector, declaration: rtrim(style), priority: el.style_priority });
+	if (Object.keys(style_mobile_padding).length) process_advanced_mobile_margin_options(wp, el, function_name, style_mobile_padding, css.padding as string);
+	if (Object.keys(style_mobile_margin).length) process_advanced_mobile_margin_options(wp, el, function_name, style_mobile_margin, (css.margin ?? css.main ?? main) as string);
+	if (Object.keys(style_mobile).length) process_advanced_mobile_margin_options(wp, el, function_name, style_mobile, main_selector);
+	// Hover styles: the field's own `hover` selector, else :hover on the order class.
+	const margin_padding_hover_selector = css.hover as string | undefined;
+	const custom_margin_hover = hover_options.get_value('custom_margin', props, '') ?? '';
+	if (custom_margin_hover !== '' && hover_options.is_enabled('custom_margin', props)) {
+		set_style(wp, function_name, { selector: margin_padding_hover_selector || hover_options.add_hover_to_order_class((css.margin ?? main) as string),
+			declaration: rtrim(et_builder_get_element_style_css(custom_margin_hover, 'margin', true)), priority: 20 });
+	}
+	const custom_padding_hover = hover_options.get_value('custom_padding', props, '') ?? '';
+	if (custom_padding_hover !== '' && hover_options.is_enabled('custom_padding', props)) {
+		set_style(wp, function_name, { selector: margin_padding_hover_selector || hover_options.add_hover_to_order_class((css.padding ?? main) as string),
+			declaration: rtrim(et_builder_get_element_style_css(custom_padding_hover, 'padding', true)), priority: 20 });
+	}
+	// Sticky styles.
+	const custom_margin_sticky = sticky_options.get_value('custom_margin', props, '') ?? '';
+	if (custom_margin_sticky !== '' && sticky_options.is_enabled('custom_margin', props)) {
+		set_style(wp, function_name, { selector: sticky_options.add_sticky_to_order_class((css.margin ?? main) as string, el.is_sticky_module),
+			declaration: rtrim(et_builder_get_element_style_css(custom_margin_sticky, 'margin', true)), priority: 20 });
+	}
+	const custom_padding_sticky = sticky_options.get_value('custom_padding', props, '') ?? '';
+	if (custom_padding_sticky !== '' && sticky_options.is_enabled('custom_padding', props)) {
+		set_style(wp, function_name, { selector: sticky_options.add_sticky_to_order_class((css.padding ?? main) as string, el.is_sticky_module),
+			declaration: rtrim(et_builder_get_element_style_css(custom_padding_sticky, 'padding', true)), priority: 20 });
+	}
+}
+
+// self::$sticky_elements: what a sticky module passes to Divi's sticky script (its styles and sticky styles), by order class.
+export const sticky_elements = (wp: WP) => (builder_state(wp).globals.sticky_elements ??= {}) as Record<string, Record<string, Record<string, unknown>>>;
+const sticky_element_set = (wp: WP, order_class: string, group: string, key: string, value: unknown) => {
+	const all = sticky_elements(wp);
+	((all[order_class] ??= {})[group] ??= {})[key] = value;
+};
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::max_width_is_used 4.27.6
+const max_width_is_used = (props: Record<string, string>, slug: string) => Object.entries(props).some(([attr, value]) => {
+	if (!value || value === '0') return false;
+	if (slug === 'et_pb_section' && attr === 'inner_max_width' && value === '1080px') return false; // (the section's and row's defaults)
+	if (slug === 'et_pb_row' && attr === 'max_width' && value === '1080px') return false;
+	return (attr.includes('max_width') || attr.includes('width')) && value !== 'none';
+});
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_max_width_additional_css 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/module/Cta.php ET_Builder_Module_CTA::get_max_width_additional_css 4.27.6
+const get_max_width_additional_css = (el: Element, definition: ModuleDefinition) => (definition.slug === 'et_pb_cta' && get_text_orientation(el) === 'center' ? '; margin: 0 auto;' : '');
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_max_width_options 4.27.6
+function process_max_width_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const max_width = definition.advanced_fields.max_width as Record<string, unknown> | undefined;
+	if (!max_width || typeof max_width !== 'object' || Array.isArray(max_width) && false) return;
+	if (!max_width_is_used(el.props, function_name)) return;
+	const props = el.props;
+	const order_class = get_module_order_class(wp, definition.slug) || '';
+	const groups: [string, Record<string, unknown>][] = [['', max_width], ...Object.entries((max_width.extra ?? {}) as Record<string, Record<string, unknown>>)];
+	const field_get = (slug: string, key: string) => { const v = (definition.fields[slug] as Record<string, unknown> | undefined)?.[key]; return v === undefined || v === null ? undefined : String(v); };
+	for (const [prefix, field] of groups) {
+		let is_customized = array_get(field, 'use_max_width', true) === false && array_get(field, 'use_width', true) === false;
+		// (a hot fix in Divi: the section's inner sizing depends on its specialty setting)
+		if (definition.slug === 'et_pb_section' && prefix === 'inner' && props.specialty !== 'on') continue;
+		for (const key of ['width', 'max_width']) {
+			if (array_get(field, `use_${key}`, true) === false) continue;
+			const slug = prefix === '' ? key : `${prefix}_${key}`;
+			const css_prop = key.replaceAll('_', '-');
+			const width_options_css = (array_get(field, 'css', {}) ?? {}) as Record<string, unknown>;
+			const default_selector = (width_options_css.main ?? '%%order_class%%') as string;
+			let selector = (width_options_css[key] ?? default_selector) as string;
+			const desktop_default = field_get(slug, 'default');
+			const default_value = desktop_default;
+			// $this->prop( $slug, $default ): the value, or the default when it is empty.
+			const prop = (name: string, d: string | undefined) => (props[name] !== undefined && props[name] !== '' ? props[name] : d ?? '');
+			let width = prop(slug, default_value);
+			const default_tablet = field_get(slug, 'default_tablet') ?? width;
+			let width_tablet = prop(`${slug}_tablet`, default_tablet);
+			const default_phone = field_get(slug, 'default_phone') ?? width_tablet;
+			let width_phone = prop(`${slug}_phone`, default_phone);
+			const width_hover = hover_options.get_value(slug, props, '') ?? '';
+			const width_sticky = sticky_options.get_value(slug, props, '') ?? '';
+			const width_responsive_active = get_responsive_status(prop(`${slug}_last_edited`, ''));
+			width = width === default_value ? '' : width;
+			width_tablet = width_tablet === default_tablet ? '' : width_tablet;
+			width_phone = width_phone === default_phone ? '' : width_phone;
+			if (width_tablet !== '' || width_phone !== '' || width !== '') {
+				let additional_css = get_max_width_additional_css(el, definition);
+				let width_attrs = [slug];
+				if (width_options_css.important !== undefined && width_options_css.important !== null) additional_css = ' !important;';
+				let width_values: DeviceValues, selector_values: Record<string, string>;
+				if (width_responsive_active) {
+					width_values = { desktop_only: width, tablet: width_tablet, phone: width_phone };
+					selector_values = { desktop_only: selector, tablet: selector, phone: selector };
+					width_attrs = [...width_attrs, `${slug}_tablet`, `${slug}_phone`];
+				} else {
+					width_values = { desktop: width };
+					selector_values = { desktop: selector };
+				}
+				// Customized if one of the width values is not its default.
+				for (const width_attr of width_attrs) {
+					if (is_customized) break;
+					if (!['', default_value].includes(props[width_attr])) is_customized = true;
+				}
+				generate_responsive_css(wp, width_values, selector_values, css_prop, function_name, additional_css);
+				// A sticky module's widths go to its sticky script (the inline style it constructs).
+				if (el.is_sticky_module) sticky_element_set(wp, get_module_order_class(wp, definition.slug) || '', 'styles', css_prop, width_values);
+			} else if (default_value !== undefined && default_value !== '' && default_value !== '100%' && !['auto', 'none'].includes(default_value)) is_customized = true;
+			// Hover and/or Sticky styles.
+			if (width_hover !== '' || width_sticky !== '') {
+				// Apply 100% max-width if there is only hover max-width set so that transition works.
+				selector = (width_options_css.main ?? '%%order_class%%') as string;
+				is_customized = true;
+				if (width === '') set_style(wp, function_name, { selector, declaration: esc_html(`${css_prop}: ${desktop_default || '100%'};`) });
+				const additional_css = get_max_width_additional_css(el, definition);
+				if (width_hover !== '') set_style(wp, function_name, { selector: hover_options.add_hover_to_order_class(selector), declaration: esc_html(`${css_prop}: ${width_hover}${additional_css};`) });
+				// Sticky style is printed for a module inside a sticky module; a sticky module passes it to its script.
+				if (el.inside_sticky_module && width_sticky !== '') set_style(wp, function_name, { selector: sticky_options.add_sticky_to_selectors(selector, false), declaration: esc_html(`${css_prop}: ${width_sticky}${additional_css};`) });
+				if (el.is_sticky_module && width_sticky !== '') {
+					sticky_element_set(wp, order_class, 'stickyStyles', css_prop, width_sticky);
+					if (css_prop === 'max-width') {
+						const entry = sticky_elements(wp)[order_class] ?? {};
+						const sticky_style_width = entry.stickyStyles?.width ?? entry.styles?.width ?? '';
+						if (!sticky_style_width) sticky_element_set(wp, order_class, 'styles', 'width', definition.default_props.width ?? '');
+					}
+				}
+			}
+		}
+		// Module Alignment.
+		if (array_get(field, 'use_module_alignment', true) !== false) {
+			const module_alignment_styles: Record<string, string> = {
+				left: 'margin-left: 0px !important; margin-right: auto !important;', center: 'margin-left: auto !important; margin-right: auto !important;',
+				right: 'margin-left: auto !important; margin-right: 0px !important;',
+			};
+			const slug = prefix === '' ? 'module_alignment' : `${prefix}_module_alignment`;
+			const module_alignment = props[slug] || '';
+			const alignment_selector = (main_default: string) => (array_get(field, 'css.module_alignment', array_get(field, 'css.main', main_default)) as string);
+			if (is_customized && module_alignment_styles[module_alignment]) {
+				set_style(wp, function_name, { selector: alignment_selector(function_name === 'et_pb_contact_field' ? 'p%%order_class%%' : '%%order_class%%.et_pb_module'), declaration: module_alignment_styles[module_alignment], priority: 20 });
+			}
+			const is_module_alignment_responsive = is_responsive_enabled(props, slug);
+			const module_alignment_tablet = props[`${slug}_tablet`] || '';
+			if (is_customized && module_alignment_styles[module_alignment_tablet] && is_module_alignment_responsive) {
+				set_style(wp, function_name, { selector: alignment_selector('%%order_class%%.et_pb_module'), declaration: module_alignment_styles[module_alignment_tablet], priority: 20, media_query: get_media_query('max_width_980') });
+			}
+			const module_alignment_phone = props[`${slug}_phone`] || '';
+			if (is_customized && module_alignment_styles[module_alignment_phone] && is_module_alignment_responsive) {
+				set_style(wp, function_name, { selector: alignment_selector('%%order_class%%.et_pb_module'), declaration: module_alignment_styles[module_alignment_phone], priority: 20, media_query: get_media_query('max_width_767') });
+			}
+			// A sticky module's alignment goes to its sticky script.
+			if (el.is_sticky_module) {
+				const default_alignment = field_get('module_alignment', 'default_sticky') ?? field_get('module_alignment', 'default') ?? '';
+				sticky_element_set(wp, get_module_order_class(wp, definition.slug) || '', 'styles', 'module_alignment', { desktop: module_alignment !== '' ? module_alignment : default_alignment, tablet: module_alignment_tablet, phone: module_alignment_phone });
+			}
+		}
+	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_box_shadow 4.27.6
+// (no video background: $atts is undefined there)
+function process_box_shadow(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const advanced_fields = (definition.advanced_fields.box_shadow ?? { default: [] }) as Record<string, unknown> | false;
+	const is_sticky_module_without_wrapper = definition.wrapper_settings?.order_class_wrapper ? false : el.is_sticky_module;
+	if (!advanced_fields || (typeof advanced_fields === 'object' && !Object.keys(advanced_fields).length)) return;
+	if (!box_shadow.is_used(el.props) && !box_shadow.has_inset(el.props, advanced_fields)) return;
+	const props = el.props;
+	for (const [option_name, option_settings] of Object.entries(advanced_fields)) {
+		// Enable module to explicitly disable box shadow fields.
+		if (option_settings === false) continue;
+		const css = ((option_settings ?? {}) as { css?: Record<string, unknown> }).css ?? {};
+		const declaration_args = { suffix: option_name === 'default' ? '' : `_${option_name}`, important: css.important ?? false };
+		// Print only if each show_if attribute has its value, and no show_if_not attribute has its.
+		const show_if = (css.show_if ?? {}) as Record<string, string>;
+		if (Object.entries(show_if).some(([name, value]) => (props[name] ?? '') !== value)) continue;
+		const show_if_not = (css.show_if_not ?? {}) as Record<string, string>;
+		if (Object.entries(show_if_not).some(([name, value]) => (props[name] ?? '') === value)) continue;
+		const overlay = css.overlay ?? false;
+		const inset = box_shadow.is_inset(box_shadow.get_value(props, declaration_args));
+		const inset_hover = box_shadow.is_inset(box_shadow.get_value(props, { ...declaration_args, hover: true }));
+		const selector = (css.main ?? '%%order_class%%') as string;
+		// Default box shadow affects module while other affects group element it belongs to (ie image, button, etc).
+		let hover_selector = option_name === 'default' ? hover_options.add_hover_to_order_class(selector) : hover_options.add_hover_to_selectors(selector);
+		if (css.hover !== undefined && css.hover !== '') hover_selector = css.hover as string;
+		// Responsive styles: a device's declaration is printed only when it differs from the previous device's.
+		let prev_declaration = '';
+		for (const device of ['desktop', 'tablet', 'phone']) {
+			const args = { ...declaration_args, device };
+			const style = (inset && overlay === 'inset') || overlay === 'always' ? box_shadow.get_overlay_style(wp, function_name, selector, props, args) : box_shadow.get_style(selector, props, args);
+			const declaration = style.declaration ?? '';
+			if (prev_declaration === declaration || !declaration) continue;
+			prev_declaration = declaration;
+			set_style(wp, function_name, { ...style, ...(device !== 'desktop' ? { media_query: get_media_query(device === 'tablet' ? 'max_width_980' : 'max_width_767') } : {}) });
+		}
+		const hover_args = { ...declaration_args, hover: true };
+		set_style(wp, function_name, (inset_hover && overlay === 'inset') || overlay === 'always'
+			? box_shadow.get_overlay_style(wp, function_name, hover_selector, props, hover_args) : box_shadow.get_style(hover_selector, props, hover_args));
+		// Sticky style.
+		if (el.is_sticky_module || el.inside_sticky_module) {
+			const sticky_args = { ...declaration_args, sticky: true };
+			const inset_sticky = box_shadow.is_inset(box_shadow.get_value(props, sticky_args));
+			let sticky_selector = option_name === 'default' ? sticky_options.add_sticky_to_order_class(selector, is_sticky_module_without_wrapper) : sticky_options.add_sticky_to_selectors(selector, is_sticky_module_without_wrapper);
+			if (css.sticky !== undefined && css.sticky !== '') sticky_selector = css.sticky as string;
+			set_style(wp, function_name, (inset_sticky && overlay === 'inset') || overlay === 'always'
+				? box_shadow.get_overlay_style(wp, function_name, sticky_selector, props, sticky_args) : box_shadow.get_style(sticky_selector, props, sticky_args));
+		}
+	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_position 4.27.6
+// (no layout block preview; the position locations kept on the element for the transforms)
+function process_position(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	el.position_locations = position_field.is_used(el.props) ? position_field.process(wp, el, definition, function_name) : {};
+	// A sticky module's relative offsets go to its sticky script (rendered as inline style there).
+	const positioning = get_checked_property_value(el.props, 'positioning', '', true);
+	const is_relative = typeof positioning === 'string' ? positioning === 'relative' : Object.values(positioning).includes('relative');
+	if (el.is_sticky_module && is_relative) {
+		const order_class = get_module_order_class(wp, definition.slug) || '';
+		sticky_element_set(wp, order_class, 'styles', 'positioning', positioning);
+		for (const attr_name of ['position_origin_r', 'horizontal_offset', 'vertical_offset']) {
+			// Position origin should fallback to non-sticky value to avoid broken calculation.
+			const fallback = attr_name === 'position_origin_r' ? el.props[attr_name] ?? '' : '';
+			sticky_element_set(wp, order_class, 'stickyStyles', attr_name, sticky_options.get_value(attr_name, el.props, fallback));
+		}
+	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_transform 4.27.6
+function process_transform(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const transform = (definition.advanced_fields.transform ?? []) as Record<string, unknown> | false;
+	if (transform === false || typeof transform !== 'object') return;
+	let selector = array_get(transform, 'css.main', '%%order_class%%') as string;
+	if (function_name === 'et_pb_button') selector += ' a';
+	const important = array_get(transform, 'css.important', false);
+	const props = el.props;
+	const is_hover_enabled = hover_options.is_enabled('transform_styles', props);
+	const is_sticky_enabled = sticky_options.is_enabled('transform_styles', props);
+	const is_responsive_enabled = props.transform_styles_last_edited !== undefined && get_responsive_status(props.transform_styles_last_edited);
+	const responsive_direction = props.animation_direction_last_edited !== undefined && get_responsive_status(props.animation_direction_last_edited);
+	const animation_type = props.animation_style ?? 'none';
+	const transform_props = { ...props, transforms_important: important } as transform_field.TransformProps;
+	const position_locations = el.position_locations ?? {};
+	if (!transform_field.is_used(props, position_locations)) return;
+	const views = ['desktop'];
+	if (is_hover_enabled || position_locations.hover !== undefined) views.push('hover');
+	if (is_sticky_enabled || position_locations.sticky !== undefined) views.push('sticky');
+	if (is_responsive_enabled || (animation_type !== 'none' && responsive_direction) || position_locations.hover !== undefined || position_locations.phone !== undefined) views.push('tablet', 'phone');
+	for (const view of views) {
+		let view_selector = selector;
+		let device = view;
+		if ((!is_responsive_enabled && (view === 'phone' || view === 'tablet')) || (view === 'hover' && !is_hover_enabled) || (view === 'sticky' && !is_sticky_enabled)) device = 'desktop';
+		const elements = transform_field.get_elements(transform_props, device);
+		let media_query: string | false = false;
+		if (view === 'hover') view_selector = `${selector}:hover`;
+		else if (view === 'sticky') view_selector = sticky_options.add_sticky_to_selectors(selector, el.is_sticky_module);
+		else if (view === 'tablet') media_query = get_media_query('max_width_980');
+		else if (view === 'phone') media_query = get_media_query('max_width_767');
+		const mq = media_query ? { media_query } : {};
+		if (position_locations[view] !== undefined) {
+			const location = position_locations[view].replace(/_is_default.*$/, '');
+			if (elements.transform.translateX === undefined) {
+				if (['top_center', 'bottom_center', 'center_center'].includes(location)) elements.transform.translateX = '-50%';
+				else if (view !== 'desktop') elements.transform.translateX = '0px';
+			}
+			if (elements.transform.translateY === undefined) {
+				if (['center_left', 'center_right', 'center_center'].includes(location)) elements.transform.translateY = '-50%';
+				else if (view !== 'desktop') elements.transform.translateY = '0px';
+			}
+		}
+		if (!Object.keys(elements.transform).length && !elements.origin.length) continue;
+		if (view !== 'hover' && view !== 'sticky' && animation_type !== '' && animation_type !== 'none' && animation_type !== 'fade') {
+			const animated = transform_field.transformedAnimation(transform_props, animation_type, elements, get_module_order_class(wp, function_name) || '', device);
+			if (animated) {
+				set_style(wp, function_name, { ...animated.keyframe, ...mq });
+				set_style(wp, function_name, { ...animated.animationRules, ...mq });
+				set_style(wp, function_name, { selector: view_selector, declaration: animated.declaration, priority: el.style_priority, ...mq });
+			}
+		} else {
+			let declaration = '';
+			if (Object.keys(elements.transform).length) declaration += transform_field.getTransformDeclaration(transform_props, elements.transform, view);
+			if (elements.origin.length) declaration += `transform-origin:${[...elements.origin, ...(important ? ['!important'] : [])].join(' ')};`;
+			set_style(wp, function_name, { selector: view_selector, declaration, priority: el.style_priority, ...mq });
+			// A sticky module that uses transform says so (jQuery offsets() gets the edge of the transformed module).
+			if (view !== 'sticky' && el.is_sticky_module) add_classname(el, 'et_pb_sticky--has-transform');
+		}
+	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_hover_transitions 4.27.6
+// (the module's transition fields from the Visual Builder dump: get_transition_fields_css_props())
+function setup_hover_transitions(el: Element): [string[], string[]] {
+	const module = vb_dump().modules[el.slug];
+	const transitions: string[] = [], selectors: string[] = [];
+	const props = el.props;
+	for (const [prop_name, css_props] of Object.entries(module?.transitions ?? {})) {
+		// background is a special case because it also contains the "background_color" property.
+		if (prop_name === 'background') {
+			if (!hover_options.get_value('background_color', props) && !hover_options.get_value('background_image', props)
+				&& !sticky_options.get_value('background_color', props) && !sticky_options.get_value('background_image', props)) continue;
+		} else if (php_empty_value(props[`${prop_name}__hover`]) && php_empty_value(props[`${prop_name}__sticky`])) continue;
+		// continue if sticky / hover option is not enabled.
+		if (!hover_options.is_enabled(prop_name, props) && !(props.sticky_transition === 'on' && sticky_options.is_enabled(prop_name, props))) continue;
+		transitions.push(...Object.keys(css_props));
+		for (const selector of Object.values(css_props)) selectors.push(...(Array.isArray(selector) ? selector : [selector]));
+	}
+	return [transitions, selectors];
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_transition_style 4.27.6
+function get_transition_style(el: Element, props: string[], device = 'desktop'): string {
+	const duration = transition_options.get_duration(el.props, device), easing = transition_options.get_easing(el.props, device), delay = transition_options.get_delay(el.props, device);
+	const transition_css = props.map(prop => `${esc_attr(prop)} ${esc_attr(duration)} ${esc_attr(easing)} ${esc_attr(delay)}`);
+	// A sticky module with a sticky width animates its left too (fixed positioning in the sticky state).
+	if (el.is_sticky_module && props.includes('width')) transition_css.push(`left ${esc_attr(duration)} ${esc_attr(easing)} ${esc_attr(delay)}`);
+	return `transition: ${transition_css.join(', ')};`;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_hover_transitions 4.27.6
+function process_hover_transitions(wp: WP, el: Element, function_name: string) {
+	const [raw, raw_selectors] = setup_hover_transitions(el);
+	if (!raw.length) return;
+	const transitions = [...new Set(raw)];
+	const selector = [...new Set(raw_selectors)].join(', ');
+	const style = get_transition_style(el, transitions);
+	set_style(wp, function_name, { selector, declaration: esc_html(style) });
+	const tablet = get_transition_style(el, transitions, 'tablet');
+	if (tablet !== style) set_style(wp, function_name, { selector, declaration: esc_html(tablet), media_query: get_media_query('max_width_980') });
+	const phone = get_transition_style(el, transitions, 'phone');
+	if (phone !== style || phone !== tablet) set_style(wp, function_name, { selector, declaration: esc_html(phone), media_query: get_media_query('max_width_767') });
 }
 
 // ---- Shared parts of the modules' renders ----

@@ -100,7 +100,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	let output = `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}>${parallax_image_background}${video}${background_pattern(el)}${background_mask(el)}
 				<div class="et_pb_gallery_items et_post_gallery clearfix" data-per_page="${posts_number}">`;
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	const generate_css_filters_item = generate_css_filters(render_slug);
+	const generate_css_filters_item = generate_css_filters(wp, el, render_slug);
 	// Overlay output.
 	const overlay_output = fullwidth === 'on' ? '' : render_overlay({ icon: hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
 	if (fullwidth !== 'on') {

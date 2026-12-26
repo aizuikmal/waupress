@@ -1,14 +1,14 @@
 // ← wp-content/themes/Divi/includes/builder/module/Divider.php: ET_Builder_Module_Divider, the Divider module. Ported with
 // its default settings and its main attributes (show_divider, color, the line's style, weight and position). The line's
 // defaults are Divi's global settings (ET_Global_Settings: solid, 1, top), which _render clears from the props
-// (_maybe_remove_global_default_values_from_props), so they print no style; no custom padding, one value for every device.
+// (_maybe_remove_global_default_values_from_props), so they print no style; one value for every device.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import { et_get_option } from '../../../epanel/custom_functions';
 import {
-	_render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, module_classname, module_id, remove_classname,
+	_render, add_classname, get_media_query, set_style, background_mask, background_pattern, generate_styles, get_parallax_image_background, module_classname, module_id, remove_classname,
 	video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_sanitize_input_unit } from '../functions';
@@ -42,6 +42,18 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	}
 	// Hover & sticky styles: none (generate_styles( responsive: false )).
 	await generate_styles(wp, el, { responsive: false, base_attr_name: 'color', selector: '%%order_class%%:before', css_property: 'border-top-color', render_slug, type: 'color' });
+	await generate_styles(wp, el, { responsive: false, base_attr_name: 'divider_weight', selector: '%%order_class%%:before', css_property: 'border-top-width', render_slug, type: 'range' });
+	// The line follows the custom padding (each device's).
+	for (const [suffix, media] of [['', null], ['_tablet', 'max_width_980'], ['_phone', 'max_width_767']] as const) {
+		const custom_padding = el.props[`custom_padding${suffix}`] ?? '';
+		if (custom_padding === '' || custom_padding === '|||') continue;
+		const spacing = (corner: number) => { const v = custom_padding.split('|')[corner]; return v !== undefined && v !== '' ? v : '0px'; }; // et_pb_get_spacing()
+		set_style(wp, render_slug, {
+			selector: '%%order_class%%:before',
+			declaration: `width: auto; top: ${esc_attr(spacing(0))}; right: ${esc_attr(spacing(1))}; left: ${esc_attr(spacing(3))};`,
+			...(media ? { media_query: get_media_query(media) } : {}),
+		});
+	}
 	// Module classnames
 	add_classname(el, 'et_pb_space');
 	if (show_divider !== 'on') {

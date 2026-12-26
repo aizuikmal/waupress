@@ -10,7 +10,7 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname, module_classname,
-	module_id, process_advanced_custom_margin_options, process_overflow_options, set_style, video_background, type Element,
+	module_id, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_replace_code_content_entities } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
@@ -66,11 +66,5 @@ add_shortcode('et_pb_search', (wp, atts, content) => _render(wp, 'et_pb_search',
 		exclude_pages: '', exclude_posts: 'off', include_categories: '', show_button: 'on', placeholder: '', button_color: '', placeholder_color: '',
 		form_field_line_height: '1em', custom_padding: '0.715em|0.715em|0.715em|0.715em|false|false', custom_margin: '', 'overflow-x': 'hidden', 'overflow-y': 'hidden',
 		text_orientation: 'left', background_layout: 'light', module_id: '',
-	},
-	// process_overflow_options() (the module's overflow default, hidden) and process_advanced_custom_margin_options() (the
-	// field's default padding).
-	process_additional_options: (wp, el, render_slug) => {
-		process_overflow_options(wp, el, render_slug, '%%order_class%%');
-		process_advanced_custom_margin_options(wp, el, render_slug, { main_css_element: '%%order_class%%', padding: '%%order_class%% input.et_pb_s', important: 'all' });
 	},
 }), THEME);

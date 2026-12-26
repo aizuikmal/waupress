@@ -42,7 +42,7 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 		sp.rendering_specialty_section = false;
 	}
 	// CSS Filters.
-	add_classname(el, generate_css_filters(function_name));
+	add_classname(el, generate_css_filters(wp, el, function_name));
 	if (el.props.fullwidth === 'on') add_classname(el, 'et_pb_fullwidth_section');
 	add_classname(el, specialty === 'on' ? 'et_section_specialty' : 'et_section_regular');
 	// Remove automatically added classnames.
@@ -78,7 +78,7 @@ async function row_inner_render(wp: WP, el: Element, _atts: ShortcodeAtts, conte
 	const parallax_image = get_parallax_image_background(el);
 	const background_video = video_background(el);
 	// CSS Filters.
-	add_classname(el, generate_css_filters(function_name));
+	add_classname(el, generate_css_filters(wp, el, function_name));
 	// Remove automatically added classnames.
 	remove_classname(el, 'et_pb_module');
 	if (contains_menu(content)) add_classname(el, 'et_pb_row--with-menu');
@@ -107,7 +107,7 @@ async function row_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: st
 	const parallax_image = get_parallax_image_background(el);
 	const background_video = video_background(el);
 	// CSS Filters.
-	add_classname(el, generate_css_filters(function_name));
+	add_classname(el, generate_css_filters(wp, el, function_name));
 	// Remove automatically added classnames.
 	remove_classname(el, 'et_pb_module');
 	if (contains_menu(content)) add_classname(el, 'et_pb_row--with-menu');
@@ -172,7 +172,7 @@ async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content:
 	if (is_specialty_column) add_classname(el, ' ');
 	if (is_specialty_column && el.props.specialty_columns !== '') add_classname(el, 'et_pb_specialty_column');
 	// CSS Filters.
-	add_classname(el, generate_css_filters(function_name));
+	add_classname(el, generate_css_filters(wp, el, function_name));
 	if (video !== '') add_classname(el, ['et_pb_section_video', 'et_pb_preload']);
 	if (is_last_column) add_classname(el, 'et-last-child');
 	if (contains_menu(content)) add_classname(el, 'et_pb_column--with-menu');

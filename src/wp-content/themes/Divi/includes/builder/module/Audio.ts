@@ -59,7 +59,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Remove automatically added module (backward compat)
 	remove_classname(el, render_slug);
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	add_classname(el, generate_css_filters(render_slug));
+	add_classname(el, generate_css_filters(wp, el, render_slug));
 	const muti_view_data_attr = ''; // render_attrs( classes ): one view
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}${muti_view_data_attr}>
 				${parallax_image_background}

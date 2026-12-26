@@ -8,7 +8,7 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
-	process_advanced_custom_margin_options, video_background, type Element,
+	video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
@@ -69,7 +69,4 @@ add_shortcode('et_pb_circle_counter', async (wp, atts, content) => _render(wp, '
 		title: '', number: '0', percent_sign: 'on', bar_bg_color: await et_builder_accent_color(wp), circle_color: '', circle_color_alpha: '', title_level: 'h3',
 		custom_margin: '0px|auto|30px|auto|false|false', custom_padding: '', text_orientation: 'center', background_layout: 'light', module_id: '',
 	},
-	// process_advanced_custom_margin_options(): the module's default margin, on its main element.
-	process_additional_options: (wp, el, render_slug) => process_advanced_custom_margin_options(wp, el, render_slug,
-		{ main_css_element: '%%order_class%%.et_pb_circle_counter', important: ['custom_margin'] }),
 }), THEME);
