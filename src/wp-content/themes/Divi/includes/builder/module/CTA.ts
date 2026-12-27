@@ -7,6 +7,7 @@ import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
 	remove_classname, render_button, video_background, type Element,
+	custom_icons,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
@@ -41,8 +42,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (use_background_color_hover) add_classname(el, `et_pb_${use_background_color_hover === 'on' ? 'has' : 'on'}_bg_hover`);
 	// Remove automatically added classname
 	remove_classname(el, 'et_pb_cta');
-	const button = render_button({
-		button_classname: ['et_pb_promo_button'], button_custom: el.props.custom_button, button_rel: el.props.button_rel, button_text, button_text_escaped: true, button_url,
+	const button = await render_button(wp, {
+		button_classname: ['et_pb_promo_button'], button_custom: el.props.custom_button, button_rel: el.props.button_rel, button_text, button_text_escaped: true, button_url, ...custom_icons(el.props, 'button_icon'),
 		url_new_window: el.props.url_new_window, display_button: button_url !== '' && has_value(multi_view, 'button_text'), multi_view_data: '', // render_attrs(): one view
 	});
 	const data_background_layout = get_background_layout_attrs(el.props);

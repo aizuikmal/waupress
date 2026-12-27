@@ -20,19 +20,21 @@ import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../
 import { esc_url, sanitize_url } from '../../../../../wp-includes/formatting';
 import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit } from './functions';
 import { generate_responsive_css, get_any_value, get_checked_property_value, get_default_value, get_property_values, get_responsive_status, is_any_responsive_enabled, is_enabled as responsive_is_enabled, is_responsive_enabled,
-	get_value as responsive_get_value, get_inheritance_background_value, type DeviceValues } from './module/helpers/ResponsiveOptions';
+	get_value as responsive_get_value, get_inheritance_background_value, get_property_value, get_field_name, type DeviceValues } from './module/helpers/ResponsiveOptions';
 import * as text_shadow from './module/field/TextShadow';
 import * as border_field from './module/field/Border';
 import * as box_shadow from './module/field/BoxShadow';
 import * as position_field from './module/field/Position';
 import * as transform_field from './module/field/Transform';
+import * as margin_padding from './module/field/MarginPadding';
 import * as transition_options from './module/helpers/TransitionOptions';
 import * as sticky_options from './module/helpers/StickyOptions';
-import { process_advanced_background_options } from './module/helpers/Background';
+import { get_background_style, process_advanced_background_options } from './module/helpers/Background';
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
 import { process_extended_icon } from './module/helpers/StyleProcessor';
-import { et_pb_check_and_convert_icon_raw_value, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
+import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { vb_dump } from './frontend-builder/dump';
+import { et_get_option } from '../../epanel/custom_functions';
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
 
@@ -651,15 +653,23 @@ export const get_media_query = (name: string): string | false => MEDIA_QUERIES[n
 
 export type StyleArgs = { selector: string | string[]; declaration: string; priority?: number | string; media_query?: string | false };
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::set_style 4.27.6
 // @ports wp-content/themes/Divi/core/components/data/Utils.php ET_Core_Data_Utils::sanitize_css_placeholders 4.27.6
-// (no {$function_name}_css_selector or all_module_css_selector filters; no input placeholder selectors)
+// A selector list with placeholder pseudo elements, split: one unknown pseudo element drops a whole rule.
+function sanitize_css_placeholders(selector: string): string[] {
+	const selectors = selector.split(',').map(php_trim).filter(s => s !== '' && s !== '0');
+	const placeholders = ['::-webkit-input-placeholder', '::-moz-placeholder', ':-ms-input-placeholder'];
+	// No need to sanitize if is a single selector or even no selectors at all; also if selectors do not contain placeholder meta-selector.
+	if (selectors.length < 2 || !placeholders.some(p => selector.includes(p))) return [selector];
+	const main_selector: string[] = [], exceptions: string[] = [];
+	for (const s of selectors) (placeholders.some(p => s.includes(p)) ? exceptions : main_selector).push(s);
+	return [main_selector.join(', '), ...exceptions].filter(s => s !== '' && s !== '0');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::set_style 4.27.6
+// (no {$function_name}_css_selector or all_module_css_selector filters)
 export function set_style(wp: WP, function_name: string, style: StyleArgs) {
 	for (const item of Array.isArray(style.selector) ? style.selector : [style.selector]) {
-		if (/::-webkit-input-placeholder|::-moz-placeholder|:-ms-input-placeholder/.test(item) && item.split(',').map(x => x.trim()).filter(Boolean).length > 1) {
-			throw new Error("BINA's placeholder selectors (sanitize_css_placeholders) are not ported yet.");
-		}
-		_set_style(wp, function_name, { ...style, selector: item });
+		for (const selector of sanitize_css_placeholders(item)) _set_style(wp, function_name, { ...style, selector });
 	}
 }
 
@@ -788,9 +798,12 @@ async function process_additional_options(wp: WP, el: Element, function_name: st
 	process_overflow_options(wp, el, function_name, definition);
 	process_advanced_custom_margin_options(wp, el, function_name, definition);
 	process_max_width_options(wp, el, function_name, definition);
+	await process_advanced_button_options(wp, el, function_name, definition);
+	process_advanced_form_field_options(wp, el, function_name, definition);
 	process_box_shadow(wp, el, function_name, definition);
 	process_position(wp, el, function_name, definition);
 	process_transform(wp, el, function_name, definition);
+	process_margin_padding_advanced_css(wp, el, function_name, definition);
 	process_hover_transitions(wp, el, function_name);
 }
 
@@ -815,6 +828,25 @@ port_setting(name => name === 'background' || name === 'use_background_color' ||
 	|| /^background_color_gradient_(repeat|type|direction|direction_radial|stops|unit|overlays_image|start|end|start_position|end_position)$/.test(name)
 	|| /^background_pattern_(style|color|transform|size|width|height|repeat_origin|horizontal_offset|vertical_offset|repeat|blend_mode)$/.test(name)
 	|| /^background_mask_(style|color|transform|aspect_ratio|size|width|height|position|horizontal_offset|vertical_offset|blend_mode)$/.test(name));
+
+// The button settings process_advanced_button_options() and render_button() print: per button of the module (its advanced
+// fields' button groups), the custom styles toggle, text, border, font, icon and alignment settings, the background (no
+// video, pattern or mask), the rel values and the button's own margin and padding (process_margin_padding_advanced_css).
+const BUTTON_SETTING = /^(text_size|text_color|border_width|border_color|border_radius|letter_spacing|font|use_icon|icon|icon_color|icon_placement|on_hover|alignment|rel|custom_margin|custom_padding|bg_.+)$/;
+port_setting((name, _field, slug) => {
+	const buttons = module_definition(slug)?.advanced_fields.button;
+	if (!buttons || typeof buttons !== 'object') return false;
+	return Object.keys(buttons).some(option_name => name === `custom_${option_name}` || (name.startsWith(`${option_name}_`) && BUTTON_SETTING.test(name.slice(option_name.length + 1))));
+});
+
+// The form field settings process_advanced_form_field_options() and the margin / padding processor print: per form field group
+// of the module, the (focus) background and text colors and the field's margin and padding.
+const FORM_FIELD_SETTING = /^((focus_|alternating_)?background_color|(focus_)?text_color|custom_margin|custom_padding)$/;
+port_setting((name, _field, slug) => {
+	const form_fields = module_definition(slug)?.advanced_fields.form_field;
+	if (!form_fields || typeof form_fields !== 'object') return false;
+	return Object.keys(form_fields).some(option_name => name.startsWith(`${option_name}_`) && FORM_FIELD_SETTING.test(name.slice(option_name.length + 1)));
+});
 
 // The module whose settings an element's processing reads: the render slug's (another module's callback renders with that
 // module's advanced fields, as process_additional_options() swaps $module), else the element's own.
@@ -1730,6 +1762,422 @@ function process_max_width_options(wp: WP, el: Element, function_name: string, d
 	}
 }
 
+// ---- Buttons ----
+// @ports wp-content/themes/Divi/core/components/data/Utils.php ET_Core_Data_Utils::append_prepend_comma_separated_selectors 4.27.6
+export function append_prepend_comma_separated_selectors(css_selector: string, value: string, prefix_suffix: 'prefix' | 'suffix', is_space_required = true): string {
+	return css_selector.split(',').map(s => {
+		const selector = s.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+		const sp = is_space_required ? ' ' : '';
+		return prefix_suffix === 'prefix' ? `${value}${sp}${selector}` : `${selector}${sp}${value}`;
+	}).join(',');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_hover_value 4.27.6
+export function get_hover_value(el: Element, option: string): string | null {
+	const original = el.props[option];
+	const enabled = hover_options.is_enabled(option === 'background_color' ? 'background' : option, el.props);
+	const value = hover_options.get_value(option, el.props);
+	return !enabled || original === value ? null : value;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_is_field_default 4.27.6
+function is_field_default(el: Element, definition: ModuleDefinition, name: string, value: unknown): boolean {
+	const field = definition.fields[name];
+	if (!field) return false;
+	if (field.default_on_front !== undefined && field.default_on_front !== null) return field.default_on_front === value;
+	let d: unknown = field.default ?? '';
+	if (Array.isArray(d) && d[0] && d[1] && typeof d[1] === 'object') {
+		const conditional = d[1] as Record<string, unknown>;
+		d = conditional[el.props[d[0] as string] ?? Object.keys(conditional)[0]] ?? null;
+	}
+	return d === value;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (an icon saved by index, %%n%%, throws)
+async function et_pb_process_font_icon(wp: WP, font_icon: string): Promise<string> {
+	if (et_pb_maybe_extended_icon(font_icon)) return et_pb_get_extended_font_icon_value(wp, font_icon);
+	if (!/^%%/.test(font_icon.trim())) return font_icon;
+	throw new Error("BINA's font icons saved by index (%%n%%: content from older builders) are not ported yet.");
+}
+
+// The icon's code as the button CSS reads it: str_replace( ';', '', str_replace( '&#x', '', html_entity_decode( … ) ) ).
+const icon_code = async (wp: WP, icon: string) => (icon !== '' ? php_html_entity_decode(await et_pb_process_font_icon(wp, icon)).replaceAll('&#x', '').replaceAll(';', '') : '');
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_button_options 4.27.6
+// (not the builder plugin: no limited main or forced !important)
+async function process_advanced_button_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const buttons = definition.advanced_fields.button as Record<string, Record<string, unknown>> | false | undefined;
+	if (!buttons || typeof buttons !== 'object') return;
+	const props = el.props;
+	const has_wrapper = !!definition.wrapper_settings?.order_class_wrapper;
+	const enabled = Object.keys(buttons).some(option_name => props[`custom_${option_name}`] === 'on') || !php_empty_value(props.button_url) || !php_empty_value(props.button_text) || !php_empty_value(props.button_alignment);
+	if (!enabled) return;
+	const set = (selector: string, declaration: string, media_query?: string | false) => set_style(wp, function_name, { selector, declaration, ...(media_query ? { media_query } : {}) });
+	const apcs = append_prepend_comma_separated_selectors;
+	const global_use_icon_value = String(await et_get_option(wp, 'all_buttons_icon', 'yes')); // et_builder_option( 'all_buttons_icon' ), Divi's filter
+	for (const [option_name, option_settings] of Object.entries(buttons)) {
+		const settings = (option_settings ?? {}) as Record<string, unknown>;
+		const css = (settings.css ?? {}) as Record<string, unknown>;
+		const button_custom = props[`custom_${option_name}`];
+		let button_use_icon = props[`${option_name}_use_icon`] ?? 'on';
+		const pv = (name: string) => get_property_values(props, `${option_name}_${name}`);
+		const icon_v = pv('icon'), placement_v = pv('icon_placement'), on_hover_v = pv('on_hover'), text_size_v = pv('text_size'), text_color_v = pv('text_color');
+		const border_width_v = pv('border_width'), border_color_v = pv('border_color'), border_radius_v = pv('border_radius'), font_v = pv('font'), letter_spacing_v = pv('letter_spacing'), icon_color_v = pv('icon_color');
+		const button_icon = icon_v.desktop;
+		const button_icon_placement = placement_v.desktop ?? 'right';
+		const button_on_hover = on_hover_v.desktop;
+		const button_text_size_hover = get_hover_value(el, `${option_name}_text_size`);
+		const button_text_size = text_size_v.desktop, button_text_color = text_color_v.desktop, button_border_width = border_width_v.desktop;
+		const button_border_color = border_color_v.desktop;
+		const button_border_radius_hover = get_hover_value(el, `${option_name}_border_radius`);
+		const button_border_radius = border_radius_v.desktop, button_font = font_v.desktop;
+		const button_letter_spacing = letter_spacing_v.desktop;
+		const button_icon_color_hover = hover_options.get_value(`${option_name}_icon_color`, props);
+		const button_icon_color_sticky = sticky_options.get_value(`${option_name}_icon_color`, props);
+		const button_icon_color = icon_color_v.desktop;
+		let button_icon_pseudo_selector = button_icon_placement === 'left' ? ':before' : ':after';
+		const hide_icon_setting = !!settings.hide_icon;
+		const hide_custom_padding_setting = !!settings.hide_custom_padding;
+		if (hide_icon_setting) button_use_icon = 'off';
+		// Alignment.
+		if (settings.use_alignment && css.alignment !== undefined && css.alignment !== '') {
+			const responsive_active = props[`${option_name}_alignment_last_edited`] !== undefined && get_responsive_status(props[`${option_name}_alignment_last_edited`]);
+			for (const device of ['desktop', 'tablet', 'phone']) {
+				const is_desktop = device === 'desktop';
+				let alignment = props[is_desktop ? `${option_name}_alignment` : `${option_name}_alignment_${device}`] ?? '';
+				if (alignment === 'force_left') alignment = 'left';
+				if (php_empty_value(alignment)) continue;
+				if (!is_desktop && !responsive_active) continue;
+				set(css.alignment as string, esc_html(`text-align: ${alignment};`), is_desktop ? undefined : get_media_query(device === 'tablet' ? 'max_width_980' : 'max_width_767'));
+			}
+		}
+		if (button_custom !== 'on') continue;
+		const is_default_button_text_size = is_field_default(el, definition, 'button_text_size', button_text_size);
+		const is_default_button_icon_placement = is_field_default(el, definition, 'button_icon_placement', button_icon_placement);
+		const is_default_button_on_hover = is_field_default(el, definition, 'button_on_hover', button_on_hover);
+		const is_default_button_icon = is_field_default(el, definition, 'button_icon', button_icon);
+		let is_default_hover_placement = is_default_button_on_hover && is_default_button_icon_placement;
+		const button_text_size_processed = is_default_button_text_size ? '20px' : et_builder_process_range_value(button_text_size);
+		const button_text_size_hover_processed = button_text_size_hover !== null && button_text_size !== button_text_size_hover ? et_builder_process_range_value(button_text_size_hover) : '';
+		const button_border_radius_processed = button_border_radius !== '' && button_border_radius !== 'px' ? et_builder_process_range_value(button_border_radius) : '';
+		button_use_icon = button_use_icon === '' ? 'on' : button_use_icon;
+		const is_sticky_module_without_wrapper = has_wrapper ? false : el.is_sticky_module;
+		const css_element = !php_empty_value(css.main) ? css.main as string : `${definition.main_css_element} .et_pb_button`;
+		const css_element_processed = apcs(css_element, 'body #page-container .et_pb_section', 'prefix');
+		const padding_important = global_use_icon_value === 'no' && button_use_icon !== 'off';
+		const button_padding_name = function_name !== 'et_pb_button' ? `${option_name}_custom_padding` : 'custom_padding';
+		const padding_value = get_any_value(props, button_padding_name);
+		const padding = !php_empty_value(padding_value) ? padding_value.split('|') : [];
+		const imp = (b: boolean) => (b ? ' !important' : '');
+		const main_element_styles = [
+			button_text_color !== '' ? `color:${button_text_color} !important;` : '',
+			button_border_width !== '' && button_border_width !== 'px' ? `border-width:${et_builder_process_range_value(button_border_width)} !important;` : '',
+			button_border_color !== '' ? `border-color:${button_border_color};` : '',
+			button_border_radius_processed !== '' ? `border-radius:${button_border_radius_processed};` : '',
+			button_letter_spacing !== '' && button_letter_spacing !== 'px' ? `letter-spacing:${et_builder_process_range_value(button_letter_spacing)};` : '',
+			!is_default_button_text_size ? `font-size:${button_text_size_processed};` : '',
+			button_font !== '' ? await et_builder_set_element_font(wp, button_font, true) : '',
+			button_on_hover === 'off' && php_empty_value(padding[1]) ? `padding-right: ${button_icon_placement === 'left' ? '0.7em' : '2em'}${imp(padding_important)};` : '',
+			button_on_hover === 'off' && php_empty_value(padding[3]) ? `padding-left:${button_icon_placement === 'left' ? '2em' : '0.7em'}${imp(padding_important)};` : '',
+		].join('\n\t\t\t\t\t');
+		set(css_element_processed, rtrim(main_element_styles));
+		const padding_hover_value = hover_options.get_value(button_padding_name, props, '') ?? '';
+		const padding_hover = !php_empty_value(padding_hover_value) ? padding_hover_value.split('|') : [];
+		const on_hover_padding_right = !php_empty_value(padding_hover[1]) ? '' : `padding-right: ${button_icon_placement === 'left' ? '0.7em' : '2em'}${imp(padding_important)};`;
+		const on_hover_padding_left = !php_empty_value(padding_hover[3]) ? '' : `padding-left: ${button_icon_placement === 'left' ? '2em' : '0.7em'}${imp(padding_important)};`;
+		const on_hover_padding = is_default_button_icon_placement || (button_use_icon === 'default' && global_use_icon_value === 'no') ? '' : `${on_hover_padding_right}${on_hover_padding_left}`;
+		// Hover and sticky states.
+		const modes_properties: Record<string, string> = { color: 'text_color', 'border-color': 'border_color', 'border-radius': 'border_radius', 'letter-spacing': 'letter_spacing', 'on-hover': 'on_hover', 'font-size': 'text_size', 'border-width': 'border_width' };
+		for (const mode of ['hover', 'sticky'] as const) {
+			let declaration = '';
+			for (const [mode_attr, mode_property] of Object.entries(modes_properties)) {
+				let value = (mode === 'hover' ? hover_options.get_value(`${option_name}_${mode_property}`, props, '') : sticky_options.get_value(`${option_name}_${mode_property}`, props, '')) ?? '';
+				if (mode_property === 'letter_spacing') value = value === 'px' ? '' : value !== '' ? et_builder_process_range_value(value) : value;
+				else if (mode_property === 'on_hover') value = mode === 'hover' ? (button_on_hover === 'off' || hide_custom_padding_setting ? '' : on_hover_padding) : '';
+				if (value === '') continue;
+				declaration += mode_property === 'on_hover' ? value : `${esc_attr(mode_attr)}:${esc_attr(value)} !important;`;
+			}
+			declaration = rtrim(declaration);
+			if (declaration === '') continue;
+			set(mode === 'sticky' ? sticky_options.add_sticky_to_order_class(css_element_processed, is_sticky_module_without_wrapper) : hover_options.add_hover_to_selectors(css_element_processed), declaration);
+		}
+		let main_element_styles_after = '', after_hover = '', after_sticky = '';
+		let selector: string;
+		if (button_use_icon === 'off') {
+			main_element_styles_after = 'display:none !important;';
+			selector = `${apcs(css_element_processed, ':before', 'suffix', false)}, ${apcs(css_element_processed, ':after', 'suffix', false)}`;
+			let no_icon_styles = '';
+			const custom_padding = function_name !== 'et_pb_button' ? props[`${option_name}_custom_padding`] ?? '' : props.custom_padding ?? '';
+			if (php_empty_value(custom_padding)) no_icon_styles += 'padding: 0.3em 1em !important;';
+			else {
+				const padding_array = custom_padding.split('|');
+				if (php_empty_value(padding_array[1])) no_icon_styles += 'padding-right: 1em !important;';
+				if (php_empty_value(padding_array[3])) no_icon_styles += 'padding-left: 1em !important;';
+			}
+			if (no_icon_styles && !hide_custom_padding_setting) set(`${css_element_processed}, ${apcs(css_element_processed, ':hover', 'suffix', false)}`, rtrim(no_icon_styles));
+		} else {
+			const button_icon_code = await icon_code(wp, button_icon);
+			main_element_styles_after = [
+				button_icon_color !== '' ? `color:${button_icon_color};` : '',
+				button_icon_code !== '' ? 'line-height: inherit;' : '',
+				button_icon_code !== '' ? 'font-size: inherit !important;' : '',
+				is_default_hover_placement ? '' : `opacity:${button_on_hover !== 'off' ? '0' : '1'};`,
+				button_on_hover !== 'off' && button_icon_code !== '' ? `margin-left: ${button_icon_placement === 'left' ? '-1.3em' : '-1em'}; ${button_icon_placement === 'left' ? 'right' : 'left'}: auto;` : '',
+				button_on_hover === 'off' ? `margin-left: ${button_icon_placement === 'left' ? '-1.3em' : '.3em'}; ${button_icon_placement === 'left' ? 'right' : 'left'}:auto;` : '',
+				!is_default_button_icon_placement && ['default', 'on'].includes(button_use_icon) ? 'display: inline-block;' : '',
+			].join('\n\t\t\t\t\t\t');
+			if (!php_empty_value(button_icon_color_hover) && button_icon_color_hover !== button_icon_color) after_hover = `color: ${esc_html(button_icon_color_hover!)}`;
+			if (!php_empty_value(button_icon_color_sticky) && button_icon_color_sticky !== button_icon_color) after_sticky = `color: ${esc_html(button_icon_color_sticky!)}`;
+			if (button_icon_placement === 'left') {
+				let left_content = button_icon_code !== '' ? 'content: attr(data-icon);' : '';
+				set(apcs(css_element_processed, ':after', 'suffix', false), 'display: none;');
+				left_content += ` font-family: ${et_pb_get_icon_font_family(button_icon)} !important;`;
+				left_content += ` font-weight: ${et_pb_get_icon_font_weight(button_icon)} !important;`;
+				set(apcs(css_element_processed, ':before', 'suffix', false), left_content);
+			}
+			const hover_btn_icon = (pseudo: string) => apcs(apcs(css_element_processed, ':hover', 'suffix', false), pseudo, 'suffix', false);
+			if (!(is_default_button_icon && is_default_hover_placement) && (button_use_icon !== 'default' || global_use_icon_value !== 'no')) {
+				const hover_after_styles = [
+					button_icon_code !== '' ? `margin-left:${button_icon_code !== '35' ? '.3em' : '0'};` : '',
+					button_icon_code !== '' ? `${button_icon_placement === 'left' ? 'right' : 'left'}: auto; margin-left: ${button_icon_placement === 'left' ? '-1.3em' : '.3em'};` : '',
+					button_on_hover !== 'off' ? 'opacity: 1;' : '',
+				].join('\n\t\t\t\t\t\t\t');
+				set(hover_btn_icon(button_icon_pseudo_selector), rtrim(hover_after_styles));
+			}
+			if (button_icon === '' && !is_default_button_text_size) {
+				set(apcs(css_element_processed, button_icon_pseudo_selector, 'suffix', false), 'font-size:1.6em;');
+				set(`body.et_button_custom_icon #page-container ${css_element}${button_icon_pseudo_selector}`, `font-size:${button_text_size_processed};`);
+			}
+			if (button_icon === '' && button_text_size_hover_processed !== '') {
+				set(hover_btn_icon(button_icon_pseudo_selector), 'font-size:1.6em;');
+				set(`body.et_button_custom_icon #page-container ${css_element}:hover${button_icon_pseudo_selector}`, `font-size:${button_text_size_hover_processed};`);
+			}
+			selector = apcs(css_element_processed, button_icon_pseudo_selector, 'suffix', false);
+		}
+		if (button_icon && button_icon !== '0') {
+			main_element_styles_after += ` font-family: ${et_pb_get_icon_font_family(button_icon)} !important;`;
+			main_element_styles_after += ` font-weight: ${et_pb_get_icon_font_weight(button_icon)} !important;`;
+		}
+		set(selector, rtrim(main_element_styles_after));
+		set(hover_options.add_hover_to_selectors(selector), rtrim(after_hover));
+		set(sticky_options.add_sticky_to_order_class(selector, is_sticky_module_without_wrapper), rtrim(after_sticky));
+		// Tablet and phone.
+		let prev_icon = button_icon;
+		let prev_device = '';
+		for (const device of ['tablet', 'phone'] as const) {
+			const media_query = get_media_query(device === 'tablet' ? 'max_width_980' : 'max_width_767');
+			const range = (v: string) => (v !== '' ? et_builder_process_range_value(v) : '');
+			const current_text_size = range(text_size_v[device]);
+			const current_text_color = text_color_v[device];
+			const current_border_width = range(border_width_v[device]);
+			const current_border_color = border_color_v[device];
+			const current_border_radius = range(border_radius_v[device]);
+			const current_letter_spacing = range(letter_spacing_v[device]);
+			const current_font = font_v[device];
+			const current_icon_color = icon_color_v[device];
+			const current_icon = get_property_value(props, `${option_name}_icon`, button_icon, device, true);
+			const current_icon_placement = get_property_value(props, `${option_name}_icon_placement`, button_icon_placement, device, true);
+			const current_on_hover = get_property_value(props, `${option_name}_on_hover`, button_on_hover, device, true);
+			is_default_hover_placement = current_on_hover === '' && current_icon_placement === '';
+			button_icon_pseudo_selector = current_icon_placement === 'left' ? ':before' : ':after';
+			const current_padding_name = get_field_name(button_padding_name, device);
+			const cpv = get_any_value(props, current_padding_name, '', true);
+			const current_padding = !php_empty_value(cpv) ? cpv.split('|') : [];
+			const cpd = get_default_value(props, current_padding_name);
+			const current_padding_default = !php_empty_value(cpd) ? cpd.split('|') : [];
+			let responsive_padding_right = '', responsive_hover_padding_right = '';
+			if (php_empty_value(current_padding[1]) && !php_empty_value(current_padding_default[1])) {
+				responsive_padding_right = '1em';
+				if (php_empty_value(padding_hover[1])) responsive_hover_padding_right = current_icon_placement === 'left' ? '2em' : '0.7em';
+				if (current_on_hover === 'off') { responsive_padding_right = current_icon_placement === 'left' ? '2em' : '0.7em'; responsive_hover_padding_right = ''; }
+			}
+			let responsive_padding_left = '', responsive_hover_padding_left = '';
+			if (php_empty_value(current_padding[3]) && !php_empty_value(current_padding_default[3])) {
+				responsive_padding_left = '1em';
+				if (php_empty_value(padding_hover[3])) responsive_hover_padding_left = current_icon_placement === 'left' ? '2em' : '0.7em';
+				if (current_on_hover === 'off') { responsive_padding_left = current_icon_placement === 'left' ? '0.7em' : '2em'; responsive_hover_padding_left = ''; }
+			}
+			if (current_icon_placement === '' || (button_use_icon === 'default' && global_use_icon_value === 'no') || hide_custom_padding_setting) {
+				responsive_hover_padding_left = ''; responsive_hover_padding_right = '';
+			}
+			const responsive_declaration = php_trim([
+				current_text_size !== '' ? `font-size:${current_text_size} !important;` : '',
+				current_letter_spacing !== '' ? `letter-spacing:${current_letter_spacing};` : '',
+				current_text_color !== '' ? `color:${current_text_color} !important;` : '',
+				current_border_width !== '' ? `border-width:${current_border_width} !important;` : '',
+				current_border_color !== '' ? `border-color:${current_border_color};` : '',
+				current_border_radius !== '' ? `border-radius:${current_border_radius};` : '',
+				current_font !== '' ? await et_builder_set_element_font(wp, current_font, true) : '',
+				responsive_padding_right !== '' ? `padding-right: ${responsive_padding_right}${imp(padding_important)};` : '',
+				responsive_padding_left !== '' ? `padding-left: ${responsive_padding_left}${imp(padding_important)};` : '',
+			].join('\n\t\t\t\t\t\t'));
+			if (responsive_declaration) set(css_element_processed, responsive_declaration, media_query);
+			const responsive_hover_declaration = php_trim([
+				responsive_hover_padding_right !== '' ? `padding-right: ${responsive_hover_padding_right}${imp(padding_important)};` : '',
+				responsive_hover_padding_left !== '' ? `padding-left: ${responsive_hover_padding_left}${imp(padding_important)};` : '',
+			].join('\n\t\t\t\t\t\t'));
+			if (responsive_hover_declaration) set(apcs(css_element_processed, ':hover', 'suffix', false), responsive_hover_declaration, media_query);
+			if (button_use_icon !== 'off') {
+				const current_icon_code = await icon_code(wp, current_icon);
+				const after_declaration = php_trim([
+					current_icon_color !== '' ? `color:${current_icon_color};` : '',
+					current_icon_code !== '' ? 'line-height: inherit;' : '',
+					current_icon_code !== '' ? 'font-size: inherit !important;' : '',
+					current_on_hover !== 'off' && current_icon_code !== '' ? `margin-left: ${current_icon_placement === 'left' ? '-1.3em' : '-1em'}; ${current_icon_placement === 'left' ? 'right' : 'left'}: auto;` : '',
+					current_on_hover === 'off' ? `margin-left: ${current_icon_placement === 'left' ? '-1.3em' : '.3em'}; ${current_icon_placement === 'left' ? 'right' : 'left'}: auto;` : '',
+					current_icon_placement !== '' && ['default', 'on'].includes(button_use_icon) ? 'display: inline-block;' : '',
+					current_on_hover !== 'off' ? 'opacity: 0;' : 'opacity: 1;',
+				].join('\n\t\t\t\t\t\t\t'));
+				if (after_declaration) set(apcs(css_element_processed, button_icon_pseudo_selector, 'suffix', false), after_declaration, media_query);
+				if (current_icon_code !== '') {
+					let button_icon_suffix = '';
+					if (device === 'tablet') button_icon_suffix = prev_icon !== current_icon ? `-${device}` : '';
+					else if (prev_device) button_icon_suffix = prev_icon === button_icon && prev_icon === current_icon ? '' : prev_icon !== current_icon ? `-${device}` : `-${prev_device}`;
+					let content = `content: attr(data-icon${button_icon_suffix});`;
+					const [hide, display] = current_icon_placement === 'left' ? [':after', ':before'] : [':before', ':after'];
+					set(apcs(css_element_processed, hide, 'suffix', false), 'display: none;', media_query);
+					content += ` font-family: ${et_pb_get_icon_font_family(current_icon)} !important;`;
+					content += ` font-weight: ${et_pb_get_icon_font_weight(current_icon)} !important;`;
+					set(apcs(css_element_processed, display, 'suffix', false), content, media_query);
+				}
+				const hover_btn_icon = (pseudo: string) => apcs(apcs(css_element_processed, ':hover', 'suffix', false), pseudo, 'suffix', false);
+				if (!(current_icon === '' && is_default_hover_placement) && (button_use_icon !== 'default' || global_use_icon_value !== 'no')) {
+					const hover_after_styles = [
+						current_icon_code !== '' ? `margin-left:${current_icon_code !== '35' ? '.3em' : '0'};` : '',
+						current_icon_code !== '' ? `${current_icon_placement === 'left' ? 'right' : 'left'}: auto; margin-left: ${current_icon_placement === 'left' ? '-1.3em' : '.3em'};` : '',
+						current_on_hover !== 'off' ? 'opacity: 1;' : '',
+					].join('\n\t\t\t\t\t\t\t\t');
+					set(hover_btn_icon(button_icon_pseudo_selector), rtrim(hover_after_styles), media_query);
+				}
+				if (current_icon === '' && current_text_size !== '') {
+					set(apcs(css_element_processed, button_icon_pseudo_selector, 'suffix', false), 'font-size:1.6em;', media_query);
+					set(`body.et_button_custom_icon #page-container ${css_element}${button_icon_pseudo_selector}`, `font-size:${current_text_size};`, media_query);
+				}
+				if (current_icon === '' && button_icon !== '' && button_text_size_hover_processed !== '') {
+					set(hover_btn_icon(button_icon_pseudo_selector), 'font-size:1.6em;', media_query);
+					set(`body.et_button_custom_icon #page-container ${css_element}:hover${button_icon_pseudo_selector}`, `font-size:${button_text_size_hover_processed};`, media_query);
+				}
+			}
+			prev_icon = current_icon;
+			prev_device = device;
+		}
+		// The button's background.
+		const bg = `${option_name}_bg`;
+		get_background_style(wp, {
+			base_prop_name: bg, props, selector: css_element_processed, selector_sticky: sticky_options.add_sticky_to_order_class(css_element_processed, is_sticky_module_without_wrapper),
+			function_name, important: css.important ? ' !important' : '', fields_definition: definition.fields, module: { style_priority: el.style_priority },
+			use_background_pattern: false, use_background_mask: false,
+			prop_name_aliases: { [`use_${bg}_color_gradient`]: `${bg}_use_color_gradient`, [bg]: `${bg}_color` },
+		});
+		void button_border_radius_hover;
+	}
+}
+
+// ---- Form fields ----
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_form_field_options 4.27.6
+// (not the builder plugin: no limited main or forced !important)
+function process_advanced_form_field_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const form_fields = definition.advanced_fields.form_field as Record<string, Record<string, unknown>> | false | undefined;
+	if (!form_fields || typeof form_fields !== 'object') return;
+	const props = el.props;
+	const set = (selector: string, declaration: string) => set_style(wp, function_name, { selector, declaration });
+	const main = definition.main_css_element;
+	for (const [option_name, option_settings] of Object.entries(form_fields)) {
+		const css = ((option_settings ?? {}) as Record<string, unknown>).css as Record<string, unknown> ?? {};
+		const css_or = (key: string, fallback: string) => (!php_empty_value(css[key]) ? css[key] as string : fallback);
+		// 1.a. Build main element selector.
+		const element_selector = css_or('main', `${main} .input`);
+		// 1.b. Build pseudo element selector.
+		const element_hover_selector = css_or('hover', `${element_selector}:hover`);
+		const element_focus_selector = css_or('focus', `${element_selector}:focus`);
+		const element_focus_hover_selector = css_or('focus_hover', `${element_selector}:focus:hover`);
+		const element_sticky_selector = sticky_options.add_sticky_to_order_class(element_selector, el.is_sticky_module);
+		const element_focus_sticky_selector = sticky_options.add_sticky_to_order_class(element_focus_selector, el.is_sticky_module);
+		// 1.c. Build custom form field selector.
+		const bg_color_selector = css_or('background_color', element_selector);
+		const alternating_bg_color_selector = css_or('alternating_background_color', element_selector);
+		const bg_color_hover_selector = css_or('background_color_hover', element_hover_selector);
+		const alternating_bg_color_hover_selector = css_or('alternating_background_color_hover', element_hover_selector);
+		const bg_color_focus_selector = css_or('focus_background_color', element_focus_selector);
+		const bg_color_focus_hover_selector = css_or('focus_background_color_hover', element_focus_hover_selector);
+		let text_color_selector = css_or('form_text_color', element_selector);
+		let text_color_hover_selector = css_or('form_text_color_hover', element_hover_selector);
+		let text_color_focus_selector = css_or('focus_text_color', element_focus_selector);
+		let text_color_focus_hover_selector = css_or('focus_text_color_hover', element_focus_hover_selector);
+		const placeholder_option = array_get(option_settings, 'placeholder', true);
+		const base_selector = element_selector.includes(',') ? `${main} .input` : element_selector;
+		const placeholders = (pseudo: string) => `${base_selector}${pseudo}::placeholder, ${base_selector}${pseudo}::-webkit-input-placeholder, ${base_selector}${pseudo}::-moz-placeholder, ${base_selector}${pseudo}::-ms-input-placeholder`;
+		const placeholder_selector = css_or('placeholder', placeholders(''));
+		const placeholder_hover_selector = css_or('placeholder_hover', placeholders(':hover'));
+		const placeholder_focus_selector = css_or('placeholder_focus', placeholders(':focus'));
+		const placeholder_focus_hover_selector = css_or('placeholder_focus_hover', placeholders(':focus:hover'));
+		const placeholder_sticky_selector = sticky_options.add_sticky_to_order_class(placeholder_selector, el.is_sticky_module);
+		const placeholder_focus_sticky_selector = sticky_options.add_sticky_to_order_class(placeholder_focus_selector, el.is_sticky_module);
+		// 2. Default important status.
+		const important_list = Array.isArray(css.important) ? css.important as string[] : [];
+		const important = (key: string) => (important_list.includes(key) ? ' !important;' : '');
+		const responsive_values = (name: string) => {
+			const is_responsive = is_responsive_enabled(props, name);
+			return {
+				desktop: esc_attr(get_any_value(props, name)),
+				tablet: is_responsive ? esc_attr(get_any_value(props, `${name}_tablet`)) : '',
+				phone: is_responsive ? esc_attr(get_any_value(props, `${name}_phone`)) : '',
+			};
+		};
+		// 3.a. Field Background Color, Alternating Background Color: responsive, hover and sticky.
+		const field_bg_color_important = important('background_color');
+		generate_responsive_css(wp, responsive_values(`${option_name}_background_color`), bg_color_selector, 'background-color', function_name, field_bg_color_important, 'color');
+		const field_alternating_bg_color_important = important('alternating_background_color');
+		generate_responsive_css(wp, responsive_values(`${option_name}_alternating_background_color`), alternating_bg_color_selector, 'background-color', function_name, field_alternating_bg_color_important, 'color');
+		const field_bg_color_hover = get_hover_value(el, `${option_name}_background_color`);
+		if (!php_empty_value(field_bg_color_hover)) set(bg_color_hover_selector, `background-color:${field_bg_color_hover}${field_bg_color_important};`);
+		const field_alternating_bg_color_hover = get_hover_value(el, `${option_name}_alternating_background_color`);
+		if (!php_empty_value(field_alternating_bg_color_hover)) set(alternating_bg_color_hover_selector, `background-color:${field_alternating_bg_color_hover}${field_alternating_bg_color_important};`);
+		const field_bg_color_sticky = sticky_options.get_value(`${option_name}_background_color`, props);
+		if (!php_empty_value(field_bg_color_sticky)) set(element_sticky_selector, `background-color:${field_bg_color_sticky}${field_bg_color_important};`);
+		// 3.b. Field Focus Background Color.
+		const field_focus_bg_color_important = important('focus_background_color');
+		generate_responsive_css(wp, responsive_values(`${option_name}_focus_background_color`), bg_color_focus_selector, 'background-color', function_name, field_focus_bg_color_important, 'color');
+		const field_focus_bg_color_hover = get_hover_value(el, `${option_name}_focus_background_color`);
+		if (!php_empty_value(field_focus_bg_color_hover)) set(bg_color_focus_hover_selector, `background-color:${field_focus_bg_color_hover}${field_focus_bg_color_important};`);
+		const field_focus_bg_color_sticky = sticky_options.get_value(`${option_name}_focus_background_color`, props);
+		if (!php_empty_value(field_focus_bg_color_sticky)) set(element_focus_sticky_selector, `background-color:${field_focus_bg_color_sticky}${field_focus_bg_color_important};`);
+		// 3.c. Field Text Color.
+		const field_text_color_important = important('form_text_color');
+		text_color_selector = placeholder_option ? `${text_color_selector}, ${placeholder_selector}` : text_color_selector;
+		generate_responsive_css(wp, responsive_values(`${option_name}_text_color`), text_color_selector, 'color', function_name, field_text_color_important, 'color');
+		const field_text_color_hover = get_hover_value(el, `${option_name}_text_color`);
+		if (!php_empty_value(field_text_color_hover)) {
+			text_color_hover_selector = placeholder_option ? `${text_color_hover_selector}, ${placeholder_hover_selector}` : text_color_hover_selector;
+			set(text_color_hover_selector, `color:${field_text_color_hover}${field_text_color_important};`);
+		}
+		const field_text_color_sticky = sticky_options.get_value(`${option_name}_text_color`, props);
+		if (!php_empty_value(field_text_color_sticky)) {
+			set(placeholder_option ? `${element_sticky_selector}, ${placeholder_sticky_selector}` : element_sticky_selector, `color:${field_text_color_sticky}${field_text_color_important};`);
+		}
+		// 3.d. Field Focus Text Color (the form text color's important).
+		text_color_focus_selector = placeholder_option ? `${text_color_focus_selector}, ${placeholder_focus_selector}` : text_color_focus_selector;
+		const field_focus_text_color_important = important('form_text_color');
+		generate_responsive_css(wp, responsive_values(`${option_name}_focus_text_color`), text_color_focus_selector, 'color', function_name, field_focus_text_color_important, 'color');
+		const field_focus_text_color_hover = get_hover_value(el, `${option_name}_focus_text_color`);
+		if (!php_empty_value(field_focus_text_color_hover)) {
+			text_color_focus_hover_selector = placeholder_option ? `${text_color_focus_hover_selector}, ${placeholder_focus_hover_selector}` : text_color_focus_hover_selector;
+			set(text_color_focus_hover_selector, `color:${field_focus_text_color_hover}${field_focus_text_color_important};`);
+		}
+		const field_focus_text_color_sticky = sticky_options.get_value(`${option_name}_focus_text_color`, props);
+		if (!php_empty_value(field_focus_text_color_sticky)) {
+			set(placeholder_option ? `${element_focus_sticky_selector}, ${placeholder_focus_sticky_selector}` : element_focus_sticky_selector, `color:${field_focus_text_color_sticky}${field_focus_text_color_important};`);
+		}
+	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_margin_padding_advanced_css 4.27.6
+function process_margin_padding_advanced_css(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	if (!margin_padding.is_used(el.props)) return;
+	margin_padding.process_advanced_css(wp, el, definition, function_name);
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_box_shadow 4.27.6
 // (no video background: $atts is undefined there)
 function process_box_shadow(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
@@ -1880,7 +2328,7 @@ function setup_hover_transitions(el: Element): [string[], string[]] {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_transition_style 4.27.6
-function get_transition_style(el: Element, props: string[], device = 'desktop'): string {
+export function get_transition_style(el: Element, props: string[], device = 'desktop'): string {
 	const duration = transition_options.get_duration(el.props, device), easing = transition_options.get_easing(el.props, device), delay = transition_options.get_delay(el.props, device);
 	const transition_css = props.map(prop => `${esc_attr(prop)} ${esc_attr(duration)} ${esc_attr(easing)} ${esc_attr(delay)}`);
 	// A sticky module with a sticky width animates its left too (fixed positioning in the sticky state).
@@ -1922,12 +2370,27 @@ add_filter('no_texturize_shortcodes', 'ET_Builder_Element::disable_wptexturize',
 export const convert_smart_quotes_and_amp = (text: string) => text.replaceAll('&#8220;', '&quot;').replaceAll('&#8221;', '&quot;').replaceAll('&#8243;', '&quot;')
 	.replaceAll('&#8216;', '&#39;').replaceAll('&#8217;', '&#39;').replaceAll('&#x27;', '&#39;').replaceAll('&amp;', '&');
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_rel_values 4.27.6
+const REL_VALUES = ['bookmark', 'external', 'nofollow', 'noreferrer', 'noopener'];
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_rel_attributes 4.27.6
-// (no rel values: the button_rel attribute is not ported yet)
-export function get_rel_attributes(saved_value: string): string {
-	if (saved_value) throw new Error(`BINA's rel attributes ("${saved_value}") are not ported yet.`);
-	return '';
+export function get_rel_attributes(saved_value: string, add_tag = true): string {
+	const rel_attributes: (string | undefined)[] = [];
+	if (saved_value) {
+		saved_value.split('|').forEach((selected_rel, index) => {
+			if (!selected_rel || selected_rel === 'off') return;
+			rel_attributes.push(REL_VALUES[index]);
+		});
+	}
+	const attr = rel_attributes.length ? rel_attributes.map(v => v ?? '').join(' ') : '';
+	return add_tag && attr !== '' ? ` rel="${esc_attr(attr)}"` : attr;
 }
+
+// A module's button icon views as render_button() takes them (et_pb_responsive_options()->get_property_values( $this->props, '<button>_icon' )).
+export const custom_icons = (props: Record<string, string>, name: string) => {
+	const v = get_property_values(props, name);
+	return { custom_icon: v.desktop, custom_icon_tablet: v.tablet, custom_icon_phone: v.phone };
+};
 
 export type ButtonArgs = {
 	button_id?: string; button_classname?: string[]; button_custom?: string; button_rel?: string; button_text?: string; button_text_escaped?: boolean;
@@ -1935,9 +2398,8 @@ export type ButtonArgs = {
 	url_new_window?: string; multi_view_data?: string;
 };
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_button 4.27.6 (no
-// custom button icons: custom_button is not ported yet)
-export function render_button(args: ButtonArgs): string {
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_button 4.27.6
+export async function render_button(wp: WP, args: ButtonArgs): Promise<string> {
 	const a = {
 		button_id: '', button_classname: [] as string[], button_custom: '', button_rel: '', button_text: '', button_text_escaped: false, button_url: '',
 		custom_icon: '', custom_icon_tablet: '', custom_icon_phone: '', display_button: true, has_wrapper: true, url_new_window: '', multi_view_data: '', ...args,
@@ -1951,7 +2413,13 @@ export function render_button(args: ButtonArgs): string {
 	// Add multi view CSS hidden helper class when button text is empty on desktop mode.
 	if (button_text === '' && a.multi_view_data) button_classname.push('et_multi_view_hidden');
 	if (a.button_classname.length) button_classname = [...button_classname, ...a.button_classname];
-	if (a.button_custom === 'on' && (a.custom_icon || a.custom_icon_tablet || a.custom_icon_phone)) throw new Error("BINA's custom button icons are not ported yet.");
+	// Custom icon data attributes.
+	const data_icon = async (icon: string, attribute: string) => {
+		if (icon === '' || a.button_custom !== 'on') return '';
+		if (et_pb_maybe_extended_icon(icon)) icon = esc_attr(await et_pb_get_extended_font_icon_value(wp, icon));
+		return ` ${attribute}="${esc_attr(php_html_entity_decode(await et_pb_process_font_icon(wp, icon)))}"`;
+	};
 	return `${a.has_wrapper ? '<div class="et_pb_button_wrapper">' : ''}<a${a.button_id !== '' ? ` id="${esc_attr(a.button_id)}"` : ''} class="${esc_attr([...new Set(button_classname)].join(' '))}" href="${esc_url(a.button_url)}"`
-		+ `${a.url_new_window === 'on' ? ' target="_blank"' : ''}${get_rel_attributes(a.button_rel)}${a.multi_view_data}>${button_text}</a>${a.has_wrapper ? '</div>' : ''}`;
+		+ `${a.url_new_window === 'on' ? ' target="_blank"' : ''}${await data_icon(a.custom_icon, 'data-icon')}${get_rel_attributes(a.button_rel)}`
+		+ `${await data_icon(a.custom_icon_tablet, 'data-icon-tablet')}${await data_icon(a.custom_icon_phone, 'data-icon-phone')}${a.multi_view_data}>${button_text}</a>${a.has_wrapper ? '</div>' : ''}`;
 }

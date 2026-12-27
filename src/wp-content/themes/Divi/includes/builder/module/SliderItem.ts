@@ -11,6 +11,7 @@ import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_css_filters, generate_styles, get_module_order_class, get_parallax_image_background,
 	module_classname, remove_classname, render_button, set_style, video_background, type Element,
 } from '../class-et-builder-element';
+import { get_property_values } from './helpers/ResponsiveOptions';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
@@ -76,17 +77,20 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	g.et_pb_slider_item_num = (g.et_pb_slider_item_num ?? 0) + 1;
 	const show_mobile = g.et_pb_slider_show_mobile ?? { show_content_on_mobile: '', show_cta_on_mobile: '' };
 	const is_text_overlay_applied = use_text_overlay === 'on';
-	// The slide's custom icon: custom_button is not ported yet (off), so the Slider's (none).
-	const custom_slide_icon = g.et_pb_slider_custom_icon ?? '';
+	const custom_icon_values = get_property_values(el.props, 'button_icon');
+	const button_custom = el.props.custom_button === 'on';
+	const custom_slide_icon = button_custom && custom_icon_values.desktop !== '' ? custom_icon_values.desktop : g.et_pb_slider_custom_icon ?? '';
+	const custom_slide_icon_tablet = button_custom && custom_icon_values.tablet !== '' ? custom_icon_values.tablet : g.et_pb_slider_custom_icon_tablet ?? '';
+	const custom_slide_icon_phone = button_custom && custom_icon_values.phone !== '' ? custom_icon_values.phone : g.et_pb_slider_custom_icon_phone ?? '';
 	// Overwrite button rel with pricin tables' button_rel if needed
 	let button_rel = el.props.button_rel;
 	if (['', 'off|off|off|off|off'].includes(button_rel) && (g.et_pb_slider_button_rel ?? '') !== '') button_rel = g.et_pb_slider_button_rel!;
 	// render button
 	const button_classname = ['et_pb_more_button'];
 	if (show_mobile.show_cta_on_mobile !== 'on') button_classname.push(HIDE_ON_MOBILE);
-	const button = render_button({
-		button_classname, button_custom: custom_slide_icon !== '' ? 'on' : 'off', button_rel, button_text, button_text_escaped: true, button_url: button_link,
-		url_new_window, custom_icon: custom_slide_icon, display_button: true, multi_view_data: '', // render_attrs(): one view
+	const button = await render_button(wp, {
+		button_classname, button_custom: custom_slide_icon !== '' || custom_slide_icon_tablet !== '' || custom_slide_icon_phone !== '' ? 'on' : 'off', button_rel, button_text, button_text_escaped: true, button_url: button_link,
+		url_new_window, custom_icon: custom_slide_icon, custom_icon_tablet: custom_slide_icon_tablet, custom_icon_phone: custom_slide_icon_phone, display_button: true, multi_view_data: '', // render_attrs(): one view
 	});
 	// Background Overlay Color: use_bg_overlay is not ported yet (off).
 	if (background_color !== '' && el.props.background_enable_color !== 'off') {

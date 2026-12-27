@@ -57,7 +57,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Custom Padding Left On Center: the body text alignment is empty.
 	if (Object.values(body_text_align_values).includes('center')) throw new Error("BINA's Pricing Table body text alignment is not ported yet.");
 	button_url = button_url.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
-	const button = render_button({
+	const button = await render_button(wp, {
 		button_classname: ['et_pb_pricing_table_button'],
 		button_custom: custom_table_icon !== '' || custom_table_icon_tablet !== '' || custom_table_icon_phone !== '' ? 'on' : 'off',
 		button_rel, button_text, button_text_escaped: true, button_url, custom_icon: custom_table_icon, custom_icon_tablet: custom_table_icon_tablet,

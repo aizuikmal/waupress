@@ -1,16 +1,17 @@
 // ← wp-content/themes/Divi/includes/builder/module/ContactFormItem.php: ET_Builder_Module_Contact_Form_Item, a Contact Form
 // module's field (et_pb_contact_field). Ported with its default settings and its main attributes (field_id, field_title,
 // an input, email or textarea field, required_mark, fullwidth_field, the length and symbol limits): no checkboxes, radio
-// buttons or selects, conditional logic or field colors; the page is viewed (a submitted form is not ported yet).
+// buttons or selects or conditional logic; the page is viewed (a submitted form is not ported yet).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, get_module_order_class, get_parallax_image_background, get_text_orientation_classname,
-	module_classname, remove_classname, video_background, type Element,
+	module_classname, remove_classname, video_background, type Element, generate_styles, get_hover_value, set_style,
 } from '../class-et-builder-element';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
+import { is_enabled as hover_is_enabled } from './helpers/HoverOptions';
 
 // global $et_pb_half_width_counter, $et_pb_contact_form_num (the last Contact Form's number: its fields render before it).
 export const contact_form_globals = (wp: WP) => builder_state(wp).globals as { et_pb_half_width_counter?: number; et_pb_contact_form_num?: number };
@@ -37,8 +38,9 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 		const posted = await wp.req.clone().formData().catch(() => null);
 		if (posted?.has(`et_pb_contactform_submit_${current_module_num}`)) throw new Error("BINA's contact form submissions are not ported yet.");
 	}
-	// The text colors (form_field_text_color is not ported yet: no values).
-	if (attrs.get('form_field_text_color')) throw new Error("BINA's contact field text color is not ported yet.");
+	if (attrs.get('form_field_text_color')) {
+		await generate_styles(wp, el, { type: 'color', render_slug, base_attr_name: 'form_field_text_color', css_property: 'color', selector: '%%order_class%% .input + label, %%order_class%% .input + label i:before', important: true });
+	}
 	// set a field ID.
 	if (field_id === '') field_id = `field_${g.et_pb_contact_form_num ?? 0}_${count}`;
 	field_id = field_id.toLowerCase();
@@ -48,9 +50,15 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	// count fields to add the et_pb_contact_field_last properly
 	if (fullwidth_field === 'off') g.et_pb_half_width_counter++;
 	else g.et_pb_half_width_counter = 0;
-	// Form Field Text Color (and on Focus) - Radio Checked: no values with default settings.
+	// Form Field Text Color (and on Focus) - Radio Checked.
 	generate_responsive_css(wp, get_property_values(el.props, 'form_field_text_color'), '%%order_class%%.et_pb_contact_field .input[type="radio"]:checked + label i:before', 'background-color', render_slug, '', 'color');
+	if (hover_is_enabled('form_field_text_color', el.props)) {
+		set_style(wp, render_slug, { selector: '%%order_class%%.et_pb_contact_field .input[type="radio"]:checked:hover + label i:before', declaration: `background-color: ${esc_html(get_hover_value(el, 'form_field_text_color') ?? '')};` });
+	}
 	generate_responsive_css(wp, get_property_values(el.props, 'form_field_focus_text_color'), '%%order_class%%.et_pb_contact_field .input[type="radio"]:checked:active + label i:before', 'background-color', render_slug, '', 'color');
+	if (hover_is_enabled('form_field_focus_text_color', el.props)) {
+		set_style(wp, render_slug, { selector: '%%order_class%%.et_pb_contact_field .input[type="radio"]:checked:active:hover + label i:before', declaration: `background-color: ${esc_html(get_hover_value(el, 'form_field_focus_text_color') ?? '')};` });
+	}
 	let pattern = '', title = '';
 	let min_length = Number.parseInt(el.props.min_length, 10) || 0, max_length = Number.parseInt(el.props.max_length, 10) || 0;
 	let max_length_attr = '', symbols_pattern = '.', length_pattern = '*';

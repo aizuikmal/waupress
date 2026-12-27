@@ -10,6 +10,7 @@ import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_css_filters, generate_styles, get_parallax_image_background, module_classname,
 	module_id, render_button, video_background, type Element,
+	custom_icons,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_get_alignment, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
@@ -40,13 +41,13 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	await generate_styles(wp, el, { base_attr_name: 'scroll_down_icon_size', selector: '%%order_class%%.et_pb_fullwidth_header .et_pb_fullwidth_header_scroll a .et-pb-icon', css_property: 'font-size', render_slug, type: 'range' });
 	await generate_styles(wp, el, { base_attr_name: 'background_overlay_color', selector: '%%order_class%%.et_pb_fullwidth_header .et_pb_fullwidth_header_overlay', css_property: 'background-color', render_slug, type: 'color' });
 	let button_output = '';
-	button_output += render_button({
+	button_output += await render_button(wp, {
 		button_classname: ['et_pb_more_button', 'et_pb_button_one'], button_custom: p.custom_button_one, button_rel: p.button_one_rel, button_text: button_one_text,
-		button_text_escaped: true, button_url: p.button_one_url, has_wrapper: false, multi_view_data: '', // render_attrs(): one view
+		button_text_escaped: true, button_url: p.button_one_url, ...custom_icons(el.props, 'button_one_icon'), has_wrapper: false, multi_view_data: '', // render_attrs(): one view
 	});
-	button_output += render_button({
+	button_output += await render_button(wp, {
 		button_classname: ['et_pb_more_button', 'et_pb_button_two'], button_custom: p.custom_button_two, button_rel: p.button_two_rel, button_text: button_two_text,
-		button_text_escaped: true, button_url: p.button_two_url, has_wrapper: false, multi_view_data: '',
+		button_text_escaped: true, button_url: p.button_two_url, ...custom_icons(el.props, 'button_two_icon'), has_wrapper: false, multi_view_data: '',
 	});
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);

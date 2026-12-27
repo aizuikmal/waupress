@@ -17,11 +17,12 @@ import { serialize } from '../../../../../../php';
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
-	remove_classname, video_background, type Element,
+	remove_classname, video_background, type Element, get_hover_value, set_style,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
 import { et_pb_multi_view_options, get_value, render_element, set_default_value } from './helpers/MultiViewOptions';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
+import { is_enabled as hover_is_enabled } from './helpers/HoverOptions';
 import { contact_form_globals, render_count } from './ContactFormItem';
 
 // @ports wp-content/themes/Divi/includes/builder/module/type/WithSpamProtection.php ET_Builder_Module_Type_WithSpamProtection::render 4.27.6
@@ -56,9 +57,15 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	const use_spam_service = el.props.use_spam_service || 'off';
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);
-	// Form Field Text Color (and on Focus) - Radio Checked: no values with default settings.
+	// Form Field Text Color (and on Focus) - Radio Checked.
 	generate_responsive_css(wp, get_property_values(el.props, 'form_field_text_color'), '%%order_class%% .input[type="radio"]:checked + label i:before', 'background-color', render_slug, '', 'color');
+	if (hover_is_enabled('form_field_text_color', el.props)) {
+		set_style(wp, render_slug, { selector: '%%order_class%% .input[type="radio"]:checked:hover + label i:before', declaration: `background-color: ${esc_html(get_hover_value(el, 'form_field_text_color') ?? '')};` });
+	}
 	generate_responsive_css(wp, get_property_values(el.props, 'form_field_focus_text_color'), '%%order_class%% .input[type="radio"]:checked:active + label i:before', 'background-color', render_slug, '', 'color');
+	if (hover_is_enabled('form_field_focus_text_color', el.props)) {
+		set_style(wp, render_slug, { selector: '%%order_class%% .input[type="radio"]:checked:active:hover + label i:before', declaration: `background-color: ${esc_html(get_hover_value(el, 'form_field_focus_text_color') ?? '')};` });
+	}
 	success_message = success_message !== '' ? success_message : esc_html('Thanks for contacting us');
 	void success_message; // printed once a submitted form is sent (not ported yet)
 	const et_pb_contact_form_num = render_count(wp, render_slug);

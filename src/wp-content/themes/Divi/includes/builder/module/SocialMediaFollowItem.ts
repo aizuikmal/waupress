@@ -9,7 +9,7 @@ import { esc_url, sanitize_text_field, wp_strip_all_tags } from '../../../../../
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
-	_render, add_classname, generate_styles, get_parallax_image_background, module_classname, remove_classname, video_background, type Element,
+	_render, add_classname, generate_styles, get_parallax_image_background, module_classname, remove_classname, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_pb_multi_view_options, has_value } from './helpers/MultiViewOptions';
 import { social_media_follow_globals } from './SocialMediaFollow';
@@ -53,8 +53,10 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 		const follow_button_multi_view_attr = ''; // render_attrs( visibility ): one view
 		follow_button = `<a href="${!is_skype ? esc_url(url) : skype_url}" class="follow_button" title="${network_name}"${link.url_new_window === 'on' ? ' target="_blank"' : ''}${follow_button_multi_view_attr}>${esc_html('Follow')}</a>`;
 	}
-	// Custom padding (width: auto; height: auto): not ported yet. Icon Color (no value with default settings); Icon
-	// Size: use_icon_font_size is not ported yet (off).
+	if ((el.props.custom_padding ?? '') !== '' || (el.props.custom_padding_tablet ?? '') !== '' || (el.props.custom_padding_phone ?? '') !== '') {
+		set_style(wp, render_slug, { selector: '.et_pb_social_media_follow li%%order_class%% a', declaration: 'width: auto; height: auto;' });
+	}
+	// Icon Color (no value with default settings); Icon Size: use_icon_font_size is not ported yet (off).
 	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon .icon:before', css_property: 'color', render_slug, type: 'color' });
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);

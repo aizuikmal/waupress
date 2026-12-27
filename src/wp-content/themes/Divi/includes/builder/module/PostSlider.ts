@@ -157,7 +157,7 @@ function make_render(fullwidth: boolean) {
 				const slide_body = await render_element(wp, multi_view, { tag: 'div', content: '{{content_source}}' });
 				const button_classname = ['et_pb_more_button'];
 				if (show_cta_on_mobile !== 'on') button_classname.push(HIDE_ON_MOBILE);
-				const button = render_button({
+				const button = await render_button(wp, {
 					button_classname, button_custom: el.props.custom_button, button_rel, button_text: more_text, button_url: get_permalink(wp, post), custom_icon: '',
 					display_button: has_value(multi_view, 'show_more_button', 'on') && has_value(multi_view, 'more_text'), multi_view_data: '', // render_attrs(): one view
 				});

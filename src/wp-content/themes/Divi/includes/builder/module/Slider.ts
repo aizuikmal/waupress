@@ -17,7 +17,7 @@ import * as sticky_options from './helpers/StickyOptions';
 export type SliderGlobals = {
 	et_pb_slider_item_num?: number;
 	et_pb_slider_show_mobile?: { show_content_on_mobile: string; show_cta_on_mobile: string };
-	et_pb_slider_custom_icon?: string;
+	et_pb_slider_custom_icon?: string; et_pb_slider_custom_icon_tablet?: string; et_pb_slider_custom_icon_phone?: string;
 	et_pb_slider_button_rel?: string;
 	et_pb_slider?: Record<string, string>;
 };
@@ -37,14 +37,16 @@ const PASSED_BACKGROUND = [
 	'background_mask_blend_mode', 'background_enable_mask_style',
 ];
 
-// @ports wp-content/themes/Divi/includes/builder/module/Slider.php ET_Builder_Module_Slider::before_render 4.27.6 (no custom
-// button icon)
+// @ports wp-content/themes/Divi/includes/builder/module/Slider.php ET_Builder_Module_Slider::before_render 4.27.6
 function before_render(wp: WP, el: Element) {
 	const g = slider_globals(wp);
 	const p = (name: string) => el.props[name] ?? '';
 	g.et_pb_slider_item_num = 0;
 	g.et_pb_slider_show_mobile = { show_content_on_mobile: el.props.show_content_on_mobile, show_cta_on_mobile: el.props.show_cta_on_mobile };
-	g.et_pb_slider_custom_icon = ''; // 'on' === custom_button ? the button icon : '' (custom_button is not ported yet)
+	const custom_icon_values = get_property_values(el.props, 'button_icon');
+	g.et_pb_slider_custom_icon = el.props.custom_button === 'on' ? custom_icon_values.desktop : '';
+	g.et_pb_slider_custom_icon_tablet = el.props.custom_button === 'on' ? custom_icon_values.tablet : '';
+	g.et_pb_slider_custom_icon_phone = el.props.custom_button === 'on' ? custom_icon_values.phone : '';
 	g.et_pb_slider_button_rel = el.props.button_rel;
 	// Pass Slider Module setting to Slide Item (in Divi's order: the background's last edited and hover toggles, then each
 	// background setting with its views; the two gradient sticky values sit among them, which only key order tells apart).
