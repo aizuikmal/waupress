@@ -18,12 +18,14 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el);
 	// Allowing full html for backwards compatibility ($this->_esc_attr( 'title', 'full' ): not used below).
 	const { title_level: header_level, url, url_new_window } = el.props;
+	// (Divi gets the video background here and again below: the first call's classes come before the background layout's)
+	await video_background(wp, el);
 	let title = await render_element(wp, multi_view, { tag: et_pb_process_header_level(header_level, 'h1'), content: '{{title}}', attrs: { class: 'et_pb_module_heading' } });
 	if (url !== '') title = `<a href="${esc_url(url)}"${url_new_window === 'on' ? ' target="_blank"' : ''}>${title}</a>`;
 	// Background layout class names.
 	add_classname(el, get_background_layout_class(el.props));
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Background layout data attributes.
 	const data_background_layout = get_background_layout_attrs(el.props);
 	const content = await render_element(wp, multi_view, { tag: 'div', content: title, attrs: { class: 'et_pb_heading_container' } });

@@ -22,8 +22,8 @@ const DEFAULTS = { divider_style: 'solid', divider_position: 'top', divider_weig
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const show_divider = el.props.show_divider;
 	const divider_position_customizer = String(await et_get_option(wp, 'et_pb_divider-divider_position', 'top'));
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const color = el.props.color;
 	const { divider_style, divider_weight, divider_position } = el.props;
 	// Desktop color is the key to display divider style and weight and set the position class.

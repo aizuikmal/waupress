@@ -23,8 +23,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const { include_categories: exclude_categories, exclude_posts, exclude_pages, show_button } = el.props;
 	const placeholder = await render_element(wp, multi_view, { tag: 'input', attrs: { type: 'text', name: 's', class: 'et_pb_s', placeholder: '{{placeholder}}' } });
 	const input_line_height = el.props.form_field_line_height;
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	el.content = et_builder_replace_code_content_entities(el.content);
 	// Button Color (no value with default settings).
 	await generate_styles(wp, el, { base_attr_name: 'button_color', selector: '%%order_class%% input.et_pb_searchsubmit', css_property: ['background-color', 'border-color'], important: true, render_slug, type: 'color' });

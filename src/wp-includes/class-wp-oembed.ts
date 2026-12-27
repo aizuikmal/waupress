@@ -1,6 +1,17 @@
-// ← wp-includes/class-wp-oembed.php: WP_oEmbed, the sanctioned oEmbed providers and which one a URL belongs to. Ported:
-// the provider lookup without discovery (no network: fetching an embed, wp_oembed_get, is not ported yet).
+// ← wp-includes/class-wp-oembed.php: WP_oEmbed, the sanctioned oEmbed providers, which one a URL belongs to, and the embed
+// HTML a provider answers for a URL (get_html: fetched from its endpoint as JSON, turned into HTML, through the
+// oembed_dataparse and oembed_result filters). Ported without discovery (a URL no sanctioned provider matches) and without
+// the XML format (asked only when a provider answers 501 to JSON).
 import type { WP } from '../wp-settings';
+import { esc_attr, esc_html } from '../html';
+import { esc_url } from './formatting';
+import { add_late_action, apply_filters } from './plugin';
+import { add_query_arg } from './functions';
+import { wp_remote_retrieve_body, wp_remote_retrieve_response_code, wp_safe_remote_get } from './http';
+import { wp_embed_defaults } from './embed';
+
+// The data object an oEmbed provider answers (json_decode()'s stdClass).
+export type OEmbedData = Record<string, unknown>;
 
 // WP_oEmbed::__construct's providers (all regular expressions; no oembed_providers filters, no early providers).
 const providers = (host: string): [RegExp, string][] => [
@@ -72,3 +83,118 @@ export function get_provider(wp: WP, url: string, args: { discover: boolean } = 
 	if (args.discover) throw new Error(`oEmbed discovery (WP_oEmbed::discover, ${url}) is not ported yet.`);
 	return false;
 }
+
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::get_data 7.2
+export async function get_data(wp: WP, url: string, args: Record<string, unknown> = {}): Promise<OEmbedData | false> {
+	const provider = get_provider(wp, url, { discover: args.discover === undefined ? true : !!args.discover });
+	if (!provider) return false;
+	return fetch_oembed(wp, provider, url, args);
+}
+
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::get_html 7.2
+// The embed HTML for a URL, or false.
+export async function get_html(wp: WP, url: string, args: Record<string, unknown> = {}): Promise<string | false> {
+	// Filters the oEmbed result before any HTTP requests are made.
+	const pre = await apply_filters<string | false | null>(wp, 'pre_oembed_result', null, url, args);
+	if (pre !== null) return pre;
+	const data = await get_data(wp, url, args);
+	if (data === false) return false;
+	// Filters the HTML returned by the oEmbed provider.
+	return apply_filters(wp, 'oembed_result', await data2html(wp, data, url), url, args);
+}
+
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::fetch 7.2 (`fetch_oembed`: the method's name is the global fetch here)
+// Connects to an oEmbed provider and returns the result.
+export async function fetch_oembed(wp: WP, provider: string, url: string, args: Record<string, unknown> = {}): Promise<OEmbedData | false> {
+	const parsed = { ...(await wp_embed_defaults(wp, url)), ...args } as Record<string, unknown>;
+	// (add_query_arg() is given the URL itself: ours encodes the values it adds, PHP's is given urlencode( $url ))
+	provider = add_query_arg({ maxwidth: Math.trunc(Number(parsed.width) || 0) }, provider);
+	provider = add_query_arg({ maxheight: Math.trunc(Number(parsed.height) || 0) }, provider);
+	provider = add_query_arg({ url }, provider);
+	provider = add_query_arg({ dnt: 1 }, provider);
+	// Filters the oEmbed URL to be fetched.
+	provider = await apply_filters(wp, 'oembed_fetch_url', provider, url, parsed);
+	for (const format of ['json', 'xml'] as const) {
+		const result = await _fetch_with_format(wp, provider, format);
+		if (result === 'not-implemented') continue;
+		return result || false;
+	}
+	return false;
+}
+
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::_fetch_with_format 7.2 ('not-implemented': the WP_Error of a 501 answer)
+async function _fetch_with_format(wp: WP, provider_url_with_args: string, format: 'json' | 'xml'): Promise<OEmbedData | false | 'not-implemented'> {
+	provider_url_with_args = add_query_arg({ format }, provider_url_with_args);
+	const args = await apply_filters(wp, 'oembed_remote_get_args', {}, provider_url_with_args);
+	const response = await wp_safe_remote_get(wp, provider_url_with_args, args);
+	if (wp_remote_retrieve_response_code(response) === 501) return 'not-implemented';
+	const body = wp_remote_retrieve_body(response);
+	if (!body) return false;
+	if (format === 'xml') throw new Error(`BINA's oEmbed answers in XML (WP_oEmbed::_parse_xml, ${provider_url_with_args}) are not ported yet.`);
+	return _parse_json(body);
+}
+
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::_parse_json 7.2
+function _parse_json(response_body: string): OEmbedData | false {
+	let data: unknown;
+	try { data = JSON.parse(response_body.trim()); } catch { return false; }
+	// (a JSON object: json_decode() makes it a stdClass; an empty one is still an object)
+	return data && typeof data === 'object' && !Array.isArray(data) ? (data as OEmbedData) : false;
+}
+
+// PHP's empty() on an object's property.
+const empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === 0 || v === '0' || (Array.isArray(v) && !v.length);
+// is_numeric()
+const is_numeric = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v));
+
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::data2html 7.2
+// Converts a data object from WP_oEmbed::fetch() and returns the HTML.
+export async function data2html(wp: WP, data: OEmbedData | false, url: string): Promise<string | false> {
+	if (!data || typeof data !== 'object' || empty(data.type)) return false;
+	let html: string | false = false;
+	switch (data.type) {
+		case 'photo': {
+			if (empty(data.url) || empty(data.width) || empty(data.height)) break;
+			if (typeof data.url !== 'string' || !is_numeric(data.width) || !is_numeric(data.height)) break;
+			const title = !empty(data.title) && typeof data.title === 'string' ? data.title : '';
+			html = `<a href="${esc_url(url)}"><img src="${esc_url(data.url)}" alt="${esc_attr(title)}" width="${esc_attr(String(data.width))}" height="${esc_attr(String(data.height))}" /></a>`;
+			break;
+		}
+		case 'video':
+		case 'rich':
+			if (!empty(data.html) && typeof data.html === 'string') html = data.html;
+			break;
+		case 'link':
+			if (!empty(data.title) && typeof data.title === 'string') html = `<a href="${esc_url(url)}">${esc_html(data.title)}</a>`;
+			break;
+		default:
+			html = false;
+	}
+	// Filters the returned oEmbed HTML.
+	return apply_filters(wp, 'oembed_dataparse', html, data, url);
+}
+
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::_strip_newlines 7.2
+// Strips any new lines from the HTML (but not inside a <pre>).
+function _strip_newlines(html: string | false): string | false {
+	if (!String(html).includes('\n')) return html;
+	let out = String(html);
+	const found = new Map<string, string>();
+	const token = '__PRE__';
+	const search = ['\t', '\n', '\r', ' '];
+	const replace = ['__TAB__', '__NL__', '__CR__', '__SPACE__'];
+	const str_replace = (from: string[], to: string[], s: string) => from.reduce((acc, f, i) => acc.replaceAll(f, to[i]), s);
+	const tokenized = str_replace(search, replace, out);
+	[...tokenized.matchAll(/(<pre[^>]*>.+?<\/pre>)/gi)].forEach((match, i) => {
+		const tag_html = str_replace(replace, search, match[0]);
+		const tag_token = token + i;
+		found.set(tag_token, tag_html);
+		out = out.replaceAll(tag_html, tag_token);
+	});
+	const replaced = str_replace(replace, search, out);
+	const stripped = replaced.replaceAll('\r\n', '').replaceAll('\n', '');
+	return str_replace([...found.keys()], [...found.values()], stripped);
+}
+// WP_oEmbed::__construct: Fix any embeds that contain new lines in the middle of the HTML which breaks wpautop(). (The object
+// is made the first time something asks for it, a module while the page renders: after the theme's callbacks.)
+add_late_action('oembed_dataparse', 'WP_oEmbed::_strip_newlines', (_wp: WP, html: string | false) => _strip_newlines(html), 10);

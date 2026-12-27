@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/BarCountersItem.php: ET_Builder_Module_Bar_Counters_Item, a Bar Counters
 // module's bar (et_pb_counter). Ported with its main attributes (percent, the content: its title), its bar and background
 // colors (inherited from the Bar Counters, per device and hover) and its background pattern and mask (its own, or the Bar
-// Counters' when it has no background of its own); no parallax or video backgrounds.
+// Counters' when it has no background of its own); its parallax image and video likewise.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { sanitize_text_field } from '../../../../../../wp-includes/formatting';
@@ -37,18 +37,21 @@ function _has_background(wp: WP, el: Element): boolean {
 	return has_background_color || has_background_gradient || has_background_image || has_background_video_mp4 || has_background_video_webm || has_background_pattern || has_background_mask;
 }
 
-// The background props a bar's background elements read: its own if it has a background, else the Bar Counters' (background_pattern()
-// and background_mask() fall back to $this->props for empty args).
-function background_props(wp: WP, el: Element): Record<string, string> {
-	const props = _has_background(wp, el) ? el.props : settings(wp) as Record<string, string>;
-	return Object.keys(props).length ? props : el.props;
-}
+// The background settings a bar renders: its own when it has a background, else the Bar Counters' (empty outside them: then
+// its own, as get_parallax_image_background() and the pattern and mask fall back to the props).
+const background_props = (wp: WP, el: Element): Record<string, string> => (_has_background(wp, el) ? el.props : settings(wp) as Record<string, string>);
 
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_parallax 4.27.6
+// Parallax settings derived from parent if bar counter item has no background.
+const get_background_parallax = (wp: WP, el: Element) => get_parallax_image_background(wp, el, 'background', background_props(wp, el));
+// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_video 4.27.6
+// Video settings derived from parent if bar counter item has no background.
+const get_background_video = (wp: WP, el: Element) => video_background(wp, el, background_props(wp, el));
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_pattern 4.27.6
 // Pattern settings derived from parent if bar counter item has no background.
-const get_background_pattern = (wp: WP, el: Element) => background_pattern(el, background_props(wp, el));
+const get_background_pattern = (wp: WP, el: Element) => { const props = background_props(wp, el); return background_pattern(el, Object.keys(props).length ? props : undefined); };
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_mask 4.27.6
-const get_background_mask = (wp: WP, el: Element) => background_mask(el, background_props(wp, el));
+const get_background_mask = (wp: WP, el: Element) => { const props = background_props(wp, el); return background_mask(el, Object.keys(props).length ? props : undefined); };
 
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::maybe_inherit_values 4.27.6
 // (on the front end)
@@ -88,9 +91,6 @@ function filter_value(raw_value: string, args: FilterArgs): string {
 	return raw_value;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_parallax 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::get_background_video 4.27.6
-// (no background image or video: nothing)
 
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::render 4.27.6 (default
 // settings and the main attributes: see the top of this file)
@@ -148,7 +148,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 		hover_pseudo_selector_location: 'order_class', sticky_pseudo_selector_location: 'prefix', is_sticky_module: !!parent.is_sticky_module });
 	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'bar_background_color', css_property: 'color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_amount.overlay',
 		hover_pseudo_selector_location: 'order_class', sticky_pseudo_selector_location: 'prefix', is_sticky_module: !!parent.is_sticky_module });
-	const video = video_background(el), parallax_image_background = get_parallax_image_background(el);
+	const video = await get_background_video(wp, el), parallax_image_background = await get_background_parallax(wp, el);
 	const pattern_background = get_background_pattern(wp, el), mask_background = get_background_mask(wp, el);
 	// Module classname
 	add_classname(el, get_text_orientation_classname(el));

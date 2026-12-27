@@ -501,15 +501,38 @@ function wp_image_src_get_dimensions(image_src: string, meta: AttachmentMetadata
 	return false;
 }
 
-// @ports wp-includes/media.php wp_filter_content_tags 7.2 (images; no iframes yet)
+// @ports wp-includes/media.php wp_filter_content_tags 7.2 (no wp_content_img_tag filters)
 // @ports wp-includes/media.php wp_img_tag_add_width_and_height_attr 7.2
 // @ports wp-includes/media.php wp_img_tag_add_srcset_and_sizes_attr 7.2
 // @ports wp-includes/media.php wp_image_add_srcset_and_sizes 7.2
 // @ports wp-includes/media.php wp_img_tag_add_loading_optimization_attrs 7.2
 // @ports wp-includes/media.php wp_img_tag_add_auto_sizes 7.2
+// @ports wp-includes/media.php wp_iframe_tag_add_loading_attr 7.2 (no wp_iframe_tag_add_loading_attr filters)
 export async function wp_filter_content_tags(wp: WP, content: string, context = 'the_content'): Promise<string> {
-	const tags = [...new Set(content.match(/<img\s[^>]+>/g) ?? [])];
-	for (const tag of tags) {
+	const add_iframe_loading_attr = wp.globals.lazy_loading_enabled; // wp_lazy_loading_enabled( 'iframe', $context )
+	const matches = [...content.matchAll(/<(img|iframe)\s[^>]+>/g)];
+	// The unique img and iframe tags found in $content, each filtered once, in order of occurrence (as it is relevant for
+	// whether or not to lazy-load).
+	const images = new Set(matches.filter(m => m[1] === 'img').map(m => m[0]));
+	const iframes = new Set(matches.filter(m => m[1] === 'iframe').map(m => m[0]));
+	for (const [tag] of matches) {
+		if (iframes.has(tag)) {
+			iframes.delete(tag);
+			let iframe = tag;
+			if (add_iframe_loading_attr && !iframe.includes(' loading=')) {
+				// The loading attribute value is got before the check below, so that even iframes that are ineligible for being
+				// lazy-loaded are counted.
+				const opt = wp_get_loading_optimization_attributes(wp, 'iframe', {
+					width: iframe.includes(' width="') ? 100 : undefined, height: iframe.includes(' height="') ? 100 : undefined }, context);
+				if (iframe.includes(' src="') && iframe.includes(' width="') && iframe.includes(' height="') && opt.loading) {
+					iframe = iframe.replace('<iframe', `<iframe loading="${esc_attr(['lazy', 'eager'].includes(opt.loading) ? opt.loading : 'lazy')}"`);
+				}
+			}
+			if (iframe !== tag) content = content.split(tag).join(iframe);
+			continue;
+		}
+		if (!images.has(tag)) continue;
+		images.delete(tag);
 		let image = tag;
 		const id = Number(/wp-image-([0-9]+)/i.exec(image)?.[1] ?? 0);
 		const post = id ? await get_post(wp, id) : null;

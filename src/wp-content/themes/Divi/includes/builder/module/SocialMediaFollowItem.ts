@@ -60,8 +60,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon .icon:before',
 		hover_selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon:hover .icon:before', sticky_pseudo_selector_location: 'prefix', css_property: 'color', render_slug,
 		type: 'color', is_sticky_module: !!social_media_follow_globals(wp).et_pb_social_media_follow_sticky });
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const social_network_link_url = !is_skype ? esc_url(url) : skype_url;
 	const social_network_link_target = link.url_new_window === 'on' ? ' target="_blank"' : '';
 	// Module classnames

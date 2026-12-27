@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/BarCounters.php: ET_Builder_Module_Bar_Counters, the Bar Counters module;
 // its bars (et_pb_counter) render inside it (BarCountersItem.ts) and read what it passes them. Ported with its default
 // settings (the accent color bars, light background layout) and its main attribute (use_percentages): no bar or background
-// colors, one value for every device.
+// colors, one value for every device. Its background's parallax image, video, pattern and mask render in each bar
+// (BarCountersItem.ts).
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
