@@ -1,10 +1,12 @@
 // ← wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php: the icon picker's values
-// ("&#xe08e;||divi||400": the glyph, its font and its weight) and what they print. Ported for the extended values; the
-// older ones ("%%index%%" or a bare glyph, from the et_pb_get_font_icon_symbols list) are not ported yet.
+// ("&#xe08e;||divi||400": the glyph, its font and its weight) and what they print. The older values ("%%index%%" or a
+// bare glyph, from the et_pb_get_font_icon_symbols list) are made extended by et_pb_build_extended_font_icon_value() (the
+// IconManager settings migration); printing one is not ported yet.
 import type { WP } from '../../../../../../../wp-settings';
 import { html_entity_decode } from '../../../../../../../wp-includes/class-wp-scripts';
+import { et_pb_get_font_icon_symbols } from '../../functions';
 
-type Icon = { unicode: string; decoded_unicode: string };
+type Icon = { unicode: string; decoded_unicode: string; is_divi_icon: boolean };
 
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_extended_font_icon_symbols 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_decoded_extended_font_icon_symbols 4.27.6
@@ -13,7 +15,7 @@ let icons: Promise<Icon[]> | null = null;
 function et_pb_get_decoded_extended_font_icon_symbols(wp: WP): Promise<Icon[]> {
 	icons ??= wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-content/themes/Divi/includes/builder/feature/icon-manager/full_icons_list.json`))
 		.then(r => (r.ok ? r.json() : Promise.reject(new Error('Divi\'s full_icons_list.json is missing.'))))
-		.then(list => (list as { unicode: string }[]).map(i => ({ unicode: i.unicode, decoded_unicode: et_pb_get_decode_extended_font_icon_symbol(i.unicode) })));
+		.then(list => (list as { unicode: string; is_divi_icon: boolean }[]).map(i => ({ unicode: i.unicode, decoded_unicode: et_pb_get_decode_extended_font_icon_symbol(i.unicode), is_divi_icon: i.is_divi_icon })));
 	return icons;
 }
 
@@ -50,12 +52,68 @@ export async function et_pb_get_extended_font_icon_value(wp: WP, icon_data: stri
 	return '';
 }
 
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_decoded_divi_icons 4.27.6
+// The Divi icons (the list's first ones, up to the first that is not), their glyphs decoded.
+async function et_pb_get_decoded_divi_icons(wp: WP): Promise<string[]> {
+	const decoded_divi_icons: string[] = [];
+	for (const font_icon of await et_pb_get_decoded_extended_font_icon_symbols(wp)) {
+		if (!font_icon.is_divi_icon) break;
+		decoded_divi_icons.push(font_icon.decoded_unicode);
+	}
+	return decoded_divi_icons;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_maybe_old_single_utf_divi_icon 4.27.6
+// (mb_convert_encoding( …, 'ISO-8859-1' ) makes one byte of each character: one byte is one character)
+export const et_pb_maybe_old_single_utf_divi_icon = async (wp: WP, icon_value: string) => [...icon_value].length === 1 && (await et_pb_get_decoded_divi_icons(wp)).includes(icon_value);
+
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_maybe_old_divi_font_icon 4.27.6
+export const et_pb_maybe_old_divi_font_icon = async (wp: WP, icon_value: string, check_single_utf_value = true) =>
+	/^%%[0-9]{1,3}%%$/.test(icon_value.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '')) || (check_single_utf_value && await et_pb_maybe_old_single_utf_divi_icon(wp, icon_value));
+
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_normal_font_weight_value 4.27.6
+const et_pb_get_normal_font_weight_value = () => 400;
+
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_build_extended_font_icon_value 4.27.6
-// (an unextended value that is not one of the old formats: those throw)
-function et_pb_build_extended_font_icon_value(icon_value: string, icon_type: string | false = false, font_weight: string | false = false): string {
+export async function et_pb_build_extended_font_icon_value(wp: WP, icon_value: string, icon_type: string | false | null = null, font_weight: string | number | false | null = null, decode_amp = false): Promise<string> {
 	if (et_pb_maybe_extended_icon(icon_value)) return icon_value;
-	if (/^%%\d+%%$/.test(icon_value) || [...icon_value].length === 1) throw new Error(`BINA's older font icon values ("${icon_value}") are not ported yet.`);
-	return `${icon_value}||${icon_type || 'divi'}||${font_weight || '400'}`; // et_pb_get_normal_font_weight_value()
+	if (!icon_type) icon_type = 'divi';
+	if (!font_weight || font_weight === '0') font_weight = et_pb_get_normal_font_weight_value();
+	if (await et_pb_maybe_old_divi_font_icon(wp, icon_value, false)) {
+		// the font icon value is saved in the following format: %%index_number%%.
+		const icon_index = Number(/^\s*[+-]?\d+/.exec(icon_value.replaceAll('%', ''))?.[0] ?? 0); // (int)
+		const icon_symbols = et_pb_get_font_icon_symbols();
+		icon_value = icon_symbols[icon_index] ?? '';
+	} else if (await et_pb_maybe_old_single_utf_divi_icon(wp, icon_value)) {
+		const index = (await et_pb_get_decoded_divi_icons(wp)).indexOf(icon_value);
+		const font_icons = await et_pb_get_decoded_extended_font_icon_symbols(wp);
+		// (array_search()'s index 0 is false)
+		if (index > 0 && font_icons[index]?.unicode) icon_value = font_icons[index].unicode;
+	}
+	if (decode_amp) icon_value = icon_value.replaceAll('&amp;', '&');
+	return `${icon_value}||${icon_type}||${font_weight}`;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_font_icon_modules 4.27.6
+// The modules whose icon settings the IconManager migration reads, by group (every select_icon module without one; null for
+// another group).
+export function et_pb_get_font_icon_modules(group: string | false = false): string[] | null {
+	const font_icon_modules_used_in_migrations: Record<string, string[]> = {
+		button: ['et_pb_button', 'et_pb_comments', 'et_pb_contact_form', 'et_pb_cta', 'et_pb_fullwidth_header', 'et_pb_fullwidth_post_slider', 'et_pb_login', 'et_pb_post_slider',
+			'et_pb_pricing_tables', 'et_pb_pricing_table', 'et_pb_signup', 'et_pb_slider', 'et_pb_slide', 'et_pb_wc_add_to_cart', 'et_pb_wc_cart_notice'],
+		blurb: ['et_pb_blurb'],
+		overlay: ['et_pb_blog', 'et_pb_filterable_portfolio', 'et_pb_fullwidth_image', 'et_pb_fullwidth_portfolio', 'et_pb_gallery', 'et_pb_image', 'et_pb_portfolio', 'et_pb_shop',
+			'et_pb_wc_related_products', 'et_pb_wc_upsells'],
+		toggle: ['et_pb_toggle'],
+	};
+	const other_select_icon_modules: Record<string, string[]> = {
+		select_icon: ['et_pb_icon', 'et_pb_video', 'et_pb_video_slider', 'et_pb_video_slider_item', 'et_pb_testimonial', 'et_pb_accordion', 'et_pb_accordion_item'],
+	};
+	// Return all modules that use select_icon.
+	if (group === false) return Object.values({ ...font_icon_modules_used_in_migrations, ...other_select_icon_modules }).flat();
+	// Return certain modules list by $group flag.
+	if (Object.hasOwn(font_icon_modules_used_in_migrations, group)) return font_icon_modules_used_in_migrations[group];
+	return null;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_check_and_convert_icon_raw_value 4.27.6
@@ -64,7 +122,7 @@ export async function et_pb_check_and_convert_icon_raw_value(wp: WP, icon: strin
 	const font_weight = et_pb_get_extended_icon_data(icon, 'font_weight');
 	const raw = await et_pb_get_extended_font_icon_value(wp, icon, false, true);
 	if (raw && (icon_type === 'fa' || icon_type === 'divi') && [400, 900].includes(Math.trunc(Number(font_weight)))) {
-		return et_pb_build_extended_font_icon_value(raw, icon_type, font_weight || false);
+		return et_pb_build_extended_font_icon_value(wp, raw, icon_type, font_weight || false);
 	}
 	return '';
 }

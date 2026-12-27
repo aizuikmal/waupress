@@ -129,5 +129,5 @@ add_shortcode('et_pb_counter', (wp, atts, content) => _render(wp, 'et_pb_counter
 	is_structure_element: false, child: true,
 	allowed: { percent: null },
 	defaults: { content: '', percent: '0', bar_background_color: '', background_color: '', background_enable_color: '', text_orientation: '', module_id: '' },
-	before_render: maybe_inherit_values,
+	maybe_inherit_values,
 }), THEME);

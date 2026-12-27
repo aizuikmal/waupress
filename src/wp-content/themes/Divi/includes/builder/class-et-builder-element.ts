@@ -1,8 +1,9 @@
 // ← wp-content/themes/Divi/includes/builder/class-et-builder-element.php: ET_Builder_Element, what every builder shortcode
 // runs (_render) around its module's own render(), and the module styles (set_style / get_style). Ported for the
 // structure elements and the batch-1 modules with their default settings and main content attributes (what a fresh
-// element saved by the Visual Builder carries): any other attribute, a global preset, an older _builder_version
-// (settings migrations), dynamic content or A/B testing throws "not ported yet".
+// element saved by the Visual Builder carries): any other attribute, a global preset, dynamic content or A/B testing
+// throws "not ported yet". Content saved by an older builder (_builder_version) is migrated first
+// (module/settings/Migration.ts), and its migrated settings are checked the same way.
 //
 // With default settings most of Divi's option processing (process_additional_options, process_custom_css_fields, sticky,
 // scroll effects, animations, hover, link options, disabled_on) sets no styles and adds no classes, so it is left out; a
@@ -39,6 +40,7 @@ import { et_get_option } from '../../epanel/custom_functions';
 import { global_colors, load_global_colors, replace_global_colors } from './core';
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
+import { _should_handle_render, get_migrations, maybe_override_content, maybe_override_shortcode_attributes, version_compare as migration_version_compare } from './module/settings/Migration';
 
 // A module instance while it renders ($this): its slug (the module class's: et_pb_toggle renders et_pb_accordion_item),
 // its unprocessed attributes, props, classes, processed content, and its styles' priority (a child module's is 11).
@@ -60,6 +62,7 @@ type Style = { declaration: string; priority?: number; critical?: boolean };
 type State = {
 	module_order: Map<string, number>;                        // self::$_indices[ <the current layout's group> ][ INDEX_MODULE_ORDER ]
 	indices: Map<string, Map<string, number>>;                // the module orders by group: 'default', or a Theme Builder layout's post type
+	address_indices: Map<string, Map<string, number>>;        // self::$_indices[ <group> ][ section | row | row_inner | column | … ]: the element addresses
 	theme_builder_layout: { id: number; type: string }[];     // self::$theme_builder_layout
 	modules_used: Set<string>;                                // ET_Builder_Module_Use_Detection's _modules_used (logged as each renders)
 	all_column_settings: Record<string, ColumnSettings>;      // global $et_pb_all_column_settings
@@ -82,7 +85,7 @@ export function builder_state(wp: WP): State {
 				if (!indices.has(group)) indices.set(group, new Map());
 				return indices.get(group)!;
 			},
-			indices, theme_builder_layout, modules_used: new Set(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
+			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
 		});
 	}
 	return s;
@@ -100,6 +103,70 @@ function set_order_class(wp: WP, function_name: string) {
 export function get_module_order_class(wp: WP, function_name: string): string | false {
 	const index = builder_state(wp).module_order.get(function_name) ?? -1;
 	return index === -1 ? false : `${function_name}_${index}${_get_theme_builder_order_class_suffix(wp)}`;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_get_index 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_set_index 4.27.6
+// (the element address indexes, by the current layout's group: no WP Editor templates)
+const address_index_group = (wp: WP) => {
+	const indices = builder_state(wp).address_indices, group = get_theme_builder_layout_type(wp);
+	if (!indices.has(group)) indices.set(group, new Map());
+	return indices.get(group)!;
+};
+const _get_index = (wp: WP, key: string) => address_index_group(wp).get(key) ?? -1;
+const _set_index = (wp: WP, key: string, index: number) => { address_index_group(wp).set(key, index); };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_element_address 4.27.6
+// The element's address on the page ("1.0.2": its section, row, column and module indexes; a module item's index after its
+// module's), as the elements render. (Not reset after each the_content: reset_element_indexes() is not ported; the addresses
+// only pair a row with its columns, which render together.)
+export function generate_element_address(wp: WP, render_slug = ''): string {
+	// Flag child module. $this->type isn't accurate in this context since some modules reuse other
+	// modules' render() method for rendering their output (ie. accordion item).
+	// Even though Column and Column Inner are child elements of Row they shouldn't be processed as child items.
+	const is_child_module = module_definition(render_slug)?.type === 'child' && !render_slug.includes('_column_inner') && !render_slug.includes('_column');
+	if (render_slug.includes('_section')) {
+		_set_index(wp, 'section', _get_index(wp, 'section') + 1);
+		// Reset every module index inside section.
+		for (const key of ['row', 'row_inner', 'column', 'column_inner', 'module', 'module_item']) _set_index(wp, key, -1);
+	} else if (render_slug.includes('_row_inner')) {
+		_set_index(wp, 'row_inner', _get_index(wp, 'row_inner') + 1);
+		// Reset every module index inside row inner.
+		for (const key of ['column_inner', 'module', 'module_item']) _set_index(wp, key, -1);
+	} else if (render_slug.includes('_row')) {
+		_set_index(wp, 'row', _get_index(wp, 'row') + 1);
+		// Reset every module index inside row.
+		for (const key of ['column', 'module', 'module_item']) _set_index(wp, key, -1);
+	} else if (render_slug.includes('_column_inner')) {
+		_set_index(wp, 'column_inner', _get_index(wp, 'column_inner') + 1);
+		// Reset every module index inside column inner.
+		for (const key of ['module', 'module_item']) _set_index(wp, key, -1);
+	} else if (render_slug.includes('_column') && _get_index(wp, 'row') === -1) {
+		_set_index(wp, 'column', _get_index(wp, 'column') + 1);
+		// Reset every module index inside column of specialty section.
+		for (const key of ['row_inner', 'column_inner', 'module', 'module_item']) _set_index(wp, key, -1);
+	} else if (render_slug.includes('_column')) {
+		_set_index(wp, 'column', _get_index(wp, 'column') + 1);
+		// Reset every module index inside column of regular section.
+		for (const key of ['module', 'module_item']) _set_index(wp, key, -1);
+	} else if (is_child_module) {
+		_set_index(wp, 'module_item', _get_index(wp, 'module_item') + 1);
+	} else {
+		_set_index(wp, 'module', _get_index(wp, 'module') + 1);
+		// Reset module item index inside module.
+		_set_index(wp, 'module_item', -1);
+	}
+	let address = String(_get_index(wp, 'section'));
+	let parts: number[];
+	// Fullwidth & Specialty (without column inner) Section's module.
+	if (_get_index(wp, 'row') === -1 && _get_index(wp, 'row_inner') === -1) parts = [_get_index(wp, 'column'), _get_index(wp, 'module')];
+	// Specialty (inside column inner) Section's module.
+	else if (_get_index(wp, 'row_inner') >= 0) parts = [_get_index(wp, 'column'), _get_index(wp, 'row_inner'), _get_index(wp, 'column_inner'), _get_index(wp, 'module')];
+	// Regular section's module.
+	else parts = [_get_index(wp, 'row'), _get_index(wp, 'column'), _get_index(wp, 'module')];
+	for (const part of parts) if (part > -1) address += `.${part}`;
+	if (is_child_module) address += `.${_get_index(wp, 'module_item')}`;
+	return address;
 }
 
 // ---- Theme Builder layouts ----
@@ -191,13 +258,13 @@ function version_compare(a: string, b: string): number {
 	return 0;
 }
 
-// The last settings migration (ET_Builder_Module_Settings_Migration, SocialMediaFollowNetworkTwitterToX): content saved by
-// an older builder is migrated on the 'et_pb_module_shortcode_attributes' filter, which is not ported.
+// The last settings migration (ET_Builder_Module_Settings_Migration::$max_version, SocialMediaFollowNetworkTwitterToX): the
+// Visual Builder's data of content saved by an older builder is not migrated here yet.
 const LAST_MIGRATION = '4.22.2';
 
 // The attributes every element may carry with their default (no-op) values; each element adds its own.
 const COMMON_DEFAULTS: Record<string, string[] | null> = {
-	_builder_version: null,     // checked against the migrations
+	_builder_version: null,     // an older one: the settings are migrated first
 	_module_preset: null,       // a global preset's id (its settings are merged first), or "default"
 	global_colors_info: null, // which settings hold global colors (process_global_colors replaces them in any color setting)
 	hover_enabled: ['0', '1'],
@@ -285,10 +352,36 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 		if (wp.not_ported) { wp.not_ported.push(`[${slug}] ${name}="${value}"`); continue; }
 		throw new Error(`BINA's [${slug}] attribute ${name}="${value}" is not ported yet.`);
 	}
-	const version = attrs.get('_builder_version') ?? '';
-	if (!/^\d+(\.\d+)*$/.test(version) || version_compare(version, LAST_MIGRATION) < 0) {
-		throw new Error(`BINA's settings migrations ([${slug}] saved by builder version "${version}") are not ported yet.`);
+}
+
+// What the settings check reads for an element whose settings were migrated: its attributes with the values the migrations
+// changed, less the old attributes a migration moved into another setting (when they are no longer settings of the module:
+// nothing reads them after the migration). A default a migration cleared ('' where the element had no attribute: the
+// BackgroundGradientStops migration clears every gradient's type and stops) is left out too: it is read only with its
+// option, whose own attribute is checked.
+function migrated_attrs_to_check(slug: string, attrs: ShortcodeAtts, before: Record<string, string>, after: Record<string, string>, consumed: Set<string>): ShortcodeAtts {
+	const fields = module_definition(slug)?.fields ?? {};
+	const checked: ShortcodeAtts = new Map(attrs);
+	for (const name of consumed) if (!fields[field_base_name(name).base]) checked.delete(name);
+	for (const [name, value] of Object.entries(after)) {
+		if (before[name] === value) continue;
+		if (value === '' && !attrs.has(name)) continue;
+		checked.set(name, value);
 	}
+	return checked;
+}
+
+// The modules' own code for content saved before a version (after its migrations: their _builder_version), which BINA's
+// modules leave out: the old drop and inner shadows printed as a <style> (Blog::drop_shadow_back_compatibility,
+// Slider / PostSlider / FullwidthSlider / FullwidthPostSlider::inner_shadow_back_compatibility,
+// PricingTables::keep_box_shadow_compatibility; the Pricing Tables' only with an inset box shadow: any box shadow here).
+function check_legacy_version(slug: string, props: Record<string, string>) {
+	const version = props._builder_version || '3.0.93'; // array_get( $atts, '_builder_version', '3.0.93' )
+	const before = (v: string) => migration_version_compare(version, v) < 0;
+	const legacy = (slug === 'et_pb_blog' && before('3.0.94') && props.fullwidth !== 'on' && props.use_dropshadow === 'on')
+		|| (['et_pb_slider', 'et_pb_post_slider', 'et_pb_fullwidth_slider', 'et_pb_fullwidth_post_slider'].includes(slug) && before('3.0.99'))
+		|| (slug === 'et_pb_pricing_tables' && before('3.0.97') && !['', 'none'].includes(props.box_shadow_style ?? ''));
+	if (legacy) throw new Error(`BINA's [${slug}] shadows of content saved by builder version "${version}" (its back compatibility styles) are not ported yet.`);
 }
 
 // ---- Global presets ----
@@ -315,11 +408,29 @@ const presets_of = async (wp: WP): Promise<PresetTree> => {
 			const settings = raw.filter(([, x]) => !(x && typeof x === 'object'));
 			if (settings.some(([k]) => k === '')) continue; // (an empty key: the preset is left without settings)
 			presets[preset_id].settings = Object.fromEntries(settings.map(([k, x]) => [k, x as string]));
+			// ET_Builder_Global_Presets_Settings::apply_attribute_migrations() (on et_builder_ready, every request): a preset saved
+			// by an older builder migrated as module attributes.
+			presets[preset_id].settings = await migrate_settings_as_module_attributes(wp, preset, presets[preset_id].settings!, module);
 		}
 		tree[module] = { presets, ...(typeof structure.default === 'string' ? { default: structure.default } : {}) };
 	}
 	return tree;
 };
+
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::migrate_settings_as_module_attributes 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::apply_attribute_migrations 4.27.6
+// Configuring and running migration of global presets via "et_pb_module_shortcode_attributes": the preset's settings, as
+// migrated (the option itself is not updated: PHP changes the presets it holds for the request).
+async function migrate_settings_as_module_attributes(wp: WP, preset: Record<string, unknown>, settings: Record<string, string>, module_slug: string): Promise<Record<string, string>> {
+	// Mimic preset settings as module attributes to re-use standard migration mechanism.
+	const version = preset.version === undefined || preset.version === null ? null : String(preset.version);
+	const attrs = { ...settings, _builder_version: version ?? '' };
+	// (the global presets flag: ET_Builder_Module_Settings_Migration::_maybe_global_presets_migration)
+	const migrated_settings = await maybe_override_shortcode_attributes(wp, attrs, attrs, module_slug, '0.0.0.0', '', true);
+	if (version === migrated_settings._builder_version) return settings;
+	delete migrated_settings._builder_version;
+	return Object.fromEntries(Object.entries(migrated_settings).filter((e): e is [string, string] => e[1] !== undefined));
+}
 
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::maybe_convert_module_type 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::_convert_section_type 4.27.6
@@ -438,6 +549,7 @@ export type ModuleOptions = {
 	// the module renders (through generate_styles): their attributes take any value.
 	responsive?: string[];
 	hover?: string[];
+	maybe_inherit_values?: (wp: WP, el: Element) => void | Promise<void>; // the values a module item inherits from its module (before the migrations)
 	before_render?: (wp: WP, el: Element) => void | Promise<void>;
 };
 
@@ -473,10 +585,17 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	if (fb) {
 		// (no presets merged in the Visual Builder: render_as_builder_data leaves out the values that are the preset's)
 		await check_default_settings(wp, render_slug, new Map([...attrs].filter(([k]) => k !== '_i' && k !== '_address')), options.allowed, options);
+		const version = attrs.get('_builder_version') ?? '';
+		if (!/^\d+(\.\d+)*$/.test(version) || version_compare(version, LAST_MIGRATION) < 0) {
+			throw new Error(`BINA's settings migrations in the Visual Builder ([${render_slug}] saved by builder version "${version}") are not ported yet.`);
+		}
 		return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug) as unknown as string;
 	}
 	attrs = await maybe_add_global_presets_settings(wp, render_slug, attrs);
-	await check_default_settings(wp, render_slug, attrs, options.allowed, options);
+	// The settings migrations this element's version needs (none for the current version: then the attributes are checked as
+	// they are, here; else once migrated, below).
+	const migrates = _should_handle_render(render_slug) && get_migrations(attrs.get('_builder_version') || '3.0.47').length > 0;
+	if (!migrates) await check_default_settings(wp, render_slug, attrs, options.allowed, options);
 	// et_is_ab_testing_active( $post_id ): the main post's A/B test.
 	const post_id = wp.globals.post?.ID ?? 0;
 	if (post_id && (await get_post_meta(wp, post_id, '_et_pb_use_ab_testing')) === 'on') throw new Error("BINA's A/B testing is not ported yet.");
@@ -497,6 +616,19 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	}
 	decode_double_quotes(el);
 	await maybe_remove_global_default_values_from_props(wp, el);
+	// Some module items need to inherit value from its module parent
+	// This inheritance needs to be done before migration to make it compatible with migration process.
+	await options.maybe_inherit_values?.(wp, el);
+	const _address = generate_element_address(wp, render_slug);
+	// apply_filters( 'et_pb_module_shortcode_attributes' ): the settings migrations (ET_Builder_Module_Settings_Migration).
+	const consumed = new Set<string>();
+	const before = el.props;
+	const migrated = await maybe_override_shortcode_attributes(wp, el.props, Object.fromEntries(attrs), render_slug, _address, content, false, consumed);
+	el.props = Object.fromEntries(Object.entries(migrated).filter((e): e is [string, string] => e[1] !== undefined));
+	if (migrates) {
+		await check_default_settings(wp, render_slug, migrated_attrs_to_check(render_slug, attrs, before, el.props, consumed), options.allowed, options);
+		check_legacy_version(render_slug, el.props);
+	}
 	await options.before_render?.(wp, el);
 	// _resolve_value( 'content' ): dynamic content.
 	if (content.includes('@ET-DC@')) throw new Error("BINA's dynamic content is not ported yet.");
@@ -504,6 +636,8 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) process_sticky(wp, el, render_slug);
 	// Process scroll effects earlier to preserve the modules hierarchy during processing.
 	process_scroll_effects(wp, el, render_slug);
+	// apply_filters( 'et_pb_module_content' ): the content migrations.
+	content = await maybe_override_content(wp, content, el.props, Object.fromEntries(attrs), render_slug, _address);
 	// Set empty TinyMCE content '&lt;br /&gt;<br />' as empty string.
 	if (content.replace(/[^a-z]/g, '') === 'ltbrgtbr') content = '';
 	if (!options.is_structure_element) {
