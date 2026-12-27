@@ -6,7 +6,7 @@ import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import { esc_html } from '../../../../../../html';
-import { _render, add_classname, builder_state, module_classname, module_id, set_style, type Element } from '../class-et-builder-element';
+import { _render, add_classname, builder_state, is_inside_sticky_module, module_classname, module_id, set_style, type Element } from '../class-et-builder-element';
 import { et_pb_multi_view_options, has_value, render_attrs } from './helpers/MultiViewOptions';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
 import { get_hover_enabled_field, get_hover_field } from './helpers/HoverOptions';
@@ -67,7 +67,7 @@ function before_render(wp: WP, el: Element) {
 	}
 	// Sticky classname position relies to slider's sticky status if the style selector begins with slider-level selector;
 	// module item has no sticky options hence this needs to be inherited to setup transition. (true as '1': props are strings)
-	passed.is_sticky_module = sticky_options.is_sticky_module(el.props, false) ? '1' : '';
+	passed.is_sticky_module = sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp)) ? '1' : '';
 	passed.sticky_transition = el.props.sticky_transition ?? 'on';
 	// Hover Options attribute doesn't have field definition and rendered on the fly
 	passed[get_hover_enabled_field('background')] = p(get_hover_enabled_field('background'));

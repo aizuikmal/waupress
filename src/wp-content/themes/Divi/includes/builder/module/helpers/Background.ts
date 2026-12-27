@@ -7,7 +7,7 @@ import { esc_html } from '../../../../../../../html';
 import { get_post, get_post_meta } from '../../../../../../../wp-includes/post';
 import type { Post } from '../../../../../../../wp-includes/class-wp-query';
 import { wp_get_attachment_image_src } from '../../../../../../../wp-includes/media';
-import { get_media_query, set_style, type Element } from '../../class-et-builder-element';
+import { get_media_query, is_inside_sticky_module, set_style, type Element } from '../../class-et-builder-element';
 import { et_builder_process_range_value } from '../../functions';
 import { global_setting_default, type ModuleDefinition } from '../../module-fields';
 import * as hover_options from './HoverOptions';
@@ -374,7 +374,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 	for (const mode of ['hover', 'sticky'] as const) {
 		const helper = mode_helper(mode);
 		let selector_mode = (mode === 'hover' ? args.selector_hover : args.selector_sticky) ?? '';
-		const is_sticky_module = sticky_options.is_sticky_module(props, false);
+		const is_sticky_module = sticky_options.is_sticky_module(props, is_inside_sticky_module(wp));
 		if (selector_mode === '') selector_mode = mode === 'hover' ? hover_options.add_hover_to_selectors(selector) : sticky_options.add_sticky_to_order_class(selector, is_sticky_module);
 		const is_enabled_mode = mode === 'hover' ? hover_options.is_enabled(get_prop_name_alias(aliases, base), props) : sticky_options.is_enabled(get_prop_name_alias(aliases, base), props);
 		const selector_pattern_mode = mode === 'hover' ? hover_options.add_hover_to_order_class(selector_pattern) : sticky_options.add_sticky_to_order_class(selector_pattern, is_sticky_module);
