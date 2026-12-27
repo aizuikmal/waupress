@@ -358,7 +358,9 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 // changed, less the old attributes a migration moved into another setting (when they are no longer settings of the module:
 // nothing reads them after the migration). A default a migration cleared ('' where the element had no attribute: the
 // BackgroundGradientStops migration clears every gradient's type and stops) is left out too: it is read only with its
-// option, whose own attribute is checked.
+// option, whose own attribute is checked. A setting a migration adds that is not one of the module's (the HoverOptions migration
+// gives every button module the Fullwidth Header's button_one_* / button_two_* hover toggles: its get_modules( 'buttons' ) falls
+// through to every module) is left out: nothing reads it.
 function migrated_attrs_to_check(slug: string, attrs: ShortcodeAtts, before: Record<string, string>, after: Record<string, string>, consumed: Set<string>): ShortcodeAtts {
 	const fields = module_definition(slug)?.fields ?? {};
 	const checked: ShortcodeAtts = new Map(attrs);
@@ -366,6 +368,7 @@ function migrated_attrs_to_check(slug: string, attrs: ShortcodeAtts, before: Rec
 	for (const [name, value] of Object.entries(after)) {
 		if (before[name] === value) continue;
 		if (value === '' && !attrs.has(name)) continue;
+		if (!attrs.has(name) && !fields[field_base_name(name).base]) continue;
 		checked.set(name, value);
 	}
 	return checked;
