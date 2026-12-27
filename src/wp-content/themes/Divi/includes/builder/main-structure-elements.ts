@@ -209,7 +209,8 @@ async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content:
 	const settings = holder[current_row_position];
 	if (is_specialty_column) sp.specialty_column_type = type;
 	const array_index = settings?.et_pb_columns_counter ?? 0;
-	const custom_css_id = '';
+	// (a specialty column's id: the section's module_id_<n>, empty with its defaults)
+	const custom_css_id = is_specialty_column ? '' : el.props.module_id ?? '';
 	// et_pb_columns_counter should be updated for all columns to calculate the last column correctly.
 	if (settings) settings.et_pb_columns_counter++;
 	const column_type = type.split('_');

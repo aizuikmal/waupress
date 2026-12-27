@@ -442,11 +442,155 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	}
 	el.props.content = el.content;
 	await process_additional_options(wp, el, render_slug);
+	const definition = element_definition(el, render_slug);
+	if (definition) process_custom_css_fields(wp, el, render_slug, definition);
+	if (el.props.inline_fonts !== undefined && el.props.inline_fonts !== '') throw new Error("BINA's inline fonts (process_inline_fonts_option) are not ported yet.");
 	// Automatically add slug as classname for module that uses other module's shortcode callback.
 	if (el.slug !== render_slug) add_classname(el, el.slug);
 	// Automatically add default classnames.
 	add_classname(el, ['et_pb_module', render_slug, get_module_order_class(wp, render_slug)]);
+	await render_classes_and_options(wp, el, render_slug);
 	return render(wp, el, attrs, content, render_slug);
+}
+
+// ---- Custom CSS, classes and options ----
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_custom_css_fields 4.27.6
+// (the free form CSS throws: its field is refused by the settings check)
+function process_custom_css_fields(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	const fields = definition.custom_css_fields;
+	if (!fields || typeof fields !== 'object' || !Object.keys(fields).length) return;
+	const props = el.props;
+	for (const [slug, option] of Object.entries(fields as Record<string, { selector?: string; no_space_before_selector?: boolean }>)) {
+		const name = `custom_css_${slug}`;
+		const css = props[name] ?? '';
+		const main = definition.main_css_element;
+		const order_class = main && main.split(' ').length === 1 ? main : '%%order_class%%';
+		let selector = option?.selector ?? '';
+		if (!selector.includes('%%order_class%%')) {
+			if (!option?.no_space_before_selector && selector !== '') selector = ` ${selector}`;
+			selector = `${order_class}${selector}`;
+		}
+		if (is_responsive_enabled(props, name)) {
+			const values = get_property_values(props, name);
+			if (css !== '') set_style(wp, function_name, { selector, declaration: php_trim(css), ...(values.tablet ? { media_query: get_media_query('min_width_981') } : {}) });
+			const tablet_css = responsive_get_value(name, props, 'tablet', null) ?? '';
+			if (!php_empty_value(tablet_css)) set_style(wp, function_name, { selector, declaration: php_trim(tablet_css), media_query: get_media_query(values.phone ? '768_980' : 'max_width_980') });
+			const phone_css = responsive_get_value(name, props, 'phone', null) ?? '';
+			if (!php_empty_value(phone_css)) set_style(wp, function_name, { selector, declaration: php_trim(phone_css), media_query: get_media_query('max_width_767') });
+		} else if (css !== '') {
+			if (slug === 'free_form') throw new Error("BINA's free form CSS (custom_css_free_form) is not ported yet.");
+			set_style(wp, function_name, { selector, declaration: php_trim(css) });
+		}
+		if (hover_options.is_enabled(name, props)) {
+			const hover_css = hover_options.get_value(name, props) ?? '';
+			if (!php_empty_value(hover_css)) set_style(wp, function_name, { selector: hover_options.add_hover_to_selectors(selector), declaration: php_trim(hover_css) });
+		}
+		if (sticky_options.is_enabled(name, props)) {
+			const sticky_css = sticky_options.get_value(name, props) ?? '';
+			if (!php_empty_value(sticky_css)) set_style(wp, function_name, { selector: sticky_options.add_sticky_to_order_class(selector, el.is_sticky_module), declaration: php_trim(sticky_css) });
+		}
+	}
+}
+
+// et_builder_handle_animation_data() / et_builder_handle_link_options_data(): the page's animated and clickable modules (by order
+// class, once each), for et_builder_get_modules_js_data() in the footer.
+export const modules_js_data = (wp: WP) => (builder_state(wp).globals.modules_js_data ??= { animation: [], link_options: [] }) as { animation: Record<string, string>[]; link_options: Record<string, string>[] };
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_has_hover_enabled 4.27.6
+const et_has_hover_enabled = (props: Record<string, string>) => Object.entries(props).some(([k, v]) => k.endsWith('__hover_enabled') && v === 'on');
+
+// The parts of ET_Builder_Element::_render after the default classnames: the user's classes, the animation, the hover, sticky and
+// clickable classes, the link options, and hiding the module per device (disabled_on).
+async function render_classes_and_options(wp: WP, el: Element, render_slug: string) {
+	const props = el.props;
+	// Automatically added user-defined classname if there's any.
+	if ((props.module_class ?? '') !== '') add_classname(el, props.module_class.split(' '));
+	// Animation Styles.
+	const v = (k: string, d: string) => (props[k] !== undefined && props[k] !== '' ? props[k] : d);
+	let animation_style: string | false = props.animation_style !== undefined && props.animation_style !== '' ? props.animation_style : false;
+	const animation_repeat = v('animation_repeat', 'once'), animation_direction = v('animation_direction', 'center');
+	const animation_duration = v('animation_duration', '500ms'), animation_delay = v('animation_delay', '0ms');
+	const animation_intensity = v(`animation_intensity_${animation_style}`, '50%'), animation_starting_opacity = v('animation_starting_opacity', '0%');
+	const animation_speed_curve = v('animation_speed_curve', 'ease-in-out');
+	if ((animation_style && animation_style !== '0') || animation_direction !== '') {
+		const animation_style_responsive = animation_style;
+		const animation_style_tablet = animation_style, animation_style_phone = animation_style;
+		let animation_direction_tablet = get_any_value(props, 'animation_direction_tablet');
+		let animation_direction_phone = get_any_value(props, 'animation_direction_phone');
+		if (animation_style && animation_style !== 'none') {
+			const transformed = { desktop: false, tablet: false, phone: false };
+			const directions_list = ['top', 'right', 'bottom', 'left'];
+			if (animation_style === 'fade') {
+				animation_direction_tablet = ''; animation_direction_phone = '';
+			} else {
+				if (directions_list.includes(animation_direction)) animation_style += animation_direction[0].toUpperCase() + animation_direction.slice(1);
+				if (render_slug !== 'et_pb_button') {
+					for (const key of Object.keys(props).filter(k => k.includes('transform_'))) {
+						if (key.includes('link') || key.includes('hover') || key.includes('last_edited')) continue;
+						if (php_empty_value(props[key])) continue;
+						if (!transformed.desktop && !key.includes('tablet') && !key.includes('phone')) { transformed.desktop = transformed.tablet = transformed.phone = true; }
+						else if (!transformed.tablet && key.includes('tablet')) { transformed.tablet = transformed.phone = true; }
+						else if (!transformed.phone && key.includes('phone')) transformed.phone = true;
+						if (transformed.desktop && transformed.tablet && transformed.phone) break;
+					}
+				}
+			}
+			const module_class = get_module_order_class(wp, render_slug);
+			if (module_class) {
+				const data: Record<string, string> = {
+					class: esc_attr(module_class.trim()), style: esc_html(String(animation_style)), repeat: esc_html(animation_repeat), duration: esc_html(animation_duration),
+					delay: esc_html(animation_delay), intensity: esc_html(animation_intensity), starting_opacity: esc_html(animation_starting_opacity), speed_curve: esc_html(animation_speed_curve),
+				};
+				const attributes: Record<string, string> = { repeat: 'animation_repeat', duration: 'animation_duration', delay: 'animation_delay', intensity: `animation_intensity_${animation_style_responsive}`,
+					starting_opacity: 'animation_starting_opacity', speed_curve: 'animation_speed_curve' };
+				for (const [key, attribute] of Object.entries(attributes)) {
+					if (!is_responsive_enabled(props, attribute)) continue;
+					const tablet = get_any_value(props, `${attribute}_tablet`, data[key]);
+					if (!php_empty_value(tablet)) data[`${key}_tablet`] = tablet;
+					const phone = get_any_value(props, `${attribute}_phone`, data[key]);
+					if (!php_empty_value(phone)) data[`${key}_phone`] = phone;
+				}
+				if (is_responsive_enabled(props, 'animation_direction')) {
+					const ucf = (d: string) => (directions_list.includes(d) ? d[0].toUpperCase() + d.slice(1) : '');
+					if (!php_empty_value(animation_direction_tablet)) data.style_tablet = String(animation_style_tablet) + ucf(animation_direction_tablet);
+					if (!php_empty_value(animation_direction_phone)) data.style_phone = String(animation_style_phone) + ucf(animation_direction_phone);
+					else if (!php_empty_value(data.style_tablet)) data.style_phone = data.style_tablet;
+				}
+				if (transformed.desktop) data.style = 'transformAnim';
+				if (transformed.tablet) data.style_tablet = 'transformAnim';
+				if (transformed.phone) data.style_phone = 'transformAnim';
+				const list = modules_js_data(wp).animation;
+				if (!list.some(d => d.class === data.class)) list.push(data); // et_builder_handle_animation_data()
+			}
+			add_classname(el, 'et_animated');
+		}
+	}
+	if (et_has_hover_enabled(props)) add_classname(el, 'et_hover_enabled');
+	const order_class = get_module_order_class(wp, render_slug) || '';
+	if (sticky_elements(wp)[order_class]) add_classname(el, 'et_pb_sticky_module');
+	const link_option_url = props.link_option_url ?? '';
+	if (link_option_url !== '') {
+		if (order_class) {
+			const list = modules_js_data(wp).link_options;
+			const data = { class: order_class.trim(), url: sanitize_url(link_option_url), target: props.link_option_url_new_window === 'on' ? '_blank' : '_self' };
+			if (!list.some(d => d.class === data.class)) list.push(data); // et_builder_handle_link_options_data()
+		}
+		add_classname(el, 'et_clickable');
+	}
+	if ((props.disabled_on ?? '') !== '') {
+		let current_media_query = 'max_width_767';
+		props.disabled_on.split('|').forEach((value, i) => {
+			if (value === 'on') {
+				set_style(wp, render_slug, {
+					selector: render_slug === 'et_pb_video' ? '.et_pb_video%%order_class%%' : '%%order_class%%',
+					declaration: render_slug === 'et_pb_video' ? 'min-height: 0; height: 0; margin: 0 !important; padding: 0; overflow: hidden;' : 'display: none !important;',
+					media_query: get_media_query(current_media_query),
+				});
+			}
+			current_media_query = i + 1 === 1 ? '768_980' : 'min_width_981';
+		});
+	}
 }
 
 // ET_Builder_Element::get_module_slugs_by_post_type(): every builder shortcode (main-modules.ts registers them).
@@ -847,6 +991,12 @@ port_setting((name, _field, slug) => {
 	if (!form_fields || typeof form_fields !== 'object') return false;
 	return Object.keys(form_fields).some(option_name => name.startsWith(`${option_name}_`) && FORM_FIELD_SETTING.test(name.slice(option_name.length + 1)));
 });
+
+// The settings _render() prints after the module's design: the user's id and classes, the animation (et_animation_data), the
+// link options (et_link_options_data), hiding per device and the custom CSS fields (not the free form CSS).
+port_setting(name => /^(module_id|module_class|disabled_on|link_option_url|link_option_url_new_window)$/.test(name)
+	|| /^animation_(style|repeat|direction|duration|delay|intensity_[a-z]+|starting_opacity|speed_curve)$/.test(name)
+	|| (name.startsWith('custom_css_') && name !== 'custom_css_free_form'));
 
 // The module whose settings an element's processing reads: the render slug's (another module's callback renders with that
 // module's advanced fields, as process_additional_options() swaps $module), else the element's own.

@@ -8,7 +8,9 @@ import { et_builder_email_maybe_migrate_accounts, et_builder_framework_returns_e
 import { ET_CORE_UPDATED } from '../../core/functions';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { get_option } from '../../../../../wp-includes/option';
-import { add_query_arg } from '../../../../../wp-includes/functions';
+import { add_query_arg, wp_json_encode } from '../../../../../wp-includes/functions';
+import { modules_js_data } from './class-et-builder-element';
+import { et_core_is_fb_enabled } from './frontend-builder/init';
 import { et_get_option, php_empty } from '../../epanel/custom_functions';
 import { ET_INIT, PHP_INT_MIN_PRIORITY, THEME } from '../../theme';
 // What framework.php loads, in its order (their callbacks run after functions.php's at the same priority).
@@ -190,3 +192,12 @@ for (const [hook, admin] of [['wp_loaded', true], ['wp', false]] as const) {
 	}, 9, THEME);
 	add_action(hook, 'et_builder_add_main_elements', async (wp: WP) => { if (await loads(wp)) await et_builder_add_main_elements(wp); }, 10, THEME);
 }
+
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_get_modules_js_data 4.27.6
+add_action('wp_footer', 'et_builder_get_modules_js_data', async (wp: WP) => {
+	if (await et_core_is_fb_enabled(wp)) return '';
+	const { animation, link_options } = modules_js_data(wp);
+	if (!animation.length && !link_options.length) return '';
+	// (the template's PHP tags eat the line breaks after them)
+	return `\t<script type="text/javascript">\n\t\t${animation.length ? `\t\tvar et_animation_data = ${wp_json_encode(animation)};\n\t\t\t` : ''}${link_options.length ? `\t\tvar et_link_options_data = ${wp_json_encode(link_options)};\n\t\t` : ''}\t</script>\n\t`;
+}, 10, THEME);
