@@ -89,8 +89,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		const inner = url !== '' ? `<a href="${esc_attr(url)}"${url_new_window === 'on' ? ' target="_blank"' : ''}>${image_out}</a>` : image_out;
 		image_out = `<div class="et_pb_main_blurb_image${esc_attr(generate_css_image_filters)}">${inner}</div>`;
 	}
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Module classnames
 	add_classname(el, [get_text_orientation_classname(el), ` et_pb_blurb_position_${esc_attr(icon_placement)}`]);
 	// Background layout class names.

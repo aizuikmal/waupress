@@ -17,7 +17,9 @@ const render_element = (el: Element, tag: string, class_name: string) => (el.pro
 // @ports wp-content/themes/Divi/includes/builder/module/Text.php ET_Builder_Module_Text::render 4.27.6 (default settings:
 // no list, quote or responsive styles. Its changes to $this->content (code entities, Gutenberg comments and embeds) do
 // not show: the element prints the content prop)
-async function render(_wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, _render_slug: string): Promise<string> {
+async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, _render_slug: string): Promise<string> {
+	const video_background_element = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Module classnames
 	add_classname(el, [get_text_orientation_classname(el)]);
 	// Background layout class names.
@@ -25,8 +27,8 @@ async function render(_wp: WP, el: Element, _attrs: ShortcodeAtts, _content: str
 	const data_background_layout = get_background_layout_attrs(el.props);
 	const content = render_element(el, 'div', 'et_pb_text_inner');
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}>
-				${get_parallax_image_background(el)}
-				${video_background(el)}
+				${parallax_image_background}
+				${video_background_element}
 				${background_pattern(el)}
 				${background_mask(el)}
 				${content}

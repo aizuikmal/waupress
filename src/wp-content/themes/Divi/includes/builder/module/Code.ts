@@ -21,8 +21,8 @@ const filter_value = (raw_value: string, args: { name?: string }) => (raw_value 
 // @ports wp-content/themes/Divi/includes/builder/module/Code.php ET_Builder_Module_Code::render 4.27.6
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, _render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el, filter_value);
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Module classnames
 	add_classname(el, get_text_orientation_classname(el));
 	const raw_content = await render_element(wp, multi_view, { tag: 'div', content: '{{raw_content}}', attrs: { class: 'et_pb_code_inner' } });

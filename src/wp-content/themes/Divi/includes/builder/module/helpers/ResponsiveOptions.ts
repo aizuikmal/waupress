@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php: ET_Builder_Module_Helper_ResponsiveOptions,
 // a setting's desktop, tablet and phone values (its _tablet, _phone and _last_edited attributes) and the CSS for them.
 // (create() and generate_responsive_fields() make the field definitions: those come from the dump, module-fields.json;
-// get_video_background() and get_inheritance_background_value() are ported with the background, module/helpers/Background.ts)
+// get_video_background(), the Visual Builder's computed video field, is not ported: the front end's is ET_Builder_Element's)
 import type { WP } from '../../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../../html';
 import { get_media_query, set_style } from '../../class-et-builder-element';
@@ -149,7 +149,7 @@ export const get_last_edited_field = (setting: string) => `${setting}_last_edite
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::is_enabled 4.27.6
 export const is_enabled = (setting: string, props: Attrs) => get_responsive_status(props[get_last_edited_field(get_field_base_name(setting))] ?? '');
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_inheritance_background_value 4.27.6
-// (no video backgrounds: those throw)
+// (the video values, an array in PHP, are get_inheritance_background_video_value()'s, below)
 // A background setting's value in a mode, inherited from the wider modes (phone from tablet from desktop; hover and sticky
 // from desktop), unless the mode switched that background tab off.
 export function get_inheritance_background_value(attrs: Attrs, base_setting: string, preview_mode: string, background_base = 'background',
@@ -164,7 +164,7 @@ export function get_inheritance_background_value(attrs: Attrs, base_setting: str
 	const map_slugs: Record<string, string[]> = { desktop: [''], hover: ['__hover', ''], sticky: ['__sticky', ''], tablet: ['_tablet', ''], phone: ['_phone', '_tablet', ''] };
 	// Bail early if setting name is different.
 	if (empty(enable_fields[base_setting]) || !map_slugs[preview_mode]) return value;
-	if (base_setting === `video_${background_base}_values`) throw new Error("BINA's video backgrounds are not ported yet.");
+	if (base_setting === `video_${background_base}_values`) throw new Error("BINA's video background values go through get_inheritance_background_video_value().");
 	let new_value = '';
 	for (const slug of map_slugs[preview_mode]) {
 		if ([`${background_base}_color`, `${background_base}_image`, `${background_base}_pattern_style`, `${background_base}_mask_style`].includes(base_setting)) {
@@ -197,6 +197,97 @@ export function get_inheritance_background_value(attrs: Attrs, base_setting: str
 			const is_gradient_enabled = use_gradient_value !== 'off';
 			if ((gradient_stops_value !== '' || gradient_start_value !== '' || gradient_end_value !== '') && is_gradient_enabled) { new_value = 'on'; break; }
 			else if (!is_gradient_enabled) { new_value = 'off'; break; }
+		}
+	}
+	return new_value;
+}
+
+// The video markup per mode a module collected (its "video_{$background_base}_values" attribute): get_video_background()'s, false
+// when a mode has no video.
+export type VideoValues = Partial<Record<'desktop' | 'hover' | 'tablet' | 'phone', string | false>>;
+export type VideoStatus = { display: string; video: string };
+// ET_Builder_Module_Helper_ResponsiveOptions::get_inheritance_background_value( $attrs, "video_{$background_base}_values", … ): the BG
+// Video branch, which returns whether a mode shows its own video ('self'), the wider mode's ('inherit') or none ('hide'), and
+// its markup. (`videos` is the attribute's array; the enable fields' default is their field definition in PHP, never 'off')
+export function get_inheritance_background_video_value(attrs: Attrs, videos: VideoValues, preview_mode: string, background_base = 'background'): VideoStatus | '' {
+	// Empty string is slug for desktop.
+	const map_slugs: Record<string, string[]> = { desktop: [''], hover: ['__hover', ''], sticky: ['__sticky', ''], tablet: ['_tablet', ''], phone: ['_phone', '_tablet', ''] };
+	// Bail early if setting name is different.
+	if (!map_slugs[preview_mode]) return '';
+	let new_value: VideoStatus | '' = '';
+	type Origin = { mode?: string; video_value?: string; video_background?: string | false; display?: string };
+	let origin_mp4_enabled = '', origin_webm_enabled = '';
+	let origin_mp4_data: Origin = {}, origin_webm_data: Origin = {};
+	for (const slug of map_slugs[preview_mode]) {
+		const base_slug = slug.replace(/[_]+/g, '');
+		const current_mode = base_slug !== '' ? base_slug : 'desktop';
+		// Video markup.
+		const video_background = videos[current_mode as keyof VideoValues] ?? '';
+		// MP4.
+		const enable_mp4_value = get_any_value(attrs, `${background_base}_enable_video_mp4${slug}`, '', true);
+		const is_mp4_enabled = enable_mp4_value !== 'off';
+		let video_mp4_value = get_any_value(attrs, `${background_base}_video_mp4`);
+		if (current_mode === 'hover') {
+			const video_mp4_hover_value = attrs[`${background_base}_video_mp4__hover`] ?? '';
+			video_mp4_value = video_mp4_hover_value !== '' ? video_mp4_hover_value : video_mp4_value;
+		} else {
+			video_mp4_value = get_any_value(attrs, `${background_base}_video_mp4${slug}`, '', true);
+		}
+		// Check MP4 enabled and data status.
+		if (origin_mp4_enabled === '') {
+			if (video_mp4_value !== '' && is_mp4_enabled) {
+				origin_mp4_enabled = 'enabled';
+				origin_mp4_data = { mode: current_mode, video_value: video_mp4_value, video_background, display: !empty(video_background) ? 'self' : 'inherit' };
+			} else if (!is_mp4_enabled) {
+				origin_mp4_enabled = 'disabled';
+				origin_mp4_data = {};
+			}
+		} else if (origin_mp4_enabled === 'enabled') {
+			if ('video_background' in origin_mp4_data && empty(origin_mp4_data.video_background)) origin_mp4_data.video_background = video_background;
+		}
+		// Webm.
+		const enable_webm_value = get_any_value(attrs, `${background_base}_enable_video_webm${slug}`, '', true);
+		const is_webm_enabled = enable_webm_value !== 'off';
+		let video_webm_value = get_any_value(attrs, `${background_base}_video_webm`);
+		if (current_mode === 'hover') {
+			const video_webm_hover_value = attrs[`${background_base}_video_webm__hover`] ?? '';
+			video_webm_value = video_webm_hover_value !== '' ? video_webm_hover_value : enable_webm_value; // (sic: the enable value)
+		} else {
+			video_webm_value = get_any_value(attrs, `${background_base}_video_webm${slug}`, '', true);
+		}
+		// Check Webm enabled and data status.
+		if (origin_webm_enabled === '') {
+			if (video_webm_value !== '' && is_webm_enabled) {
+				origin_webm_enabled = 'enabled';
+				origin_webm_data = { mode: current_mode, video_value: video_webm_value, video_background, display: !empty(video_background) ? 'self' : 'inherit' };
+			} else if (!is_webm_enabled) {
+				origin_webm_enabled = 'disabled';
+				origin_webm_data = {};
+			}
+		} else if (origin_webm_enabled === 'enabled') {
+			if ('video_background' in origin_webm_data && empty(origin_webm_data.video_background)) origin_webm_data.video_background = video_background;
+		}
+		// Continue if current mode is not desktop.
+		if (slug !== '') continue;
+		// Decide to display the video or not.
+		if (origin_mp4_enabled === 'disabled' && origin_webm_enabled === 'disabled') {
+			new_value = { display: 'hide', video: '' };
+		} else {
+			// MP4 display and video status.
+			const mp4_enabled_display = origin_mp4_data.display ?? '';
+			const mp4_video_background = preview_mode === (origin_mp4_data.mode ?? '') ? origin_mp4_data.video_background || '' : '';
+			// Webm display and video status.
+			const webm_enabled_display = origin_webm_data.display ?? '';
+			const webm_video_background = preview_mode === (origin_webm_data.mode ?? '') ? origin_webm_data.video_background || '' : '';
+			// Set display current video or not.
+			let new_video_display = 'hide';
+			if (mp4_enabled_display !== '') new_video_display = mp4_enabled_display;
+			else if (webm_enabled_display !== '') new_video_display = webm_enabled_display;
+			// Set video markup.
+			let new_video_background = '';
+			if (mp4_video_background !== '') new_video_background = mp4_video_background;
+			else if (webm_video_background !== '') new_video_background = webm_video_background;
+			new_value = { display: new_video_display, video: new_video_background };
 		}
 	}
 	return new_value;

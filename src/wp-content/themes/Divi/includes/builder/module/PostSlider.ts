@@ -3,8 +3,8 @@
 // background, the background overlay, light centered text) and their main attributes (posts_number, include_categories, orderby,
 // offset_number, the elements shown, more_text, excerpt_length, use_manual_excerpt, header_level, the slider's arrows, controls
 // and rotation): standard excerpts, the featured images (the slide background, or the_post_thumbnail beside, above or below
-// the text), one value for every device. Throws: the post content, manual excerpts, the current loop, a random order,
-// parallax, text overlays and custom buttons.
+// the text, or a parallax background), one value for every device. Throws: the post content, manual excerpts, the current
+// loop, a random order, text overlays and custom buttons.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { empty_wp_query, new_wp_query, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
@@ -27,7 +27,7 @@ import {
 	module_id, render_button, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_get_the_author_posts_link, et_pb_process_header_level } from '../functions';
-import { reapply_module_background_on_slide } from './helpers/Background';
+import { get_gradient_properties, get_gradient_style, reapply_module_background_on_slide } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_attrs, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { filter_include_categories } from './Blog';
@@ -102,7 +102,14 @@ function make_render(fullwidth: boolean) {
 		if (!fullwidth && s.globals[rendering_key]) return '';
 		const multi_view = et_pb_multi_view_options(el, filter_value);
 		const { show_arrows, show_pagination, auto, auto_speed, auto_ignore_hover, show_content_on_mobile, show_cta_on_mobile, show_image_video_mobile, posts_number,
-			include_categories, more_text, image_placement, use_bg_overlay, orderby, button_rel, header_level, offset_number, excerpt_length } = el.props;
+			include_categories, more_text, image_placement, use_bg_overlay, orderby, button_rel, header_level, offset_number, excerpt_length, parallax, parallax_method,
+			background_blend = '' } = el.props;
+		const use_gradient_options = el.props.use_background_color_gradient;
+		const gradient_overlays_image = el.props.background_color_gradient_overlays_image;
+		const gradient_properties = get_gradient_properties(el.props, 'background', '');
+		const background_gradient_style = get_gradient_style(wp, gradient_properties);
+		let is_gradient_on = false;
+		if (use_gradient_options === 'on' && gradient_overlays_image === 'on' && parallax === 'on') is_gradient_on = background_gradient_style !== '';
 		if (use_bg_overlay === 'on') {
 			// Background Overlay color: no value with default settings.
 			await generate_styles(wp, el, { base_attr_name: 'bg_overlay_color', selector: '%%order_class%% .et_pb_slide .et_pb_slide_overlay_container', css_property: 'background-color', render_slug, type: 'color' });
@@ -111,8 +118,8 @@ function make_render(fullwidth: boolean) {
 		await generate_styles(wp, el, { hover: false, base_attr_name: 'text_border_radius', selector: '%%order_class%%.et_pb_slider_with_text_overlay .et_pb_text_overlay_wrapper', css_property: 'border-radius', render_slug, type: 'range' });
 		await generate_styles(wp, el, { base_attr_name: 'arrows_custom_color', selector: get_arrows_selector(), css_property: 'color', render_slug, type: 'color' });
 		await generate_styles(wp, el, { base_attr_name: 'dot_nav_custom_color', selector: get_dots_selector(), css_property: 'background-color', render_slug, type: 'color' });
-		const video = video_background(el);
-		const parallax_image_background = get_parallax_image_background(el);
+		const video = await video_background(wp, el);
+		const parallax_image_background = await get_parallax_image_background(wp, el);
 		const is_show_image = has_value(multi_view, 'show_image', 'on');
 		const is_show_meta = has_value(multi_view, 'show_meta', 'on');
 		const multi_view_attrs_show_meta = await render_attrs(wp, multi_view, { visibility: { show_meta: 'on' } });
@@ -146,6 +153,16 @@ function make_render(fullwidth: boolean) {
 				const multi_view_attrs_wrapper = '';
 				const should_apply_bg_image = is_show_image && image_placement === 'background';
 				const inline_background = should_apply_bg_image && post.post_featured_image ? `style="background-image: url(${esc_url(post.post_featured_image)});"` : '';
+				// The parallax image: the featured image (its per-view styles follow show_image's views, refused: no attributes).
+				const multi_view_attrs_parallax_bg = '';
+				const gradient = is_gradient_on
+					? `<span class="et_parallax_gradient" style="background-image: ${esc_html(background_gradient_style)};${background_blend !== '' && background_blend !== 'normal' ? `mix-blend-mode: ${esc_html(background_blend)};` : ''}"></span>`
+					: '';
+				const parallax_bg = parallax === 'on' && should_apply_bg_image
+					? '\t\t\t\t\t<div class="et_parallax_bg_wrap">\n\t\t\t\t\t\t<div class="et_parallax_bg\n\t\t\t\t\t\t'
+						+ `${parallax_method === 'off' ? ' et_pb_parallax_css' : ''}\t\t\t\t\t\t" style="background-image: url(${esc_url(post.post_featured_image)});"${multi_view_attrs_parallax_bg}></div>\n`
+						+ `\t\t\t\t\t\t${gradient}\t\t\t\t\t</div>\n\t\t\t\t`
+					: '';
 				// the_post_thumbnail(): the featured image beside, above or below the text.
 				const thumbnail = has_thumbnail && is_show_image && image_placement !== 'background' ? await get_the_post_thumbnail(wp, post) : '';
 				const slide_image = `\t\t\t\t\t\t\t<div class="et_pb_slide_image"${multi_view_attrs_show_image}>\n\t\t\t\t\t\t\t\t${thumbnail}\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\t`;
@@ -166,7 +183,7 @@ function make_render(fullwidth: boolean) {
 					multi_view_data: await render_attrs(wp, multi_view, { content: '{{more_text}}', visibility: { more_text: '__not_empty', show_more_button: 'on' } }),
 				});
 				content += `${fullwidth ? '\t\t\t' : '\t\t\t\t'}<div class="et_pb_slide${slide_class}" ${multi_view_attrs_wrapper} ${inline_background}>\n`
-					+ '\t\t\t\t' // (no parallax)
+					+ `\t\t\t\t${parallax_bg}`
 					+ `\t\t\t\t${use_bg_overlay === 'on' ? '\t\t\t\t\t<div class="et_pb_slide_overlay_container"></div>\n\t\t\t\t' : ''}`
 					+ '\t\t\t\t<div class="et_pb_container clearfix">\n\t\t\t\t\t<div class="et_pb_slider_container_inner">\n\t\t\t\t\t\t'
 					+ (has_thumbnail && is_show_image && !['background', 'bottom'].includes(image_placement) ? slide_image : '')
@@ -191,6 +208,7 @@ function make_render(fullwidth: boolean) {
 		if (!fullwidth) add_classname(el, 'et_pb_slider_fullwidth_off');
 		if (fullwidth ? show_arrows !== 'on' : show_arrows === 'off') add_classname(el, 'et_pb_slider_no_arrows');
 		if (fullwidth ? show_pagination !== 'on' : show_pagination === 'off') add_classname(el, 'et_pb_slider_no_pagination');
+		if (parallax === 'on') add_classname(el, 'et_pb_slider_parallax');
 		if (auto === 'on') add_classname(el, ['et_slider_auto', `et_slider_speed_${auto_speed}`]);
 		if (auto_ignore_hover === 'on') add_classname(el, 'et_slider_auto_ignore_hover');
 		if (show_image_video_mobile === 'on') add_classname(el, 'et_pb_slider_show_image');

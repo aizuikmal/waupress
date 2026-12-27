@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/main-structure-elements.php: the builder's structure elements. Sections, rows
 // and columns are ported with their default settings (a regular, fullwidth or specialty section, a row, an inner row, a
-// column or inner column of a given type); backgrounds, spacing, dividers, the specialty columns' own settings and the other
-// design options throw "not ported yet" (class-et-builder-element.ts checks the attributes).
+// column or inner column of a given type), their backgrounds (with parallax images and videos) and a specialty section's
+// column videos and parallax; spacing, dividers, the specialty columns' other settings and the other design options throw
+// "not ported yet" (class-et-builder-element.ts checks the attributes).
 import type { WP } from '../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../html';
 import { add_shortcode, do_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
@@ -48,10 +49,19 @@ function is_initial_background_color(el: Element, mode = 'desktop'): boolean {
 	return is_gradient_active && is_image_active && is_image_blend;
 }
 
+// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::get_parallax_image_background 4.27.6
+// (ET_Builder_Element's, but the gradient escaped with esc_attr (the same) and the wrapper's border radius on the order class)
+const section_get_parallax_image_background = (wp: WP, el: Element, base_name = 'background', props: Record<string, string> = {}) =>
+	get_parallax_image_background(wp, el, base_name, props, '%%order_class%%');
+
+// The specialty columns' settings a section passes its columns ($et_pb_column_backgrounds_video, $et_pb_column_parallax), each
+// '' when unset.
+const SPECIALTY_COLUMNS = [1, 2, 3];
+
 // @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::render 4.27.6 (a regular,
-// fullwidth or specialty section with default settings: no background, video, parallax, inner shadow, divider, positioning,
-// custom gutter, equal columns or the specialty columns' own backgrounds, paddings and CSS; $et_pb_rendering_column_content
-// is never set in Divi 4.27.6: a regular row)
+// fullwidth or specialty section with default settings: no divider, positioning, custom gutter, equal columns or the specialty
+// columns' own backgrounds (but their videos and parallax), paddings and CSS; $et_pb_rendering_column_content is never set in
+// Divi 4.27.6: a regular row)
 async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: string, function_name: string): Promise<string> {
 	const specialty = el.props.specialty;
 	const state = builder_state(wp);
@@ -59,8 +69,18 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 	let et_pb_all_column_settings_backup: typeof state.all_column_settings | null = null;
 	if (specialty === 'on') {
 		et_pb_all_column_settings_backup = structuredClone(state.all_column_settings);
-		// $internal_columns_settings_array with default settings: the columns keep their mobile padding.
-		state.all_column_settings.regular_row = { keep_column_padding_mobile: 'on', et_pb_columns_counter: 0 };
+		const p = (name: string) => el.props[name] ?? '';
+		// $internal_columns_settings_array: the columns keep their mobile padding (their backgrounds, paddings and CSS: their
+		// default settings).
+		state.all_column_settings.regular_row = {
+			keep_column_padding_mobile: 'on', et_pb_columns_counter: 0,
+			et_pb_column_backgrounds_video: SPECIALTY_COLUMNS.map(n => ({
+				background_video_mp4: p(`background_video_mp4_${n}`), background_video_webm: p(`background_video_webm_${n}`),
+				background_video_width: p(`background_video_width_${n}`), background_video_height: p(`background_video_height_${n}`),
+				background_video_allow_pause: p(`allow_player_pause_${n}`), background_video_pause_outside_viewport: p(`background_video_pause_outside_viewport_${n}`),
+			})),
+			et_pb_column_parallax: SPECIALTY_COLUMNS.map(n => [p(`parallax_${n}`), p(`parallax_method_${n}`)] as [string, string]),
+		};
 		sp.rendering_specialty_section = true;
 	} else {
 		sp.rendering_specialty_section = false;
@@ -83,8 +103,8 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 		processed_background_color_tablet = is_initial_background_color(el, 'tablet') ? 'inherit' : background_color_tablet;
 		processed_background_color_phone = is_initial_background_color(el, 'phone') ? 'inherit' : background_color_phone;
 	}
-	const background_video = video_background(el);
-	const parallax_image = get_parallax_image_background(el);
+	const background_video = await video_background(wp, el);
+	const parallax_image = await section_get_parallax_image_background(wp, el);
 	const not_transparent = (v: string) => (v !== 'rgba(255,255,255,0)' ? esc_html(v) : '');
 	responsive.generate_responsive_css(wp, { desktop: not_transparent(processed_background_color), tablet: not_transparent(processed_background_color_tablet), phone: not_transparent(processed_background_color_phone) },
 		'%%order_class%%.et_pb_section', 'background-color', function_name, ' !important;', 'color');
@@ -107,8 +127,11 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 	const is_background_color = (background_color !== '' && !is_transparent_background(background_color)) || (background_color_tablet !== '' && !is_transparent_background(background_color_tablet))
 		|| (background_color_phone !== '' && !is_transparent_background(background_color_phone));
 	if (background_video !== '' || is_background_color || background_image !== '') add_classname(el, 'et_pb_with_background');
+	// Background UI.
+	if (el.props.parallax === 'on') add_classname(el, 'et_pb_section_parallax');
 	// CSS Filters.
 	add_classname(el, generate_css_filters(wp, el, function_name));
+	if (el.props.inner_shadow === 'on' && !(background_image !== '' && el.props.parallax === 'on' && el.props.parallax_method === 'off')) add_classname(el, 'et_pb_inner_shadow');
 	if (el.props.fullwidth === 'on') add_classname(el, 'et_pb_fullwidth_section');
 	add_classname(el, specialty === 'on' ? 'et_section_specialty' : 'et_section_regular');
 	// Position Options (the desktop view: the other views' classes are multi view data, not ported yet).
@@ -147,8 +170,8 @@ async function row_inner_render(wp: WP, el: Element, _atts: ShortcodeAtts, conte
 	const et_pb_all_column_settings_backup = structuredClone(sp.all_column_settings_inner);
 	sp.all_column_settings_inner.regular_row = { keep_column_padding_mobile: el.props.column_padding_mobile, et_pb_columns_counter: 0 };
 	const gutter_hover_data = '';
-	const parallax_image = get_parallax_image_background(el);
-	const background_video = video_background(el);
+	const parallax_image = await get_parallax_image_background(wp, el);
+	const background_video = await video_background(wp, el);
 	// CSS Filters.
 	add_classname(el, generate_css_filters(wp, el, function_name));
 	// Remove automatically added classnames.
@@ -212,8 +235,8 @@ async function row_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: st
 		}
 		if (Object.keys(processed).length) responsive.generate_responsive_css(wp, processed, '%%order_class%%.et_pb_row', '', function_name, ' !important; ');
 	}
-	const parallax_image = get_parallax_image_background(el);
-	const background_video = video_background(el);
+	const parallax_image = await get_parallax_image_background(wp, el);
+	const background_video = await video_background(wp, el);
 	// CSS Filters.
 	add_classname(el, generate_css_filters(wp, el, function_name));
 	// Remove automatically added classnames.
@@ -240,8 +263,8 @@ async function row_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: st
 const php_float_strval = (n: number) => String(Number(n.toPrecision(14)));
 
 // @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Column::render 4.27.6 (a column of a
-// regular row, a specialty section's column or an inner column, with default settings: no background, padding, custom CSS or
-// parallax, the specialty section's column settings at their defaults)
+// regular row, a specialty section's column or an inner column, with default settings: no padding or custom CSS, the
+// specialty section's column settings at their defaults but their videos and parallax)
 async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: string, function_name: string): Promise<string> {
 	const state = builder_state(wp);
 	const sp = specialty_state(wp);
@@ -271,9 +294,23 @@ async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content:
 		const map: Record<string, Record<string, string>> = { '1_2': { '1_2': '1_4', '1_3': '1_6' }, '2_3': { '1_3': '2_9', '1_2': '1_3', '1_4': '1_6' }, '3_4': { '1_2': '3_8', '1_3': '1_4' } };
 		type = map[sp.specialty_column_type]?.[type] ?? type;
 	}
-	// (a specialty column's video and parallax come from the section's column settings: none with their defaults)
-	const video = is_specialty_column ? '' : video_background(el).trim();
-	const parallax_image = is_specialty_column ? '' : get_parallax_image_background(el);
+	let video = '', parallax_image = '';
+	// Column background video.
+	if (is_specialty_column) {
+		// The section's settings for this column ('' past its third column: then the column's own).
+		const section_settings = state.all_column_settings[current_row_position];
+		const background_video = section_settings?.et_pb_column_backgrounds_video?.[array_index];
+		const column_parallax = section_settings?.et_pb_column_parallax ?? [];
+		const parallax_method = column_parallax[array_index]?.[0] === 'on' ? column_parallax[array_index][1] : '';
+		video = (await video_background(wp, el, background_video ?? {})).trim();
+		// (the column's background image, bg_img_<n>, is one of its backgrounds, refused by the settings check: no parallax image)
+		const background_img = '';
+		if (background_img !== '' && parallax_method !== '') throw new Error("BINA's specialty column parallax images are not ported yet.");
+		if (parallax_method !== '') add_classname(el, 'et_pb_section_parallax');
+	} else {
+		video = (await video_background(wp, el)).trim();
+		parallax_image = await get_parallax_image_background(wp, el);
+	}
 	// Remove automatically added classname.
 	remove_classname(el, 'et_pb_module');
 	add_classname(el, `et_pb_column_${type}`, 1);
@@ -303,6 +340,9 @@ async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content:
 const VB = { fb_built: ['1'], fullwidth: ['on', 'off'], specialty: ['on', 'off'] };
 add_shortcode('et_pb_section', (wp, atts, content) => _render(wp, 'et_pb_section', atts, content ?? '', section_render,
 	{ ...STRUCTURE, allowed: VB, defaults: { fullwidth: 'off', specialty: 'off', module_id: '' } }), THEME);
+// The Section's own settings its render prints: the inner shadow, and a specialty section's column videos and parallax.
+port_setting((name, _field, slug) => slug === 'et_pb_section' && (name === 'inner_shadow'
+	|| /^(parallax|parallax_method|background_video_(mp4|webm|width|height|pause_outside_viewport)|allow_player_pause)_[123]$/.test(name)));
 add_shortcode('et_pb_row_inner', (wp, atts, content) => _render(wp, 'et_pb_row_inner', atts, content ?? '', row_inner_render,
 	{ ...STRUCTURE, allowed: { column_structure: null }, defaults: { column_padding_mobile: '', module_id: '' } }), THEME);
 add_shortcode('et_pb_row', (wp, atts, content) => _render(wp, 'et_pb_row', atts, content ?? '', row_render,

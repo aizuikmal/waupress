@@ -16,8 +16,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el);
 	const { url, url_new_window, show_in_lightbox, use_overlay } = el.props;
 	const animation_style = el.props.animation_style ?? '';
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const [alt, title_text] = await featured_image_alt_and_title(wp, el, el.props.alt, el.props.title_text);
 	// overlay can be applied only if image has link or if lightbox enabled
 	const is_overlay_applied = use_overlay === 'on' && (show_in_lightbox === 'on' || (show_in_lightbox === 'off' && url !== '')) ? 'on' : 'off';

@@ -63,8 +63,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 			classes: { 'et-svg': { image_url: 'true' } },
 		});
 	}
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Module classnames
 	add_classname(el, ['clearfix', get_text_orientation_classname(el)]);
 	// Background layout class names.
