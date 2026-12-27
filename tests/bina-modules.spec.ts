@@ -236,11 +236,16 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 			for (const login of [false, true]) {
 				await compare(browser, `${slug}${login ? '-in' : ''}`, async (page, base) => {
 					if (login) {
+						// (wp-login.php's wp_attempt_focus() empties the password field 200ms after load: on a busy machine that can land after
+						// the fill, so the fields are filled once the page has loaded and settled, and checked before submitting)
 						await page.goto(`${base}/wp-login.php`);
+						await page.waitForLoadState('load');
+						await page.waitForTimeout(400);
 						await page.fill('#user_login', 'admin');
 						await page.fill('#user_pass', 'admin');
+						if ((await page.inputValue('#user_pass')) !== 'admin') await page.fill('#user_pass', 'admin');
 						await page.click('#wp-submit');
-						await page.waitForURL(/wp-admin/);
+						await page.waitForURL(/wp-admin/, { timeout: 120_000 });
 					}
 					for (let i = 0; i < 2; i++) { await page.goto(`${base}/${slug}/`); await page.waitForLoadState('load'); }
 					await page.evaluate('document.fonts.ready');
