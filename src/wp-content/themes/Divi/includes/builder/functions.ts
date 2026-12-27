@@ -21,7 +21,7 @@ import { wp_create_nonce, wp_verify_nonce } from '../../../../../wp-includes/plu
 import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
 import { vb_dump } from './frontend-builder/dump';
 import { et_builder_portability_link, et_pb_get_all_roles_list, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './core';
-import { builder_state, convert_smart_quotes_and_amp, fb_processing, get_style, is_theme_builder_layout, module_slugs, set_fb_processing, type BuilderData } from './class-et-builder-element';
+import { builder_state, convert_smart_quotes_and_amp, fb_processing, get_media_query, get_style, set_style, is_theme_builder_layout, module_slugs, set_fb_processing, type BuilderData } from './class-et-builder-element';
 import { et_get_option, et_update_option, php_empty, strval } from '../../epanel/custom_functions';
 import { admin_page } from '../../../../../wp-admin/admin-header';
 import { current_user_can } from '../../../../../wp-includes/capabilities';
@@ -608,6 +608,35 @@ const ACCEPTABLE_CSS_STRING_VALUES: Record<string, string[]> = {
 	'max-height': ['none', 'inherit', 'initial', 'unset'], 'z-index': ['auto'], 'line-height': [''],
 	'font-size': ['%', 'em', 'rem', 'px', 'cm', 'mm', 'in', 'pt', 'pc', 'ex', 'vh', 'vw'], 'background-size': ['auto', ''],
 };
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_responsive_status 4.27.6
+export function et_pb_get_responsive_status(last_edited: unknown): boolean {
+	const parsed_last_edited = typeof last_edited === 'string' ? last_edited.split('|') : ['off', 'desktop'];
+	return parsed_last_edited[0] !== undefined ? parsed_last_edited[0] === 'on' : false;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_generate_responsive_css 4.27.6
+export function et_pb_generate_responsive_css(wp: WP, values_array: Record<string, string | Record<string, string>>, css_selector: string, css_property: string,
+	function_name: string, additional_css = '') {
+	for (const [device, current_value] of Object.entries(values_array ?? {})) {
+		if (current_value === '') continue;
+		let declaration = '';
+		// value can be provided as a string or array in following format - array( 'property_1' => 'value_1', 'property_2' => 'property_2', ... , 'property_n' => 'value_n' ).
+		if (typeof current_value === 'object' && Object.keys(current_value).length) {
+			for (const [this_property, this_value] of Object.entries(current_value)) {
+				if (this_value === '') continue;
+				declaration += `${this_property}: ${esc_html(et_builder_process_range_value(this_value, this_property))}${additional_css !== '' ? additional_css : ';'}`;
+			}
+		} else if (typeof current_value === 'string') {
+			declaration = `${css_property}: ${esc_html(et_builder_process_range_value(current_value, css_property))}${additional_css !== '' ? additional_css : ';'}`;
+		}
+		if (declaration === '') continue;
+		const style: { selector: string; declaration: string; media_query?: string } = { selector: css_selector, declaration };
+		if (device === 'desktop_only') style.media_query = get_media_query('min_width_981') as string;
+		else if (device !== 'desktop') style.media_query = get_media_query(device === 'tablet' ? 'max_width_980' : 'max_width_767') as string;
+		set_style(wp, function_name, style);
+	}
+}
 
 // A float as PHP prints it (precision 14: 0.99, not 0.9900000000000001; whole numbers without a decimal point).
 export const php_float_string = (n: number) => (!Number.isFinite(n) ? '0' : Number.isInteger(n) ? String(n) : String(Number(n.toPrecision(14))));

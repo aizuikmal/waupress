@@ -12,10 +12,16 @@ import {
 } from '../class-et-builder-element';
 import { et_pb_get_alignment } from '../functions';
 import { et_pb_multi_view_options, render_element } from './helpers/MultiViewOptions';
-import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
+import { generate_responsive_css, get_any_value, get_property_values, is_responsive_enabled } from './helpers/ResponsiveOptions';
 
-// @ports wp-content/themes/Divi/includes/builder/module/Image.php ET_Builder_Module_Image::get_alignment 4.27.6 (desktop)
-const get_alignment = (el: Element) => et_pb_get_alignment(el.props.align ?? '');
+// @ports wp-content/themes/Divi/includes/builder/module/Image.php ET_Builder_Module_Image::get_alignment 4.27.6
+function get_alignment(el: Element, device = 'desktop'): string {
+	const is_desktop = device === 'desktop';
+	const suffix = !is_desktop ? `_${device}` : '';
+	let alignment = is_desktop && el.props.align !== undefined ? el.props.align : '';
+	if (!is_desktop && is_responsive_enabled(el.props, 'align')) alignment = get_any_value(el.props, `align${suffix}`);
+	return et_pb_get_alignment(alignment);
+}
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Media.php ET_Builder_Module_Helper_Media::get_image_attachment_class 4.27.6
 export async function get_image_attachment_class(wp: WP, attrs: Record<string, string>, source_key: string): Promise<string> {
@@ -29,6 +35,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el);
 	const { src, alt, title_text, url, url_new_window, show_in_lightbox, use_overlay, show_bottom_space } = el.props;
 	const align = get_alignment(el);
+	const align_tablet = get_alignment(el, 'tablet');
+	const align_phone = get_alignment(el, 'phone');
 	const animation_style = el.props.animation_style ?? '';
 	const box_shadow_style = el.props.box_shadow_style ?? '';
 	const video = video_background(el);
@@ -38,10 +46,19 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const is_src_svg = basename.includes('.') && basename.slice(basename.lastIndexOf('.') + 1) === 'svg';
 	// overlay can be applied only if image has link or if lightbox enabled
 	const is_overlay_applied = use_overlay === 'on' && (show_in_lightbox === 'on' || (show_in_lightbox === 'off' && url !== '')) ? 'on' : 'off';
-	// Responsive Image Alignment: text align, and the margin pulling the image to its side.
-	const desktop: Record<string, string> = { 'text-align': esc_html(align) };
-	desktop[`margin-${align}`] = align !== '' && align !== 'center' ? '0' : '';
-	generate_responsive_css(wp, { desktop }, '%%order_class%%', '', render_slug, '', 'alignment');
+	// Responsive Image Alignment.
+	// Set CSS properties and values for the image alignment.
+	// 1. Text Align is necessary, just set it from current image alignment value.
+	// 2. Margin {Side} is optional. Used to pull the image to right/left side.
+	// 3. Margin Left and Right are optional. Used by Center to reset custom margin of point 2.
+	const align_values: Record<string, Record<string, string>> = { desktop: { 'text-align': esc_html(align) } };
+	align_values.desktop[`margin-${align}`] = align !== '' && align !== 'center' ? '0' : '';
+	for (const [mode, value] of [['tablet', align_tablet], ['phone', align_phone]] as const) {
+		if (value === '') continue;
+		align_values[mode] = { 'text-align': esc_html(value), 'margin-left': value !== 'left' ? 'auto' : '', 'margin-right': value !== 'left' ? 'auto' : '' };
+		align_values[mode][`margin-${value}`] = value !== 'center' ? '0' : '';
+	}
+	generate_responsive_css(wp, align_values, '%%order_class%%', '', render_slug, '', 'alignment');
 	// Set display block for svg image to avoid disappearing svg image
 	if (is_src_svg) set_style(wp, render_slug, { selector: '%%order_class%% .et_pb_image_wrap', declaration: 'display: block;' });
 	const box_shadow_overlay_wrap_class = box_shadow_style !== 'none' ? 'has-box-shadow-overlay' : '';
@@ -73,6 +90,7 @@ add_shortcode('et_pb_image', (wp, atts, content) => _render(wp, 'et_pb_image', a
 	is_structure_element: false,
 	allowed: { src: null, alt: null, title_text: null, url: null, url_new_window: ['on', 'off'], align: ['left', 'center', 'right'], show_in_lightbox: ['off'],
 		use_overlay: ['off'], show_bottom_space: ['on'], force_fullwidth: ['off'] },
+	responsive: ['align'],
 	defaults: {
 		src: '', alt: '', title_text: '', url: '', url_new_window: 'off', show_in_lightbox: 'off', use_overlay: 'off', show_bottom_space: 'on', align: 'left',
 		force_fullwidth: 'off', box_shadow_style: 'none', width: 'auto', height: 'auto', max_height: 'none', module_id: '',
