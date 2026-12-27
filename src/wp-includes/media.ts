@@ -156,6 +156,13 @@ export async function wp_get_attachment_image_src(wp: WP, post: Post, size: Size
 	return false;
 }
 
+// @ports wp-includes/media.php wp_get_attachment_image_url 7.2 (by the attachment's ID: false when it is not an attachment)
+export async function wp_get_attachment_image_url(wp: WP, attachment_id: number, size: SizeArg = 'thumbnail', icon = false): Promise<string | false> {
+	const post = attachment_id > 0 ? await get_post(wp, attachment_id) : null;
+	const image = post && post.post_type === 'attachment' ? await wp_get_attachment_image_src(wp, post, size, icon) : false;
+	return image ? image[0] : false;
+}
+
 // @ports wp-includes/media.php wp_calculate_image_srcset 7.2
 export function wp_calculate_image_srcset(wp: WP, size_array: [number, number], image_src: string, image_meta: AttachmentMetadata): string | false {
 	if (!image_meta.sizes || !Object.keys(image_meta.sizes).length || !image_meta.file || image_meta.file.length < 4) return false;

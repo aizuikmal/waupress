@@ -11,6 +11,7 @@ import {
 	_render, add_classname, background_mask, background_pattern, get_parallax_image_background, module_classname, module_id, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_pb_get_alignment } from '../functions';
+import { et_builder_parse_dynamic_content, et_builder_resolve_dynamic_content, get_the_ID } from '../feature/dynamic-content';
 import { et_pb_multi_view_options, render_element } from './helpers/MultiViewOptions';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
 
@@ -23,11 +24,29 @@ export async function get_image_attachment_class(wp: WP, attrs: Record<string, s
 	return attachment_id > 0 ? `wp-image-${attachment_id}` : '';
 }
 
+// Load up Dynamic Content (if needed) to capture Featured Image objects. In this way we can process `alt` and `title` attributes
+// defined in the WP Media Library when they haven't been specified by the user in Module Settings. (Part of the render of the
+// Image and Fullwidth Image modules.)
+export async function featured_image_alt_and_title(wp: WP, el: Element, alt: string, title_text: string): Promise<[string, string]> {
+	const empty = (v: string) => !v || v === '0';
+	if (empty(alt) || empty(title_text)) {
+		const src_value = et_builder_parse_dynamic_content(el.attrs.get('src') ?? '');
+		if (src_value.is_dynamic() && src_value.get_content() === 'post_featured_image') {
+			// If there is no user-specified ALT attribute text, check the WP Media Library entry for text that may have been added there.
+			if (empty(alt)) alt = await et_builder_resolve_dynamic_content(wp, 'post_featured_image_alt_text', {}, get_the_ID(wp), 'display');
+			// If there is no user-specified TITLE attribute text, check the WP Media Library entry for text that may have been added there.
+			if (empty(title_text)) title_text = await et_builder_resolve_dynamic_content(wp, 'post_featured_image_title_text', {}, get_the_ID(wp), 'display');
+		}
+	}
+	return [alt, title_text];
+}
+
 // @ports wp-content/themes/Divi/includes/builder/module/Image.php ET_Builder_Module_Image::render 4.27.6 (default settings and
 // the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el);
-	const { src, alt, title_text, url, url_new_window, show_in_lightbox, use_overlay, show_bottom_space } = el.props;
+	const { src, url, url_new_window, show_in_lightbox, use_overlay, show_bottom_space } = el.props;
+	let { alt, title_text } = el.props;
 	const align = get_alignment(el);
 	const animation_style = el.props.animation_style ?? '';
 	const box_shadow_style = el.props.box_shadow_style ?? '';
@@ -44,6 +63,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	generate_responsive_css(wp, { desktop }, '%%order_class%%', '', render_slug, '', 'alignment');
 	// Set display block for svg image to avoid disappearing svg image
 	if (is_src_svg) set_style(wp, render_slug, { selector: '%%order_class%% .et_pb_image_wrap', declaration: 'display: block;' });
+	[alt, title_text] = await featured_image_alt_and_title(wp, el, alt, title_text);
 	const box_shadow_overlay_wrap_class = box_shadow_style !== 'none' ? 'has-box-shadow-overlay' : '';
 	const box_shadow_overlay_element = box_shadow_style !== 'none' ? '<div class="box-shadow-overlay"></div>' : '';
 	const image_attrs: Record<string, string> = { src: '{{src}}', alt: esc_attr(alt), title: esc_attr(title_text) };
