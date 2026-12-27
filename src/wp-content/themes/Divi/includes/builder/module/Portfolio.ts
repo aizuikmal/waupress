@@ -13,7 +13,7 @@ import {
 	module_id, remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_value, render_element } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, render_attrs, render_element } from './helpers/MultiViewOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/Portfolio.php ET_Builder_Module_Portfolio::get_portfolio_item 4.27.6 (the
 // query: no project categories given, the main query's page; its projects' data is not ported yet)
@@ -115,7 +115,7 @@ async function render_filterable(wp: WP, el: Element, _attrs: ShortcodeAtts, _co
 	if (fullwidth === 'on') add_classname(el, 'et_pb_filterable_portfolio_fullwidth');
 	else add_classname(el, ['et_pb_filterable_portfolio_grid', 'clearfix']);
 	const data_background_layout = get_background_layout_attrs(el.props);
-	const pagination_classes_multi_view_attr = ''; // render_attrs(): every mode has the desktop value
+	const pagination_classes_multi_view_attr = await render_attrs(wp, multi_view, { classes: { clearfix: { show_pagination: 'on' }, no_pagination: { show_pagination: 'off' } } });
 	const pagination_multi_view = await render_element(wp, multi_view, { tag: 'div', attrs: { class: 'et_pb_portofolio_pagination' }, visibility: { show_pagination: 'on' }, required: { show_pagination: 'on' } });
 	return `<div${module_id(el)} class="${module_classname(el)}" data-posts-number="${Math.trunc(Number.parseInt(posts_number, 10)) || 0}"${''}${data_background_layout}>
 				${parallax_image_background}

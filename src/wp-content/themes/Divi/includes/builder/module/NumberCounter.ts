@@ -12,7 +12,7 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/NumberCounter.php ET_Builder_Module_Number_Counter::multi_view_filter_value 4.27.6
 function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): string {
@@ -45,7 +45,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	add_classname(el, get_background_layout_class(el.props));
 	if (title !== '') add_classname(el, 'et_pb_with_title');
 	const data_background_layout = get_background_layout_attrs(el.props);
-	const multi_view_data_attr = ''; // render_attrs(): one view
+	const multi_view_data_attr = await render_attrs(wp, multi_view, { attrs: { 'data-number-value': '{{number}}', 'data-number-separator': '{{number}}', 'data-percent-sign': '{{percent_sign}}' }, classes: { et_pb_with_title: { title: '__not_empty' } } });
 	return `<div${module_id(el)} class="${module_classname(el)}" data-number-value="${esc_attr(number)}" data-number-separator="${esc_attr(separator)}"${data_background_layout}>
 				${parallax_image_background}
 				${video}

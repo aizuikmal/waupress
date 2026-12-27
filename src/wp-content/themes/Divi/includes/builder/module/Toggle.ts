@@ -10,7 +10,7 @@ import {
 	module_classname, module_id, video_background, type Element, type GenerateStylesArgs,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
-import { et_pb_multi_view_options, render_element, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, render_attrs, render_element, type MultiView } from './helpers/MultiViewOptions';
 
 // global $et_pb_accordion_item_number, $et_pb_accordion_header_level (set by the Accordion's before_render).
 export const accordion_globals = (wp: WP) => builder_state(wp).globals as { et_pb_accordion_item_number?: number; et_pb_accordion_header_level?: string };
@@ -52,7 +52,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);
 	const heading = await render_element(wp, multi_view, { tag: et_pb_process_header_level(header_level, 'h5'), content: '{{title}}', attrs: { class: 'et_pb_toggle_title' }, required: false });
-	const multi_view_content = ''; // render_attrs( content ): one view
+	const multi_view_content = await render_attrs(wp, multi_view, { content: '{{content}}' });
 	// Module classnames.
 	add_classname(el, [get_text_orientation_classname(el)]);
 	add_classname(el, open === 'on' ? 'et_pb_toggle_open' : 'et_pb_toggle_close');

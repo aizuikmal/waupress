@@ -10,7 +10,7 @@ import {
 	module_classname, module_id, video_background, type Element,
 } from '../class-et-builder-element';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_values, has_value, type Mode } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_values, has_value, render_attrs, type Mode } from './helpers/MultiViewOptions';
 
 // global $et_pb_social_media_follow_link (set by the module's before_render, read by its networks).
 export const social_media_follow_globals = (wp: WP) => builder_state(wp).globals as { et_pb_social_media_follow_link?: { url_new_window: string; follow_button: Partial<Record<Mode, string>> } };
@@ -35,7 +35,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	add_classname(el, get_background_layout_class(el.props));
 	if (has_value(multi_view, 'follow_button', 'on')) add_classname(el, 'has_follow_button');
 	const data_background_layout = get_background_layout_attrs(el.props);
-	const muti_view_data_attr = ''; // render_attrs( classes ): one view
+	const muti_view_data_attr = await render_attrs(wp, multi_view, { classes: { has_follow_button: { follow_button: 'on' } } });
 	return `<ul${module_id(el)} class="${module_classname(el)}"${data_background_layout}${muti_view_data_attr}>\n\t\t\t\t${parallax_image_background}\n\t\t\t\t${video}\n`
 		+ `\t\t\t\t${background_pattern(el)}\n\t\t\t\t${background_mask(el)}\n\t\t\t\t${el.content}\n\t\t\t</ul>`;
 }

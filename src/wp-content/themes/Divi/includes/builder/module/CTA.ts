@@ -11,7 +11,7 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, has_value, render_element } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, render_attrs, render_element } from './helpers/MultiViewOptions';
 import { get_composite_property_values, get_field_name } from './helpers/ResponsiveOptions';
 import { get_compose_value } from './helpers/HoverOptions';
 
@@ -44,7 +44,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	remove_classname(el, 'et_pb_cta');
 	const button = await render_button(wp, {
 		button_classname: ['et_pb_promo_button'], button_custom: el.props.custom_button, button_rel: el.props.button_rel, button_text, button_text_escaped: true, button_url, ...custom_icons(el.props, 'button_icon'),
-		url_new_window: el.props.url_new_window, display_button: button_url !== '' && has_value(multi_view, 'button_text'), multi_view_data: '', // render_attrs(): one view
+		url_new_window: el.props.url_new_window, display_button: button_url !== '' && has_value(multi_view, 'button_text'),
+		multi_view_data: await render_attrs(wp, multi_view, { content: '{{button_text}}', visibility: { button_text: '__not_empty', button_url: '__not_empty' } }),
 	});
 	const data_background_layout = get_background_layout_attrs(el.props);
 	const content = await render_element(wp, multi_view, { tag: 'div', content: '{{content}}' });

@@ -209,6 +209,59 @@ type PortedSetting = (name: string, field: ModuleField, slug: string) => boolean
 const ported_settings: PortedSetting[] = [];
 export const port_setting = (predicate: PortedSetting) => { ported_settings.push(predicate); };
 
+// Each module's settings its multi view output shows per device and on hover (the {{…}} values, visibility, classes and has_value()
+// checks of its render, which have per-device or hover views): their tablet, phone and hover values render.
+type MultiViewFields = string[] | { responsive: string[]; hover: string[] };
+const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
+	et_pb_audio: ['album_name', 'artist_name', 'image_url', 'title'],
+	et_pb_blog: ['show_content', 'show_excerpt', 'show_more', 'show_pagination', 'show_thumbnail'],
+	et_pb_blurb: ['content', 'image', 'title'],
+	et_pb_button: ['button_text'],
+	et_pb_circle_counter: ['number', 'percent_sign', 'title'],
+	et_pb_code: ['raw_content'],
+	et_pb_comments: ['show_avatar', 'show_count', 'show_meta', 'show_reply'],
+	et_pb_contact_field: ['field_title'],
+	et_pb_contact_form: ['submit_button_text', 'title'],
+	et_pb_countdown_timer: ['title'],
+	et_pb_counter: ['content', 'percent'],
+	et_pb_cta: ['button_text', 'content', 'title'],
+	et_pb_divider: ['show_divider'],
+	et_pb_filterable_portfolio: ['show_categories', 'show_pagination', 'show_title'],
+	et_pb_fullwidth_code: ['raw_content'],
+	et_pb_fullwidth_header: ['button_one_text', 'button_two_text', 'content', 'header_image_url', 'logo_image_url', 'subhead', 'title'],
+	et_pb_fullwidth_image: ['src'],
+	et_pb_fullwidth_portfolio: ['show_date', 'show_title', 'title'],
+	et_pb_fullwidth_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_meta', 'show_more_button', 'show_pagination'],
+	et_pb_fullwidth_post_title: { responsive: ['featured_image', 'meta', 'title'], hover: ['featured_image', 'meta', 'text_color', 'title'] },
+	et_pb_fullwidth_slider: ['show_arrows', 'show_pagination'],
+	et_pb_gallery: ['show_pagination', 'show_title_and_caption'],
+	et_pb_heading: ['title'],
+	et_pb_image: ['src'],
+	et_pb_login: ['content', 'title'],
+	et_pb_map_pin: ['content', 'title'],
+	et_pb_number_counter: ['number', 'percent_sign', 'title'],
+	et_pb_portfolio: ['show_categories', 'show_pagination', 'show_title'],
+	et_pb_post_nav: ['next_text', 'prev_text', 'show_next', 'show_prev'],
+	et_pb_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_meta', 'show_more_button', 'show_pagination'],
+	et_pb_post_title: { responsive: ['featured_image', 'meta', 'title'], hover: ['featured_image', 'meta', 'text_color', 'title'] },
+	et_pb_pricing_table: ['button_text', 'content', 'currency', 'per', 'subtitle', 'sum', 'title'],
+	et_pb_pricing_tables: ['show_bullet'],
+	et_pb_search: ['placeholder', 'show_button'],
+	et_pb_signup: ['button_text', 'description', 'footer_content', 'title'],
+	et_pb_slide: ['button_text', 'content', 'heading', 'image', 'video_url'],
+	et_pb_slider: ['show_arrows', 'show_pagination'],
+	et_pb_social_media_follow: ['follow_button'],
+	et_pb_tab: ['content'],
+	et_pb_team_member: ['content', 'image_url', 'name', 'position'],
+	et_pb_testimonial: ['author', 'company_name', 'content', 'job_title', 'portrait_url', 'quote_icon'],
+	et_pb_text: ['content'],
+	et_pb_toggle: ['content', 'title'],
+	et_pb_video: ['image_src'],
+	et_pb_video_slider: ['show_arrows', 'show_thumbnails'],
+	et_pb_video_slider_item: ['image_src', 'src', 'src_webm'],
+};
+const multi_view_fields = (slug: string, kind: 'responsive' | 'hover'): string[] => { const f = MULTI_VIEW_FIELDS[slug]; return !f ? [] : Array.isArray(f) ? f : f[kind]; };
+
 // What BINA renders: an attribute the module lists in `allowed` (or a common one), a setting of the module (its fields, from
 // module-fields.json) left at its default (or a variant left empty / off), or a setting whose processing is ported. Anything
 // else is a feature not ported yet, named.
@@ -217,6 +270,7 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 	for (const [name, value] of attrs) {
 		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover)$/.exec(name);
 		if (variant && (variant[2].startsWith('__') ? options.hover : options.responsive)?.includes(variant[1])) continue;
+		if (variant && multi_view_fields(slug, variant[2].startsWith('__') ? 'hover' : 'responsive').includes(variant[1])) continue;
 		const values = name in allowed ? allowed[name] : name in COMMON_DEFAULTS ? COMMON_DEFAULTS[name] : undefined;
 		if (values === null || (values !== undefined && values.includes(value))) continue;
 		const { base, variant: suffix } = field_base_name(name);
@@ -646,7 +700,7 @@ const module_item_index = new WeakMap<WP, number>();
 // html_entity_decode() as PHP 8 does it (HTML 4.01 entities; ENT_QUOTES by default, ENT_COMPAT for builder content): numeric
 // entities, the named ones Divi's content and attributes carry; another named entity throws.
 const HTML401: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: '\u00a0', hellip: '\u2026', lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d', ndash: '\u2013', mdash: '\u2014', copy: '\u00a9', reg: '\u00ae', trade: '\u2122', laquo: '\u00ab', raquo: '\u00bb', middot: '\u00b7', bull: '\u2022', larr: '\u2190', rarr: '\u2192' };
-function php_html_entity_decode(s: string, quotes: 'quotes' | 'compat' = 'quotes'): string {
+export function php_html_entity_decode(s: string, quotes: 'quotes' | 'compat' = 'quotes'): string {
 	return s.replace(/&(#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (m, e: string) => {
 		if (e[0] === '#') {
 			const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1));
@@ -2003,7 +2057,7 @@ function is_field_default(el: Element, definition: ModuleDefinition, name: strin
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (an icon saved by index, %%n%%, throws)
-async function et_pb_process_font_icon(wp: WP, font_icon: string): Promise<string> {
+export async function et_pb_process_font_icon(wp: WP, font_icon: string): Promise<string> {
 	if (et_pb_maybe_extended_icon(font_icon)) return et_pb_get_extended_font_icon_value(wp, font_icon);
 	if (!/^%%/.test(font_icon.trim())) return font_icon;
 	throw new Error("BINA's font icons saved by index (%%n%%: content from older builders) are not ported yet.");

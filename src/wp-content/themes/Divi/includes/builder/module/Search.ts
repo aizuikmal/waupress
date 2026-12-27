@@ -14,7 +14,7 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_replace_code_content_entities } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, render_element } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, render_attrs, render_element } from './helpers/MultiViewOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/Search.php ET_Builder_Module_Search::render 4.27.6 (default settings and
 // the main attributes: see the top of this file)
@@ -38,7 +38,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	add_classname(el, get_background_layout_class(el.props));
 	if (show_button !== 'on') add_classname(el, 'et_pb_hide_search_button');
 	const data_background_layout = get_background_layout_attrs(el.props);
-	const multi_view_show_button_data_attr = ''; // render_attrs(): one view
+	const multi_view_show_button_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_hide_search_button: { show_button: 'off' } } });
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}${multi_view_show_button_data_attr}>
 				${parallax_image_background}
 				${video}

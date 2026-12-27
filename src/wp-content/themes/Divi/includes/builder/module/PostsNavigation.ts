@@ -13,7 +13,7 @@ import {
 	_render, add_classname, background_mask, background_pattern, get_parallax_image_background, module_classname, module_id, remove_classname, video_background,
 	type Element,
 } from '../class-et-builder-element';
-import { et_pb_multi_view_options, has_value } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, render_attrs } from './helpers/MultiViewOptions';
 
 type Link = { title: string; permalink: string } | null;
 
@@ -50,14 +50,13 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const background_class_attr = background_classname.length ? ` class="${background_classname.join(' ')}"` : '';
 	const backgrounds = `${parallax_image_background}${video}${background_pattern(el)}${background_mask(el)}`;
 	let page_links = '';
-	// (render_attrs(): every mode has the desktop value, so no multi view attributes)
 	if (has_value(multi_view, 'show_prev', 'on') && posts_navigation.prev?.permalink) {
-		page_links += `\t\t\t\t<span class="nav-previous"\n\t\t\t\t\t\t\t\t\t>\n\t\t\t\t\t<a href="${esc_url(posts_navigation.prev.permalink)}" rel="prev"${background_class_attr}>\n\t\t\t\t\t\t${backgrounds}`
-			+ `\t\t\t\t\t\t<span class="meta-nav">&larr; </span><span class="nav-label">${esc_html(posts_navigation.prev.title)}</span>\n\t\t\t\t\t</a>\n\t\t\t\t</span>\n\t\t\t`;
+		page_links += `\t\t\t\t<span class="nav-previous"\n\t\t\t\t${await render_attrs(wp, multi_view, { visibility: { show_prev: 'on' } })}\t\t\t\t\t>\n\t\t\t\t\t<a href="${esc_url(posts_navigation.prev.permalink)}" rel="prev"${background_class_attr}>\n\t\t\t\t\t\t${backgrounds}`
+			+ `\t\t\t\t\t\t<span class="meta-nav">&larr; </span><span class="nav-label"${await render_attrs(wp, multi_view, { content: '{{prev_text}}' })}>${esc_html(posts_navigation.prev.title)}</span>\n\t\t\t\t\t</a>\n\t\t\t\t</span>\n\t\t\t`;
 	}
 	if (has_value(multi_view, 'show_next', 'on') && posts_navigation.next?.permalink) {
-		page_links += `\t\t\t\t<span class="nav-next"\n\t\t\t\t\t\t\t\t\t>\n\t\t\t\t\t<a href="${esc_url(posts_navigation.next.permalink)}" rel="next"${background_class_attr}>\n\t\t\t\t\t\t${backgrounds}`
-			+ `\t\t\t\t\t\t<span class="nav-label">${esc_html(posts_navigation.next.title)}</span><span class="meta-nav"> &rarr;</span>\n\t\t\t\t\t</a>\n\t\t\t\t</span>\n\t\t\t`;
+		page_links += `\t\t\t\t<span class="nav-next"\n\t\t\t\t${await render_attrs(wp, multi_view, { visibility: { show_next: 'on' } })}\t\t\t\t\t>\n\t\t\t\t\t<a href="${esc_url(posts_navigation.next.permalink)}" rel="next"${background_class_attr}>\n\t\t\t\t\t\t${backgrounds}`
+			+ `\t\t\t\t\t\t<span class="nav-label"${await render_attrs(wp, multi_view, { content: '{{next_text}}' })}>${esc_html(posts_navigation.next.title)}</span><span class="meta-nav"> &rarr;</span>\n\t\t\t\t\t</a>\n\t\t\t\t</span>\n\t\t\t`;
 	}
 	// Module classname
 	add_classname(el, ['et_pb_posts_nav', 'nav-single']);

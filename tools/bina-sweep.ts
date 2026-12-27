@@ -82,6 +82,7 @@ const BASE: Record<string, string> = {
 	et_pb_login: wrap(`[et_pb_login title="Log in" {A} ${V}]<p>Members.</p>[/et_pb_login]`),
 	et_pb_map: wrap(`[et_pb_map address="Kuala Lumpur" address_lat="3.139" address_lng="101.6869" {A} ${V}][/et_pb_map]`),
 	et_pb_portfolio: wrap(`[et_pb_portfolio {A} ${V}][/et_pb_portfolio]`),
+	et_pb_filterable_portfolio: wrap(`[et_pb_filterable_portfolio {A} ${V}][/et_pb_filterable_portfolio]`),
 	et_pb_audio: wrap(`[et_pb_audio title="A song" artist_name="Someone" {A} ${V}][/et_pb_audio]`),
 	et_pb_video: wrap(`[et_pb_video src="https://example.com/video.mp4" {A} ${V}][/et_pb_video]`),
 	et_pb_gallery: wrap(`[et_pb_gallery gallery_ids="" {A} ${V}][/et_pb_gallery]`),

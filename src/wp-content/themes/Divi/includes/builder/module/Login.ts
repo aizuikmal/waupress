@@ -16,7 +16,7 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
 // The page's own URL ($_SERVER's host and request URI).
 const current_url = (wp: WP) => `${wp.url.protocol === 'https:' ? 'https://' : 'http://'}${wp.url.host}${wp.url.pathname}${wp.url.search}`;
@@ -88,7 +88,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const content_wrapper = await render_element(wp, multi_view, {
 		tag: 'div', content: `${title}${content}`, attrs: { class: 'et_pb_newsletter_description' }, classes: { et_multi_view_hidden: { title: '__empty', content: '__empty' } },
 	});
-	const wrapper_multi_view_classes = ''; // render_attrs(): every mode has the desktop value
+	const wrapper_multi_view_classes = await render_attrs(wp, multi_view, { classes: { et_pb_newsletter_description_no_title: { title: '__empty' }, et_pb_newsletter_description_no_content: { content: '__empty' } } });
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}${wrapper_multi_view_classes}>
 				${parallax_image_background}
 				${video}

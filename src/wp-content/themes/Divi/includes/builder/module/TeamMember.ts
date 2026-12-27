@@ -13,7 +13,7 @@ import {
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
 
 // @ports wp-content/themes/Divi/includes/builder/module/TeamMember.php ET_Builder_Module_Team_Member::is_svg 4.27.6
@@ -72,7 +72,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (image === '') add_classname(el, 'et_pb_team_member_no_image');
 	const data_background_layout = get_background_layout_attrs(el.props);
 	const content = await render_element(wp, multi_view, { tag: 'div', content: '{{content}}' });
-	const muti_view_data_attr = ''; // render_attrs(): one view
+	const muti_view_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_team_member_no_image: { image: '__empty' } } });
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}${muti_view_data_attr}>
 				${parallax_image_background}
 				${video}

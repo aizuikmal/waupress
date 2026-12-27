@@ -20,7 +20,7 @@ import {
 	remove_classname, video_background, type Element, get_hover_value, set_style,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
-import { et_pb_multi_view_options, get_value, render_element, set_default_value } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, render_attrs, render_element, set_default_value } from './helpers/MultiViewOptions';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
 import { is_enabled as hover_is_enabled } from './helpers/HoverOptions';
 import { contact_form_globals, render_count } from './ContactFormItem';
@@ -92,7 +92,7 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	// ported yet: _render throws for them).
 	if (content.trim() === '') content = await do_shortcode(wp, predefined_child_modules());
 	if (et_contact_error) {
-		const multi_view_data_attr = ''; // render_attrs( content ): one view
+		const multi_view_data_attr = await render_attrs(wp, multi_view, { content: '{{submit_button_text}}' });
 		form = `\n\t\t\t\t<div class="et_pb_contact">\n\t\t\t\t\t<form class="et_pb_contact_form clearfix" method="post" action="${esc_url(current_url)}">\n\t\t\t\t\t\t${content}\n`
 			+ `\t\t\t\t\t\t<input type="hidden" value="et_contact_proccess" name="et_pb_contactform_submit_${et_pb_contact_form_num}"/>\n\t\t\t\t\t\t<div class="et_contact_bottom_container">\n`
 			+ `\t\t\t\t\t\t\t${captcha === 'on' && use_spam_service === 'off' ? et_pb_captcha : ''}\n`

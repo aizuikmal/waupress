@@ -29,7 +29,7 @@ import {
 import { et_builder_accent_color, et_pb_get_the_author_posts_link, et_pb_process_header_level } from '../functions';
 import { reapply_module_background_on_slide } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, has_value, render_attrs, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { filter_include_categories } from './Blog';
 
 // ET_Builder_Element::HIDE_ON_MOBILE
@@ -115,7 +115,8 @@ function make_render(fullwidth: boolean) {
 		const parallax_image_background = get_parallax_image_background(el);
 		const is_show_image = has_value(multi_view, 'show_image', 'on');
 		const is_show_meta = has_value(multi_view, 'show_meta', 'on');
-		const multi_view_attrs_show_meta = '', multi_view_attrs_show_image = ''; // render_attrs(): one view
+		const multi_view_attrs_show_meta = await render_attrs(wp, multi_view, { visibility: { show_meta: 'on' } });
+		const multi_view_attrs_show_image = await render_attrs(wp, multi_view, { visibility: { show_image: 'on' } });
 		// Background layout class names.
 		const background_layout_class_names = get_background_layout_class(el.props);
 		const args = { posts_number, include_categories: (await filter_include_categories(wp, include_categories)).join(','), orderby, excerpt_length, offset_number, post__not_in: undefined as number[] | undefined };
@@ -140,7 +141,9 @@ function make_render(fullwidth: boolean) {
 				// Reapply module background on slide item with featured image
 				slide_class += ` et_pb_post_slide-${post.ID}`;
 				await reapply_module_background_on_slide(wp, el, { slide_post_id: post.ID, post_featured_image: post.post_featured_image, render_slug });
-				const multi_view_attrs_wrapper = ''; // render_attrs(): one view
+				// The wrapper's per-view background image and classes follow show_image's views, which the settings check refuses (not
+				// ported): one view, no attributes.
+				const multi_view_attrs_wrapper = '';
 				const should_apply_bg_image = is_show_image && image_placement === 'background';
 				const inline_background = should_apply_bg_image && post.post_featured_image ? `style="background-image: url(${esc_url(post.post_featured_image)});"` : '';
 				// the_post_thumbnail(): the featured image beside, above or below the text.
@@ -159,7 +162,8 @@ function make_render(fullwidth: boolean) {
 				if (show_cta_on_mobile !== 'on') button_classname.push(HIDE_ON_MOBILE);
 				const button = await render_button(wp, {
 					button_classname, button_custom: el.props.custom_button, button_rel, button_text: more_text, button_url: get_permalink(wp, post), custom_icon: '',
-					display_button: has_value(multi_view, 'show_more_button', 'on') && has_value(multi_view, 'more_text'), multi_view_data: '', // render_attrs(): one view
+					display_button: has_value(multi_view, 'show_more_button', 'on') && has_value(multi_view, 'more_text'), 
+					multi_view_data: await render_attrs(wp, multi_view, { content: '{{more_text}}', visibility: { more_text: '__not_empty', show_more_button: 'on' } }),
 				});
 				content += `${fullwidth ? '\t\t\t' : '\t\t\t\t'}<div class="et_pb_slide${slide_class}" ${multi_view_attrs_wrapper} ${inline_background}>\n`
 					+ '\t\t\t\t' // (no parallax)
@@ -192,7 +196,11 @@ function make_render(fullwidth: boolean) {
 		if (show_image_video_mobile === 'on') add_classname(el, 'et_pb_slider_show_image');
 		if (use_bg_overlay === 'on') add_classname(el, 'et_pb_slider_with_overlay');
 		const data_background_layout = get_background_layout_attrs(el.props);
-		const muti_view_data_attr = ''; // render_attrs( classes ): one view
+		const muti_view_data_attr = await render_attrs(wp, multi_view, { classes: {
+			et_pb_slider_no_arrows: { show_arrows: 'off' }, et_pb_slider_no_pagination: { show_pagination: 'off' }, et_pb_post_slider_image_background: { image_placement: 'background' },
+			et_pb_post_slider_image_left: { image_placement: 'left' }, et_pb_post_slider_image_right: { image_placement: 'right' }, et_pb_post_slider_image_top: { image_placement: 'top' },
+			et_pb_post_slider_image_bottom: { image_placement: 'bottom' },
+		} });
 		return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}${muti_view_data_attr}>
 				${parallax_image_background}
 				${video}

@@ -15,7 +15,7 @@ import { get_property_values } from './helpers/ResponsiveOptions';
 import { et_builder_get_global_color_info } from '../core';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
 import { slider_globals } from './Slider';
 import { module_definition } from '../module-fields';
@@ -91,7 +91,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (show_mobile.show_cta_on_mobile !== 'on') button_classname.push(HIDE_ON_MOBILE);
 	const button = await render_button(wp, {
 		button_classname, button_custom: custom_slide_icon !== '' || custom_slide_icon_tablet !== '' || custom_slide_icon_phone !== '' ? 'on' : 'off', button_rel, button_text, button_text_escaped: true, button_url: button_link,
-		url_new_window, custom_icon: custom_slide_icon, custom_icon_tablet: custom_slide_icon_tablet, custom_icon_phone: custom_slide_icon_phone, display_button: true, multi_view_data: '', // render_attrs(): one view
+		url_new_window, custom_icon: custom_slide_icon, custom_icon_tablet: custom_slide_icon_tablet, custom_icon_phone: custom_slide_icon_phone, display_button: true,
+		multi_view_data: await render_attrs(wp, multi_view, { content: '{{button_text}}', visibility: { button_text: '__not_empty' } }),
 	});
 	// Background Overlay Color: use_bg_overlay is not ported yet (off).
 	if (background_color !== '' && el.props.background_enable_color !== 'off') {
@@ -132,7 +133,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// apply text overlay wrapper
 	if (is_text_overlay_applied) slide_content = `<div class="et_pb_text_overlay_wrapper">\n\t\t\t\t\t${slide_content}\n\t\t\t\t</div>`;
 	const data_background_layout = get_background_layout_attrs(el.props);
-	const multi_view_classes = ''; // render_attrs( classes ): one view
+	const multi_view_classes = await render_attrs(wp, multi_view, { classes: { et_pb_slide_with_image: { image: '__not_empty' }, et_pb_slide_with_video: { video_url: '__not_empty' } } });
 	return `<div class="${module_classname(el)}"${''}${''}${data_background_layout} data-slide-id="${get_module_order_class(wp, render_slug) || ''}"${multi_view_classes}>\n`
 		+ `\t\t\t\t${parallax_image_background}\n\t\t\t\t${use_bg_overlay === 'on' ? '<div class="et_pb_slide_overlay_container"></div>' : ''}\n`
 		+ `\t\t\t\t<div class="et_pb_container clearfix">\n\t\t\t\t\t<div class="et_pb_slider_container_inner">\n\t\t\t\t\t\t${image}\n`

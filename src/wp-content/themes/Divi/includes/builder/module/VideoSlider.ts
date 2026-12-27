@@ -15,7 +15,7 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_get_oembed, et_pb_check_oembed_provider, et_pb_set_video_oembed_thumbnail_resolution, et_pb_validate_youtube_url } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_value, render_element, set_custom_prop } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, render_attrs, render_element, set_custom_prop } from './helpers/MultiViewOptions';
 
 // What the slider passes its videos (global $et_pb_slider_image_overlay: the desktop value; $et_pb_video_slider_sticky: no
 // sticky settings here).
@@ -46,12 +46,13 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		selector: '%%order_class%% .et_pb_carousel_item .et_pb_video_overlay_hover:hover, %%order_class%%.et_pb_video_slider .et_pb_slider:hover .et_pb_video_overlay_hover, %%order_class%% .et_pb_carousel_item.et-pb-active-control .et_pb_video_overlay_hover',
 		css_property: 'background-color', render_slug, type: 'color',
 	});
+	const multi_view = et_pb_multi_view_options(el);
 	let slider_classname = '';
 	slider_classname += show_arrows === 'off' ? ' et_pb_slider_no_arrows' : '';
 	slider_classname += show_thumbnails === 'on' ? ' et_pb_slider_carousel et_pb_slider_no_pagination' : '';
 	slider_classname += show_thumbnails === 'off' ? ' et_pb_slider_dots' : '';
 	slider_classname += ` et_pb_controls_${controls_color}`;
-	const multi_view_data_attr = ''; // render_attrs( classes ): one view
+	const multi_view_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_slider_no_arrows: { show_arrows: 'off' }, et_pb_slider_carousel: { show_thumbnails: 'on' }, et_pb_slider_no_pagination: { show_thumbnails: 'on' }, et_pb_slider_dots: { show_thumbnails: 'off' } } });
 	return `<div${module_id(el)} class="${module_classname(el)}">
 				${parallax_image_background}
 				${video}
@@ -136,7 +137,7 @@ async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content:
 	// Remove automatically added classnames.
 	remove_classname(el, ['et_pb_module', render_slug]);
 	const data_background_layout = get_background_layout_attrs(el.props);
-	const multi_view_image_srcs_data_attr = ''; // render_attrs( attrs ): one view
+	const multi_view_image_srcs_data_attr = await render_attrs(wp, multi_view, { attrs: { 'data-image': '{{image_srcs}}' } });
 	const image_srcs = get_value(multi_view, 'image_srcs');
 	return `<div class="${module_classname(el)}"${image_srcs !== '' ? ` data-image="${esc_attr(image_srcs)}"` : ''}${data_background_layout}${multi_view_image_srcs_data_attr}>
 				${video_output !== '' ? video_output : ''}

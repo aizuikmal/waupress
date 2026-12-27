@@ -10,7 +10,7 @@ import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, module_classname, module_id,
 	remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
-import { et_pb_multi_view_options, get_value } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, render_attrs } from './helpers/MultiViewOptions';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
 
 // What the Pricing Tables pass their tables (global $et_pb_pricing_tables_num, $et_pb_pricing_tables_icon (and its tablet and
@@ -105,7 +105,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	if (get_value(multi_view, 'show_bullet') === 'off') add_classname(el, 'et_pb_pricing_no_bullet');
 	// Remove automatically added classnames
 	remove_classname(el, [render_slug]);
-	const multi_view_data_attr = ''; // render_attrs(): one view
+	const multi_view_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_pricing_no_bullet: { show_bullet: 'off' } } });
 	return `<div${module_id(el)} class="${module_classname(el)}"${multi_view_data_attr}>
 				${parallax_image_background}
 				${video}

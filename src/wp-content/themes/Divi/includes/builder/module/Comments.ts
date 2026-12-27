@@ -9,10 +9,14 @@ import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
 	remove_classname, video_background, type Element,
+	et_pb_process_font_icon, php_html_entity_decode,
 } from '../class-et-builder-element';
 import { builder_comments_template } from '../comments_template';
 import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
+import { et_pb_multi_view_options, render_attrs } from './helpers/MultiViewOptions';
+import { get_property_values } from './helpers/ResponsiveOptions';
+import { esc_attr } from '../../../../../../html';
 
 // @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::get_comments 4.27.6 (no
 // __return_zero, __return_false or __return_empty_array filters were added; no et_fb_*_comments_template actions)
@@ -48,8 +52,16 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (show_rating === 'off') add_classname(el, 'et_pb_no_comments_rating');
 	// Removed automatically added classname
 	remove_classname(el, render_slug);
-	// (no custom button icons; render_attrs(): every mode has the desktop value)
-	return `<div${module_id(el)} class="${module_classname(el)}"${''}${data_background_layout}${''}${''}${''}>
+	const custom_icon_values = get_property_values(el.props, 'button_icon');
+	const data_icon = async (attribute: string, icon: string) => (el.props.custom_button === 'on' && icon !== ''
+		? ` ${attribute}="${esc_attr(php_html_entity_decode(await et_pb_process_font_icon(wp, icon)))}"` : '');
+	const multi_view = et_pb_multi_view_options(el);
+	const multi_view_data_attr = await render_attrs(wp, multi_view, { classes: {
+		et_pb_no_avatar: { show_avatar: 'off' }, et_pb_no_reply_button: { show_reply: 'off' }, et_pb_no_comments_count: { show_count: 'off' }, et_pb_no_comments_meta: { show_meta: 'off' },
+		et_pb_no_comments_rating: { show_rating: 'off' }, // (WooCommerce Reviews Module uses this class)
+	} });
+	return `<div${module_id(el)} class="${module_classname(el)}"${await data_icon('data-icon', custom_icon_values.desktop)}${data_background_layout}`
+		+ `${await data_icon('data-icon-tablet', custom_icon_values.tablet)}${await data_icon('data-icon-phone', custom_icon_values.phone)}${multi_view_data_attr}>
 				${video}
 				${background_pattern(el)}
 				${background_mask(el)}

@@ -14,7 +14,7 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_get_alignment, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthHeader.php ET_Builder_Module_Fullwidth_Header::multi_view_filter_value 4.27.6
@@ -43,11 +43,13 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	let button_output = '';
 	button_output += await render_button(wp, {
 		button_classname: ['et_pb_more_button', 'et_pb_button_one'], button_custom: p.custom_button_one, button_rel: p.button_one_rel, button_text: button_one_text,
-		button_text_escaped: true, button_url: p.button_one_url, ...custom_icons(el.props, 'button_one_icon'), has_wrapper: false, multi_view_data: '', // render_attrs(): one view
+		button_text_escaped: true, button_url: p.button_one_url, ...custom_icons(el.props, 'button_one_icon'), has_wrapper: false,
+		multi_view_data: await render_attrs(wp, multi_view, { content: '{{button_one_text}}', visibility: { button_one_text: '__not_empty' } }),
 	});
 	button_output += await render_button(wp, {
 		button_classname: ['et_pb_more_button', 'et_pb_button_two'], button_custom: p.custom_button_two, button_rel: p.button_two_rel, button_text: button_two_text,
-		button_text_escaped: true, button_url: p.button_two_url, ...custom_icons(el.props, 'button_two_icon'), has_wrapper: false, multi_view_data: '',
+		button_text_escaped: true, button_url: p.button_two_url, ...custom_icons(el.props, 'button_two_icon'), has_wrapper: false,
+		multi_view_data: await render_attrs(wp, multi_view, { content: '{{button_two_text}}', visibility: { button_two_text: '__not_empty' } }),
 	});
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);
@@ -84,7 +86,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Background layout class names.
 	add_classname(el, get_background_layout_class(p));
 	if (header_fullscreen !== 'off') add_classname(el, 'et_pb_fullscreen');
-	const muti_view_data_attr = ''; // render_attrs( classes ): one view
+	const muti_view_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_header_with_image: { header_image_url: '__not_empty' } } });
 	return `<section${module_id(el)} class="${module_classname(el)}"${data_background_layout}${muti_view_data_attr}>\n\t\t\t\t${parallax_image_background}\n\t\t\t\t${video}\n`
 		+ `\t\t\t\t${background_pattern(el)}\n\t\t\t\t${background_mask(el)}\n`
 		+ `\t\t\t\t<div class="et_pb_fullwidth_header_container${text_orientation !== '' ? ` ${esc_attr(text_orientation)}` : ''}">\n\t\t\t\t\t${header_content}\n\t\t\t\t\t${header_image}\n\t\t\t\t</div>\n`

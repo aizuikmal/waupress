@@ -17,7 +17,7 @@ import {
 	module_id, remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_pb_postinfo_meta, et_pb_process_header_level } from '../functions';
-import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, has_value, render_attrs, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
 
 // The post the module shows: the main query's (get_the_ID()); none outside a singular page.
 const current_post = (wp: WP): Post | null => (wp.globals.wp_query?.is_singular ? wp.globals.post ?? null : null);
@@ -120,7 +120,7 @@ function render_for(fullwidth: boolean) {
 			// Remove automatically added classnames
 			remove_classname(el, ['et_pb_fullwidth_post_title']);
 		}
-		const muti_view_data_attr = ''; // render_attrs(): every mode has the desktop value
+		const muti_view_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_featured_bg: { featured_image: 'on', featured_placement: 'background' } } });
 		const above = (!fullwidth || featured_image === 'on') && featured_placement === 'above' ? featured_image_output : '';
 		const below = (!fullwidth || featured_image === 'on') && featured_placement === 'below' ? featured_image_output : '';
 		return `<div${module_id(el)} class="${module_classname(el)}" ${data_background_layout} ${data_background_layout_hover} ${muti_view_data_attr}>

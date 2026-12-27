@@ -13,7 +13,7 @@ import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, get_parallax_image_background, module_classname, module_id, remove_classname, video_background,
 	type Element,
 } from '../class-et-builder-element';
-import { et_pb_multi_view_options, get_value, render_element, type FilterArgs } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, render_attrs, render_element, type FilterArgs } from './helpers/MultiViewOptions';
 
 // @ports wp-content/themes/Divi/core/components/data/Utils.php ET_Core_Data_Utils::to_css_decimal 4.27.6
 const to_css_decimal = (float: string) => float.replaceAll(',', '.');
@@ -75,7 +75,7 @@ async function render_pin(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: 
 	const strip = (v: string) => (v !== '' && v !== '0' ? v.replaceAll('&#8221;', '').replaceAll('&#8243;', '') : v);
 	const pin_address_lat = strip(el.props.pin_address_lat), pin_address_lng = strip(el.props.pin_address_lng);
 	const content = await render_element(wp, multi_view, { tag: 'div', content: '{{content}}', attrs: { class: 'infowindow' }, required_some: ['title', 'content'] });
-	const title_multi_view_data_attr = ''; // render_attrs(): every mode has the desktop value
+	const title_multi_view_data_attr = await render_attrs(wp, multi_view, { attrs: { 'data-title': '{{title}}' } });
 	return `<div class="et_pb_map_pin" data-lat="${esc_attr(to_css_decimal(pin_address_lat))}" data-lng="${esc_attr(to_css_decimal(pin_address_lng))}" data-title="${esc_attr(get_value(multi_view, 'title'))}"${title_multi_view_data_attr}>
 				${title}
 				${content}

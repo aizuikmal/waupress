@@ -10,7 +10,7 @@ import {
 	render_button, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_pb_extract_items, et_pb_fix_shortcodes, et_pb_process_header_level } from '../functions';
-import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_property_values } from './helpers/ResponsiveOptions';
 import { pricing_tables_globals } from './PricingTables';
 
@@ -62,7 +62,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		button_custom: custom_table_icon !== '' || custom_table_icon_tablet !== '' || custom_table_icon_phone !== '' ? 'on' : 'off',
 		button_rel, button_text, button_text_escaped: true, button_url, custom_icon: custom_table_icon, custom_icon_tablet: custom_table_icon_tablet,
 		custom_icon_phone: custom_table_icon_phone, url_new_window, display_button: button_url !== '' && has_value(multi_view, 'button_text'),
-		multi_view_data: '', // render_attrs(): one view
+		multi_view_data: await render_attrs(wp, multi_view, { content: '{{button_text}}', visibility: { button_text: '__not_empty', button_url: '__not_empty' } }),
 	});
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);

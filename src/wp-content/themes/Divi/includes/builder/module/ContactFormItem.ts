@@ -11,6 +11,7 @@ import {
 	module_classname, remove_classname, video_background, type Element, generate_styles, get_hover_value, set_style,
 } from '../class-et-builder-element';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
+import { et_pb_multi_view_options, render_attrs } from './helpers/MultiViewOptions';
 import { is_enabled as hover_is_enabled } from './helpers/HoverOptions';
 
 // global $et_pb_half_width_counter, $et_pb_contact_form_num (the last Contact Form's number: its fields render before it).
@@ -90,19 +91,20 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	// Conditional logic: not ported yet (off).
 	const conditional_logic_attr = '';
 	const required = required_mark === 'off' ? 'not_required' : 'required';
-	const multi_view_attrs = ''; // render_attrs(): one view
+	const multi_view = et_pb_multi_view_options(el);
+	const placeholder_multi_view_attrs = await render_attrs(wp, multi_view, { attrs: { placeholder: '{{field_title}}' } });
 	let input_field = '';
 	switch (field_type) {
 		case 'text':
 		case 'textarea':
 			input_field = `<textarea name="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" id="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" class="et_pb_contact_message input" `
-				+ `data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}" placeholder="${esc_attr(field_title)}"${multi_view_attrs}>${''}</textarea>`;
+				+ `data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}" placeholder="${esc_attr(field_title)}"${placeholder_multi_view_attrs}>${''}</textarea>`;
 			break;
 		case 'input':
 		case 'email':
 			if (field_type === 'email') pattern = '';
 			input_field = `<input type="text" id="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" class="input" value="${''}" name="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" `
-				+ `data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}" placeholder="${esc_attr(field_title)}"${pattern}${title}${max_length_attr}${multi_view_attrs}>`;
+				+ `data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}" placeholder="${esc_attr(field_title)}"${pattern}${title}${max_length_attr}${placeholder_multi_view_attrs}>`;
 			break;
 		default:
 			throw new Error(`BINA's contact field type "${field_type}" is not ported yet.`);
@@ -117,7 +119,7 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	remove_classname(el, 'et_pb_module');
 	return `<p class="${module_classname(el)}"${conditional_logic_attr} data-id="${esc_attr(field_id)}" data-type="${field_type}">\n\t\t\t\t${parallax_image_background}\n\t\t\t\t${video}\n`
 		+ `\t\t\t\t${background_pattern(el)}\n\t\t\t\t${background_mask(el)}\n`
-		+ `\t\t\t\t<label for="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" class="et_pb_contact_form_label"${multi_view_attrs}>${esc_html(field_title)}</label>\n\t\t\t\t${input_field}\n\t\t\t</p>`;
+		+ `\t\t\t\t<label for="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" class="et_pb_contact_form_label"${await render_attrs(wp, multi_view, { content: '{{field_title}}' })}>${esc_html(field_title)}</label>\n\t\t\t\t${input_field}\n\t\t\t</p>`;
 }
 
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.

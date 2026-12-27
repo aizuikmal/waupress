@@ -12,7 +12,7 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_accent_color } from '../functions';
 import { counters_globals, type CountersSettings } from './BarCounters';
-import { et_pb_multi_view_options, get_value, has_value, set_custom_prop, type FilterArgs, type Mode } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, has_value, render_attrs, set_custom_prop, type FilterArgs, type Mode } from './helpers/MultiViewOptions';
 import { generate_responsive_css } from './helpers/ResponsiveOptions';
 
 const settings = (wp: WP): CountersSettings => counters_globals(wp).et_pb_counters_settings ?? {};
@@ -106,17 +106,19 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	add_classname(el, get_text_orientation_classname(el));
 	// Remove automatically added classnames
 	remove_classname(el, ['et_pb_module', render_slug]);
-	const multi_view_data = ''; // render_attrs(): one view
+	const multi_view_data_title = await render_attrs(wp, multi_view, { content: '{{content}}' });
+	const multi_view_data_percent_attrs = await render_attrs(wp, multi_view, { attrs: { 'data-width': '{{percent}}' }, target: '%%order_class%% .et_pb_counter_amount' });
+	const multi_view_data_percent_content = await render_attrs(wp, multi_view, { content: '{{percent}}', visibility: { use_percentages: 'on' } });
 	const number = has_value(multi_view, 'use_percentages', 'on') ? esc_html(percent) : '';
 	return `<li class="et_pb_counter ${module_classname(el)}">
-				<span class="et_pb_counter_title"${multi_view_data}>${sanitize_text_field(content)}</span>
-				<span class="et_pb_counter_container"${background_color_style}${multi_view_data}>
+				<span class="et_pb_counter_title"${multi_view_data_title}>${sanitize_text_field(content)}</span>
+				<span class="et_pb_counter_container"${background_color_style}${multi_view_data_percent_attrs}>
 					${parallax_image_background}
 					${video}
 					${pattern_background}
 					${mask_background}
-					<span class="et_pb_counter_amount" style="${bar_bg_color_style}" data-width="${esc_attr(percent)}"><span class="et_pb_counter_amount_number"><span class="et_pb_counter_amount_number_inner"${multi_view_data}>${number}</span></span></span>
-					<span class="et_pb_counter_amount overlay" style="${bar_bg_color_style}" data-width="${esc_attr(percent)}"><span class="et_pb_counter_amount_number"><span class="et_pb_counter_amount_number_inner"${multi_view_data}>${number}</span></span></span>
+					<span class="et_pb_counter_amount" style="${bar_bg_color_style}" data-width="${esc_attr(percent)}"><span class="et_pb_counter_amount_number"><span class="et_pb_counter_amount_number_inner"${multi_view_data_percent_content}>${number}</span></span></span>
+					<span class="et_pb_counter_amount overlay" style="${bar_bg_color_style}" data-width="${esc_attr(percent)}"><span class="et_pb_counter_amount_number"><span class="et_pb_counter_amount_number_inner"${multi_view_data_percent_content}>${number}</span></span></span>
 				</span>
 			</li>`;
 }

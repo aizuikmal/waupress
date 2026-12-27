@@ -7,7 +7,7 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import { esc_html } from '../../../../../../html';
 import { _render, add_classname, builder_state, module_classname, module_id, set_style, type Element } from '../class-et-builder-element';
-import { et_pb_multi_view_options, has_value } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, render_attrs } from './helpers/MultiViewOptions';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
 import { get_hover_enabled_field, get_hover_field } from './helpers/HoverOptions';
 import * as sticky_options from './helpers/StickyOptions';
@@ -100,7 +100,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (auto_ignore_hover === 'on') add_classname(el, 'et_slider_auto_ignore_hover');
 	if (show_image_video_mobile === 'on') add_classname(el, 'et_pb_slider_show_image');
 	// The arrows' and dots' colors: no values with default settings.
-	const multi_view_data_attr = ''; // render_attrs( classes ): one view
+	const multi_view_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_slider_no_arrows: { show_arrows: 'off' }, et_pb_slider_no_pagination: { show_pagination: 'off' } } });
 	const output = `<div${module_id(el)} class="${module_classname(el)}"${multi_view_data_attr}>\n\t\t\t\t<div class="et_pb_slides">\n\t\t\t\t\t${content}\n\t\t\t\t</div>\n\t\t\t\t${''}\n\t\t\t</div>\n\t\t\t`;
 	// Reset passed slider item value
 	slider_globals(wp).et_pb_slider = {};

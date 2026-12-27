@@ -12,7 +12,7 @@ import {
 	module_classname, module_id, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/Testimonial.php ET_Builder_Module_Testimonial::multi_view_filter_value 4.27.6
 function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): string {
@@ -66,7 +66,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		set_style(wp, render_slug, { selector: '%%order_class%%.et_pb_testimonial', declaration: `background-color: ${esc_html(background_color)};` });
 	}
 	const testimonial_content = await render_element(wp, multi_view, { tag: 'div', content: '{{content}}', attrs: { class: 'et_pb_testimonial_content' } });
-	const multi_view_icon_off_data_attr = ''; // render_attrs( classes ): one view
+	const multi_view_icon_off_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_icon_off: { quote_icon: 'off' }, et_pb_testimonial_no_image: { portrait_url: '__empty' } } });
 	// Added span wrapper for comma between Job Title and Company Title
 	const metas_string = metas.join('<span class="et_pb_testimonial_separator">,</span> ');
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}${multi_view_icon_off_data_attr}>\n\t\t\t\t${parallax_image_background}\n\t\t\t\t${video}\n`

@@ -1,5 +1,4 @@
-// ← wp-content/themes/Divi/includes/builder/module/Button.php: ET_Builder_Module_Button, the Button module (one view of the
-// button text: no multi view data).
+// ← wp-content/themes/Divi/includes/builder/module/Button.php: ET_Builder_Module_Button, the Button module.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -9,6 +8,7 @@ import {
 	custom_icons, get_media_query, get_transition_style,
 } from '../class-et-builder-element';
 import { is_responsive_enabled } from './helpers/ResponsiveOptions';
+import { et_pb_multi_view_options, render_attrs } from './helpers/MultiViewOptions';
 import { et_pb_get_alignment } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 
@@ -39,7 +39,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	remove_classname(el, 'et_pb_module');
 	const button = await render_button(wp, {
 		button_id: module_id(el, false), button_classname: module_classname(el).split(' '), button_custom: el.props.custom_button, button_rel: el.props.button_rel,
-		button_text, button_text_escaped: true, button_url, ...custom_icons(el.props, 'button_icon'), has_wrapper: false, url_new_window: el.props.url_new_window, multi_view_data: '', // render_attrs(): one view
+		button_text, button_text_escaped: true, button_url, ...custom_icons(el.props, 'button_icon'), has_wrapper: false, url_new_window: el.props.url_new_window,
+		multi_view_data: await render_attrs(wp, et_pb_multi_view_options(el), { content: '{{button_text}}', hover_selector: '%%order_class%%.et_pb_button', visibility: { button_text: '__not_empty' } }),
 	});
 	const output = `<div class="et_pb_button_module_wrapper ${esc_attr(get_module_order_class(wp, el.slug) || '')}_wrapper ${esc_attr(button_alignment_classes)} et_pb_module "${data_background_layout}>\n\t\t\t\t${button}\n\t\t\t</div>`;
 	const selector = '%%order_class%%, %%order_class%%:after';

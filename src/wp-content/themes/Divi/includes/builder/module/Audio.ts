@@ -13,7 +13,7 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/Audio.php ET_Builder_Module_Audio::get_audio 4.27.6
 // (remove_all_filters( 'wp_audio_shortcode…' ): none are added here)
@@ -59,7 +59,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	remove_classname(el, render_slug);
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
 	add_classname(el, generate_css_filters(wp, el, render_slug));
-	const muti_view_data_attr = ''; // render_attrs( classes ): one view
+	const muti_view_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_audio_no_image: { image_url: '__empty' } } });
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}${muti_view_data_attr}>
 				${parallax_image_background}
 				${video}

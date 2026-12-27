@@ -12,7 +12,7 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/CircleCounter.php ET_Builder_Module_Circle_Counter::multi_view_filter_value 4.27.6
 function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): string {
@@ -39,7 +39,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const circle_color_alpha_data = circle_color_alpha !== '' ? ` data-alpha="${esc_attr(circle_color_alpha)}"` : '';
 	// Background layout data attributes.
 	const data_background_layout = get_background_layout_attrs(el.props);
-	const multi_view_data_attr = ''; // render_attrs(): one view
+	const multi_view_data_attr = await render_attrs(wp, multi_view, { attrs: { 'data-number-value': '{{number}}', 'data-percent-sign': '{{percent_sign}}' }, classes: { et_pb_with_title: { title: '__not_empty' } } });
 	// Module classnames
 	add_classname(el, ['container-width-change-notify', get_text_orientation_classname(el)]);
 	// Background layout class names.
