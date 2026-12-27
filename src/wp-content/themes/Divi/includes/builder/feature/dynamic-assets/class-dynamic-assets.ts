@@ -261,7 +261,8 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_
 	if (check_if_attribute_exits('sticky_position', s.all_content) || disable_js) {
 		wp_register_script(wp, 'et-builder-modules-script-sticky', js('sticky-elements.js'), ['jquery'], ET_CORE_VERSION, true);
 		wp_enqueue_script(wp, 'et-builder-modules-script-sticky');
-		wp_localize_script(wp, 'et-builder-modules-script-sticky', 'et_pb_sticky_elements', []);
+		const { sticky_elements } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
+		wp_localize_script(wp, 'et-builder-modules-script-sticky', 'et_pb_sticky_elements', sticky_elements(wp));
 	}
 }, 10, THEME);
 
@@ -324,7 +325,7 @@ async function et_pb_are_widgets_used(wp: WP): Promise<boolean> {
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_global_assets_list 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_gutters_asset_list 4.27.6
-// (no WooCommerce or PageNavi, no lightbox or sticky attributes: the icons, the post formats, the posts, the gutters
+// (no WooCommerce or PageNavi, no lightbox attributes: the icons, the post formats, the posts, the gutters
 // (with grid items, the specialty files when a section of the page is one), the Circle Counter's animations)
 async function get_global_assets_list(wp: WP, content: string): Promise<Assets> {
 	const q = wp.globals.wp_query!;
@@ -373,6 +374,7 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 	}
 	// Load animation assets if any module uses animations.
 	if (check_if_attribute_exits('animation_style', s.all_content) || s.early_shortcodes.includes('et_pb_circle_counter')) list.set('animations', css('animations'));
+	if (check_if_attribute_exits('sticky_position', s.all_content)) list.set('sticky', css('sticky_elements'));
 	return et_divi_get_global_assets_list(wp, list);
 }
 

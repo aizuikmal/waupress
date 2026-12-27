@@ -32,6 +32,7 @@ import { google_fonts_feature } from './includes/builder/class-et-builder-google
 import { brand_theme, brand_theme_admin_css, brand_theme_on } from '../../../brand';
 import { et_use_dynamic_css } from './includes/builder/feature/dynamic-assets/dynamic-assets';
 import { et_dynamic_assets_hooks } from './includes/builder/feature/dynamic-assets/class-dynamic-assets';
+import { et_divi_get_row_advanced_options_selector_replacement } from './et-pagebuilder/et-pagebuilder';
 import { et_common_wp_head_hooks } from './common/admin'; // et_common_data in the admin head
 import './includes/functions/sidebars';
 import './includes/functions/sanitization';
@@ -233,16 +234,6 @@ add_action('wp_enqueue_scripts', 'et_divi_print_stylesheet', async (wp: WP) => {
 	wp_add_inline_style(wp, 'divi-style-inline', contents);
 	wp_dequeue(wp, 'styles', ['divi-style']);
 }, 99999998, THEME);
-
-// @ports wp-content/themes/Divi/et-pagebuilder/et-pagebuilder.php et_divi_get_row_advanced_options_selector_replacement 4.27.6
-// (et_builder_is_post_type_custom: a type other than Divi's own)
-function et_divi_get_row_advanced_options_selector_replacement(wp: WP): string {
-	const post_type = wp.globals.post?.post_type ?? '';
-	if (post_type === 'project') return 'body.et_pb_pagebuilder_layout.single.et_full_width_portfolio_page #page-container #et-boc .et-l %%order_class%%.et_pb_row';
-	return ['post', 'page', 'et_pb_layout'].includes(post_type)
-		? 'body.et_pb_pagebuilder_layout.single.et_full_width_page #page-container #et-boc .et-l %%order_class%%.et_pb_row'
-		: 'body.et_pb_pagebuilder_layout.single.et_full_width_page #page-container %%order_class%%.et_pb_row';
-}
 
 // @ports wp-content/themes/Divi/functions.php et_divi_get_top_nav_items 4.27.6
 export async function et_divi_get_top_nav_items(wp: WP) {

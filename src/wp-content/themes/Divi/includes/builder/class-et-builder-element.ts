@@ -445,6 +445,8 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	await options.before_render?.(wp, el);
 	// _resolve_value( 'content' ): dynamic content.
 	if (content.includes('@ET-DC@')) throw new Error("BINA's dynamic content is not ported yet.");
+	// Process sticky elements earlier to preserve the modules hierarchy during processing.
+	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) process_sticky(wp, el, render_slug);
 	// Set empty TinyMCE content '&lt;br /&gt;<br />' as empty string.
 	if (content.replace(/[^a-z]/g, '') === 'ltbrgtbr') content = '';
 	if (!options.is_structure_element) {
@@ -838,11 +840,15 @@ function sanitize_css_placeholders(selector: string): string[] {
 	return [main_selector.join(', '), ...exceptions].filter(s => s !== '' && s !== '0');
 }
 
+// The "{$function_name}_css_selector" filters, by module (Divi's theme hooks et_pb_row_css_selector); no all_module_css_selector.
+const css_selector_filters = new Map<string, (wp: WP, selector: string) => string>();
+export const add_css_selector_filter = (function_name: string, filter: (wp: WP, selector: string) => string) => { css_selector_filters.set(function_name, filter); };
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::set_style 4.27.6
-// (no {$function_name}_css_selector or all_module_css_selector filters)
 export function set_style(wp: WP, function_name: string, style: StyleArgs) {
+	const filter = css_selector_filters.get(function_name);
 	for (const item of Array.isArray(style.selector) ? style.selector : [style.selector]) {
-		for (const selector of sanitize_css_placeholders(item)) _set_style(wp, function_name, { ...style, selector });
+		for (const selector of sanitize_css_placeholders(item)) _set_style(wp, function_name, { ...style, selector: filter ? filter(wp, selector) : selector });
 	}
 }
 
@@ -1026,6 +1032,9 @@ port_setting((name, _field, slug) => {
 port_setting(name => /^(module_id|module_class|disabled_on|link_option_url|link_option_url_new_window)$/.test(name)
 	|| /^animation_(style|repeat|direction|duration|delay|intensity_[a-z]+|starting_opacity|speed_curve)$/.test(name)
 	|| (name.startsWith('custom_css_') && name !== 'custom_css_free_form'));
+
+// The sticky settings process_sticky() passes Divi's sticky script; with them, every setting's sticky value prints (__sticky).
+port_setting(name => /^sticky_(position|offset_top|offset_bottom|limit_top|limit_bottom|offset_surrounding|transition)$/.test(name));
 
 // The module whose settings an element's processing reads: the render slug's (another module's callback renders with that
 // module's advanced fields, as process_additional_options() swaps $module), else the element's own.
@@ -1688,8 +1697,8 @@ export function generate_css_filters(wp: WP, el: Element, function_name: string,
 				for (const selector of selectors_prepared) {
 					set(selector.replaceAll('%%order_class%%', 'html:not(.et_fb_edit_enabled) #et-fb-app %%order_class%%:hover'), esc_html(`filter: ${Object.values(css_value_fb_hover).join(' ')};`));
 				}
-				additional_classes += ' et_pb_css_filters_hover';
 			}
+			additional_classes += ' et_pb_css_filters_hover';
 		}
 	}
 	return additional_classes;
@@ -1817,6 +1826,27 @@ function process_advanced_custom_margin_options(wp: WP, el: Element, function_na
 
 // self::$sticky_elements: what a sticky module passes to Divi's sticky script (its styles and sticky styles), by order class.
 export const sticky_elements = (wp: WP) => (builder_state(wp).globals.sticky_elements ??= {}) as Record<string, Record<string, Record<string, unknown>>>;
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_sticky_id 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_sticky 4.27.6
+// What a sticky module passes Divi's sticky script (et_pb_sticky_elements): its selector, position, offsets, limits and transition.
+function process_sticky(wp: WP, el: Element, render_slug: string) {
+	const definition = element_definition(el, render_slug);
+	// Check if sticky is intentionally disabled or not.
+	const sticky = definition?.advanced_fields.sticky;
+	if (sticky !== undefined && (sticky === null || typeof sticky !== 'object')) return;
+	const prefix = 'sticky'; // ET_Builder_Module_Field_Sticky's default prefix
+	// Bail if sticky option is not used OR there are incompatible attrs being used.
+	if (!sticky_options.is_sticky_module(el.props, el.inside_sticky_module)) return;
+	const checked = (name: string) => get_checked_property_value(el.props, `${prefix}_${name}`, '', true);
+	const order_class = get_module_order_class(wp, render_slug) || '';
+	// Some modules (eg. button module) have their order class wrapper wrapped by additional wrapper for alignment purpose.
+	const selector = `.${order_class}${definition?.wrapper_settings?.order_class_wrapper ? '_wrapper' : ''}`;
+	sticky_elements(wp)[order_class] = {
+		id: order_class, selector, position: checked('position'), topOffset: checked('offset_top'), bottomOffset: checked('offset_bottom'),
+		topLimit: checked('limit_top'), bottomLimit: checked('limit_bottom'), offsetSurrounding: checked('offset_surrounding'), transition: checked('transition'),
+	} as unknown as Record<string, Record<string, unknown>>;
+}
+
 const sticky_element_set = (wp: WP, order_class: string, group: string, key: string, value: unknown) => {
 	const all = sticky_elements(wp);
 	((all[order_class] ??= {})[group] ??= {})[key] = value;

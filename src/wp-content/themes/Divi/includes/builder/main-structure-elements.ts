@@ -8,12 +8,13 @@ import { add_shortcode, do_shortcode, type ShortcodeAtts } from '../../../../../
 import { THEME } from '../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, get_module_data_attributes, get_parallax_image_background,
-	module_classname, module_id, remove_classname, set_style, video_background, type Element,
+	module_classname, module_id, remove_classname, set_style, video_background, type Element, add_css_selector_filter, get_hover_value, get_media_query, port_setting,
 } from './class-et-builder-element';
 import { et_pb_fix_shortcodes } from './functions';
 import { module_definition } from './module-fields';
 import * as responsive from './module/helpers/ResponsiveOptions';
 import * as hover from './module/helpers/HoverOptions';
+import { et_divi_maybe_adjust_row_advanced_options_selector } from '../../et-pagebuilder/et-pagebuilder';
 import * as sticky from './module/helpers/StickyOptions';
 
 const STRUCTURE = { is_structure_element: true };
@@ -110,6 +111,12 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 	add_classname(el, generate_css_filters(wp, el, function_name));
 	if (el.props.fullwidth === 'on') add_classname(el, 'et_pb_fullwidth_section');
 	add_classname(el, specialty === 'on' ? 'et_section_specialty' : 'et_section_regular');
+	// Position Options (the desktop view: the other views' classes are multi view data, not ported yet).
+	if (responsive.is_responsive_enabled(el.props, 'positioning') || hover.is_enabled('positioning', el.props)) {
+		throw new Error("BINA's section positioning per device or on hover (multi view classes, data-et-multi-view) is not ported yet.");
+	}
+	if (el.props.positioning === 'absolute') add_classname(el, 'et_pb_section--absolute');
+	if (el.props.positioning === 'fixed') add_classname(el, 'et_pb_section--fixed');
 	// Remove automatically added classnames.
 	remove_classname(el, 'et_pb_module');
 	if (contains_menu(content)) add_classname(el, 'et_pb_section--with-menu');
@@ -161,14 +168,50 @@ async function row_inner_render(wp: WP, el: Element, _atts: ShortcodeAtts, conte
 			</div>`;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Row::render 4.27.6 (default
-// settings: no custom gutter, padding, equal columns, background or global row)
+// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Row::render 4.27.6 (no global row)
 async function row_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: string, function_name: string): Promise<string> {
 	const state = builder_state(wp);
 	const et_pb_all_column_settings_backup = structuredClone(state.all_column_settings);
 	// $et_pb_rendering_column_content is false outside a specialty section: a regular row.
 	state.all_column_settings.regular_row = { keep_column_padding_mobile: el.props.column_padding_mobile, et_pb_columns_counter: 0 };
-	const gutter_hover_data = '';
+	const p = (name: string) => el.props[name] ?? '';
+	if (p('make_equal') === 'on') add_classname(el, 'et_pb_equal_columns');
+	let gutter_hover_data = '';
+	let gutter_width = p('gutter_width');
+	if (p('use_custom_gutter') === 'on' && gutter_width !== '') {
+		gutter_width = gutter_width === '0' ? '1' : gutter_width; // set the gutter width to 1 if 0 entered by user.
+		add_classname(el, `et_pb_gutters${gutter_width}`);
+		const gutter_width_hover = get_hover_value(el, 'gutter_width');
+		if (hover.is_enabled('gutter_width', el.props) && gutter_width_hover && gutter_width_hover !== '0' && gutter_width !== gutter_width_hover) {
+			add_classname(el, 'et_pb_gutter_hover');
+			gutter_hover_data = ` data-original_gutter="${esc_attr(gutter_width)}" data-hover_gutter="${esc_attr(gutter_width_hover)}"`;
+		}
+	}
+	// The padding: each side's value (an older row's two values are its top and bottom), then the tablet and phone ones.
+	const custom_padding_responsive_active = responsive.get_responsive_status(p('custom_padding_last_edited'));
+	const padding_mobile_values: Record<'tablet' | 'phone', string[] | false> = custom_padding_responsive_active
+		? { tablet: p('custom_padding_tablet').split('|'), phone: p('custom_padding_phone').split('|') } : { tablet: false, phone: false };
+	const padding_values = p('custom_padding').split('|');
+	const padding_settings: Record<string, string> = padding_values.length === 2
+		? { top: padding_values[0] ?? '', bottom: padding_values[1] ?? '' }
+		: { top: padding_values[0] ?? '', right: padding_values[1] ?? '', bottom: padding_values[2] ?? '', left: padding_values[3] ?? '' };
+	for (const [padding_side, value] of Object.entries(padding_settings)) {
+		if (value === '') continue;
+		// Backward compatibility: Keep Padding on Mobile (deprecated) applies when no responsive padding is set.
+		const padding_mobile = p('padding_mobile');
+		const desktop_only = ['on', 'off'].includes(padding_mobile) && padding_mobile !== 'on' && !custom_padding_responsive_active;
+		set_style(wp, function_name, { selector: '%%order_class%%.et_pb_row', declaration: `padding-${esc_html(padding_side)}: ${esc_html(value)};`, ...(desktop_only ? { media_query: get_media_query('min_width_981') } : {}) });
+	}
+	// (Divi checks $padding_values['phone'], never set: only the tablet values decide)
+	if (padding_mobile_values.tablet && padding_mobile_values.tablet.length) {
+		const processed: Record<string, Record<string, string>> = {};
+		for (const device of ['tablet', 'phone'] as const) {
+			const v = padding_mobile_values[device];
+			if (!v || !v.length) continue;
+			processed[device] = { 'padding-top': v[0] ?? '', 'padding-right': v[1] ?? '', 'padding-bottom': v[2] ?? '', 'padding-left': v[3] ?? '' };
+		}
+		if (Object.keys(processed).length) responsive.generate_responsive_css(wp, processed, '%%order_class%%.et_pb_row', '', function_name, ' !important; ');
+	}
 	const parallax_image = get_parallax_image_background(el);
 	const background_video = video_background(el);
 	// CSS Filters.
@@ -268,6 +311,9 @@ add_shortcode('et_pb_row', (wp, atts, content) => _render(wp, 'et_pb_row', atts,
 const COLUMN_TYPES = ['4_4', '1_2', '1_3', '2_3', '1_4', '3_4', '1_5', '2_5', '3_5', '4_5', '1_6', '5_6', '3_8', '5_8'];
 const COLUMN = { ...STRUCTURE, allowed: { type: [...COLUMN_TYPES, '1_1'], specialty_columns: ['2', '3'], saved_specialty_column_type: COLUMN_TYPES },
 	defaults: { type: '4_4', specialty_columns: '', saved_specialty_column_type: '' } };
+add_css_selector_filter('et_pb_row', et_divi_maybe_adjust_row_advanced_options_selector);
+// The Row's own settings its render prints: equal columns, the custom gutter, the deprecated Keep Padding on Mobile.
+port_setting((name, _field, slug) => slug === 'et_pb_row' && ['make_equal', 'use_custom_gutter', 'gutter_width', 'padding_mobile'].includes(name));
 add_shortcode('et_pb_column', (wp, atts, content) => _render(wp, 'et_pb_column', atts, content ?? '', column_render, COLUMN), THEME);
 // ET_Builder_Column's additional shortcode slug: the inner column, rendered by the same class.
 add_shortcode('et_pb_column_inner', (wp, atts, content) => _render(wp, 'et_pb_column_inner', atts, content ?? '', column_render, { ...COLUMN, slug: 'et_pb_column' }), THEME);
