@@ -15,8 +15,8 @@ import { tabs_globals } from './Tabs';
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const g = tabs_globals(wp);
 	const multi_view = et_pb_multi_view_options(el);
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	set_default_value(multi_view, 'title', 'Tab');
 	g.et_pb_tab_titles.push(get_value(multi_view, 'title'));
 	g.et_pb_tab_classes.push(get_module_order_class(wp, render_slug) || '');

@@ -35,8 +35,8 @@ function render_for(fullwidth: boolean) {
 		const { address_lat, address_lng, zoom_level, mouse_wheel, mobile_dragging, use_grayscale_filter, grayscale_filter_amount } = el.props;
 		if (await et_pb_enqueue_google_maps_script(wp)) wp_enqueue_script(wp, 'google-maps-api');
 		else throw new Error(`BINA's [${render_slug}] with the Google Maps API script turned off is not ported yet.`);
-		const video = video_background(el);
-		const parallax_image_background = get_parallax_image_background(el);
+		const video = await video_background(wp, el);
+		const parallax_image_background = await get_parallax_image_background(wp, el);
 		const all_pins_content = el.content;
 		// Grayscale Filter (one amount for every device: tablet and phone print nothing of their own).
 		const grayscale_filter_data = use_grayscale_filter === 'on' && grayscale_filter_amount !== '' ? ` data-grayscale="${esc_attr(grayscale_filter_amount)}"` : '';

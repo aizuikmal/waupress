@@ -13,8 +13,19 @@ const ROOT = new URL('..', import.meta.url).pathname;
 export const DRIVER = process.env.OURS_DRIVER === 'sqlite' ? 'sqlite' : 'd1';
 
 const persist = process.env.INSTALL_PERSIST_TO ? ['--persist-to', process.env.INSTALL_PERSIST_TO] : [];
-const wrangler_d1 = (args: string[]) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'waupress', '--local', ...persist, ...args],
-	{ cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28 });
+// (retried: on a busy machine a local D1 command now and then dies with an internal error or a signal, before running its one
+// statement or file)
+function wrangler_d1(args: string[]): string {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return execFileSync('npx', ['wrangler', 'd1', 'execute', 'waupress', '--local', ...persist, ...args],
+				{ cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28 });
+		} catch (e) {
+			if (attempt >= 3) throw e;
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000 * attempt);
+		}
+	}
+}
 
 let sqlite: DatabaseSync | null = null;
 function db(): DatabaseSync {

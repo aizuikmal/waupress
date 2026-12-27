@@ -98,8 +98,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	]) await generate_styles(wp, el, { base_attr_name, selector, css_property, render_slug, type: 'color' });
 	// Custom Padding Left On Center: the body text alignment is empty.
 	if (Object.values(body_text_align_values).includes('center')) throw new Error("BINA's Pricing Tables body text alignment is not ported yet.");
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Module classnames
 	add_classname(el, ['et_pb_pricing', 'clearfix', `et_pb_pricing_${g.et_pb_pricing_tables_num ?? 0}`, featured_table]);
 	if (get_value(multi_view, 'show_bullet') === 'off') add_classname(el, 'et_pb_pricing_no_bullet');

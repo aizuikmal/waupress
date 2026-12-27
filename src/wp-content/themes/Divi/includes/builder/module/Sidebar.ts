@@ -19,8 +19,8 @@ const get_default_area = (wp: WP) => registered_sidebars(wp)[0]?.id ?? '';
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const { orientation, show_border } = el.props;
 	const area = el.props.area === '' ? get_default_area(wp) : el.props.area;
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// ob_start(); dynamic_sidebar( $area ): the widgets.
 	const widgets = (await is_active_sidebar(wp, area)) ? (await dynamic_sidebar(wp, area)).html : '';
 	// Module classnames

@@ -92,8 +92,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Get gallery item data
 	const attachments = await get_gallery(wp, { gallery_ids, gallery_orderby, fullwidth, orientation });
 	if (!attachments.length) return '';
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const per_page = Math.trunc(Number.parseInt(posts_number, 10)) || 0;
 	posts_number = String(per_page === 0 ? 4 : per_page);
 	// Module classnames

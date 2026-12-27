@@ -47,8 +47,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// ( ( abs( $gmt_offset ) * 100 ) % 100 ) * ( 60 / 100 ): PHP's % on the integer parts.
 	const gmt_offset_minute = (Math.trunc(Math.abs(Number.parseFloat(gmt_offset) || 0) * 100) % 100) * 0.6;
 	const end_timestamp = end_date - gmt_divider * (gmt_offset_hour * 3600 + gmt_offset_minute * 60);
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Background layout data attributes.
 	const data_background_layout = get_background_layout_attrs(el.props);
 	// Module classnames

@@ -55,8 +55,8 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	const use_redirect = el.props.use_redirect, redirect_url = el.props.redirect_url;
 	let success_message = _esc_attr(el, 'success_message');
 	const use_spam_service = el.props.use_spam_service || 'off';
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Form Field Text Color (and on Focus) - Radio Checked.
 	generate_responsive_css(wp, get_property_values(el.props, 'form_field_text_color'), '%%order_class%% .input[type="radio"]:checked + label i:before', 'background-color', render_slug, '', 'color');
 	if (hover_is_enabled('form_field_text_color', el.props)) {

@@ -164,7 +164,7 @@ async function et_theme_builder_frontend_filter_add_outer_content_wrap(wp: WP, w
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_render_layout 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/post/PostStack.php ET_Post_Stack::replace 4.27.6 (the global post)
 // @ports wp-content/themes/Divi/includes/builder/post/PostStack.php ET_Post_Stack::restore 4.27.6
-// (not the Visual Builder; no dynamic content; a layout whose modules set styles throws in set_style)
+// (not the Visual Builder; a layout whose modules set styles throws in set_style)
 async function et_theme_builder_frontend_render_layout(wp: WP, layout_type: LayoutType, layout_id: number): Promise<string> {
 	if (layout_id <= 0) return '';
 	const layout = await get_post(wp, layout_id);
@@ -183,8 +183,8 @@ async function et_theme_builder_frontend_render_layout(wp: WP, layout_type: Layo
 		const in_builder = is_visual_builder && (layout_type === ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE || layout_type === ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE) && await et_pb_is_allowed(wp, 'theme_builder');
 		const post_content = in_builder ? '' : layout.post_content; // get_the_content()
 		out += await et_builder_render_layout(wp, post_content);
-		// Get dynamic content.
-		if (post_content.includes('@ET-DC@')) throw new Error("BINA's dynamic content in a Theme Builder layout is not ported yet.");
+		// Get dynamic content: on a taxonomy archive, a layout with some has its styles kept for post 0 (not ported yet).
+		if (post_content.includes('@ET-DC@') && wp.globals.wp_query?.is_tax) throw new Error("BINA's dynamic content in a Theme Builder layout on a taxonomy archive is not ported yet.");
 		// Handle style output: the layout's styles go to the styles manager (none here: set_style throws for a layout's modules).
 		if (String(await get_post_meta(wp, layout.ID, '_et_pb_custom_css')) !== '') throw new Error("BINA's custom CSS of a Theme Builder layout is not ported yet.");
 	} finally {
