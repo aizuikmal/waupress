@@ -636,7 +636,7 @@ function theme_rest() {
 			$dir = get_stylesheet_directory(); $folders = get_block_theme_folders();
 			$files = []; foreach ($folders as $type => $folder) $files[$type] = array_map(fn($p) => substr($p, strlen("$dir/$folder/"), -5), _get_block_templates_paths("$dir/$folder"));
 			$rest = array_reduce(${JSON.stringify(THEME_REST_PATHS).replaceAll('"', "'")}, 'rest_preload_api_request', []);
-			foreach ($rest['OPTIONS'] ?? [] as $p => $r) $rest["OPTIONS $p"] = $r;
+			foreach ($rest['OPTIONS'] ?? [] as $p => $r) if ($r['body'] !== []) $rest["OPTIONS $p"] = $r; // (a route the theme lacks: no body)
 			unset($rest['OPTIONS']);
 			echo wp_json_encode(['gs' => $gs, 'files' => $files, 'rest' => $rest]);`, 'cli');
 		const gs = /"gs":(\d+)/.exec(text)![1];
