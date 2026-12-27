@@ -35,6 +35,7 @@ import { process_extended_icon } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { vb_dump } from './frontend-builder/dump';
 import { et_get_option } from '../../epanel/custom_functions';
+import { global_colors, load_global_colors, replace_global_colors } from './core';
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
 
@@ -197,7 +198,7 @@ const LAST_MIGRATION = '4.22.2';
 const COMMON_DEFAULTS: Record<string, string[] | null> = {
 	_builder_version: null,     // checked against the migrations
 	_module_preset: null,       // a global preset's id (its settings are merged first), or "default"
-	global_colors_info: ['{}'],
+	global_colors_info: null, // which settings hold global colors (process_global_colors replaces them in any color setting)
 	hover_enabled: ['0', '1'],
 	sticky_enabled: ['0'],
 };
@@ -239,7 +240,7 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 
 type PresetTree = Record<string, { default?: string; presets?: Record<string, { settings?: Record<string, string> }> }>;
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::_normalize_global_presets 4.27.6
-// (global colors in a preset throw in get_module_presets_settings)
+// (global colors in a preset replaced in get_module_presets_settings)
 // ET_Builder_Global_Presets_Settings::$_settings: the et_divi_builder_global_presets_ng option (a product setting), as
 // Divi stores it (objects: json_decode()'s stdClass). A module's entry or a preset that is a PHP array has no ->presets /
 // ->settings to read (isset() on an array's property), so it is not a preset; settings keep their scalar values.
@@ -285,14 +286,28 @@ function maybe_convert_module_type(wp: WP, type: string, attrs: ShortcodeAtts): 
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::get_module_preset_id 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::get_module_default_preset_id 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::maybe_set_global_colors 4.27.6
-// (global colors in a preset throw)
 export async function get_module_presets_settings(wp: WP, module_slug: string, attrs: ShortcodeAtts): Promise<Record<string, string>> {
 	const tree = (await presets_of(wp))[module_slug];
 	const asked = attrs.get('_module_preset');
 	const preset_id = asked && tree?.presets?.[asked] ? asked : (tree?.default ?? '_initial');
 	const settings = { ...(tree?.presets?.[preset_id]?.settings ?? {}) };
+	// maybe_set_global_colors(): the preset's global color ids replaced by their colors, in the settings its info names.
 	const gc = settings.global_colors_info;
-	if (gc && gc !== '{}' && gc !== '[]') throw new Error(`BINA's global colors in a preset ([${module_slug}]) are not ported yet.`);
+	if (gc !== undefined && gc !== null && gc !== '' && gc !== '0') {
+		let gc_info: unknown = null;
+		try { gc_info = JSON.parse(String(gc)); } catch { /* json_decode(): null */ }
+		await load_global_colors(wp);
+		const all = global_colors(wp) || {};
+		if (gc_info && typeof gc_info === 'object') {
+			for (const [color_id, option_names] of Object.entries(gc_info as Record<string, unknown>)) {
+				for (const option_name of Array.isArray(option_names) ? option_names as string[] : Object.values(option_names ?? {}) as string[]) {
+					const color = all[color_id]?.color;
+					if (!color || color === '0' || !(option_name in settings)) continue;
+					settings[option_name] = String(settings[option_name] ?? '').replaceAll(color_id, color);
+				}
+			}
+		}
+	}
 	return Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, String(v ?? '')]));
 }
 
@@ -441,6 +456,7 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		el.content = await do_shortcode(wp, content);
 	}
 	el.props.content = el.content;
+	await process_global_colors(wp, el);
 	await process_additional_options(wp, el, render_slug);
 	const definition = element_definition(el, render_slug);
 	if (definition) process_custom_css_fields(wp, el, render_slug, definition);
@@ -451,6 +467,19 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	add_classname(el, ['et_pb_module', render_slug, get_module_order_class(wp, render_slug)]);
 	await render_classes_and_options(wp, el, render_slug);
 	return render(wp, el, attrs, content, render_slug);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_global_colors 4.27.6
+// (not _prepare_global_colors_info(): it rewrites global_colors_info for replaced colors, which only the Visual Builder reads)
+async function process_global_colors(wp: WP, el: Element) {
+	if (php_empty_value(el.props.global_colors_info)) return;
+	await load_global_colors(wp);
+	for (const [attr_key, attr_value] of Object.entries(el.props)) {
+		if (!attr_key || attr_key === '0' || !attr_key.includes('color') || attr_key === 'global_colors_info') continue;
+		// if color value includes `gcid-`, check for associated Global Color value.
+		if (php_empty_value(attr_value) || !attr_value.includes('gcid-')) continue;
+		el.props[attr_key] = replace_global_colors(wp, el.props[attr_key]);
+	}
 }
 
 // ---- Custom CSS, classes and options ----

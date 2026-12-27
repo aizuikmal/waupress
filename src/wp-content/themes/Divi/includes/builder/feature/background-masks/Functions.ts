@@ -4,6 +4,7 @@
 // bina-backgrounds`), served beside the theme's files and read through ASSETS: too big for the Worker's bundle.
 import type { WP } from '../../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../../html';
+import { et_builder_get_global_color_info } from '../../core';
 
 type PatternStyle = { width?: string; height?: string; svgContent: Record<string, string> };
 type MaskStyle = { viewBox?: Record<string, string>; svgContent: Record<string, Record<string, string>> };
@@ -37,16 +38,14 @@ const get_svg_attrs = (props: Record<string, string>) => Object.entries({ ...pro
 const base64 = (text: string) => { let bin = ''; for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b); return btoa(bin); };
 const php_int = (v: string) => { const m = /^\s*([+-]?\d+)/.exec(v); return m ? Number(m[1]) : 0; };
 
-function global_color(color: string): string {
-	if (color.startsWith('gcid-')) throw new Error("BINA's global colors (gcid-) are not ported yet.");
-	return color;
-}
+// A global color id's color (et_builder_get_global_color_info( $color )['color']: none for an unknown id).
+const global_color = (wp: WP, color: string): string => (color.startsWith('gcid-') ? et_builder_get_global_color_info(wp, color)?.color ?? '' : color);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/background-masks/BackgroundPatternOptions.php ET_Builder_Background_Pattern_Options::get_svg 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/background-masks/BackgroundPatternOptions.php ET_Builder_Background_Pattern_Options::get_svg_content 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/background-masks/BackgroundPatternOptions.php ET_Builder_Background_Pattern_Options::get_value 4.27.6
-export function pattern_svg(name: string, color: string, type: string, rotated = false, inverted = false): string {
-	color = global_color(color);
+export function pattern_svg(wp: WP, name: string, color: string, type: string, rotated = false, inverted = false): string {
+	color = global_color(wp, color);
 	const settings = loaded().patterns[name] ?? { svgContent: {} };
 	let svg_type = rotated ? 'rotated' : type;
 	svg_type = inverted ? `${svg_type}-inverted` : svg_type;
@@ -67,8 +66,8 @@ const VIEW_BOX: Record<string, string> = { landscape: '0 0 1920 1440', portrait:
 // @ports wp-content/themes/Divi/includes/builder/feature/background-masks/BackgroundMaskOptions.php ET_Builder_Background_Mask_Options::get_svg_content 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/background-masks/BackgroundMaskOptions.php ET_Builder_Background_Mask_Options::get_view_box 4.27.6
 // (no thumbnails: the builder's)
-export function mask_svg(name: string, color: string, type: string, rotated: boolean, inverted: boolean, size: string): string {
-	color = global_color(color);
+export function mask_svg(wp: WP, name: string, color: string, type: string, rotated: boolean, inverted: boolean, size: string): string {
+	color = global_color(wp, color);
 	const settings = loaded().masks[name] ?? { svgContent: {} };
 	const is_stretch = size === 'stretch' || size === '';
 	let svg_group = rotated ? 'rotated' : 'default';

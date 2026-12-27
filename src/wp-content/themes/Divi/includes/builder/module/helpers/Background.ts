@@ -1,8 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/helpers/Background.php: ET_Builder_Module_Helper_Background, the background
 // styles of a module's advanced background fields: gradient, image (size, repeat, position, blend), color, pattern and mask, per
-// device, hover and sticky. (Parallax and video backgrounds are not ported: their settings throw in _render. Global colors
-// (gcid-) throw.)
+// device, hover and sticky. (Parallax and video backgrounds are not ported: their settings throw in _render.)
 import type { WP } from '../../../../../../../wp-settings';
+import { replace_global_colors } from '../../core';
 import { esc_html } from '../../../../../../../html';
 import { get_post, get_post_meta } from '../../../../../../../wp-includes/post';
 import type { Post } from '../../../../../../../wp-includes/class-wp-query';
@@ -57,14 +57,14 @@ function get_gradient_mode_properties(mode: string, props: Props, base: string, 
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Background.php ET_Builder_Module_Helper_Background::get_gradient_style 4.27.6
 // (no et_pb_default_gradient filters)
-function get_gradient_style(args: Partial<Gradient>): string {
+function get_gradient_style(wp: WP, args: Partial<Gradient>): string {
 	const defaults: Partial<Gradient> = {
 		repeat: global_setting_default('all_background_gradient_repeat'), type: global_setting_default('all_background_gradient_type'),
 		direction: global_setting_default('all_background_gradient_direction'), radial_direction: global_setting_default('all_background_gradient_direction_radial'),
 		stops: global_setting_default('all_background_gradient_stops'),
 	};
 	const a = { ...defaults, ...Object.fromEntries(Object.entries(args).filter(([, v]) => !empty(v))) } as Gradient; // wp_parse_args( array_filter() )
-	const stops = get_color_value(a.stops.replaceAll('|', ', '));
+	const stops = get_color_value(wp, a.stops.replaceAll('|', ', '));
 	let type: string, direction: string;
 	switch (a.type) {
 		case 'conic': type = 'conic'; direction = `from ${a.direction} at ${a.radial_direction}`; break;
@@ -127,9 +127,9 @@ function get_background_size_css(size: string, width: string, height: string, si
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Background.php ET_Builder_Module_Helper_Background::get_color_value 4.27.6
-export function get_color_value(color: string): string {
+export function get_color_value(wp: WP, color: string): string {
 	if (!color.includes('gcid-')) return color;
-	throw new Error("BINA's global colors (gcid-) are not ported yet.");
+	return replace_global_colors(wp, color);
 }
 
 export type BackgroundArgs = {
@@ -192,7 +192,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 			if (use_gradient === 'on') {
 				const gradient_properties = get_gradient_properties(props, base, suffix);
 				if (is_desktop) gradient_properties_desktop = gradient_properties;
-				images.push(get_gradient_style(gradient_properties));
+				images.push(get_gradient_style(wp, gradient_properties));
 				has_gradient = true;
 			} else if (use_gradient === 'off') is_gradient_disabled = true;
 		}
@@ -266,7 +266,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 				let color = String(get_inheritance_background_value(props, `${base}_color`, device, base, fields));
 				color = !is_desktop && color === '' ? 'initial' : color;
 				color_style = color;
-				if (color !== '' && processed_color !== color) style += `background-color: ${esc_html(get_color_value(color))}${esc_html(important)}; `;
+				if (color !== '' && processed_color !== color) style += `background-color: ${esc_html(get_color_value(wp, color))}${esc_html(important)}; `;
 			} else if (has_color_toggle_options && use_color_value === 'off' && !is_desktop) style += `background-color: initial ${esc_html(important)}; `;
 		}
 		processed_color = color_style;
@@ -284,7 +284,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 				const different = processed_pattern_transform_style !== pattern_transform_style;
 				if (different && (is_horizontal || is_vertical || !is_desktop)) style_pattern += `transform: ${esc_html(pattern_transform_style)}; `;
 				const pattern_color = get_any_value(props, `${pattern_base}_color${suffix}`, '', true);
-				pattern_style_svg = pattern_svg(pattern_style_name, pattern_color, 'default', is_rotated, is_inverted);
+				pattern_style_svg = pattern_svg(wp, pattern_style_name, pattern_color, 'default', is_rotated, is_inverted);
 				if (processed_pattern_svg !== pattern_style_svg) style_pattern += `background-image: ${esc_html(pattern_style_svg)}; `;
 				const size_default = get_attr_default('size', pattern_base, fields);
 				const size_inherit = get_attr_value('size', pattern_base, suffix, props, fields, is_prev_pattern_active);
@@ -343,7 +343,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 				const is_stretch = size_inherit === 'stretch';
 				const mask_color = get_any_value(props, `${mask_base}_color${suffix}`, '', true);
 				const mask_ratio = get_any_value(props, `${mask_base}_aspect_ratio${suffix}`, '', true);
-				mask_style_svg = mask_svg(mask_style_name, mask_color, mask_ratio, is_rotated, is_inverted, size_inherit);
+				mask_style_svg = mask_svg(wp, mask_style_name, mask_color, mask_ratio, is_rotated, is_inverted, size_inherit);
 				if (processed_mask_svg !== mask_style_svg) style_mask += `background-image: ${esc_html(mask_style_svg)}; `;
 				const position_default = get_any_value(props, `${mask_base}_position${suffix}`, '', true);
 				const position_inherit = get_attr_value('position', mask_base, suffix, props, fields, is_prev_mask_active);
@@ -390,7 +390,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 			const use_gradient_mode = get_inheritance_background_value(props, get_prop_name_alias(aliases, `use_${base}_color_gradient`), mode, base, fields);
 			if (use_gradient_mode === 'on') {
 				has_gradient_mode = true;
-				images_mode.push(get_gradient_style(get_gradient_mode_properties(mode, props, base, gradient_properties_desktop)));
+				images_mode.push(get_gradient_style(wp, get_gradient_mode_properties(mode, props, base, gradient_properties_desktop)));
 			} else if (use_gradient_mode === 'off') is_gradient_mode_disabled = true;
 		}
 		if (on(use_image_options)) {
@@ -450,7 +450,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 			const use_color_mode_value = !empty(raw(`use_${base}_color`)) ? raw(`use_${base}_color`)! : use_color_mode_default;
 			if (!has_gradient_and_image_mode && use_color_mode_value !== 'off') {
 				const color_mode = String(get_inheritance_background_value(props, `${base}_color`, mode, base, fields)) || 'transparent';
-				style_mode += `background-color: ${esc_html(get_color_value(color_mode))}${esc_html(important)}; `;
+				style_mode += `background-color: ${esc_html(get_color_value(wp, color_mode))}${esc_html(important)}; `;
 			}
 			// (Divi adds a color reset to the desktop style here, after it was printed: nothing shows)
 		}
@@ -461,7 +461,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 				const is_h = get_transform_state(transform_mode, 'horizontal'), is_v = get_transform_state(transform_mode, 'vertical');
 				const is_r = get_transform_state(transform_mode, 'rotate'), is_i = get_transform_state(transform_mode, 'invert');
 				if (!empty(transform_mode) && (is_h || is_v)) style_pattern_mode += `transform: ${esc_html(get_transform_css(is_h, is_v))}; `;
-				style_pattern_mode += `background-image: ${esc_html(pattern_svg(name, mode_or_desktop(`${pattern_base}_color`), 'default', is_r, is_i))}; `;
+				style_pattern_mode += `background-image: ${esc_html(pattern_svg(wp, name, mode_or_desktop(`${pattern_base}_color`), 'default', is_r, is_i))}; `;
 				const size_mode = mode_or_desktop(`${pattern_base}_size`);
 				const size_desktop = props[`${pattern_base}_size`] ?? '';
 				if (!empty(size_mode)) {
@@ -500,7 +500,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 					const mode_style = get_background_size_css(size_mode, raw(`${mask_base}_width`, wd) ?? '', raw(`${mask_base}_height`, hd) ?? '', size_default, 'mask');
 					if (!same(mode_style, desktop_style) && mode_style.size) style_mask_mode += `background-size: ${esc_html(mode_style.size)}; `;
 				}
-				style_mask_mode += `background-image: ${esc_html(mask_svg(name, mode_or_desktop(`${mask_base}_color`), mode_or_desktop(`${mask_base}_aspect_ratio`), is_r, is_i, size_mode))}; `;
+				style_mask_mode += `background-image: ${esc_html(mask_svg(wp, name, mode_or_desktop(`${mask_base}_color`), mode_or_desktop(`${mask_base}_aspect_ratio`), is_r, is_i, size_mode))}; `;
 				const position_mode = mode_or_desktop(`${mask_base}_position`);
 				if (!empty(position_mode) && !empty(size_mode) && size_mode !== 'stretch') {
 					const hd = props[`${mask_base}_horizontal_offset`] ?? '', vd = props[`${mask_base}_vertical_offset`] ?? '';

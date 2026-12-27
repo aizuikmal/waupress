@@ -12,6 +12,7 @@ import {
 	module_classname, remove_classname, render_button, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { get_property_values } from './helpers/ResponsiveOptions';
+import { et_builder_get_global_color_info } from '../core';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
@@ -57,9 +58,9 @@ function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): strin
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::get_slider_item_background_color 4.27.6
-function get_slider_item_background_color(el: Element): string {
+function get_slider_item_background_color(wp: WP, el: Element): string {
 	const background_color = el.props.background_color;
-	if (background_color.startsWith('gcid-')) throw new Error("BINA's global colors (gcid-) are not ported yet.");
+	if (background_color.startsWith('gcid-')) return esc_attr(et_builder_get_global_color_info(wp, background_color)?.color ?? '');
 	return background_color;
 }
 
@@ -72,7 +73,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);
 	const pattern_background = background_pattern(el), mask_background = background_mask(el);
-	const background_color = get_slider_item_background_color(el);
+	const background_color = get_slider_item_background_color(wp, el);
 	const g = slider_globals(wp);
 	g.et_pb_slider_item_num = (g.et_pb_slider_item_num ?? 0) + 1;
 	const show_mobile = g.et_pb_slider_show_mobile ?? { show_content_on_mobile: '', show_cta_on_mobile: '' };

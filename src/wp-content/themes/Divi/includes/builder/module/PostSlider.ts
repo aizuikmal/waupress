@@ -228,7 +228,6 @@ const before_render = (_wp: WP, el: Element) => {
 	for (const key of ['posts_number', 'offset_number', 'excerpt_length']) {
 		if (el.props[key] !== '' && !/^\d+$/.test(el.props[key])) throw new Error(`BINA's [${el.slug}] ${key}="${el.props[key]}" is not ported yet.`);
 	}
-	if (el.props.background_color.startsWith('gcid-')) throw new Error("BINA's global colors (gcid-) are not ported yet.");
 };
 
 // ET_Builder_Element::__construct: the shortcodes, with the attributes BINA renders (the background color's default is the

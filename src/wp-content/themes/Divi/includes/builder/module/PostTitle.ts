@@ -150,9 +150,6 @@ const options = (fullwidth: boolean) => ({
 		force_fullwidth: 'on', image_width: '100%', image_max_width: 'none', image_height: 'auto', image_max_height: 'none', image_alignment: 'center', text_color: 'dark',
 		text_background: 'off', text_bg_color: 'rgba(255,255,255,0.9)', title_level: 'h1', text_orientation: 'left', module_id: '',
 	},
-	before_render: (_wp: WP, el: Element) => {
-		if (el.props.text_bg_color.startsWith('gcid-')) throw new Error(`BINA's global colors (gcid-) in [${fullwidth ? 'et_pb_fullwidth_post_title' : 'et_pb_post_title'}] are not ported yet.`);
-	},
 });
 
 // ET_Builder_Element::__construct: the shortcodes, with the attributes BINA renders.

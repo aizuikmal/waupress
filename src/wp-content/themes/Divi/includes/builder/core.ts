@@ -758,3 +758,55 @@ add_filter('heartbeat_received', 'et_fb_heartbeat_autosave', async (wp: WP, resp
 	}
 	return response;
 }, 499, THEME);
+
+// ---- Global colors ----
+
+type GlobalColor = { color?: string; active?: string; replaced_with?: string };
+type GlobalColors = Record<string, GlobalColor>;
+const global_colors_cache = new WeakMap<WP, GlobalColors | false>();
+const as_colors = (v: PhpValue): GlobalColors | false => (v && typeof v === 'object' && !Array.isArray(v) ? v as unknown as GlobalColors : false);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_all_global_colors 4.27.6
+export async function et_builder_get_all_global_colors(wp: WP, include_customizer = false): Promise<GlobalColors | false> {
+	if (!include_customizer) return as_colors(await et_get_option(wp, 'et_global_colors'));
+	const color = async (name: string, d: string) => String(await et_get_option(wp, name, d));
+	const saved = { ...(as_colors(await et_get_option(wp, 'et_global_colors')) || {}) };
+	// Remove customizer global colors if exist for any reason.
+	for (const key of ['gcid-primary-color', 'gcid-secondary-color', 'gcid-heading-color', 'gcid-body-color']) delete saved[key];
+	return {
+		'gcid-primary-color': { color: await color('accent_color', '#2ea3f2'), active: 'yes' },
+		'gcid-secondary-color': { color: await color('secondary_accent_color', '#2ea3f2'), active: 'yes' },
+		'gcid-heading-color': { color: await color('header_color', '#666666'), active: 'yes' },
+		'gcid-body-color': { color: await color('font_color', '#666666'), active: 'yes' },
+		...saved,
+	};
+}
+
+// The global colors with the Customizer's, read once per request (the module renders read them synchronously after).
+export async function load_global_colors(wp: WP) {
+	if (!global_colors_cache.has(wp)) global_colors_cache.set(wp, await et_builder_get_all_global_colors(wp, true));
+}
+export function global_colors(wp: WP): GlobalColors | false {
+	const colors = global_colors_cache.get(wp);
+	if (colors === undefined) throw new Error('load_global_colors() first');
+	return colors;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_global_color_info 4.27.6
+export function et_builder_get_global_color_info(wp: WP, color_id: string): GlobalColor | null {
+	const colors = global_colors(wp);
+	if (!colors || !Object.keys(colors).length || !(color_id in colors)) return null;
+	// if replaced value exists, return color info with that replaced id.
+	const replaced = colors[color_id]?.replaced_with;
+	if (replaced !== undefined && replaced !== null) return colors[replaced] ?? null;
+	return colors[color_id];
+}
+
+// A value's global color ids replaced by their colors (substrings: gradient stops hold several), as process_global_colors() and
+// ET_Builder_Module_Helper_Background::get_color_value() do.
+export function replace_global_colors(wp: WP, value: string): string {
+	const colors = global_colors(wp);
+	if (!colors) return value;
+	for (const [gcid, details] of Object.entries(colors)) if (value.includes(gcid)) value = value.replaceAll(gcid, String(details?.color ?? ''));
+	return value;
+}

@@ -136,6 +136,10 @@ function cases_of(slug: string): { cases: Case[]; skipped: string[] } {
 		const values = samples(name, f);
 		if (!values.length) { skipped.push(`${name} (${f.type})`); continue; }
 		for (const v of values) cases.push({ field: name, attrs: `${name}="${v}"` });
+		// A global color (Divi's own primary color, from the Customizer: no saved colors needed), with the info the builder saves.
+		const gc = (v: string) => `${name}="${v}" global_colors_info="{%22gcid-primary-color%22:%91%22${name}%22%93}"`;
+		if (f.type === 'color' || f.type === 'color-alpha') cases.push({ field: name, attrs: gc('gcid-primary-color') });
+		if (f.type === 'gradient-stops') cases.push({ field: name, attrs: gc('gcid-primary-color 0%|#29c4a9 100%') });
 		if (flag('variants')) {
 			const [a, b = a] = values;
 			if (f.mobile_options) cases.push({ field: `${name}_tablet`, attrs: `${name}="${a}" ${name}_tablet="${b}" ${name}_phone="${a}" ${name}_last_edited="on|phone"` });
