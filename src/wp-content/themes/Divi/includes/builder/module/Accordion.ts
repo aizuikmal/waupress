@@ -19,8 +19,8 @@ function before_render(wp: WP, el: Element) {
 
 // @ports wp-content/themes/Divi/includes/builder/module/Accordion.php ET_Builder_Module_Accordion::render 4.27.6 (default settings)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const titles = (state: string) => ['h5', 'h1', 'h2', 'h3', 'h4', 'h6'].map(h => `%%order_class%%.et_pb_accordion .et_pb_toggle_${state} ${h}.et_pb_toggle_title`).join(', ');
 	await generate_styles(wp, el, { type: 'color', render_slug, base_attr_name: 'open_toggle_background_color', css_property: 'background-color', selector: '%%order_class%% .et_pb_toggle_open' });
 	await generate_styles(wp, el, { type: 'color', render_slug, base_attr_name: 'closed_toggle_background_color', css_property: 'background-color', selector: '%%order_class%% .et_pb_toggle_close' });

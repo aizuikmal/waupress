@@ -21,7 +21,8 @@ import { wp_create_nonce, wp_verify_nonce } from '../../../../../wp-includes/plu
 import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
 import { vb_dump } from './frontend-builder/dump';
 import { et_builder_portability_link, et_pb_get_all_roles_list, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './core';
-import { builder_state, convert_smart_quotes_and_amp, fb_processing, get_style, is_theme_builder_layout, module_slugs, set_fb_processing, type BuilderData } from './class-et-builder-element';
+import { builder_state, convert_smart_quotes_and_amp, fb_processing, get_style, is_theme_builder_layout, module_slugs, set_fb_processing, set_style, type BuilderData } from './class-et-builder-element';
+import { generate_responsive_css, get_property_values } from './module/helpers/ResponsiveOptions';
 import { et_get_option, et_update_option, php_empty, strval } from '../../epanel/custom_functions';
 import { admin_page } from '../../../../../wp-admin/admin-header';
 import { current_user_can } from '../../../../../wp-includes/capabilities';
@@ -1568,3 +1569,32 @@ add_action('wp_ajax_et_pb_process_computed_property', 'et_pb_process_computed_pr
 	if (callbacks.length) throw new Error(`BINA's computed properties (${callbacks.map(p => `${p}: ${module!.computed[p]}`).join(', ')}) are not ported yet.`);
 	return die('-1'); // nothing to compute (the array case: no results; a single one: no callback)
 }, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_set_parallax_bg_wrap_border_radius 4.27.6
+// The module's border radius on its parallax image's wrapper, per device and on hover.
+export function et_set_parallax_bg_wrap_border_radius(wp: WP, props: Record<string, string>, module: string, order_class: string) {
+	const border_radius_values: Record<string, string> = get_property_values(props, 'border_radii');
+	const has_value = (v: string | undefined) => v !== undefined && v !== null && v !== ''; // et_builder_has_value()
+	const border_radius_hover_enabled = has_value(props.border_radii__hover_enabled) ? props.border_radii__hover_enabled : ''; // et_builder_module_prop()
+	const border_radius_hover_values = has_value(props.border_radii__hover) ? props.border_radii__hover : '';
+	for (const device of ['desktop', 'tablet', 'phone']) {
+		if (border_radius_values[device] === 'on||||') {
+			border_radius_values[device] = '';
+			continue;
+		}
+		border_radius_values[device] = et_format_parallax_bg_wrap_radius_values(border_radius_values[device]);
+	}
+	generate_responsive_css(wp, border_radius_values, `${order_class} .et_parallax_bg_wrap`, 'border-radius', module, '', 'border');
+	const radius_hover_values = border_radius_hover_enabled === 'on|hover' ? et_format_parallax_bg_wrap_radius_values(border_radius_hover_values) : border_radius_values.desktop;
+	if (radius_hover_values && radius_hover_values !== '0') {
+		set_style(wp, module, { selector: `${order_class}:hover .et_parallax_bg_wrap`, declaration: esc_html(`border-radius: ${radius_hover_values};`) });
+	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_format_parallax_bg_wrap_radius_values 4.27.6
+export function et_format_parallax_bg_wrap_radius_values(border_radius_values: string): string {
+	const radius_array = border_radius_values.split('|');
+	const radius_values: string[] = [];
+	for (let i = 1; i < radius_array.length; i++) radius_values.push(radius_array[i] && radius_array[i] !== '0' ? radius_array[i] : '0');
+	return radius_values.join(' ').trim();
+}

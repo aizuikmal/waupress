@@ -39,8 +39,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	await generate_styles(wp, el, { base_attr_name: 'active_tab_background_color', selector: '%%order_class%% .et_pb_tabs_controls li.et_pb_tab_active', css_property: 'background-color', render_slug, type: 'color' });
 	await generate_styles(wp, el, { base_attr_name: 'active_tab_text_color', selector: '%%order_class%%.et_pb_tabs .et_pb_tabs_controls li.et_pb_tab_active a', css_property: 'color', important: true, render_slug, type: 'color' });
 	const tabs = await get_tabs_nav(wp, el);
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const g = tabs_globals(wp);
 	g.et_pb_tab_titles = [];
 	g.et_pb_tab_classes = [];
