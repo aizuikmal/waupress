@@ -29,6 +29,7 @@ export type Globals = {
 	admin_bar: boolean;                                 // is_admin_bar_showing() on the public site
 	in_the_loop: boolean;                               // in_the_loop() of the main query
 	media_count: number;                                // wp_increase_content_media_count(): images in the loop so far
+	omit_loading_attr_threshold: number;                // apply_filters( 'wp_omit_loading_attr_threshold', 3 ): the theme sets it on 'wp' (Divi: its saved count)
 	did_enqueue_media: boolean;                         // did_action( 'wp_enqueue_media' )
 	cross_origin_isolated: boolean;                     // $_wp_cross_origin_isolated: Document-Isolation-Policy sent
 	pipeline_settings_added: boolean;                   // media-upload-pipeline's settings are printed once
@@ -94,7 +95,7 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 		pages: new Map((await env.DB.prepare("SELECT ID, post_name, post_parent FROM wp_posts WHERE post_type = 'page'").all<{ ID: number; post_name: string; post_parent: number }>()).results.map(p => [p.ID, { name: p.post_name, parent: p.post_parent }])),
 		globals: {
 			post: null, wp_query: null, id_counter: 0, prefixed_ids: new Map(), style_stores: new Map(), block_to_render: null,
-			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false, in_the_loop: false, media_count: 0,
+			template_content: '', template_id: '', interactivity: { state: {}, config: {}, root: null }, context_filters: [], more: false, admin_bar: false, in_the_loop: false, media_count: 0, omit_loading_attr_threshold: 3,
 			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false, site_icon: '', classic_template: '', loop_index: -1, emoji_detection: false, late_styles: null, before_loop: true,
 		},
 	} as Omit<WP, 'theme_json'> as WP;

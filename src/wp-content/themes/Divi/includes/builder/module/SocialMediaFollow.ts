@@ -10,15 +10,15 @@ import {
 	module_classname, module_id, video_background, type Element,
 } from '../class-et-builder-element';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_value, has_value } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_values, has_value, type Mode } from './helpers/MultiViewOptions';
 
 // global $et_pb_social_media_follow_link (set by the module's before_render, read by its networks).
-export const social_media_follow_globals = (wp: WP) => builder_state(wp).globals as { et_pb_social_media_follow_link?: { url_new_window: string; follow_button: string } };
+export const social_media_follow_globals = (wp: WP) => builder_state(wp).globals as { et_pb_social_media_follow_link?: { url_new_window: string; follow_button: Partial<Record<Mode, string>> } };
 
 // @ports wp-content/themes/Divi/includes/builder/module/SocialMediaFollow.php ET_Builder_Module_Social_Media_Follow::before_render 4.27.6
 // (the follow button's value: one for every device; not a sticky module)
 function before_render(wp: WP, el: Element) {
-	social_media_follow_globals(wp).et_pb_social_media_follow_link = { url_new_window: el.props.url_new_window, follow_button: get_value(et_pb_multi_view_options(el), 'follow_button') };
+	social_media_follow_globals(wp).et_pb_social_media_follow_link = { url_new_window: el.props.url_new_window, follow_button: get_values(et_pb_multi_view_options(el), 'follow_button') };
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/SocialMediaFollow.php ET_Builder_Module_Social_Media_Follow::render 4.27.6

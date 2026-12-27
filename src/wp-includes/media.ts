@@ -456,8 +456,8 @@ function wp_maybe_add_fetchpriority_high_attr(wp: WP, out: LoadingAttrs, tag: st
 
 // @ports wp-includes/media.php wp_get_loading_optimization_attributes 7.2
 // @ports wp-includes/media.php wp_increase_content_media_count 7.2 (wp.globals.media_count)
-// @ports wp-includes/media.php wp_omit_loading_attr_threshold 7.2 (3)
-// In the main loop the first 3 images load eagerly and the first big one gets fetchpriority="high"; later ones are lazy.
+// @ports wp-includes/media.php wp_omit_loading_attr_threshold 7.2 (wp.globals.omit_loading_attr_threshold: 3 unless the theme filters it)
+// In the main loop the first images (3 by default) load eagerly and the first big one gets fetchpriority="high"; later ones are lazy.
 // Inside the_content (wp.globals.doing_the_content) only its own filter adds them.
 export function wp_get_loading_optimization_attributes(wp: WP, tag: 'img' | 'iframe', attr: { width?: number; height?: number; loading?: string; fetchpriority?: string; decoding?: string }, context: string): LoadingAttrs {
 	const g = wp.globals;
@@ -473,7 +473,7 @@ export function wp_get_loading_optimization_attributes(wp: WP, tag: 'img' | 'ifr
 	else if (fp === 'auto') out.fetchpriority = 'auto';
 	if (in_viewport === null) {
 		if (context === 'template_part_header' || context === 'get_header_image_tag') { in_viewport = true; maybe_increase = true; }
-		else if (!wp.url.pathname.startsWith('/wp-admin/') && g.in_the_loop) { increase = true; in_viewport = g.media_count < 3; }
+		else if (!wp.url.pathname.startsWith('/wp-admin/') && g.in_the_loop) { increase = true; in_viewport = g.media_count < g.omit_loading_attr_threshold; }
 		// The main query before its loop, inside a classic theme's header (get_header ran, get_footer not yet).
 		else if (g.before_loop && did_action(wp, 'get_header') && !did_action(wp, 'get_footer')) { in_viewport = true; maybe_increase = true; }
 	}

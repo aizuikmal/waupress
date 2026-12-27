@@ -12,7 +12,7 @@ import {
 	wp_add_inline_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
 } from '../../../../../../../wp-includes/class-wp-scripts';
 import { add_action, add_filter } from '../../../../../../../wp-includes/plugin';
-import { get_post, get_post_meta } from '../../../../../../../wp-includes/post';
+import { get_post, get_post_meta, update_post_meta } from '../../../../../../../wp-includes/post';
 import { registered_sidebars, wp_get_sidebars_widgets } from '../../../../../../../wp-includes/widgets';
 import { get_option } from '../../../../../../../wp-includes/option';
 import { parse_blocks } from '../../../../../../../wp-includes/class-wp-block-parser';
@@ -485,7 +485,11 @@ async function split_global_assets_data(wp: WP, content: FoldContent, all: Asset
 	// The images above the fold: more than one is saved as the page's lazy loading threshold (wp_omit_loading_attr_threshold).
 	if ((wp.globals.post?.ID ?? 0) > 0) {
 		const skip_images = (content.atf.match(/(src=)|(image_url=)|(image=)|(logo_image_url=)|(header_image_url=)|(logo=)|(portrait_url=)|(image_src=)/g) ?? []).length;
-		if (skip_images > 1) throw new Error("BINA's lazy loading threshold (_et_builder_dynamic_assets_loading_attr_threshold: more than one image above the fold) is not ported yet.");
+		if (skip_images > 1) {
+			await update_post_meta(wp, wp.globals.post!.ID, '_et_builder_dynamic_assets_loading_attr_threshold', skip_images);
+			// (WordPress reads the threshold at its first image, after this: the page's first view uses it already)
+			if (wp.globals.media_count === 0) wp.globals.omit_loading_attr_threshold = skip_images;
+		}
 	}
 	let atf = [...(await get_global_assets_list(wp, content.atf)).keys()];
 	const has_btf = content.btf !== '';

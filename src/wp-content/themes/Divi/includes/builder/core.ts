@@ -810,3 +810,13 @@ export function replace_global_colors(wp: WP, value: string): string {
 	for (const [gcid, details] of Object.entries(colors)) if (value.includes(gcid)) value = value.replaceAll(gcid, String(details?.color ?? ''));
 	return value;
 }
+
+// @ports wp-content/themes/Divi/includes/builder/compat/early.php et_builder_on_wp 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/compat/early.php et_builder_set_loading_attr_threshold_by_atf_content 4.27.6
+// The page's lazy loading threshold: the count of images above the fold the dynamic assets saved (more than one), else WordPress's.
+add_action('wp', 'et_builder_on_wp', async (wp: WP) => {
+	const post = wp.globals.post;
+	if (!post) return;
+	const post_threshold = Math.abs(Math.trunc(Number(await get_post_meta(wp, post.ID, '_et_builder_dynamic_assets_loading_attr_threshold'))) || 0); // absint()
+	if (post_threshold > 1) wp.globals.omit_loading_attr_threshold = post_threshold;
+}, 10, THEME);

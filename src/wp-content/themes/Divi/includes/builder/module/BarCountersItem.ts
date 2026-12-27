@@ -12,11 +12,11 @@ import {
 } from '../class-et-builder-element';
 import { et_builder_accent_color } from '../functions';
 import { counters_globals, type CountersSettings } from './BarCounters';
-import { et_pb_multi_view_options, get_value, has_value, type FilterArgs } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, has_value, set_custom_prop, type FilterArgs, type Mode } from './helpers/MultiViewOptions';
 import { generate_responsive_css } from './helpers/ResponsiveOptions';
 
 const settings = (wp: WP): CountersSettings => counters_globals(wp).et_pb_counters_settings ?? {};
-const str = (value: string | boolean | undefined) => (typeof value === 'string' ? value : '');
+const str = (value: unknown) => (typeof value === 'string' ? value : '');
 
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::_has_background 4.27.6
 // (no gradient, image, video, pattern or mask: those attributes are not ported yet)
@@ -63,7 +63,7 @@ function get_inheritance_background_color(props: Record<string, string>): string
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: string, render_slug: string): Promise<string> {
 	const parent = settings(wp);
 	const multi_view = et_pb_multi_view_options(el, filter_value);
-	multi_view.custom_props.use_percentages = str(parent.use_percentages);
+	set_custom_prop(multi_view, 'use_percentages', (parent.use_percentages ?? '') as Partial<Record<Mode, string>> | string);
 	let percent = get_value(multi_view, 'percent');
 	let bar_background_color = el.props.bar_background_color ?? '';
 	bar_background_color = bar_background_color === '' || bar_background_color === '0' ? str(parent.bar_bg_color) : bar_background_color;

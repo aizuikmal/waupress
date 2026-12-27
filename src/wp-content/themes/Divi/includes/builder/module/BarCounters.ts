@@ -8,12 +8,12 @@ import { THEME } from '../../../theme';
 import { _render, add_classname, builder_state, generate_styles, get_text_orientation_classname, module_classname, module_id, type Element } from '../class-et-builder-element';
 import { et_builder_accent_color } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_value } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_values, type Mode } from './helpers/MultiViewOptions';
 import { get_property_values } from './helpers/ResponsiveOptions';
 
 // What the Bar Counters pass their bars (global $et_pb_counters_settings: of the module's background settings, the
 // color and its toggle, the image and gradient the bars read; its bar color; whether the percentages show).
-export type CountersSettings = Record<string, string | boolean>;
+export type CountersSettings = Record<string, string | boolean | Partial<Record<Mode, string>>>;
 export const counters_globals = (wp: WP) => builder_state(wp).globals as { et_pb_counters_settings?: CountersSettings };
 
 // @ports wp-content/themes/Divi/includes/builder/module/BarCounters.php ET_Builder_Module_Bar_Counters::before_render 4.27.6
@@ -24,7 +24,7 @@ function before_render(wp: WP, el: Element) {
 		background_color: el.props.background_color, background_enable_color: el.props.background_enable_color,
 		use_background_color_gradient: el.props.use_background_color_gradient, background_image: el.props.background_image,
 		bar_bg_color: bar_bg_color_values.desktop, bar_bg_color_tablet: bar_bg_color_values.tablet, bar_bg_color_phone: bar_bg_color_values.phone,
-		use_percentages: get_value(et_pb_multi_view_options(el), 'use_percentages'), // get_values(): every mode has the desktop value
+		use_percentages: get_values(et_pb_multi_view_options(el), 'use_percentages'),
 		is_sticky_module: false,
 	};
 }

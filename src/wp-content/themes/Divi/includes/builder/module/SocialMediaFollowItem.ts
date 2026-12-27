@@ -11,7 +11,7 @@ import { THEME } from '../../../theme';
 import {
 	_render, add_classname, generate_styles, get_parallax_image_background, module_classname, remove_classname, set_style, video_background, type Element,
 } from '../class-et-builder-element';
-import { et_pb_multi_view_options, has_value } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, has_value, set_custom_prop } from './helpers/MultiViewOptions';
 import { social_media_follow_globals } from './SocialMediaFollow';
 
 // The social_network field's options: each network's name (and its color, which the Visual Builder saves as the
@@ -37,9 +37,9 @@ const get_network_name = (network: string) => NETWORKS[network] ?? network;
 // @ports wp-content/themes/Divi/includes/builder/module/SocialMediaFollowItem.php ET_Builder_Module_Social_Media_Follow_Item::render 4.27.6
 // (default settings and the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: string, render_slug: string): Promise<string> {
-	const link = social_media_follow_globals(wp).et_pb_social_media_follow_link ?? { url_new_window: '', follow_button: '' };
+	const link = social_media_follow_globals(wp).et_pb_social_media_follow_link ?? { url_new_window: '', follow_button: {} };
 	const multi_view = et_pb_multi_view_options(el);
-	multi_view.custom_props.follow_button = link.follow_button; // set_custom_prop()
+	set_custom_prop(multi_view, 'follow_button', link.follow_button);
 	const { social_network, url } = el.props;
 	let skype_url = el.props.skype_url;
 	let follow_button = '';
