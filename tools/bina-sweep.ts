@@ -125,6 +125,7 @@ function samples(name: string, f: Field): string[] {
 		case 'position': return ['center'];
 		case 'multiple_checkboxes': return ['on|off|off'];
 		case 'select_icon': return ['&#xe03c;||divi||400'];
+		case 'motion': return ['10|30|70|90|2||-2']; // (an empty part takes the default's; the effect is switched on in cases_of)
 		default: return [];
 	}
 }
@@ -136,14 +137,16 @@ function cases_of(slug: string): { cases: Case[]; skipped: string[] } {
 		if (SKIP_FIELDS.has(name) || SKIP_TYPES.has(f.type) || !FIELD_RE.test(name)) continue;
 		const values = samples(name, f);
 		if (!values.length) { skipped.push(`${name} (${f.type})`); continue; }
-		for (const v of values) cases.push({ field: name, attrs: `${name}="${v}"` });
+		// A scroll effect's value prints only with the effect on.
+		const on = f.type === 'motion' ? ` ${name}_enable="on"` : name === 'enable_grid_motion' ? ' scroll_fade_enable="on"' : ''; // (grid motion: with an effect for the children)
+		for (const v of values) cases.push({ field: name, attrs: `${name}="${v}"${on}` });
 		// A global color (Divi's own primary color, from the Customizer: no saved colors needed), with the info the builder saves.
 		const gc = (v: string) => `${name}="${v}" global_colors_info="{%22gcid-primary-color%22:%91%22${name}%22%93}"`;
 		if (f.type === 'color' || f.type === 'color-alpha') cases.push({ field: name, attrs: gc('gcid-primary-color') });
 		if (f.type === 'gradient-stops') cases.push({ field: name, attrs: gc('gcid-primary-color 0%|#29c4a9 100%') });
 		if (flag('variants')) {
 			const [a, b = a] = values;
-			if (f.mobile_options) cases.push({ field: `${name}_tablet`, attrs: `${name}="${a}" ${name}_tablet="${b}" ${name}_phone="${a}" ${name}_last_edited="on|phone"` });
+			if (f.mobile_options) cases.push({ field: `${name}_tablet`, attrs: `${name}="${a}" ${name}_tablet="${b}" ${name}_phone="${a}" ${name}_last_edited="on|phone"${on}` });
 			if (f.hover === 'tabs') cases.push({ field: `${name}__hover`, attrs: `${name}="${a}" ${name}__hover="${b}" ${name}__hover_enabled="on|hover"` });
 			if (f.sticky) cases.push({ field: `${name}__sticky`, attrs: `sticky_position="top" ${name}="${a}" ${name}__sticky="${b}" ${name}__sticky_enabled="on|sticky"` });
 		}

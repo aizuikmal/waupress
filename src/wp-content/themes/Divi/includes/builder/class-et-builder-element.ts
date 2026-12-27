@@ -26,6 +26,7 @@ import * as border_field from './module/field/Border';
 import * as box_shadow from './module/field/BoxShadow';
 import * as position_field from './module/field/Position';
 import * as transform_field from './module/field/Transform';
+import * as motion from './module/helpers/motion/Motions';
 import * as margin_padding from './module/field/MarginPadding';
 import * as transition_options from './module/helpers/TransitionOptions';
 import * as sticky_options from './module/helpers/StickyOptions';
@@ -501,6 +502,8 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	if (content.includes('@ET-DC@')) throw new Error("BINA's dynamic content is not ported yet.");
 	// Process sticky elements earlier to preserve the modules hierarchy during processing.
 	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) process_sticky(wp, el, render_slug);
+	// Process scroll effects earlier to preserve the modules hierarchy during processing.
+	process_scroll_effects(wp, el, render_slug);
 	// Set empty TinyMCE content '&lt;br /&gt;<br />' as empty string.
 	if (content.replace(/[^a-z]/g, '') === 'ltbrgtbr') content = '';
 	if (!options.is_structure_element) {
@@ -1089,6 +1092,11 @@ port_setting(name => /^(module_id|module_class|disabled_on|link_option_url|link_
 
 // The sticky settings process_sticky() passes Divi's sticky script; with them, every setting's sticky value prints (__sticky).
 port_setting(name => /^sticky_(position|offset_top|offset_bottom|limit_top|limit_bottom|offset_surrounding|transition)$/.test(name));
+
+// The scroll effects process_scroll_effects() passes Divi's motion script (et_pb_motion_elements): each effect, its trigger and
+// grid motion.
+port_setting(name => /^scroll_(vertical_motion|horizontal_motion|fade|scaling|rotating|blur)(_enable)?$/.test(name)
+	|| ['motion_trigger_start', 'motion_trigger_end', 'enable_grid_motion'].includes(name));
 
 // The module whose settings an element's processing reads: the render slug's (another module's callback renders with that
 // module's advanced fields, as process_additional_options() swaps $module), else the element's own.
@@ -1880,6 +1888,96 @@ function process_advanced_custom_margin_options(wp: WP, el: Element, function_na
 
 // self::$sticky_elements: what a sticky module passes to Divi's sticky script (its styles and sticky styles), by order class.
 export const sticky_elements = (wp: WP) => (builder_state(wp).globals.sticky_elements ??= {}) as Record<string, Record<string, Record<string, unknown>>>;
+// ---- Scroll effects ----
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_scroll_effects_options 4.27.6
+// (each effect's resolver and default; the labels are the Visual Builder's)
+const SCROLL_EFFECTS: Record<string, { resolver: string; default: string }> = {
+	scroll_vertical_motion: { resolver: 'translateY', default: '0|50|50|100|4|0|-4' },
+	scroll_horizontal_motion: { resolver: 'translateX', default: '0|50|50|100|4|0|-4' },
+	scroll_fade: { resolver: 'opacity', default: '0|50|50|100|0|100|100' },
+	scroll_scaling: { resolver: 'scale', default: '0|50|50|100|70|100|100' },
+	scroll_rotating: { resolver: 'rotate', default: '0|50|50|100|90|0|0' },
+	scroll_blur: { resolver: 'blur', default: '0|40|60|100|10|0|0' },
+};
+// $this->child_slug of the modules that have one.
+const CHILD_SLUGS: Record<string, string> = {
+	et_pb_accordion: 'et_pb_accordion_item', et_pb_counters: 'et_pb_counter', et_pb_contact_form: 'et_pb_contact_field', et_pb_fullwidth_map: 'et_pb_map_pin',
+	et_pb_fullwidth_slider: 'et_pb_slide', et_pb_map: 'et_pb_map_pin', et_pb_pricing_tables: 'et_pb_pricing_table', et_pb_signup: 'et_pb_signup_custom_field',
+	et_pb_slider: 'et_pb_slide', et_pb_social_media_follow: 'et_pb_social_media_follow_network', et_pb_tabs: 'et_pb_tab', et_pb_video_slider: 'et_pb_video_slider_item',
+	et_pb_row: 'et_pb_column', et_pb_row_inner: 'et_pb_column_inner',
+};
+type ScrollEffectItem = Record<string, unknown>;
+// self::$_scroll_effects_fields (Divi's motion script reads it: et_pb_motion_elements) and self::$parent_motion_effects.
+export const scroll_effects_fields = (wp: WP) => (builder_state(wp).globals.scroll_effects_fields ??= { desktop: [], tablet: [], phone: [] }) as Record<'desktop' | 'tablet' | 'phone', ScrollEffectItem[]>;
+const parent_motion_state = (wp: WP) => builder_state(wp).globals as { parent_motion_effects?: Record<string, ScrollEffectItem> };
+// et_builder_module_prop(): a value, or the default when it is unset or empty.
+const module_prop = (props: Record<string, string>, name: string, d: string) => (props[name] === undefined || props[name] === '' ? d : props[name]);
+// (float) of a string (json_encode() prints a whole float without a fraction here, as the reference does)
+const php_float = (v: string) => { const m = /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(v); return m ? Number(m[0]) : 0; };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_scroll_effects 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::is_scroll_effects_enabled 4.27.6
+function process_scroll_effects(wp: WP, el: Element, function_name: string) {
+	const definition = element_definition(el, function_name);
+	const advanced = definition?.advanced_fields.scroll_effects;
+	if (advanced === false || advanced === null || (definition && definition.advanced_fields === (false as unknown))) return;
+	// Accordion Module reuses the Toggle Module and its child are not marked as child on FE, so check this specific case.
+	const is_child_element = definition?.type === 'child' || function_name === 'et_pb_accordion_item';
+	const state = parent_motion_state(wp);
+	// Reset saved parent effects to not apply them on subsequent modules.
+	if (!is_child_element) state.parent_motion_effects = {};
+	const props = el.props;
+	if (!Object.keys(SCROLL_EFFECTS).some(id => props[`${id}_enable`] === 'on')) return;
+	// Disable WordPress lazy load if it's not already disabled.
+	wp.globals.lazy_loading_enabled = false;
+	const fields = scroll_effects_fields(wp);
+	const child_slug = CHILD_SLUGS[definition?.slug ?? el.slug];
+	const order_class = `.${get_module_order_class(wp, function_name)}`;
+	for (const [id, option] of Object.entries(SCROLL_EFFECTS)) {
+		const is_effect_enabled = props[`${id}_enable`] === 'on';
+		const parents = state.parent_motion_effects ?? {};
+		const is_inherit_parent = is_child_element && Object.keys(parents).length > 0 && id in parents;
+		if (!is_effect_enabled && !is_inherit_parent) continue;
+		for (const device of ['desktop', 'tablet', 'phone'] as const) {
+			let item: ScrollEffectItem;
+			if (!is_effect_enabled) {
+				item = { ...parents[id], id: order_class, module_type: esc_html(function_name) };
+			} else {
+				const field = device === 'desktop' ? id : `${id}_${device}`;
+				const default_value = get_default_value(props, field, option.default);
+				const value = motion.getValue(module_prop(props, field, default_value), default_value);
+				const grid_motion = module_prop(props, 'enable_grid_motion', 'off');
+				item = {
+					id: order_class, start: motion.getStartLimit(value), midStart: motion.getStartMiddle(value), midEnd: motion.getEndMiddle(value), end: motion.getEndLimit(value),
+					startValue: php_float(motion.getStartValue(value)), midValue: php_float(motion.getMiddleValue(value)), endValue: php_float(motion.getEndValue(value)),
+					resolver: option.resolver, module_type: esc_html(function_name),
+					trigger_start: module_prop(props, 'motion_trigger_start', 'middle'), trigger_end: module_prop(props, 'motion_trigger_end', 'middle'),
+				};
+				// Process transforms if defined.
+				const elements = transform_field.get_elements(props, device); // (transforms_important changes only the declarations)
+				if (Object.keys(elements.transform).length) item.transforms = elements.transform;
+				if (grid_motion === 'on') {
+					const grid_modules = ['et_pb_gallery', 'et_pb_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_filterable_portfolio', 'et_pb_shop', 'et_pb_blog'];
+					item.grid_motion = grid_motion;
+					item.children_count = grid_modules.includes(function_name) ? module_prop(props, 'posts_number', '10') : 0;
+					item.module_index = builder_state(wp).module_order.get(function_name) ?? -1;
+				}
+				if (child_slug && grid_motion === 'on') {
+					const { id: _id, grid_motion: _g, children_count: _c, module_index: _m, ...inherited } = item;
+					parents[id] = inherited;
+					state.parent_motion_effects = parents;
+					item.child_slug = child_slug;
+				}
+				if (is_child_element) {
+					if (parents[id] && Object.keys(parents[id]).length) fields[device].push({ ...parents[id], id: item.id });
+				} else if (grid_motion !== 'on') state.parent_motion_effects = {};
+			}
+			fields[device].push(item);
+		}
+	}
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_sticky_id 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_sticky 4.27.6
 // What a sticky module passes Divi's sticky script (et_pb_sticky_elements): its selector, position, offsets, limits and transition.

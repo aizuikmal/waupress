@@ -478,7 +478,7 @@ export function wp_get_loading_optimization_attributes(wp: WP, tag: 'img' | 'ifr
 		else if (g.before_loop && did_action(wp, 'get_header') && !did_action(wp, 'get_footer')) { in_viewport = true; maybe_increase = true; }
 	}
 	if (in_viewport) wp_maybe_add_fetchpriority_high_attr(wp, out, tag, attr);
-	else if (!low) out.loading = 'lazy';
+	else if (!low && wp.globals.lazy_loading_enabled) out.loading = 'lazy'; // wp_lazy_loading_enabled()
 	if (fp !== 'auto') {
 		if (increase) g.media_count++;
 		else if (maybe_increase && 50000 <= attr.width * attr.height) g.media_count++;
