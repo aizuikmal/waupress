@@ -27,11 +27,13 @@ import { contact_form_globals, render_count } from './ContactFormItem';
 
 // @ports wp-content/themes/Divi/includes/builder/module/type/WithSpamProtection.php ET_Builder_Module_Type_WithSpamProtection::render 4.27.6
 // (spam services are not ported yet: the setting is off)
-async function spam_protection_render(wp: WP, el: Element, attrs: ShortcodeAtts) {
+// (also the Email Optin's: it returns $this->_checksum)
+export async function spam_protection_render(wp: WP, el: Element, attrs: ShortcodeAtts): Promise<string> {
 	const checksum = createHash('md5').update(serialize(Object.fromEntries(attrs))).digest('hex');
 	const name = `${el.slug}_${checksum}`;
 	const use_spam_service = await get_option(wp, name, false);
 	if (use_spam_service !== 'off') await update_option(wp, name, 'off');
+	return checksum;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/ContactForm.php ET_Builder_Module_Contact_Form::predefined_child_modules 4.27.6

@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/ContactFormItem.php: ET_Builder_Module_Contact_Form_Item, a Contact Form
 // module's field (et_pb_contact_field). Ported with its default settings and its main attributes (field_id, field_title,
 // an input, email or textarea field, required_mark, fullwidth_field, the length and symbol limits): no checkboxes, radio
-// buttons or selects or conditional logic; the page is viewed (a submitted form is not ported yet).
+// buttons or selects or conditional logic; the page is viewed (a submitted form is not ported yet). Also the Email Optin's
+// custom fields (et_pb_signup_custom_field, one of its additional shortcode slugs: ET_Builder_Module_Signup_Item does not render).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -44,7 +45,8 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	}
 	// set a field ID.
 	if (field_id === '') field_id = `field_${g.et_pb_contact_form_num ?? 0}_${count}`;
-	field_id = field_id.toLowerCase();
+	if (render_slug === 'et_pb_signup_custom_field') add_classname(el, 'et_pb_newsletter_field');
+	else field_id = field_id.toLowerCase();
 	const video = video_background(el);
 	const parallax_image_background = get_parallax_image_background(el);
 	g.et_pb_half_width_counter ??= 0;
@@ -106,6 +108,9 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 			input_field = `<input type="text" id="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" class="input" value="${''}" name="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" `
 				+ `data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}" placeholder="${esc_attr(field_title)}"${pattern}${title}${max_length_attr}${placeholder_multi_view_attrs}>`;
 			break;
+		case 'none':
+			// (an Email Optin custom field's default type: no case prints a field for it)
+			break;
 		default:
 			throw new Error(`BINA's contact field type "${field_type}" is not ported yet.`);
 	}
@@ -134,4 +139,15 @@ add_shortcode('et_pb_contact_field', (wp, atts, content) => _render(wp, 'et_pb_c
 		fullwidth_field: 'off', conditional_logic: 'off', conditional_logic_relation: 'off', form_field_text_color: '', form_field_focus_text_color: '', text_orientation: '',
 		module_id: '',
 	},
+}), THEME);
+
+// $additional_shortcode_slugs: the Email Optin's custom fields render as contact fields, with the Signup Item's defaults merged
+// over the contact field's (resolve_conditional_defaults: an Optin's fullwidth_field follows its parent:layout).
+add_shortcode('et_pb_signup_custom_field', (wp, atts, content) => _render(wp, 'et_pb_signup_custom_field', atts, content ?? '', render, {
+	is_structure_element: false, child: true, slug: 'et_pb_contact_field',
+	allowed: {
+		field_id: null, field_title: null, field_type: ['input', 'email', 'text', 'none'], required_mark: ['on', 'off'], fullwidth_field: ['on', 'off'], min_length: null, max_length: null,
+		allowed_symbols: ['all', 'letters', 'numbers', 'alphanumeric'], predefined_field: ['none'],
+	},
+	defaults: { module_id: '' },
 }), THEME);

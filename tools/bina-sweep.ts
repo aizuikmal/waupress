@@ -95,6 +95,7 @@ const BASE: Record<string, string> = {
 	et_pb_fullwidth_portfolio: wrap_fullwidth(`[et_pb_fullwidth_portfolio {A} ${V}][/et_pb_fullwidth_portfolio]`),
 	et_pb_fullwidth_post_content: wrap_fullwidth(`[et_pb_fullwidth_post_content {A} ${V}][/et_pb_fullwidth_post_content]`),
 	et_pb_post_content: wrap(`[et_pb_post_content {A} ${V}][/et_pb_post_content]`),
+	et_pb_signup: wrap(`[et_pb_signup title="Subscribe" mailchimp_list="Main|abc123" {A} ${V}][/et_pb_signup]`),
 };
 
 // ---- Sample values ----

@@ -5,15 +5,21 @@ import type { WP } from '../../../wp-settings';
 import { get_post_meta } from '../../../wp-includes/post';
 import { get_post_class, post_password_required } from '../../../wp-includes/post-template';
 import { apply_filters } from '../../../wp-includes/plugin';
+import { theme_taxonomies } from '../../../wp-includes/taxonomy';
 
 // @ports wp-includes/post-template.php post_class 7.2 (the attribute, for the loop's post)
 export async function post_class(wp: WP, css_class: string): Promise<string> {
 	const post = wp.globals.post;
 	// No post (a 404): the classes given, unfiltered.
 	if (!post) return `class="${esc_attr(css_class.split(/\s+/).filter(Boolean).join(' '))}"`;
-	const terms = (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count FROM wp_term_relationships r
+	// All public taxonomies registered to the post type, in their registration order: category and post_tag, then the theme's
+	// (a project's project_category and project_tag).
+	const taxonomies = [...(post.post_type === 'post' ? ['category', 'post_tag'] : []),
+		...theme_taxonomies(wp).filter(t => t.public !== false && t.object_type.includes(post.post_type)).map(t => t.name)];
+	const terms = taxonomies.length ? (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count FROM wp_term_relationships r
 		JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id JOIN wp_terms t ON t.term_id = tt.term_id
-		WHERE r.object_id = ? AND tt.taxonomy IN ('category', 'post_tag') ORDER BY CASE tt.taxonomy WHEN 'category' THEN 0 ELSE 1 END, t.name`).bind(post.ID).all<{ term_id: number; name: string; slug: string; term_taxonomy_id: number; taxonomy: string; parent: number; count: number }>()).results;
+		WHERE r.object_id = ? AND tt.taxonomy IN (${taxonomies.map(() => '?').join(', ')}) ORDER BY t.name`).bind(post.ID, ...taxonomies).all<{ term_id: number; name: string; slug: string; term_taxonomy_id: number; taxonomy: string; parent: number; count: number }>()).results
+		.sort((a, b) => taxonomies.indexOf(a.taxonomy) - taxonomies.indexOf(b.taxonomy)) : [];
 	const q = wp.globals.wp_query;
 	const sticky_on_home = !!q?.is_home && !q.is_paged && post.post_type === 'post' && (wp.options.get('sticky_posts') ?? '').includes(`i:${post.ID};`);
 	const has_thumbnail = !!Number(await get_post_meta(wp, post.ID, '_thumbnail_id'));

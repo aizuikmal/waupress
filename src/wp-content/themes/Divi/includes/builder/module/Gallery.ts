@@ -49,7 +49,7 @@ async function get_gallery(wp: WP, args: { gallery_ids: string; gallery_orderby:
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_image 4.27.6 (attributes
 // given)
-async function render_image(wp: WP, img_src: string, image_attrs_raw: Record<string, string>): Promise<string> {
+export async function render_image(wp: WP, img_src: string, image_attrs_raw: Record<string, string>): Promise<string> {
 	if (!img_src) return '';
 	const is_disable_responsive = !(await et_is_responsive_images_enabled(wp));
 	const image_attrs: Record<string, string> = {};

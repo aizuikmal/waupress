@@ -155,6 +155,8 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[], speci
 		et_pb_pricing_tables: css('pricing_tables', 'buttons'),
 		et_pb_search: css('search'),
 		et_pb_sidebar: css('sidebar', 'widgets_shared'),
+		// forms.css twice, as the Contact Form's.
+		et_pb_signup: css('signup', 'forms', `forms${specialty_suffix}`, 'fields', 'buttons'),
 		et_pb_team_member: css('team_member', 'legacy_animations'),
 		et_pb_text: css('text'),
 		et_pb_toggle: css('toggle'),
