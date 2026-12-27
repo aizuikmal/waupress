@@ -181,8 +181,8 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 			success_redirect_query = '';
 		}
 	}
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	let form = '';
 	const list_selected = list === null || !['', 'none'].includes(list);
 	const field_html = (field: string, single_name_field = false) => get_form_field_html(wp, el, checksum, field, single_name_field);

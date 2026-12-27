@@ -47,8 +47,8 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	if (field_id === '') field_id = `field_${g.et_pb_contact_form_num ?? 0}_${count}`;
 	if (render_slug === 'et_pb_signup_custom_field') add_classname(el, 'et_pb_newsletter_field');
 	else field_id = field_id.toLowerCase();
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	g.et_pb_half_width_counter ??= 0;
 	// count fields to add the et_pb_contact_field_last properly
 	if (fullwidth_field === 'off') g.et_pb_half_width_counter++;

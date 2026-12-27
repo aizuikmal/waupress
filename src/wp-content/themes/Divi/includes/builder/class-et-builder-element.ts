@@ -18,9 +18,11 @@ import { get_option } from '../../../../../wp-includes/option';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { esc_url, sanitize_url } from '../../../../../wp-includes/formatting';
-import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit } from './functions';
+import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit,
+	et_set_parallax_bg_wrap_border_radius } from './functions';
 import { generate_responsive_css, get_any_value, get_checked_property_value, get_default_value, get_property_values, get_responsive_status, is_any_responsive_enabled, is_enabled as responsive_is_enabled, is_responsive_enabled,
-	get_value as responsive_get_value, get_inheritance_background_value, get_property_value, get_field_name, type DeviceValues } from './module/helpers/ResponsiveOptions';
+	get_value as responsive_get_value, get_inheritance_background_value, get_inheritance_background_video_value, get_property_value, get_field_name, type DeviceValues, type VideoStatus,
+	type VideoValues } from './module/helpers/ResponsiveOptions';
 import * as text_shadow from './module/field/TextShadow';
 import * as border_field from './module/field/Border';
 import * as box_shadow from './module/field/BoxShadow';
@@ -30,7 +32,8 @@ import * as motion from './module/helpers/motion/Motions';
 import * as margin_padding from './module/field/MarginPadding';
 import * as transition_options from './module/helpers/TransitionOptions';
 import * as sticky_options from './module/helpers/StickyOptions';
-import { get_background_style, process_advanced_background_options } from './module/helpers/Background';
+import { get_background_style, get_gradient_mode_properties, get_gradient_properties, get_gradient_style, main_post_featured_image, process_advanced_background_options, type Gradient } from './module/helpers/Background';
+import { wp_enqueue_script, wp_enqueue_style } from '../../../../../wp-includes/class-wp-scripts';
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
 import { process_extended_icon } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
@@ -55,7 +58,11 @@ export type Render = (wp: WP, el: Element, attrs: ShortcodeAtts, content: string
 export const DEFAULT_PRIORITY = 10;
 
 // What a row tells its columns ($et_pb_all_column_settings[ regular_row | internal_row ]).
-type ColumnSettings = { keep_column_padding_mobile: string; et_pb_columns_counter: number };
+// (a specialty section's: its columns' background videos and parallax, from its own column settings)
+type ColumnSettings = {
+	keep_column_padding_mobile: string; et_pb_columns_counter: number;
+	et_pb_column_backgrounds_video?: Record<string, string>[]; et_pb_column_parallax?: [string, string][];
+};
 // A style as self::$styles keeps it (per media query, per selector).
 type Style = { declaration: string; priority?: number; critical?: boolean };
 type State = {
@@ -158,10 +165,255 @@ export function module_id(el: Element, include_attribute = true): string {
 // (no {$slug}_data_attributes filters on the front end)
 export const get_module_data_attributes = (_el: Element) => '';
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::video_background 4.27.6 (no video)
-export const video_background = (_el: Element) => '';
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_parallax_image_background 4.27.6 (no image)
-export const get_parallax_image_background = (_el: Element) => '';
+// What get_video_background() reads: a mode's video settings ({$base_name}_video_mp4{$suffix}, …) and which mode they are.
+export type VideoBackgroundArgs = Record<string, unknown> & { computed_variables?: { base_name?: string; device?: string } };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_video_background 4.27.6
+// (the conditional tags and current page, for the Visual Builder's computed field, are not used)
+export async function get_video_background(wp: WP, args: VideoBackgroundArgs = {}): Promise<string | false> {
+	const base_name = args.computed_variables?.base_name ?? 'background';
+	const device = args.computed_variables?.device ?? 'desktop';
+	const suffix = device !== '' && device !== 'desktop' ? `_${device}` : '';
+	// wp_parse_args() with the defaults: each setting, '' when unset.
+	const arg = (name: string) => { const v = args[`${base_name}_${name}${suffix}`]; return v === undefined || v === null ? '' : String(v); };
+	const mp4 = arg('video_mp4'), webm = arg('video_webm'), width = arg('video_width'), height = arg('video_height');
+	if (mp4 === '' && webm === '') return false;
+	return do_shortcode(wp, `
+			<video loop="loop" autoplay playsinline muted ${width !== '' ? ` width="${esc_attr(String(php_intval(width)))}"` : ''}${height !== '' ? ` height="${esc_attr(String(php_intval(height)))}"` : ''}>
+				${mp4 !== '' ? `<source type="video/mp4" src="${esc_url(mp4)}" />` : ''}
+				${webm !== '' ? `<source type="video/webm" src="${esc_url(webm)}" />` : ''}
+			</video>`);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::video_background 4.27.6
+// The background video's element per mode (desktop, hover, tablet, phone), each only where it differs from the wider mode's;
+// with `args` (a module item's or a specialty column's own video settings), the desktop video of those.
+export async function video_background(wp: WP, el: Element, args: Record<string, string> = {}, base_name = 'background'): Promise<string> {
+	const attr_prefix = `${base_name}_`;
+	const custom_prefix = base_name === 'background' ? '' : `${base_name}_`;
+	const props = el.props;
+	// Default background class for each devices.
+	let background_video_class = '';
+	let background_video_class_tablet = 'et_pb_section_video_bg_tablet';
+	const background_video_class_phone = 'et_pb_section_video_bg_phone';
+	const background_video_class_hover = 'et_pb_section_video_bg_hover';
+	// Hover and Responsive Status.
+	const is_background_hover = hover_options.is_enabled(base_name, props);
+	const is_background_mobile = is_responsive_enabled(props, base_name);
+	let background_video: string | false, background_video_tablet: string | false = '', background_video_phone: string | false = '', background_video_hover: string | false = '';
+	if (Object.keys(args).length) {
+		background_video = await get_video_background(wp, args);
+		// (the video's pause settings read from `args` here are read again from the props below)
+	} else {
+		const background_videos: VideoValues = {};
+		const any = (name: string, force_return = false) => get_any_value(props, name, '', force_return);
+		const status_value = (status: VideoStatus | '', key: keyof VideoStatus) => (status === '' ? '' : status[key]);
+		// Desktop.
+		background_videos.desktop = await get_video_background(wp, {
+			[`${attr_prefix}video_mp4`]: any(`${attr_prefix}video_mp4`), [`${attr_prefix}video_webm`]: any(`${attr_prefix}video_webm`),
+			[`${attr_prefix}video_width`]: any(`${attr_prefix}video_width`, true), [`${attr_prefix}video_height`]: any(`${attr_prefix}video_height`, true),
+			computed_variables: { base_name },
+		});
+		// Get video and display status.
+		const background_video_status = get_inheritance_background_video_value(props, background_videos, 'desktop', base_name);
+		background_video = status_value(background_video_status, 'video');
+		// Hover.
+		let background_display_hover = '';
+		if (is_background_hover) {
+			background_videos.hover = await get_video_background(wp, {
+				[`${attr_prefix}video_mp4__hover`]: any(`${attr_prefix}video_mp4__hover`), [`${attr_prefix}video_webm__hover`]: any(`${attr_prefix}video_webm__hover`),
+				[`${attr_prefix}video_width__hover`]: any(`${attr_prefix}video_width__hover`, true), [`${attr_prefix}video_height__hover`]: any(`${attr_prefix}video_height__hover`, true),
+				computed_variables: { base_name, device: '_hover' },
+			});
+			const background_video_status_hover = get_inheritance_background_video_value(props, background_videos, 'hover', base_name);
+			background_video_hover = status_value(background_video_status_hover, 'video');
+			background_display_hover = status_value(background_video_status_hover, 'display');
+		}
+		// Tablet and Phone.
+		let background_display_tablet = '', background_display_phone = '';
+		if (is_background_mobile) {
+			for (const device of ['tablet', 'phone'] as const) {
+				background_videos[device] = await get_video_background(wp, {
+					[`${attr_prefix}video_mp4_${device}`]: any(`${attr_prefix}video_mp4_${device}`), [`${attr_prefix}video_webm_${device}`]: any(`${attr_prefix}video_webm_${device}`),
+					[`${attr_prefix}video_width_${device}`]: any(`${attr_prefix}video_width_${device}`, true), [`${attr_prefix}video_height_${device}`]: any(`${attr_prefix}video_height_${device}`, true),
+					computed_variables: { base_name, device },
+				});
+			}
+			const background_video_status_tablet = get_inheritance_background_video_value(props, background_videos, 'tablet', base_name);
+			background_video_tablet = status_value(background_video_status_tablet, 'video');
+			background_display_tablet = status_value(background_video_status_tablet, 'display');
+			const background_video_status_phone = get_inheritance_background_video_value(props, background_videos, 'phone', base_name);
+			background_video_phone = status_value(background_video_status_phone, 'video');
+			background_display_phone = status_value(background_video_status_phone, 'display');
+		}
+		// Set background video and class. Inherit is used to avoid rendering the same video.
+		if (background_display_phone !== '') {
+			if (background_display_phone === 'hide') {
+				background_video_class = 'et_pb_section_video_bg_desktop_tablet';
+				background_video_class_tablet = 'et_pb_section_video_bg_tablet_only';
+			} else if (background_display_phone === 'inherit') {
+				background_video_phone = '';
+			}
+		}
+		if (background_display_tablet !== '') {
+			if (background_display_tablet === 'hide') background_video_class = 'et_pb_section_video_bg_desktop_only';
+			else if (background_display_tablet === 'inherit') background_video_tablet = '';
+		}
+		if (background_display_hover !== '' && background_display_hover === 'inherit') {
+			background_video_class += ' et_pb_section_video_bg_hover_inherit';
+			background_video_hover = '';
+		}
+	}
+	const truthy = (v: string | false) => !!v && v !== '0';
+	// A mode's element, its pause settings from the props.
+	const element = (video: string | false, classname: string, view: string, indent: string) => {
+		const pause_outside_viewport = props[`${attr_prefix}video_pause_outside_viewport${view}`] ?? '';
+		const allow_player_pause = props[`${custom_prefix}allow_player_pause${view}`] ?? 'off';
+		return `<span class="et_pb_section_video_bg ${classname} ${allow_player_pause === 'on' ? ' et_pb_allow_player_pause' : ''}${pause_outside_viewport === 'off' ? ' et_pb_video_play_outside_viewport' : ''}">
+${indent}\t${video}
+${indent}</span>`;
+	};
+	let video_background = '';
+	// Desktop.
+	if (truthy(background_video)) video_background += element(background_video, background_video_class, '', '\t\t\t\t');
+	// Hover.
+	if (is_background_hover) {
+		if (truthy(background_video_hover)) video_background += element(background_video_hover, background_video_class_hover, '__hover', '\t\t\t\t\t');
+		add_classname(el, 'et_pb_section_video_on_hover');
+	}
+	// Tablet.
+	if (truthy(background_video_tablet) && is_background_mobile) video_background += element(background_video_tablet, background_video_class_tablet, '_tablet', '\t\t\t\t');
+	// Phone.
+	if (truthy(background_video_phone) && is_background_mobile) video_background += element(background_video_phone, background_video_class_phone, '_phone', '\t\t\t\t');
+	// Added classname for module wrapper.
+	if (video_background !== '') {
+		wp_enqueue_style(wp, 'wp-mediaelement');
+		wp_enqueue_script(wp, 'wp-mediaelement');
+		add_classname(el, ['et_pb_section_video', 'et_pb_preload']);
+	}
+	return video_background;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_parallax_image_background 4.27.6
+// The parallax image's element per mode (hover, sticky, phone, tablet, desktop) whose background image has parallax on, each
+// telling the modes processed before it, with the gradient over it when the gradient overlays the image. (`main_css_element`:
+// the module's, which the wrapper's border radius styles; a section passes its order class: ET_Builder_Section's own copy of
+// this method, main-structure-elements.ts)
+export async function get_parallax_image_background(wp: WP, el: Element, base_name = 'background', props: Record<string, string> = {}, main_css_element?: string): Promise<string> {
+	props = Object.keys(props).length ? props : el.props;
+	const definition = module_definition(el.slug);
+	const fields_unprocessed = definition?.fields ?? {};
+	const attr_prefix = `${base_name}_`;
+	const custom_prefix = base_name === 'background' ? '' : `${base_name}_`;
+	const parallax_processed: string[] = [];
+	let parallax_background = '';
+	const hover_suffix = '__hover'; // et_pb_hover_options()->get_suffix()
+	const sticky_suffix = '__sticky'; // et_pb_sticky_options()->get_suffix()
+	const preview_modes = [hover_suffix, sticky_suffix, '_phone', '_tablet', ''];
+	// Featured Image as Background.
+	let featured_image = '', featured_placement = '', featured_image_src = '';
+	if (definition?.featured_image_background) {
+		featured_image = props.featured_image ?? '';
+		featured_placement = props.featured_placement ?? '';
+		featured_image_src = await main_post_featured_image(wp);
+	}
+	// Parallax Gradient.
+	let is_gradient_on = false;
+	for (const suffix of preview_modes) {
+		const is_hover = hover_suffix === suffix;
+		const is_sticky = sticky_suffix === suffix;
+		// A. Bail early if hover or responsive settings disabled on mobile/hover.
+		if (suffix !== '') {
+			// Ensure responsive settings is enabled on mobile.
+			if (!is_hover && !is_sticky && !is_responsive_enabled(props, base_name)) continue;
+			// Ensure hover settings is enabled.
+			if (is_hover && !hover_options.is_enabled(base_name, props)) continue;
+			// Ensure sticky setting is enabled.
+			if (is_sticky && !sticky_options.is_enabled(base_name, props)) continue;
+		}
+		// Prepare preview mode.
+		let mode = suffix !== '' ? suffix.replaceAll('_', '') : 'desktop';
+		mode = is_hover ? 'hover' : mode;
+		mode = is_sticky ? 'sticky' : mode;
+		// B.1. Get inherited background value.
+		const use_gradient_options = get_inheritance_background_value(props, `use_${base_name}_color_gradient`, mode, base_name, fields_unprocessed);
+		let background_image = get_inheritance_background_value(props, `${attr_prefix}image`, mode, base_name, fields_unprocessed);
+		let parallax = get_any_value(props, `parallax${suffix}`, '', true);
+		let parallax_method = get_any_value(props, `parallax_method${suffix}`, '', true);
+		let gradient_overlays_image = get_any_value(props, `${base_name}_color_gradient_overlays_image${suffix}`, '', true);
+		let background_gradient_blend = get_any_value(props, `${base_name}_blend${suffix}`, 'normal', true);
+		// B.2. Set default value for parallax and parallax method on hover when they are empty.
+		let gradient_properties: Partial<Gradient>;
+		if (is_hover || is_sticky) {
+			parallax = hover_options.get_raw_value(`${custom_prefix}parallax`, props, parallax) ?? '';
+			parallax_method = hover_options.get_raw_value(`${custom_prefix}parallax_method`, props, parallax_method) ?? '';
+			gradient_overlays_image = hover_options.get_raw_value(`${base_name}_color_gradient_overlays_image`, props, gradient_overlays_image) ?? '';
+			background_gradient_blend = hover_options.get_raw_value(`${base_name}_blend`, props, background_gradient_blend) ?? '';
+			const gradient_properties_desktop = get_gradient_properties(props, base_name, '');
+			gradient_properties = get_gradient_mode_properties(mode, props, base_name, gradient_properties_desktop);
+		} else {
+			gradient_properties = get_gradient_properties(props, base_name, suffix);
+		}
+		const background_gradient_style = get_gradient_style(wp, gradient_properties);
+		if (use_gradient_options === 'on' && gradient_overlays_image === 'on' && parallax === 'on') is_gradient_on = background_gradient_style !== '';
+		// B.3. Override background image with featured image if needed.
+		if (featured_image === 'on' && featured_placement === 'background' && featured_image_src !== '') background_image = featured_image_src;
+		// C.1. Parallax BG Class to inform if other modes exist.
+		const parallax_classname: string[] = [];
+		const parallax_gradient_classname: string[] = [];
+		if ((suffix === '_tablet' || suffix === '') && parallax_processed.includes('_phone')) {
+			parallax_classname.push('et_parallax_bg_phone_exist');
+			parallax_gradient_classname.push('et_parallax_gradient_phone_exist');
+		}
+		if (suffix === '' && parallax_processed.includes('_tablet')) {
+			parallax_classname.push('et_parallax_bg_tablet_exist');
+			parallax_gradient_classname.push('et_parallax_gradient_tablet_exist');
+		}
+		if (parallax_processed.includes(hover_suffix)) {
+			parallax_classname.push('et_parallax_bg_hover_exist');
+			parallax_gradient_classname.push('et_parallax_gradient_hover_exist');
+		}
+		if (parallax_processed.includes(sticky_suffix)) {
+			parallax_classname.push('et_parallax_bg_sticky_exist');
+			parallax_gradient_classname.push('et_parallax_gradient_sticky_exist');
+		}
+		// C.2. Set up parallax class and wrapper.
+		if (background_image !== '' && parallax === 'on') {
+			parallax_classname.push('et_parallax_bg');
+			parallax_gradient_classname.push('et_parallax_gradient');
+			if (parallax_method === 'off') {
+				parallax_classname.push('et_pb_parallax_css');
+				parallax_gradient_classname.push('et_pb_parallax_css');
+				if (props.inner_shadow !== undefined && props.inner_shadow !== 'off') parallax_classname.push('et_pb_inner_shadow');
+			}
+			// Parallax BG Class with suffix.
+			if (suffix !== '') {
+				parallax_classname.push(`et_parallax_bg${suffix}`);
+				parallax_gradient_classname.push(`et_parallax_gradient${suffix}`);
+			}
+			const background_gradient_image = `background-image: ${esc_html(background_gradient_style)};`;
+			const background_gradient_blend_style = background_gradient_blend !== 'normal' ? `mix-blend-mode: ${esc_html(background_gradient_blend)};` : '';
+			const parallax_gradient = `<span
+						class="${esc_attr(parallax_gradient_classname.join(' '))}"
+						style="${background_gradient_image}${background_gradient_blend_style}"
+					></span>`;
+			parallax_background += `<span class="et_parallax_bg_wrap"><span
+						class="${esc_attr(parallax_classname.join(' '))}"
+						style="background-image: url(${esc_url(background_image)});"
+					></span>${is_gradient_on ? parallax_gradient : ''}</span>`;
+			// set `.et_parallax_bg_wrap` border-radius.
+			et_set_parallax_bg_wrap_border_radius(wp, props, el.slug, main_css_element ?? definition?.main_css_element ?? '%%order_class%%');
+		}
+		// C.3. Hover parallax class.
+		if (background_image !== '' && is_hover) add_classname(el, 'et_pb_section_parallax_hover');
+		// C.4. Sticky parallax class.
+		if (background_image !== '' && is_sticky) add_classname(el, 'et_pb_section_parallax_sticky');
+		parallax_processed.push(suffix);
+	}
+	// Added classname for module wrapper.
+	if (parallax_background !== '') add_classname(el, 'et_pb_section_parallax');
+	return parallax_background;
+}
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::background_pattern 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::background_mask 4.27.6
 // The pattern's or mask's element, when a mode (desktop, hover, sticky, tablet, phone) has a style for it.
@@ -1069,14 +1321,17 @@ port_setting(name => /_?text_shadow_(style|horizontal_length|vertical_length|blu
 	|| /^transform_(scale|translate|rotate|skew|origin|styles)$/.test(name)
 	|| /^hover_transition_(duration|delay|speed_curve)$/.test(name));
 
-// The background settings get_background_style() prints: color, gradient, image (not parallax), pattern, mask, their tabs'
-// toggles and the background's own responsive / hover / sticky toggles. Video backgrounds and parallax are not ported.
+// The background settings get_background_style() prints: color, gradient, image, pattern, mask, their tabs' toggles and the
+// background's own responsive / hover / sticky toggles; and the parallax image and video elements get_parallax_image_background()
+// and video_background() print (their tabs' toggles, the video's size, pause and player settings).
 port_setting(name => name === 'background' || name === 'use_background_color' || name === 'use_background_color_gradient'
 	|| /^background_(color|image|size|image_width|image_height|position|horizontal_offset|vertical_offset|repeat|blend)$/.test(name)
 	|| /^background_enable_(color|image|pattern_style|mask_style)$/.test(name)
 	|| /^background_color_gradient_(repeat|type|direction|direction_radial|stops|unit|overlays_image|start|end|start_position|end_position)$/.test(name)
 	|| /^background_pattern_(style|color|transform|size|width|height|repeat_origin|horizontal_offset|vertical_offset|repeat|blend_mode)$/.test(name)
-	|| /^background_mask_(style|color|transform|aspect_ratio|size|width|height|position|horizontal_offset|vertical_offset|blend_mode)$/.test(name));
+	|| /^background_mask_(style|color|transform|aspect_ratio|size|width|height|position|horizontal_offset|vertical_offset|blend_mode)$/.test(name)
+	|| name === 'parallax' || name === 'parallax_method' || name === 'allow_player_pause'
+	|| /^background_(enable_video_mp4|enable_video_webm|video_mp4|video_webm|video_width|video_height|video_pause_outside_viewport)$/.test(name));
 
 // The button settings process_advanced_button_options() and render_button() print: per button of the module (its advanced
 // fields' button groups), the custom styles toggle, text, border, font, icon and alignment settings, the background (no

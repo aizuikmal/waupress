@@ -45,8 +45,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Every mode has the desktop sources (get_inherit_value).
 	set_custom_prop(multi_view, 'video_srcs', get_video(wp, { src: el.props.src, src_webm: el.props.src_webm }));
 	const video_src = await render_element(wp, multi_view, { tag: 'div', content: '{{video_srcs}}', attrs: { class: 'et_pb_video_box' } });
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Play Icon color, the play icon's font and size: no values with default settings (use_icon_font_size is off).
 	await generate_styles(wp, el, { base_attr_name: 'play_icon_color', selector: '%%order_class%% .et_pb_video_overlay .et_pb_video_play', css_property: 'color', render_slug, type: 'color' });
 	await generate_styles(wp, el, {

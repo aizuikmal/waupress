@@ -108,8 +108,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		}
 	}
 	if (!posts) posts = `<div class="et_pb_row et_pb_no_results">${await no_results_php()}</div>`;
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
 	add_classname(el, generate_css_filters(wp, el, render_slug));
 	const data_background_layout = get_background_layout_attrs(el.props);

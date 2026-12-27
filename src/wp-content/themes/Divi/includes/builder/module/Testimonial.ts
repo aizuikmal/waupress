@@ -43,8 +43,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	await generate_styles(wp, el, { base_attr_name: 'quote_icon_background_color', selector: '%%order_class%%.et_pb_testimonial:before', css_property: 'background-color', render_slug, type: 'color' });
 	await generate_styles(wp, el, { utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'font_icon', important: true, selector: '%%order_class%%.et_pb_testimonial:before', processor: 'process_extended_icon' });
 	// Icon Size: use_icon_font_size is not ported yet (off).
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const portrait_image = await render_element(wp, multi_view, { tag: 'div', attrs: { class: 'et_pb_testimonial_portrait' }, styles: { 'background-image': 'url({{portrait_url}})' }, required: 'portrait_url' });
 	const metas: string[] = [];
 	const job_title = await render_element(wp, multi_view, { content: '{{job_title}}', attrs: { class: 'et_pb_testimonial_position' } });

@@ -64,8 +64,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		custom_icon_phone: custom_table_icon_phone, url_new_window, display_button: button_url !== '' && has_value(multi_view, 'button_text'),
 		multi_view_data: await render_attrs(wp, multi_view, { content: '{{button_text}}', visibility: { button_text: '__not_empty', button_url: '__not_empty' } }),
 	});
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// inherit header level from parent settings
 	header_level = header_level === '' && (g.et_pb_pricing_tables_header_level ?? '') !== '' ? g.et_pb_pricing_tables_header_level! : header_level;
 	const title = await render_element(wp, multi_view, { tag: et_pb_process_header_level(header_level, 'h2'), content: '{{title}}', attrs: { class: 'et_pb_pricing_title' } });

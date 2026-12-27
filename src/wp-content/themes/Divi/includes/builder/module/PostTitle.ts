@@ -53,7 +53,7 @@ function render_for(fullwidth: boolean) {
 		const multi_view = et_pb_multi_view_options(el, fullwidth ? undefined : filter_value(wp, el, post));
 		let output = '';
 		let featured_image_output = '';
-		const parallax_image_background = get_parallax_image_background(el);
+		const parallax_image_background = await get_parallax_image_background(wp, el);
 		if (post && has_value(multi_view, 'featured_image', 'on') && (featured_placement === 'above' || featured_placement === 'below')) {
 			const post_thumbnail_id = Number(await get_post_meta(wp, post.ID, '_thumbnail_id')) || 0;
 			// The fullwidth module: 'large', or the largest size for a post on a full width layout (Divi's own size).
@@ -107,7 +107,7 @@ function render_for(fullwidth: boolean) {
 			// Text Background Color.
 			await generate_styles(wp, el, { base_attr_name: 'text_bg_color', selector: '%%order_class%% .et_pb_title_container', css_property: 'background-color', render_slug, type: 'color', additional_css: 'padding: 1em 1.5em;' });
 		}
-		const video = video_background(el);
+		const video = await video_background(wp, el);
 		const background_layout = text_color === 'dark' ? 'light' : 'dark';
 		// (no hover text color: no data-background-layout attributes)
 		const data_background_layout = '', data_background_layout_hover = '';

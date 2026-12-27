@@ -165,8 +165,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el, filter_value(wp, el));
 	const { fullwidth, posts_number, include_categories, show_author, show_date, show_categories, show_comments, offset_number } = el.props;
 	let background_layout = el.props.background_layout;
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	let container_is_closed = false;
 	const processed_header_level = et_pb_process_header_level(el.props.header_level, 'h2');
 	// some themes do not include these styles/scripts so we need to enqueue them in this module to support audio post format
@@ -245,6 +245,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		remove_classname(el, ['et_pb_section_video', 'et_pb_preload', 'et_pb_section_parallax']);
 		// Inner module wrapper classname (get_text_orientation_classname() is imploded with its leading space).
 		const inner_wrap_classname = ['et_pb_blog_grid', 'clearfix', get_text_orientation_classname(el)];
+		// (the background layout's classes: array_merge()'s result is not kept)
+		if (video !== '') inner_wrap_classname.push('et_pb_section_video', 'et_pb_preload');
+		if (parallax_image_background !== '') inner_wrap_classname.push('et_pb_section_parallax');
 		return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}>
 					<div class="${inner_wrap_classname.join(' ')}">
 					${parallax_image_background}

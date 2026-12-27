@@ -44,12 +44,12 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const album_name = await render_element(wp, multi_view, { content: '{{album_name}}' });
 	if (album_name) metas.push(album_name);
 	if (metas.length) meta = `<p class="et_audio_module_meta">${metas.join(' | ')}</p>`;
-	const parallax_image_background = get_parallax_image_background(el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// some themes do not include these styles/scripts so we need to enqueue them in this module (et-builder-mediaelement is
 	// not registered: nothing prints for it)
 	wp_enqueue_style(wp, 'wp-mediaelement');
 	wp_enqueue_script(wp, 'et-builder-mediaelement');
-	const video = video_background(el);
+	const video = await video_background(wp, el);
 	// Module classnames
 	add_classname(el, ['et_pb_audio_module', 'clearfix']);
 	// Background layout class names.

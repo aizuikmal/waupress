@@ -129,6 +129,10 @@ const CASES: Record<string, string> = {
 	// The site has no projects: Divi's "No Results" template.
 	'bina-case-fullwidth-portfolio-1': wrap_fullwidth(`[et_pb_fullwidth_portfolio title="Our work" ${V}][/et_pb_fullwidth_portfolio]`),
 	'bina-case-fullwidth-portfolio-2': wrap_fullwidth(`[et_pb_fullwidth_portfolio fullwidth="off" show_date="off" posts_number="4" ${V}][/et_pb_fullwidth_portfolio]`),
+	// With the projects PROJECTS makes (carousel and grid), and a Comments module on a page with comments open (COMMENTS_OPEN).
+	'bina-case-fullwidth-portfolio-3': wrap_fullwidth(`[et_pb_fullwidth_portfolio title="Our work" ${V}][/et_pb_fullwidth_portfolio]`),
+	'bina-case-fullwidth-portfolio-4': wrap_fullwidth(`[et_pb_fullwidth_portfolio fullwidth="off" posts_number="2" ${V}][/et_pb_fullwidth_portfolio]`),
+	'bina-case-comments-3': wrap(`[et_pb_comments ${V}][/et_pb_comments]`),
 	// Featured and library images (the fixture's media: 32 "Harbour at dusk", 36 the site logo; posts "Harbour lights" (News)
 	// and "Hill station" (Updates) have featured images). A page's own featured image: FEATURED below.
 	'bina-case-post-slider-3': wrap(`[et_pb_post_slider posts_number="4" ${V}][/et_pb_post_slider]`),
@@ -154,6 +158,9 @@ const CASES: Record<string, string> = {
 };
 
 // The global presets the cases use (et_divi_builder_global_presets_ng on both sites, put back after): a Button preset.
+// The project posts the portfolio cases list (made on both sites, removed after), and the cases whose page has comments open.
+const PROJECTS = ['Harbour Lights', 'Paper Garden', 'Night Market'];
+const COMMENTS_OPEN = new Set(['bina-case-comments-3']);
 const PRESETS = { et_pb_button: { default: '_initial', presets: { 'bina-preset-1': { name: 'BINA preset', created: 1766000000000, updated: 1766000000000, version: '4.27.6', settings: { button_alignment: 'right' } } } } };
 // PHP's serialize() of objects, strings and integers.
 // (each object as a stdClass, as Divi stores the presets: json_decode()'s objects; Divi reads no preset out of an array)
@@ -211,7 +218,7 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 test('BINA pages: the structure elements and the batch-1 to batch-4 modules', async ({ browser }) => {
 	// This test's pages are deleted while Divi is not the theme: a REST delete renders the page first (its `previous`), and on
 	// the reference a Post Content module rendering its own page that way never returns, so the page would stay.
-	const remove = async (base: string, s: Session, id: number) => { await fetch_retry(`${base}/wp-json/wp/v2/pages/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
+	const remove = async (base: string, s: Session, id: number, type = 'pages') => { await fetch_retry(`${base}/wp-json/wp/v2/${type}/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
 	// This test's own pages a run stopped part-way left behind (a page made on one site only is not in `made`): removed first.
 	for (const base of [REF, OURS]) {
 		const s = await session(base);
@@ -220,10 +227,27 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 	}
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
+	// The projects a run stopped part-way left behind (the project post type exists with Divi active): removed first.
+	for (const base of [REF, OURS]) {
+		const s = sessions[base];
+		const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; title: { rendered: string } }[];
+		for (const project of Array.isArray(left) ? left.filter(p => PROJECTS.includes(p.title.rendered)) : []) await remove(base, s, project.id, 'project');
+	}
 	const made: Record<string, Record<string, number>> = {};
 	const presets_before = { [REF]: getRawOption(REF, PRESET_OPTION), [OURS]: getRawOption(OURS, PRESET_OPTION) };
 	for (const base of [REF, OURS]) set_option_row(base, php_serialize(PRESETS));
 	try {
+		for (const [i, title] of PROJECTS.entries()) {
+			for (const base of [REF, OURS]) {
+				const s = sessions[base];
+				const res = await fetch_retry(`${base}/wp-json/wp/v2/project`, {
+					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
+					body: JSON.stringify({ title, content: `<p>${title}.</p>`, status: 'publish', date_gmt: `2026-11-0${i + 1}T10:00:00` }),
+				});
+				expect(res.status, `${base} project`).toBe(201);
+				made[`project-${i}`] = { ...(made[`project-${i}`] ?? {}), [base]: ((await res.json()) as { id: number }).id };
+			}
+		}
 		// BINA_CASES=<regex>: only the cases whose slug matches (while working on a module).
 		for (const [slug, content] of Object.entries(CASES).filter(([slug]) => new RegExp(process.env.BINA_CASES ?? '').test(slug))) {
 			made[slug] = {};
@@ -231,7 +255,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 				const s = sessions[base];
 				const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
 					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
-					body: JSON.stringify({ title: slug, slug, content: await media_urls(base, s, content), status: 'publish', date_gmt: '2026-12-01T10:00:00', ...(FEATURED[slug] ? { featured_media: FEATURED[slug] } : {}) }),
+					body: JSON.stringify({ title: slug, slug, content: await media_urls(base, s, content), status: 'publish', date_gmt: '2026-12-01T10:00:00', ...(FEATURED[slug] ? { featured_media: FEATURED[slug] } : {}), ...(COMMENTS_OPEN.has(slug) ? { comment_status: 'open' } : {}) }),
 				});
 				const id = ((await res.json()) as { id: number }).id;
 				made[slug][base] = id;
@@ -263,6 +287,6 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 	} finally {
 		for (const base of [REF, OURS]) set_option_row(base, presets_before[base]);
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
-		for (const ids of Object.values(made)) for (const [base, id] of Object.entries(ids)) await remove(base, sessions[base], id);
+		for (const [key, ids] of Object.entries(made)) for (const [base, id] of Object.entries(ids)) await remove(base, sessions[base], id, key.startsWith('project-') ? 'project' : 'pages');
 	}
 });

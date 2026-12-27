@@ -40,8 +40,8 @@ async function get_comments_content(wp: WP, el: Element): Promise<string> {
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const { show_avatar, show_reply, show_count, show_meta } = el.props;
 	const show_rating = el.props.show_rating ?? '';
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	if (!wp.globals.post) throw new Error("BINA's Comments module without a post is not ported yet.");
 	const comments_content = await get_comments_content(wp, el);
 	const data_background_layout = get_background_layout_attrs(el.props);

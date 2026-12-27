@@ -13,9 +13,9 @@ const et_theme_builder_frontend_render_post_content = () => '';
 
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostContent.php ET_Builder_Module_Type_PostContent::render 4.27.6 (no
 // hover background layout, not the Visual Builder)
-async function render(_wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, _render_slug: string): Promise<string> {
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, _render_slug: string): Promise<string> {
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const data_background_layout = '', data_background_layout_hover = '', data_remove_top_window_classname = '';
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}${data_background_layout_hover}${data_remove_top_window_classname}>
 				${parallax_image_background}
