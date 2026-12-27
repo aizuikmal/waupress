@@ -57,7 +57,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 		set_style(wp, render_slug, { selector: '.et_pb_social_media_follow li%%order_class%% a', declaration: 'width: auto; height: auto;' });
 	}
 	// Icon Color (no value with default settings); Icon Size: use_icon_font_size is not ported yet (off).
-	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon .icon:before', css_property: 'color', render_slug, type: 'color' });
+	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon .icon:before',
+		hover_selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon:hover .icon:before', sticky_pseudo_selector_location: 'prefix', css_property: 'color', render_slug,
+		type: 'color', is_sticky_module: !!social_media_follow_globals(wp).et_pb_social_media_follow_sticky });
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const social_network_link_url = !is_skype ? esc_url(url) : skype_url;
