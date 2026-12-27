@@ -39,6 +39,7 @@ import { et_get_option } from '../../epanel/custom_functions';
 import { global_colors, load_global_colors, replace_global_colors } from './core';
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
+import { _encode_legacy_dynamic_content_value, _get_enabled_dynamic_attributes, _is_dynamic_value, _resolve_value, get_the_ID, resolve_dynamic_attrs } from './feature/dynamic-content';
 
 // A module instance while it renders ($this): its slug (the module class's: et_pb_toggle renders et_pb_accordion_item),
 // its unprocessed attributes, props, classes, processed content, and its styles' priority (a child module's is 11).
@@ -200,6 +201,7 @@ const COMMON_DEFAULTS: Record<string, string[] | null> = {
 	_builder_version: null,     // checked against the migrations
 	_module_preset: null,       // a global preset's id (its settings are merged first), or "default"
 	global_colors_info: null, // which settings hold global colors (process_global_colors replaces them in any color setting)
+	_dynamic_attributes: null, // which settings hold dynamic content (resolved in _render: feature/dynamic-content.ts)
 	hover_enabled: ['0', '1'],
 	sticky_enabled: ['0'],
 };
@@ -268,7 +270,10 @@ const multi_view_fields = (slug: string, kind: 'responsive' | 'hover'): string[]
 // else is a feature not ported yet, named.
 async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts, allowed: Record<string, string[] | null>, options: Pick<ModuleOptions, 'responsive' | 'hover'> = {}) {
 	const definition = module_definition(slug);
+	const enabled_dynamic_attributes = _get_enabled_dynamic_attributes(attrs);
 	for (const [name, value] of attrs) {
+		// A dynamic content value ("@ET-DC@…@", in the Visual Builder: the public site checks the resolved value).
+		if (_is_dynamic_value(name, value, enabled_dynamic_attributes)) continue;
 		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover)$/.exec(name);
 		if (variant && (variant[2].startsWith('__') ? options.hover : options.responsive)?.includes(variant[1])) continue;
 		if (variant && multi_view_fields(slug, variant[2].startsWith('__') ? 'hover' : 'responsive').includes(variant[1])) continue;
@@ -471,11 +476,18 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	// The Visual Builder's shortcode object (et_fb_process_shortcode): the element as builder data instead of HTML.
 	const fb = fb_processing(wp);
 	if (fb) {
+		// Dynamic content stays serialized in the Visual Builder (process_dynamic_attrs, _resolve_value( …, true )).
+		const dynamic = await resolve_dynamic_attrs(wp, attrs, true);
+		attrs = dynamic.attrs;
+		content = await _resolve_value(wp, get_the_ID(wp), 'content', _encode_legacy_dynamic_content_value('content', content, dynamic.enabled_dynamic_attributes), dynamic.enabled_dynamic_attributes, true);
 		// (no presets merged in the Visual Builder: render_as_builder_data leaves out the values that are the preset's)
 		await check_default_settings(wp, render_slug, new Map([...attrs].filter(([k]) => k !== '_i' && k !== '_address')), options.allowed, options);
 		return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug) as unknown as string;
 	}
 	attrs = await maybe_add_global_presets_settings(wp, render_slug, attrs);
+	// Dynamic content (feature/dynamic-content.ts): the values resolved; the element keeps them unresolved ($this->attrs_unprocessed).
+	const dynamic = await resolve_dynamic_attrs(wp, attrs);
+	attrs = dynamic.attrs;
 	await check_default_settings(wp, render_slug, attrs, options.allowed, options);
 	// et_is_ab_testing_active( $post_id ): the main post's A/B test.
 	const post_id = wp.globals.post?.ID ?? 0;
@@ -483,7 +495,7 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	// $this->props = shortcode_atts( resolve_conditional_defaults(), $attrs ): the defaults the render reads (the module's own
 	// `defaults` over the dumped ones: those that are computed per request, as the accent color).
 	const el: Element = {
-		slug: options.slug ?? render_slug, attrs, props: { ...resolve_conditional_defaults(options.slug ?? render_slug, render_slug, attrs), ...options.defaults, ...Object.fromEntries(attrs) },
+		slug: options.slug ?? render_slug, attrs: dynamic.attrs_unprocessed, props: { ...resolve_conditional_defaults(options.slug ?? render_slug, render_slug, attrs), ...options.defaults, ...Object.fromEntries(attrs) },
 		classname: [], content: '', content_unprocessed: content,
 		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false, inside_sticky_module: false,
 	};
@@ -499,7 +511,8 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	await maybe_remove_global_default_values_from_props(wp, el);
 	await options.before_render?.(wp, el);
 	// _resolve_value( 'content' ): dynamic content.
-	if (content.includes('@ET-DC@')) throw new Error("BINA's dynamic content is not ported yet.");
+	el.content_unprocessed = _encode_legacy_dynamic_content_value('content', content, dynamic.enabled_dynamic_attributes);
+	content = await _resolve_value(wp, get_the_ID(wp), 'content', el.content_unprocessed, dynamic.enabled_dynamic_attributes, false);
 	// Process sticky elements earlier to preserve the modules hierarchy during processing.
 	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) process_sticky(wp, el, render_slug);
 	// Process scroll effects earlier to preserve the modules hierarchy during processing.
@@ -2713,13 +2726,19 @@ function process_hover_transitions(wp: WP, el: Element, function_name: string) {
 
 // ---- Shared parts of the modules' renders ----
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_esc_attr 4.27.6 (not
-// dynamic content: that throws in _render)
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_esc_attr 4.27.6 (a dynamic
+// value with limited HTML, wp_kses() keeping strong, em and i, throws)
 export function _esc_attr(el: Element, attribute: string, html: 'none' | 'limited' | 'full' = 'none', predefined_value?: string): string {
+	let raw = el.attrs.get(attribute) ?? '';
 	let formatted = el.props[attribute] ?? '';
-	if (attribute === 'content' && !el.attrs.has('content')) formatted = el.content;
+	const dynamic_attributes = _get_enabled_dynamic_attributes(el.props);
+	// More often than not content is not an attribute so we need to handle that special case.
+	if (attribute === 'content' && !el.attrs.has('content')) { raw = el.content_unprocessed; formatted = el.content; }
 	if (predefined_value !== undefined) formatted = predefined_value;
-	return html === 'full' ? formatted : esc_html(formatted);
+	if (!_is_dynamic_value(attribute, raw, dynamic_attributes)) return html === 'full' ? formatted : esc_html(formatted);
+	if (html === 'limited') throw new Error(`BINA's dynamic content in [${el.slug}] ${attribute} (limited HTML: wp_kses() with strong, em and i) is not ported yet.`);
+	// Dynamic content values are escaped when they are resolved so we do not want to double-escape them.
+	return formatted;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::convert_smart_quotes_and_amp 4.27.6

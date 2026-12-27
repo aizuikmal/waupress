@@ -1,7 +1,8 @@
 // ← wp-includes/post-thumbnail-template.php: a post's featured image.
 import type { WP } from '../wp-settings';
 import type { Post } from './class-wp-query';
-import { wp_get_attachment_image, type SizeArg } from './media';
+import { wp_get_attachment_image, wp_get_attachment_image_url, type SizeArg } from './media';
+import { apply_filters } from './plugin';
 import { get_post, get_post_meta } from './post';
 
 // @ports wp-includes/post-thumbnail-template.php get_post_thumbnail_id 7.2
@@ -16,4 +17,12 @@ export async function get_the_post_thumbnail(wp: WP, post: Pick<Post, 'ID'>, siz
 	const attachment = id ? await get_post(wp, id) : null;
 	if (!attachment || attachment.post_type !== 'attachment') return '';
 	return wp_get_attachment_image(wp, attachment, size, false, attr, 'wp_get_attachment_image', true);
+}
+
+// @ports wp-includes/post-thumbnail-template.php get_the_post_thumbnail_url 7.2 (by the post's ID)
+export async function get_the_post_thumbnail_url(wp: WP, post_id: number, size: SizeArg = 'post-thumbnail'): Promise<string | false> {
+	const post_thumbnail_id = await get_post_thumbnail_id(wp, post_id);
+	if (!post_thumbnail_id) return false;
+	const thumbnail_url = await wp_get_attachment_image_url(wp, post_thumbnail_id, size);
+	return apply_filters(wp, 'post_thumbnail_url', thumbnail_url, post_id, size);
 }
