@@ -2,7 +2,7 @@
 // images (gallery_ids) in a grid with Divi's thumbnails (wp_get_attachment_image_src at 400x284, or 400x516 portrait), their
 // titles and captions, the hover overlay and the pagination. Ported with its default settings and its main attributes for the
 // grid and the slider (gallery_ids, fullwidth, auto, auto_speed, posts_number, orientation, show_title_and_caption,
-// show_pagination, title_level): one value for every device. A random order, no images given and a custom hover icon throw.
+// show_pagination, title_level): one value for every device. A random order and a custom hover icon throw.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
@@ -27,16 +27,22 @@ type Attachment = Post & { image_alt_text: string; image_src_full: [string, numb
 // @ports wp-includes/functions.php wp_parse_id_list 7.2
 const wp_parse_id_list = (list: string) => [...new Set(list.split(/[\s,]+/).filter(Boolean).map(v => Math.abs(Number.parseInt(v, 10) || 0)))];
 
-// @ports wp-content/themes/Divi/includes/builder/module/Gallery.php ET_Builder_Module_Gallery::get_gallery 4.27.6 (images given, in
-// their order: get_posts( include ); a random order throws)
+// @ports wp-content/themes/Divi/includes/builder/module/Gallery.php ET_Builder_Module_Gallery::get_gallery 4.27.6 (a random order throws)
 // @ports wp-content/themes/Divi/includes/builder/module/Gallery.php ET_Builder_Module_Gallery::get_attachments 4.27.6
 async function get_gallery(wp: WP, args: { gallery_ids: string; gallery_orderby: string; fullwidth: string; orientation: string }): Promise<Attachment[]> {
 	if (args.gallery_orderby === 'rand') throw new Error("BINA's Gallery module in a random order is not ported yet.");
 	const width = Math.trunc(Number(await apply_filters(wp, 'et_pb_gallery_image_width', args.fullwidth === 'on' ? 1080 : 400)));
 	const height = Math.trunc(Number(await apply_filters(wp, 'et_pb_gallery_image_height', args.fullwidth === 'on' ? 9999 : args.orientation === 'landscape' ? 284 : 516)));
-	// get_posts(): include sets post__in and the number of posts; no filters (suppress_filters).
-	const include = wp_parse_id_list(args.gallery_ids);
-	const { posts } = await wp_query(wp, { post_type: 'attachment', post_statuses: ['inherit'], post_mime_type: 'image', post__in: include, orderby: 'post__in', order: 'ASC', posts_per_page: include.length });
+	// get_posts(): a non-empty include sets post__in and the number of posts, else its default number (numberposts: 5) is
+	// queried: no images given shows the first images uploaded, as orderby post__in without post__in falls back to the post
+	// date (in `order`, ASC). No filters (suppress_filters).
+	const has_include = args.gallery_ids !== '' && args.gallery_ids !== '0'; // ! empty( $parsed_args['include'] )
+	const include = has_include ? wp_parse_id_list(args.gallery_ids) : [];
+	// (WP_Query: posts_per_page 0 is 1; an empty post__in is left out)
+	const { posts } = await wp_query(wp, {
+		post_type: 'attachment', post_statuses: ['inherit'], post_mime_type: 'image', post__in: include.length ? include : undefined, orderby: 'post__in', order: 'ASC',
+		posts_per_page: has_include ? include.length || 1 : 5,
+	});
 	const attachments: Attachment[] = [];
 	for (const val of posts) {
 		attachments.push({
@@ -164,8 +170,5 @@ add_shortcode('et_pb_gallery', (wp, atts, content) => _render(wp, 'et_pb_gallery
 		gallery_ids: '', gallery_orderby: 'off', gallery_captions: '', fullwidth: 'off', auto: 'off', auto_speed: '7000', posts_number: '4', orientation: 'landscape', show_title_and_caption: 'on',
 		show_pagination: 'on', zoom_icon_color: '', hover_overlay_color: '', hover_icon: '', title_level: 'h3', pagination_text_align: '', text_orientation: '',
 		background_layout: 'light', module_id: '',
-	},
-	before_render: (_wp, el) => {
-		if (!wp_parse_id_list(el.props.gallery_ids).some(Boolean)) throw new Error(`BINA's [et_pb_gallery] without images (gallery_ids="${el.props.gallery_ids}": the recent images) is not ported yet.`);
 	},
 }), THEME);
