@@ -102,8 +102,8 @@ const render_for = (menu_slug: string) => async (wp: WP, el: Element, _attrs: Sh
 	const { background_color, menu_id, submenu_direction, menu_style, dropdown_menu_bg_color, dropdown_menu_animation } = el.props;
 	let mobile_menu_bg_color = el.props.mobile_menu_bg_color;
 	const style = '';
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const menu = await get_fullwidth_menu(wp, menu_slug, { menu_id, submenu_direction });
 	// Active Link Color: no value with default settings.
 	await generate_styles(wp, el, { base_attr_name: 'active_link_color', selector: `%%order_class%%.${menu_slug} ul li.current-menu-item a`, css_property: 'color', render_slug, important: true, type: 'color' });

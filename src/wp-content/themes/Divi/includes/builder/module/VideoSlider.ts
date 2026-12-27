@@ -33,8 +33,8 @@ function before_render(wp: WP, el: Element) {
 // settings and the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const { show_arrows, show_thumbnails, controls_color } = el.props;
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Play Icon color, the play icon's font and size, Thumbnail Overlay Color: no values with default settings.
 	await generate_styles(wp, el, {
 		base_attr_name: 'play_icon_color', selector: '%%order_class%% .et_pb_video_play, %%order_class%% .et_pb_carousel .et_pb_video_play', css_property: 'color', important: true,

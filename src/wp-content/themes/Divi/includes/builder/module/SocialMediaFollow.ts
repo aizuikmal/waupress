@@ -25,8 +25,8 @@ function before_render(wp: WP, el: Element) {
 // (default settings and the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el);
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Icon Color (no value with default settings); Icon Size: use_icon_font_size is not ported yet (off).
 	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '%%order_class%% li.et_pb_social_icon a.icon:before', css_property: 'color', render_slug, type: 'color' });
 	// Module classnames

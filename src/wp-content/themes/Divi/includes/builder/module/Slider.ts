@@ -1,12 +1,13 @@
 // ← wp-content/themes/Divi/includes/builder/module/Slider.php: ET_Builder_Module_Slider, the Slider module; its slides
 // (et_pb_slide) render inside it (SliderItem.ts) and read what it passes them. Ported with its default settings (its
-// overflow, hidden) and its main attributes (show_arrows, show_pagination, auto, auto_speed, auto_ignore_hover): no
-// background, parallax, custom button, overlays or navigation colors, one value for every device.
+// overflow, hidden) and its main attributes (show_arrows, show_pagination, auto, auto_speed, auto_ignore_hover) and its
+// background (passed to its slides, with its parallax image and video): no custom button, overlays or navigation colors,
+// one value for every device.
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import { esc_html } from '../../../../../../html';
-import { _render, add_classname, builder_state, module_classname, module_id, set_style, type Element } from '../class-et-builder-element';
+import { _render, add_classname, builder_state, get_parallax_image_background, module_classname, module_id, set_style, video_background, type Element } from '../class-et-builder-element';
 import { et_pb_multi_view_options, has_value, render_attrs } from './helpers/MultiViewOptions';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
 import { get_hover_enabled_field, get_hover_field } from './helpers/HoverOptions';
@@ -83,6 +84,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el);
 	const { parallax, auto, auto_speed, auto_ignore_hover, show_image_video_mobile, background_position, background_size } = el.props;
 	const content = el.content;
+	// (their classes only: the Slider prints neither, its slides do)
+	await video_background(wp, el);
+	await get_parallax_image_background(wp, el);
 	// The slides' background position and size (cleared: they equal the global settings, center and cover).
 	if (background_position !== '' && background_position !== 'default' && parallax === 'off') {
 		set_style(wp, render_slug, { selector: '%%order_class%% .et_pb_slide', declaration: `background-position: ${esc_html(background_position.replaceAll('_', ' '))};` });

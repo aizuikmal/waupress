@@ -70,8 +70,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el, filter_value);
 	const { alignment, button_link, url_new_window, image_alt, use_bg_overlay, use_text_overlay, header_level } = el.props;
 	const button_text = _esc_attr(el, 'button_text', 'limited');
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const pattern_background = background_pattern(el), mask_background = background_mask(el);
 	const background_color = get_slider_item_background_color(wp, el);
 	const g = slider_globals(wp);

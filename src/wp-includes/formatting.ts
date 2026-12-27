@@ -451,3 +451,106 @@ export function wp_html_excerpt(str: string, count: number, more = ''): string {
 	if (str !== excerpt) excerpt = excerpt.trim() + more;
 	return excerpt;
 }
+
+// @ports wp-includes/formatting.php force_balance_tags 7.2
+// Balances tags of string using a modified stack.
+export function force_balance_tags(text: string): string {
+	const tagstack: string[] = [];
+	let stacksize = 0;
+	let tagqueue = '';
+	let newtext = '';
+	// Known single-entity/self-closing tags.
+	const single_tags = ['area', 'base', 'basefont', 'br', 'col', 'command', 'embed', 'frame', 'hr', 'img', 'input', 'isindex', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
+	// Tags that can be immediately nested within themselves.
+	const nestable_tags = ['article', 'aside', 'blockquote', 'details', 'div', 'figure', 'object', 'q', 'section', 'span'];
+	// WP bug fix for comments - in case you REALLY meant to type '< !--'.
+	text = text.replaceAll('< !--', '<    !--');
+	// WP bug fix for LOVE <3 (and other situations with '<' before a number).
+	text = text.replace(/<([0-9]{1})/g, '&lt;$1');
+	// Matches supported tags: a closing slash (1), the tag name (2: a custom element's or a traditional one), then either the
+	// empty tag's "attributes" (3) or the pre-attribute whitespace (4) and the attributes (5). (PCRE's \s, without /u.)
+	const tag_pattern = /<(\/?)((?:[a-z](?:[a-z0-9._]*)-(?:[a-z0-9._-]+)+)|(?:[\w:]+))(?:[ \t\n\x0B\f\r]*(\/?)|([ \t\n\x0B\f\r]+)([^>]*))>/;
+	const trim = (s: string) => s.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+	let regex: RegExpExecArray | null;
+	while ((regex = tag_pattern.exec(text))) {
+		const full_match = regex[0];
+		const has_leading_slash = regex[1] !== '';
+		const tag_name = regex[2];
+		let tag = tag_name.toLowerCase();
+		const is_single_tag = single_tags.includes(tag);
+		let pre_attribute_ws = regex[4] ?? '';
+		let attributes = trim(regex[5] ?? regex[3] ?? '');
+		const has_self_closer = attributes.endsWith('/');
+		newtext += tagqueue;
+		const i = text.indexOf(full_match);
+		const l = full_match.length;
+		// Clear the shifter.
+		tagqueue = '';
+		if (has_leading_slash) { // End tag.
+			// If too many closing tags.
+			if (stacksize <= 0) {
+				tag = '';
+				// Or close to be safe $tag = '/' . $tag.
+				// If stacktop value = tag close value, then pop.
+			} else if (tagstack[stacksize - 1] === tag) { // Found closing tag.
+				tag = `</${tag}>`; // Close tag.
+				tagstack.pop();
+				--stacksize;
+			} else { // Closing tag not at top, search for it.
+				for (let j = stacksize - 1; j >= 0; j--) {
+					if (tagstack[j] === tag) {
+						// Add tag to tagqueue.
+						for (let k = stacksize - 1; k >= j; k--) {
+							tagqueue += `</${tagstack.pop()}>`;
+							--stacksize;
+						}
+						break;
+					}
+				}
+				tag = '';
+			}
+		} else { // Begin tag.
+			if (has_self_closer) {
+				// If it presents itself as a self-closing tag, but it isn't a known single-entity self-closing tag,
+				// then don't let it be treated as such and immediately close it with a closing tag.
+				// The tag will encapsulate no text as a result.
+				if (!is_single_tag) attributes = `${trim(attributes.slice(0, -1))}></${tag}`;
+			} else if (is_single_tag) {
+				// Else if it's a known single-entity tag but it doesn't close itself, do so.
+				pre_attribute_ws = ' ';
+				attributes += '/';
+			} else {
+				// It's not a single-entity tag.
+				// If the top of the stack is the same as the tag we want to push, close previous tag.
+				if (stacksize > 0 && !nestable_tags.includes(tag) && tagstack[stacksize - 1] === tag) {
+					tagqueue = `</${tagstack.pop()}>`;
+					--stacksize;
+				}
+				stacksize = tagstack.push(tag);
+			}
+			// Attributes.
+			if (has_self_closer && is_single_tag) {
+				// We need some space - avoid <br/> and prefer <br />.
+				pre_attribute_ws = ' ';
+			}
+			tag = `<${tag}${pre_attribute_ws}${attributes}>`;
+			// If already queuing a close tag, then put this tag on too.
+			if (tagqueue !== '') {
+				tagqueue += tag;
+				tag = '';
+			}
+		}
+		newtext += text.slice(0, i) + tag;
+		text = text.slice(i + l);
+	}
+	// Clear tag queue.
+	newtext += tagqueue;
+	// Add remaining text.
+	newtext += text;
+	let x: string | undefined;
+	while ((x = tagstack.pop())) newtext += `</${x}>`; // Add remaining tags to close.
+	// WP fix for the bug with HTML comments.
+	newtext = newtext.replaceAll('< !--', '<!--');
+	newtext = newtext.replaceAll('<    !--', '< !--');
+	return newtext;
+}

@@ -50,8 +50,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const align = get_alignment(el);
 	const animation_style = el.props.animation_style ?? '';
 	const box_shadow_style = el.props.box_shadow_style ?? '';
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Handle svg image behaviour (pathinfo()'s extension).
 	const basename = src.slice(src.lastIndexOf('/') + 1);
 	const is_src_svg = basename.includes('.') && basename.slice(basename.lastIndexOf('.') + 1) === 'svg';

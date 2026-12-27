@@ -51,8 +51,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		button_text_escaped: true, button_url: p.button_two_url, ...custom_icons(el.props, 'button_two_icon'), has_wrapper: false,
 		multi_view_data: await render_attrs(wp, multi_view, { content: '{{button_two_text}}', visibility: { button_two_text: '__not_empty' } }),
 	});
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
 	add_classname(el, generate_css_filters(wp, el, render_slug));
 	let header_content = '';

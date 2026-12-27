@@ -267,6 +267,20 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_
 	}
 }, 10, THEME);
 
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::maybe_inject_fallback_dynamic_assets 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::is_cachable_request 4.27.6
+// A Blog module showing full post contents: its ajax pagination may bring any module in, so a script adds the fallback CSS on a
+// pagination click. (No late attributes: _late_show_content is the content's.)
+later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::maybe_inject_fallback_dynamic_assets', async (wp: WP) => {
+	if (!(await et_should_generate_dynamic_assets(wp)) || !(await et_use_dynamic_css(wp)) || !(await folder_name(wp))) return '';
+	const s = await state(wp);
+	// et_check_if_particular_value_is_on( show_content="…" values )
+	const show_content = [...s.all_content.matchAll(/show_content="\w+"/g)].some(m => [...m[0].matchAll(/"([^"]+)"/g)].some(v => v[1] === 'on'));
+	if (!s.early_shortcodes.includes('et_pb_blog') || !show_content) return '';
+	const fallback_file = JSON.stringify(`${et_get_dynamic_assets_path(wp)}/css/_fallback.css`).replace(/\//g, '\\/'); // wp_json_encode(); no CPT or RTL suffix
+	return "\t\t<script type=\"application/javascript\">\n\t\t\t(function() {\n\t\t\t\tvar fallback_styles = " + fallback_file + ";\n\t\t\t\tvar pagination_link = document.querySelector('.et_pb_ajax_pagination_container .wp-pagenavi a,.et_pb_ajax_pagination_container .pagination a');\n\n\t\t\t\tif (pagination_link && fallback_styles.length) {\n\t\t\t\t\tpagination_link.addEventListener('click', function (event) {\n\t\t\t\t\t\tif (0===document.querySelectorAll('link[href=\"' + fallback_styles + '\"]').length) {\n\t\t\t\t\t\t\tvar link  = document.createElement('link');\n\t\t\t\t\t\t\tlink.rel  = \"stylesheet\";\n\t\t\t\t\t\t\tlink.id   = 'et-dynamic-fallback-css';\n\t\t\t\t\t\t\tlink.href = fallback_styles;\n\n\t\t\t\t\t\t\tdocument.getElementsByTagName('head')[0].appendChild(link);\n\t\t\t\t\t\t}\n\t\t\t\t\t});\n\t\t\t\t}\n\t\t\t})();\n\t\t</script>\n\t\t\t";
+}, 10, THEME);
+
 // ---- The CSS ----
 
 // An asset's files, in order (a PHP array): its CSS, and other files read but not printed.

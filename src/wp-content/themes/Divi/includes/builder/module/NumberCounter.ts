@@ -37,8 +37,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// et_builder_has_limitation( 'register_fittext_script' ): not the Divi Builder plugin.
 	const separator = number.indexOf(',') > 0 ? ',' : '';
 	number = number.replace(/%|,/gi, ''); // str_ireplace( array( '%', ',' ), '', $number )
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Module classnames
 	add_classname(el, [get_text_orientation_classname(el)]);
 	// Background layout class names.

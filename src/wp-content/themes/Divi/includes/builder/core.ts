@@ -489,8 +489,13 @@ add_filter('et_builder_render_layout', 'prepend_attachment', async (wp: WP, cont
 	(wp.globals.post?.post_type === 'attachment' ? (await import('../../../../../wp-includes/post-template')).prepend_attachment(wp, wp.globals.post, content) : content), 10, THEME);
 add_filter('et_builder_render_layout', 'do_shortcode', (wp: WP, content: string) => do_shortcode(wp, content), 11, THEME);
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_filter_content_image_tags 4.27.6 (wp_filter_content_tags)
-add_filter('et_builder_render_layout', 'et_builder_filter_content_image_tags', async (wp: WP, content: string) =>
-	(await import('../../../../../wp-includes/media')).wp_filter_content_tags(wp, content, 'the_content'), 12, THEME);
+// core.php's remove_filter( 'the_content', 'wp_filter_content_tags' ) asks for priority 10 while WordPress added it at 12, so it
+// removes nothing: on the_content the image tags are filtered twice (WordPress's, then this one on what it left), and the
+// second pass, counting the same images again in the loop, makes the ones past the threshold lazy.
+const et_builder_filter_content_image_tags = async (wp: WP, content: string) =>
+	(await import('../../../../../wp-includes/media')).wp_filter_content_tags(wp, content, 'the_content');
+add_filter('the_content', 'et_builder_filter_content_image_tags', et_builder_filter_content_image_tags, 12, THEME);
+add_filter('et_builder_render_layout', 'et_builder_filter_content_image_tags', et_builder_filter_content_image_tags, 12, THEME);
 // (core.php adds the wrapper after the filters above: it runs after wpautop)
 add_filter('et_builder_render_layout', 'et_builder_add_builder_content_wrapper', et_builder_add_builder_content_wrapper, 10, THEME);
 

@@ -33,8 +33,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// ones (not ported yet: one value for every device) add no data attributes.
 	const bar_bg_color = el.props.bar_bg_color, circle_color = el.props.circle_color, circle_color_alpha = el.props.circle_color_alpha;
 	number = number.replace(/%/gi, ''); // str_ireplace( '%', '', $number )
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const circle_color_data = circle_color !== '' ? ` data-color="${esc_attr(circle_color)}"` : '';
 	const circle_color_alpha_data = circle_color_alpha !== '' ? ` data-alpha="${esc_attr(circle_color_alpha)}"` : '';
 	// Background layout data attributes.
