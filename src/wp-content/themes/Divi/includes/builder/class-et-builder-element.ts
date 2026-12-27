@@ -756,7 +756,7 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false, inside_sticky_module: false,
 	};
 	// Sticky: whether this module sticks ($is_inside_sticky_module from $is_parent_sticky_module); a sticky module makes the modules
-	// rendered after it "inside" one (Divi's global is set, never reset, for the rest of the page). Not for a global module's parent.
+	// rendered in its content "inside" one ($is_parent_sticky_module is reset once it has rendered, below). Not for a global module's parent.
 	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean; is_inside_sticky_module?: boolean };
 	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) {
 		el.inside_sticky_module = sticky_state.is_inside_sticky_module = !!sticky_state.is_parent_sticky_module;
@@ -794,7 +794,10 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	// Automatically add default classnames.
 	add_classname(el, ['et_pb_module', render_slug, get_module_order_class(wp, render_slug)]);
 	await render_classes_and_options(wp, el, render_slug);
-	return render(wp, el, attrs, content, render_slug);
+	const output = await render(wp, el, attrs, content, render_slug);
+	// Reset is_parent_sticky_module global once content of current module is done rendered.
+	if (el.is_sticky_module) sticky_state.is_parent_sticky_module = false;
+	return output;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_global_colors 4.27.6
