@@ -27,7 +27,8 @@ const INCOMPATIBLE_FIELDS: Record<string, string[]> = {
 export const has_incompatible_attrs = (attrs: Attrs) => Object.entries(INCOMPATIBLE_FIELDS).some(([name, options]) => !!attrs[name] && attrs[name] !== '0' && options.includes(attrs[name]));
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/StickyOptions.php ET_Builder_Module_Helper_Sticky_Options::is_sticky_module 4.27.6
-// (`inside`: is_inside_sticky_module(), the global $is_inside_sticky_module, in class-et-builder-element.ts)
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/StickyOptions.php ET_Builder_Module_Helper_Sticky_Options::is_inside_sticky_module 4.27.6
+// (`inside`: global $is_inside_sticky_module, as _render sets it)
 export function is_sticky_module(attrs: Attrs, inside: boolean): boolean {
 	// No nested sticky element.
 	if (inside) return false;

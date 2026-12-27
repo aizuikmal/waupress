@@ -2,7 +2,7 @@
 // padding of a module's buttons, form fields and image/icon (each device, hover and sticky). (get_fields() makes the fields:
 // those come from the dump, module-fields.json.) Not the builder plugin: no limited main selectors.
 import type { WP } from '../../../../../../../wp-settings';
-import { is_inside_sticky_module, set_style, type Element } from '../../class-et-builder-element';
+import { set_style, type Element } from '../../class-et-builder-element';
 import type { ModuleDefinition } from '../../module-fields';
 import { et_builder_get_element_style_css } from '../../functions';
 import * as hover_options from '../helpers/HoverOptions';
@@ -22,7 +22,7 @@ function update_styles(wp: WP, el: Element, definition: ModuleDefinition, prefix
 	const css = options.css ?? {};
 	const is_important_set = css.important !== undefined && css.important !== null;
 	const is_global_important = is_important_set && css.important === 'all';
-	const is_sticky_module = sticky_options.is_sticky_module(all_values, is_inside_sticky_module(wp));
+	const is_sticky_module = sticky_options.is_sticky_module(all_values, el.inside_sticky_module);
 	// Selectors.
 	const main_selector = !php_empty(css.main) ? css.main as string : definition.main_css_element;
 	const default_selector = main_selector;
