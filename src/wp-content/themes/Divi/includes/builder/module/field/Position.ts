@@ -3,7 +3,7 @@
 // those come from the dump; get_layout_block_settings() is for the block editor's layout preview, not ported.)
 import type { WP } from '../../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../../html';
-import { get_media_query as element_media_query, set_style, type Element } from '../../class-et-builder-element';
+import { get_media_query as element_media_query, is_inside_sticky_module, set_style, type Element } from '../../class-et-builder-element';
 import type { ModuleDefinition } from '../../module-fields';
 import * as hover_options from '../helpers/HoverOptions';
 import * as sticky_options from '../helpers/StickyOptions';
@@ -57,8 +57,8 @@ export function process(wp: WP, el: Element, definition: ModuleDefinition, funct
 		if (hover_options.is_enabled('z_index', props)) views.push('hover');
 		if (is_responsive_enabled(props, 'z_index')) views.push('tablet', 'phone');
 		// A sticky module (or one inside one) gets its sticky state's z-index, !important over the sticky script's inline 10000.
-		const sticky_module = sticky_options.is_sticky_module(props, el.inside_sticky_module);
-		if (sticky_module || el.inside_sticky_module) views.push('sticky');
+		const sticky_module = sticky_options.is_sticky_module(props, is_inside_sticky_module(wp));
+		if (sticky_module || is_inside_sticky_module(wp)) views.push('sticky');
 		for (const type of views) {
 			let value = get_value(props, 'z_index', z_index_default, type, false);
 			if (type === 'sticky') {
@@ -78,7 +78,7 @@ export function process(wp: WP, el: Element, definition: ModuleDefinition, funct
 		const views = ['desktop'];
 		if (hover_options.is_enabled('positioning', props)) views.push('hover');
 		if (is_responsive_enabled(props, 'positioning')) views.push('tablet', 'phone');
-		if (el.inside_sticky_module && sticky_options.is_enabled('positioning', props)) views.push('sticky');
+		if (is_inside_sticky_module(wp) && sticky_options.is_enabled('positioning', props)) views.push('sticky');
 		for (const type of views) {
 			const value = get_value(props, 'positioning', position_default, type, true);
 			const default_value = get_default(props, 'positioning', position_default, type);
@@ -102,8 +102,8 @@ export function process(wp: WP, el: Element, definition: ModuleDefinition, funct
 		const resp_status = { horizontal: get_responsive_status(props.horizontal_offset_last_edited), vertical: get_responsive_status(props.vertical_offset_last_edited) };
 		const hover_status = { horizontal: hover_options.is_enabled('horizontal_offset', props), vertical: hover_options.is_enabled('vertical_offset', props) };
 		const sticky_status = {
-			horizontal: el.inside_sticky_module ? sticky_options.is_enabled('horizontal_offset', props) : false,
-			vertical: el.inside_sticky_module ? sticky_options.is_enabled('vertical_offset', props) : false,
+			horizontal: is_inside_sticky_module(wp) ? sticky_options.is_enabled('horizontal_offset', props) : false,
+			vertical: is_inside_sticky_module(wp) ? sticky_options.is_enabled('vertical_offset', props) : false,
 		};
 		if (resp_status.horizontal || resp_status.vertical) {
 			position_origins.tablet ??= position_origins.desktop;

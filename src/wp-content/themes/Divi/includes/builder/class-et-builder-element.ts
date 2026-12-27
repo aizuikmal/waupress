@@ -50,7 +50,6 @@ export type Element = {
 	slug: string; attrs: ShortcodeAtts; props: Record<string, string>; classname: string[]; content: string; content_unprocessed: string;
 	style_priority: number;
 	is_sticky_module: boolean; // $this->is_sticky_module: a module that sticks (sticky_position), not inside another sticky one
-	inside_sticky_module: boolean; // global $is_inside_sticky_module while it renders (rendered after a sticky module)
 	position_locations?: Record<string, string>; // set_position_locations(): the position origin per view, which the transforms read
 };
 export type Render = (wp: WP, el: Element, attrs: ShortcodeAtts, content: string, render_slug: string) => Promise<string>;
@@ -94,6 +93,16 @@ export function builder_state(wp: WP): State {
 		});
 	}
 	return s;
+}
+
+// The sticky globals: $is_parent_sticky_module (a sticky module is rendering its content) and $is_inside_sticky_module (the
+// module rendered last started inside a sticky module; never reset, so a parent's styles read its last child's).
+function sticky_globals(wp: WP) {
+	return builder_state(wp).globals as { is_parent_sticky_module?: boolean; is_inside_sticky_module?: boolean };
+}
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/StickyOptions.php ET_Builder_Module_Helper_Sticky_Options::is_inside_sticky_module 4.27.6
+export function is_inside_sticky_module(wp: WP): boolean {
+	return !!sticky_globals(wp).is_inside_sticky_module;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::set_order_class 4.27.6
@@ -749,15 +758,23 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	const el: Element = {
 		slug: options.slug ?? render_slug, attrs: dynamic.attrs_unprocessed, props: { ...resolve_conditional_defaults(options.slug ?? render_slug, render_slug, attrs), ...options.defaults, ...Object.fromEntries(attrs) },
 		classname: [], content: '', content_unprocessed: content,
-		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false, inside_sticky_module: false,
+		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false,
 	};
-	// Sticky: whether this module sticks ($is_inside_sticky_module from $is_parent_sticky_module); a sticky module makes the modules
-	// rendered after it "inside" one (Divi's global is set, never reset, for the rest of the page). Not for a global module's parent.
-	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean };
+	// Only process if it's not a "global module's parent",
+	// the render method in the global module's parent will just call the `do_shortcode()` for the global module content.
+	// So processing the sticky should be done in the global module content render instead.
+	const sticky_state = sticky_globals(wp);
 	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) {
-		el.inside_sticky_module = !!sticky_state.is_parent_sticky_module;
-		el.is_sticky_module = sticky_options.is_sticky_module(el.props, el.inside_sticky_module);
-		if (el.is_sticky_module) sticky_state.is_parent_sticky_module = true;
+		// Check if current module is inside sticky module based on previous $is_parent_sticky_module.
+		sticky_state.is_inside_sticky_module = sticky_state.is_parent_sticky_module;
+		// Flag if current module rendering is sticky module or not.
+		// This is frequently used on sticky style rendering for modifying selectors.
+		el.is_sticky_module = sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp));
+		// If current module is sticky module, update $is_parent_sticky_module global; Module inside
+		// current module will check $is_parent_sticky_module global before $this->is_sticky_module
+		// property check to see if current module is inside another sticky module or not.
+		// (the children render before this module's render(), so the last one's $is_inside_sticky_module is what its styles read)
+		if (el.is_sticky_module) sticky_state.is_parent_sticky_module = el.is_sticky_module;
 	}
 	decode_double_quotes(el);
 	await maybe_remove_global_default_values_from_props(wp, el);
@@ -790,7 +807,10 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	// Automatically add default classnames.
 	add_classname(el, ['et_pb_module', render_slug, get_module_order_class(wp, render_slug)]);
 	await render_classes_and_options(wp, el, render_slug);
-	return render(wp, el, attrs, content, render_slug);
+	const output = await render(wp, el, attrs, content, render_slug);
+	// Reset is_parent_sticky_module global once content of current module is done rendered.
+	if (el.is_sticky_module) sticky_state.is_parent_sticky_module = false;
+	return output;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_global_colors 4.27.6
@@ -2256,7 +2276,7 @@ function process_sticky(wp: WP, el: Element, render_slug: string) {
 	if (sticky !== undefined && (sticky === null || typeof sticky !== 'object')) return;
 	const prefix = 'sticky'; // ET_Builder_Module_Field_Sticky's default prefix
 	// Bail if sticky option is not used OR there are incompatible attrs being used.
-	if (!sticky_options.is_sticky_module(el.props, el.inside_sticky_module)) return;
+	if (!sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp))) return;
 	const checked = (name: string) => get_checked_property_value(el.props, `${prefix}_${name}`, '', true);
 	const order_class = get_module_order_class(wp, render_slug) || '';
 	// Some modules (eg. button module) have their order class wrapper wrapped by additional wrapper for alignment purpose.
@@ -2350,7 +2370,7 @@ function process_max_width_options(wp: WP, el: Element, function_name: string, d
 				const additional_css = get_max_width_additional_css(el, definition);
 				if (width_hover !== '') set_style(wp, function_name, { selector: hover_options.add_hover_to_order_class(selector), declaration: esc_html(`${css_prop}: ${width_hover}${additional_css};`) });
 				// Sticky style is printed for a module inside a sticky module; a sticky module passes it to its script.
-				if (el.inside_sticky_module && width_sticky !== '') set_style(wp, function_name, { selector: sticky_options.add_sticky_to_selectors(selector, false), declaration: esc_html(`${css_prop}: ${width_sticky}${additional_css};`) });
+				if (is_inside_sticky_module(wp) && width_sticky !== '') set_style(wp, function_name, { selector: sticky_options.add_sticky_to_selectors(selector, false), declaration: esc_html(`${css_prop}: ${width_sticky}${additional_css};`) });
 				if (el.is_sticky_module && width_sticky !== '') {
 					sticky_element_set(wp, order_class, 'stickyStyles', css_prop, width_sticky);
 					if (css_prop === 'max-width') {
@@ -2846,7 +2866,7 @@ function process_box_shadow(wp: WP, el: Element, function_name: string, definiti
 		set_style(wp, function_name, (inset_hover && overlay === 'inset') || overlay === 'always'
 			? box_shadow.get_overlay_style(wp, function_name, hover_selector, props, hover_args) : box_shadow.get_style(hover_selector, props, hover_args));
 		// Sticky style.
-		if (el.is_sticky_module || el.inside_sticky_module) {
+		if (el.is_sticky_module || is_inside_sticky_module(wp)) {
 			const sticky_args = { ...declaration_args, sticky: true };
 			const inset_sticky = box_shadow.is_inset(box_shadow.get_value(props, sticky_args));
 			let sticky_selector = option_name === 'default' ? sticky_options.add_sticky_to_order_class(selector, is_sticky_module_without_wrapper) : sticky_options.add_sticky_to_selectors(selector, is_sticky_module_without_wrapper);
