@@ -256,7 +256,8 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_
 	if (motion || disable_js) {
 		wp_register_script(wp, 'et-builder-modules-script-motion', js('motion-effects.js'), ['jquery'], ET_CORE_VERSION, true);
 		wp_enqueue_script(wp, 'et-builder-modules-script-motion');
-		wp_localize_script(wp, 'et-builder-modules-script-motion', 'et_pb_motion_elements', { desktop: [], tablet: [], phone: [] });
+		const { scroll_effects_fields } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
+		wp_localize_script(wp, 'et-builder-modules-script-motion', 'et_pb_motion_elements', scroll_effects_fields(wp));
 	}
 	if (check_if_attribute_exits('sticky_position', s.all_content) || disable_js) {
 		wp_register_script(wp, 'et-builder-modules-script-sticky', js('sticky-elements.js'), ['jquery'], ET_CORE_VERSION, true);
