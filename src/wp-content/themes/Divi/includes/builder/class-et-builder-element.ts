@@ -1921,6 +1921,14 @@ export function process_overflow_options(wp: WP, el: Element, function_name: str
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_css_filters 4.27.6
 // The filter and blend mode settings as styles (per device, hover and sticky; the Visual Builder's hover rules too), and the
 // classes they add (et_pb_css_mix_blend_mode, et_pb_css_filters; a column passes the blend mode through).
+// The module's image filters (a module's "Images: Add CSS Filters and Mix Blend Mode rules (if set)"): its child_ filter settings
+// on its image selector, when its advanced fields have one ('' otherwise).
+export function generate_image_css_filters(wp: WP, el: Element, render_slug: string): string {
+	const image = element_definition(el, render_slug)?.advanced_fields.image as { css?: Record<string, unknown> } | undefined;
+	if (!image || typeof image !== 'object' || !('css' in image)) return '';
+	return generate_css_filters(wp, el, render_slug, 'child_', array_get(image.css, 'main', '%%order_class%%') as string);
+}
+
 export function generate_css_filters(wp: WP, el: Element, function_name: string, prefix = '', selectors: string | string[] = ['%%order_class%%']): string {
 	const props = el.props;
 	let selectors_prepared = Array.isArray(selectors) ? selectors : selectors.split(',');

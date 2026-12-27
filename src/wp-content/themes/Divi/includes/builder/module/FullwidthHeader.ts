@@ -11,6 +11,7 @@ import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_css_filters, generate_styles, get_parallax_image_background, module_classname,
 	module_id, render_button, video_background, type Element,
 	custom_icons,
+	generate_image_css_filters,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_get_alignment, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
@@ -54,7 +55,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	add_classname(el, generate_css_filters(wp, el, render_slug));
+	add_classname(el, generate_image_css_filters(wp, el, render_slug));
 	let header_content = '';
 	if (has_value(multi_view, 'title') || has_value(multi_view, 'subhead') || has_value(multi_view, 'content') || button_output !== '' || has_value(multi_view, 'logo_image_url')) {
 		const title = await render_element(wp, multi_view, { tag: et_pb_process_header_level(p.title_level, 'h1'), content: '{{title}}', attrs: { class: 'et_pb_module_header' } });

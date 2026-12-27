@@ -20,6 +20,7 @@ import { no_results_php } from '../../navigation';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_styles, get_parallax_image_background, module_classname,
 	module_id, video_background, type Element,
+	generate_image_css_filters,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
@@ -111,7 +112,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	add_classname(el, generate_css_filters(wp, el, render_slug));
+	add_classname(el, generate_image_css_filters(wp, el, render_slug));
 	const data_background_layout = get_background_layout_attrs(el.props);
 	add_classname(el, get_background_layout_class(el.props));
 	// Module classnames

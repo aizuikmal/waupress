@@ -10,6 +10,7 @@ import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_css_filters, generate_styles, get_module_order_class, get_parallax_image_background,
 	module_classname, remove_classname, render_button, set_style, video_background, type Element,
+	generate_image_css_filters,
 } from '../class-et-builder-element';
 import { get_property_values } from './helpers/ResponsiveOptions';
 import { et_builder_get_global_color_info } from '../core';
@@ -109,7 +110,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		image = await render_element(wp, multi_view, { tag: 'div', content: image_html, attrs: { class: 'et_pb_slide_image' }, required: 'image' });
 	}
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	add_classname(el, generate_css_filters(wp, el, render_slug));
+	add_classname(el, generate_image_css_filters(wp, el, render_slug));
 	// Background layout class names.
 	add_classname(el, get_background_layout_class(el.props));
 	// Module classnames
