@@ -7,30 +7,32 @@
 // loop, a random order, text overlays and custom buttons.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
-import { empty_wp_query, new_wp_query, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
+import { empty_wp_query, new_wp_query, wp_post_json, wp_query_json, type Post, type QV, type WP_Query } from '../../../../../../wp-includes/class-wp-query';
 import { get_the_category_list } from '../../../../../../wp-includes/category-template';
 import { get_comments_number } from '../../../../../../wp-includes/comment-template';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { number_format_i18n } from '../../../../../../wp-includes/functions';
 import { get_the_date } from '../../../../../../wp-includes/general-template';
-import { get_permalink } from '../../../../../../wp-includes/link-template';
+import { get_author_posts_url, get_permalink } from '../../../../../../wp-includes/link-template';
+import { get_term_link, get_the_terms } from '../../../../../../wp-includes/taxonomy';
+import { get_user_by } from '../../../../../../wp-includes/user';
 import { apply_the_content, get_the_excerpt, get_the_title } from '../../../../../../wp-includes/post-template';
 import { get_post_thumbnail_id, get_the_post_thumbnail, has_post_thumbnail } from '../../../../../../wp-includes/post-thumbnail-template';
 import { get_post, wp_get_attachment_url } from '../../../../../../wp-includes/post';
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import { et_get_safe_localization } from '../../../core/functions';
-import { truncate_post } from '../../../epanel/custom_functions';
+import { php_empty, truncate_post } from '../../../epanel/custom_functions';
 import { no_results_php } from '../../navigation';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_image_css_filters, generate_styles, get_parallax_image_background, module_classname,
-	module_id, render_button, video_background, type Element,
+	module_id, php_intval, render_button, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_get_the_author_posts_link, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
 import { get_gradient_properties, get_gradient_style, reapply_module_background_on_slide } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_attrs, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
-import { filter_include_categories } from './Blog';
+import { filter_include_categories, get_no_results_template, is_processing_computed_prop } from './Blog';
 
 // ET_Builder_Element::HIDE_ON_MOBILE
 const HIDE_ON_MOBILE = 'et-hide-mobile';
@@ -40,48 +42,105 @@ const get_arrows_selector = (prefix = '%%order_class%%') => [`${prefix} .et-pb-s
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Slider.php ET_Builder_Module_Helper_Slider::get_dots_selector 4.27.6
 const get_dots_selector = (prefix = '%%order_class%%') => `${prefix} .et-pb-controllers a, ${prefix} .et-pb-controllers .et-pb-active-control`;
 
-// A post of the slider's query, with what get_blog_posts() adds to it.
-type SlidePost = Post & { has_post_thumbnail: boolean; post_featured_image: string; slide_content: string };
+// A post of the slider's query, with what get_blog_posts() adds to it (its post_content: the slide's content).
+type SlidePost = Post & {
+	has_post_thumbnail: boolean; post_thumbnail: string; post_featured_image: string; post_permalink: string; post_author_url: string; post_author_name: string;
+	post_date_readable: string; categories: { id: number; label: string; permalink: string }[]; post_comment_popup: string; internal_styles?: string;
+};
 
 // @ports wp-content/themes/Divi/includes/builder/module/PostSlider.php ET_Builder_Module_Post_Slider::get_blog_posts 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPostSlider.php ET_Builder_Module_Fullwidth_Post_Slider::get_blog_posts 4.27.6
-// (the front end, not the current loop; excerpts: content_source off)
-async function get_blog_posts(wp: WP, args: { posts_number: string; include_categories: string; orderby: string; use_manual_excerpt: string; excerpt_length: string; offset_number: string; post__not_in?: number[] }) {
-	const query_args: QV = { posts_per_page: Math.trunc(Number.parseInt(args.posts_number, 10)) || 0, post_status: ['publish', 'private'], perm: 'readable' };
-	if (args.post__not_in) query_args.post__not_in = args.post__not_in;
-	if (args.include_categories !== '') query_args.cat = args.include_categories;
-	// WP_Query doesn't return sticky posts when it performed via Ajax: et_is_home (pre_get_posts sets is_home, which a query
-	// without categories already is on the front end).
-	else query_args.et_is_home = true;
-	if (args.orderby !== 'date_desc') {
-		if (args.orderby === 'date_asc') Object.assign(query_args, { orderby: 'date', order: 'ASC' });
-		else if (args.orderby === 'title_asc') Object.assign(query_args, { orderby: 'title', order: 'ASC' });
-		else if (args.orderby === 'title_desc') Object.assign(query_args, { orderby: 'title', order: 'DESC' });
-		else throw new Error(`BINA's Post Slider modules ordered by "${args.orderby}" are not ported yet.`);
+// (excerpts: content_source on or both throws; a random order throws)
+// The slider's query and its posts with what the slides show; for the Visual Builder's computed field (an ajax request), each
+// post's internal styles, and without posts the "No Results" template ('' while a Post Slider renders a post that has one).
+export async function get_blog_posts(wp: WP, fullwidth: boolean, args: Record<string, unknown> = {}, _conditional_tags: Record<string, unknown> = {}, _current_page: Record<string, unknown> = {}, is_ajax_request = true):
+	Promise<{ query: WP_Query; posts: SlidePost[] } | { posts: string } | ''> {
+	const s = builder_state(wp);
+	// We are trying to render a Post Slider module while a Post Slider module is already being rendered (an infinite recursion).
+	if (!fullwidth && s.globals.post_slider_rendering) return '';
+	const defaults: Record<string, string> = {
+		use_current_loop: 'off', posts_number: '', include_categories: '', orderby: '', content_source: '', use_manual_excerpt: '', excerpt_length: '', offset_number: '',
+	};
+	const a = { ...defaults, ...args } as Record<string, string>; // wp_parse_args()
+	// Include query args that we don't control.
+	const query_args: QV = {
+		...Object.fromEntries(Object.entries(a).filter(([k]) => !(k in defaults))),
+		posts_per_page: php_intval(a.posts_number), post_status: ['publish', 'private'], perm: 'readable',
+	};
+	if (a.use_current_loop === 'on') {
+		// Reset loop-affecting values to their defaults to simulate the current loop.
+		for (const key of ['include_categories', 'orderby']) a[key] = defaults[key];
 	}
-	// global $paged: 0 outside the main query's pages.
-	if (args.offset_number !== '' && args.offset_number !== '0') query_args.offset = Math.trunc(Number.parseInt(args.offset_number, 10)) || 0;
+	if (a.include_categories !== '') query_args.cat = a.include_categories;
+	// WP_Query doesn't return sticky posts when it performed via Ajax: et_is_home (pre_get_posts sets is_home with it, as on
+	// the front end without categories).
+	if (php_empty(query_args.cat)) query_args.et_is_home = true;
+	if (a.orderby !== 'date_desc') {
+		if (a.orderby === 'date_asc') Object.assign(query_args, { orderby: 'date', order: 'ASC' });
+		else if (a.orderby === 'title_asc') Object.assign(query_args, { orderby: 'title', order: 'ASC' });
+		else if (a.orderby === 'title_desc') Object.assign(query_args, { orderby: 'title', order: 'DESC' });
+		else if (a.orderby === 'rand') throw new Error("BINA's Post Slider modules ordered at random are not ported yet.");
+	}
+	// global $paged: 0 outside the main query's pages (Offset + pagination don't play well: manual offset calculation).
+	if (a.offset_number !== '' && !php_empty(a.offset_number)) query_args.offset = php_intval(a.offset_number);
+	if (!fullwidth) {
+		// ET_Post_Stack::get_main_post(): the main query's post, left out on its own page (none in admin-ajax.php).
+		const main_query = wp.globals.wp_query;
+		const main_query_post = main_query?.post_count ? main_query.posts[0] : null;
+		if (main_query_post && main_query!.is_singular && !('post__not_in' in query_args)) query_args.post__not_in = [main_query_post.ID];
+	}
+	if (a.content_source === 'on' || a.content_source === 'both') throw new Error(`BINA's Post Slider modules showing the post content (content_source="${a.content_source}") are not ported yet.`);
 	const query = await new_wp_query(wp, query_args);
 	// Turn page's $wp_query into this module's query (the loop below sets the global post).
 	const stash = { wp_query: wp.globals.wp_query, post: wp.globals.post };
+	if (!fullwidth) s.globals.post_slider_rendering = true;
 	const posts: SlidePost[] = [];
 	try {
 		wp.globals.wp_query = query;
 		for (const post of query.posts) {
-			wp.globals.post = post; // $query->the_post()
-			// has_excerpt(): a manual excerpt, through the_content (not the Divi Builder plugin)
-			const slide_content = !['', '0'].includes(post.post_excerpt) && args.use_manual_excerpt !== 'off'
-				? await apply_the_content(wp, et_strip_shortcodes(wp, await get_the_excerpt(wp, post), true))
-				: await strip_shortcodes(wp, await truncate_post(wp, Math.trunc(Number.parseInt(args.excerpt_length, 10)) || 0, true));
+			wp.globals.post = post; // $query->the_post(), ET_Post_Stack::replace()
+			const categories: SlidePost['categories'] = [];
+			for (const category of (await get_the_terms(wp, [post.ID], 'category')).get(post.ID) ?? []) {
+				categories.push({ id: category.term_id, label: category.name, permalink: await get_term_link(wp, category) });
+			}
 			const has_thumbnail = await has_post_thumbnail(wp, post.ID);
 			const thumbnail = has_thumbnail ? await get_post(wp, await get_post_thumbnail_id(wp, post.ID)) : null;
-			const post_featured_image = thumbnail ? esc_url((await wp_get_attachment_url(wp, thumbnail)) || '') : '';
-			posts.push({ ...post, has_post_thumbnail: has_thumbnail, post_featured_image, slide_content });
+			const author = await get_user_by(wp.db, 'id', Number(post.post_author));
+			const count = get_comments_number(post);
+			// has_excerpt(): a manual excerpt, through the_content (not the Divi Builder plugin)
+			const post_content = !php_empty(post.post_excerpt) && a.use_manual_excerpt !== 'off'
+				? await apply_the_content(wp, et_strip_shortcodes(wp, await get_the_excerpt(wp, post), true))
+				: await strip_shortcodes(wp, await truncate_post(wp, php_intval(a.excerpt_length), true));
+			posts.push({
+				...post, post_content, has_post_thumbnail: has_thumbnail, post_thumbnail: has_thumbnail ? await get_the_post_thumbnail(wp, post) : '',
+				post_featured_image: thumbnail ? esc_url((await wp_get_attachment_url(wp, thumbnail)) || '') : '', post_permalink: get_permalink(wp, post),
+				post_author_url: author ? get_author_posts_url(wp, author) : '', post_author_name: author?.display_name ?? '', post_date_readable: get_the_date(wp, '', post),
+				categories, post_comment_popup: esc_html((count === 1 ? '%s Comment' : '%s Comments').replace('%s', number_format_i18n(count))),
+				// (the internal styles of the modules the content renders: an excerpt renders none)
+				...(is_ajax_request ? { internal_styles: '' } : {}),
+			});
 		}
 	} finally {
 		Object.assign(wp.globals, stash);
+		if (!fullwidth) s.globals.post_slider_rendering = false;
 	}
-	return posts;
+	if (!posts.length && is_processing_computed_prop(wp)) {
+		// This is for the VB
+		return { posts: `<div class="${fullwidth ? 'et_pb_row ' : ''}et_pb_no_results">${await get_no_results_template()}</div>` };
+	}
+	return { query, posts };
+}
+
+// get_blog_posts() as the Visual Builder's computed field: the query as json_encode() prints the WP_Query, its posts with what
+// get_blog_posts() added (post_content in its place), or the "No Results" array.
+export async function get_blog_posts_computed(wp: WP, fullwidth: boolean, args: Record<string, unknown>, conditional_tags: Record<string, unknown>, current_page: Record<string, unknown>) {
+	const result = await get_blog_posts(wp, fullwidth, args, conditional_tags, current_page);
+	if (result === '' || !('query' in result)) return result;
+	const posts = result.posts.map(({ has_post_thumbnail: has, post_thumbnail, post_featured_image, post_permalink, post_author_url, post_author_name, post_date_readable, categories, post_comment_popup, internal_styles, ...post }) => ({
+		...wp_post_json(post as Post), has_post_thumbnail: has, post_thumbnail, post_featured_image, post_permalink, post_author_url, post_author_name, post_date_readable,
+		categories, post_comment_popup, ...(internal_styles !== undefined ? { internal_styles } : {}),
+	}));
+	return wp_query_json(wp, result.query, { posts, global_query: true });
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/PostSlider.php ET_Builder_Module_Post_Slider::multi_view_filter_value 4.27.6
@@ -128,14 +187,13 @@ function make_render(fullwidth: boolean) {
 		const multi_view_attrs_show_image = await render_attrs(wp, multi_view, { visibility: { show_image: 'on' } });
 		// Background layout class names.
 		const background_layout_class_names = get_background_layout_class(el.props);
-		const args = { posts_number, include_categories: (await filter_include_categories(wp, include_categories)).join(','), orderby, use_manual_excerpt, excerpt_length, offset_number, post__not_in: undefined as number[] | undefined };
-		if (!fullwidth) {
-			// ET_Post_Stack::get_main_post(): the main query's post, left out on its own page.
-			const main_query = wp.globals.wp_query ?? empty_wp_query();
-			const main_query_post = main_query.post_count ? main_query.posts[0] : null;
-			if (main_query_post && main_query.is_singular) args.post__not_in = [main_query_post.ID];
-		}
-		const posts = await get_blog_posts(wp, args);
+		const args: Record<string, unknown> = { posts_number, include_categories: (await filter_include_categories(wp, include_categories)).join(','), orderby, content_source: el.props.content_source, use_manual_excerpt, excerpt_length, offset_number };
+		// ET_Post_Stack::get_main_post(): the main query's post, left out on its own page.
+		const main_query = wp.globals.wp_query ?? empty_wp_query();
+		const main_query_post = main_query.post_count ? main_query.posts[0] : null;
+		if (main_query_post && main_query.is_singular) args.post__not_in = [main_query_post.ID];
+		const result = await get_blog_posts(wp, fullwidth, args, {}, {}, false);
+		const posts = result !== '' && 'query' in result ? result.posts : [];
 		if (!fullwidth) s.globals[rendering_key] = true;
 		let content = '';
 		const stash_post = wp.globals.post;
@@ -143,7 +201,7 @@ function make_render(fullwidth: boolean) {
 			for (const post of posts) {
 				wp.globals.post = post; // $query->the_post(), ET_Post_Stack::replace()
 				const has_thumbnail = post.has_post_thumbnail;
-				set_custom_prop(multi_view, 'post_content', post.slide_content);
+				set_custom_prop(multi_view, 'post_content', post.post_content);
 				let slide_class = el.props.show_image !== 'off' && ['left', 'right'].includes(image_placement) && has_thumbnail ? ' et_pb_slide_with_image et_pb_media_alignment_center' : '';
 				slide_class += el.props.show_image !== 'off' && !has_thumbnail ? ' et_pb_slide_with_no_image' : '';
 				slide_class += ` ${background_layout_class_names.join(' ')}`;

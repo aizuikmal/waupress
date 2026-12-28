@@ -1825,9 +1825,15 @@ type ComputedCallback = (wp: WP, depends_on: Item, conditional_tags: Item, curre
 const COMPUTED_CALLBACKS: Record<string, ComputedCallback> = {
 	'ET_Builder_Column::get_column_video_background': async (wp, depends_on) => (await import('./class-et-builder-element')).get_column_video_background(wp, depends_on),
 	'ET_Builder_Module_Audio::get_audio': async (wp, depends_on) => (await import('./module/Audio')).get_audio(wp, depends_on),
+	'ET_Builder_Module_Filterable_Portfolio::get_portfolio_terms': async (wp, depends_on) => (await import('./module/Portfolio')).get_portfolio_terms(wp, depends_on),
+	'ET_Builder_Module_Filterable_Portfolio::get_portfolio_item': async (wp, depends_on) => (await import('./module/Portfolio')).filterable_get_portfolio_item_computed(wp, depends_on),
 	'ET_Builder_Module_Fullwidth_Menu::get_fullwidth_menu': async (wp, depends_on) => (await import('./module/Menu')).get_fullwidth_menu_computed(wp, 'et_pb_fullwidth_menu', depends_on),
+	'ET_Builder_Module_Fullwidth_Portfolio::get_portfolio_item': async (wp, depends_on) => (await import('./module/FullwidthPortfolio')).get_portfolio_item_computed(wp, depends_on),
+	'ET_Builder_Module_Fullwidth_Post_Slider::get_blog_posts': async (wp, ...args) => (await import('./module/PostSlider')).get_blog_posts_computed(wp, true, ...args),
 	'ET_Builder_Module_Gallery::get_gallery': async (wp, depends_on) => (await import('./module/Gallery')).get_gallery_computed(wp, depends_on),
 	'ET_Builder_Module_Menu::get_fullwidth_menu': async (wp, depends_on) => (await import('./module/Menu')).get_fullwidth_menu_computed(wp, 'et_pb_menu', depends_on),
+	'ET_Builder_Module_Portfolio::get_portfolio_item': async (wp, ...args) => (await import('./module/Portfolio')).get_portfolio_item_computed(wp, ...args),
+	'ET_Builder_Module_Post_Slider::get_blog_posts': async (wp, ...args) => (await import('./module/PostSlider')).get_blog_posts_computed(wp, false, ...args),
 	'ET_Builder_Module_Posts_Navigation::get_posts_navigation': async (wp, ...args) => (await import('./module/PostsNavigation')).get_posts_navigation_computed(wp, ...args),
 	'ET_Builder_Module_Sidebar::get_sidebar': async (wp, depends_on) => (await import('./module/Sidebar')).get_sidebar(wp, depends_on),
 	'ET_Builder_Module_Slider_Item::get_video_embed': async (wp, depends_on) => (await import('./module/SliderItem')).get_video_embed(wp, depends_on),
@@ -1913,7 +1919,7 @@ export const et_fb_is_computed_callback_ajax = (wp: WP) => wp_doing_ajax(wp) && 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_fb_conditional_tag 4.27.6 (WordPress's own tags: those the callbacks
 // read; another one throws)
 // A conditional tag the app passes the computed callbacks ('true' / 'false' strings), else WordPress's own.
-export function et_fb_conditional_tag(wp: WP, name: string, conditional_tags: Item): boolean {
+export function et_fb_conditional_tag(wp: WP, name: string, conditional_tags: Record<string, unknown>): boolean {
 	if (wp_doing_ajax(wp) && name in conditional_tags) return conditional_tags[name] === 'true';
 	const q = wp.globals.wp_query;
 	if (name === 'is_front_page') return !!q?.is_front_page;

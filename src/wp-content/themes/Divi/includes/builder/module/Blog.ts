@@ -22,10 +22,10 @@ import { et_divi_post_format_content } from '../../../functions';
 import { navigation_php, no_results_php } from '../../navigation';
 import { post_class } from '../../../post-class';
 import {
-	_render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, get_text_orientation_classname,
+	_render, add_classname, background_mask, background_pattern, builder_state, fb_processing, generate_styles, get_parallax_image_background, get_text_orientation_classname,
 	module_classname, module_id, remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
-import { et_builder_get_the_term_list, et_delete_post_first_video, et_pb_get_the_author_posts_link, et_pb_post_format, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
+import { et_builder_get_the_term_list, et_delete_post_first_video, et_fb_is_computed_callback_ajax, et_pb_get_the_author_posts_link, et_pb_post_format, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
 import { et_pb_is_pagebuilder_used } from '../core';
 import { get_background_layout_attrs } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
@@ -48,8 +48,12 @@ export async function filter_include_categories(wp: WP, include_categories: stri
 
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::get_no_results_template 4.27.6
 // (includes/no-results.php with $et_no_results_heading_tag)
-const get_no_results_template = async (heading_tag: string) => (await no_results_php()).replace('<h1 class="not-found-title">', `<${heading_tag} class="not-found-title">`)
+export const get_no_results_template = async (heading_tag = 'h1') => (await no_results_php()).replace('<h1 class="not-found-title">', `<${heading_tag} class="not-found-title">`)
 	.replace('</h1>', `</${heading_tag}>`);
+
+// @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::is_processing_computed_prop 4.27.6
+// The Visual Builder's data: its shortcode object, or a computed field (et_pb_process_computed_property).
+export const is_processing_computed_prop = (wp: WP) => !!fb_processing(wp) || et_fb_is_computed_callback_ajax(wp);
 
 // @ports wp-content/themes/Divi/includes/builder/module/Blog.php ET_Builder_Module_Blog::filter_pagination_url 4.27.6
 // add_query_arg( 'et_blog', '', $result ): an empty value leaves the key alone.

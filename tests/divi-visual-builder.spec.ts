@@ -241,8 +241,10 @@ test('Divi: the Visual Builder on a page of several modules', async ({ browser }
 const COMPUTED_SLUG = 'bina-vb-computed-1';
 const COMPUTED_PATH = `/${COMPUTED_SLUG}/?et_fb=1&PageSpeed=off`;
 const COMPUTED_PROJECTS = ['Harbour Lights', 'Paper Garden', 'Night Market'];
-// (a path no site has: the players are there, with nothing to play)
+// (a path no site has: the players are there, with nothing to play; a host that never resolves: no oEmbed provider is found
+// in its page, the same on both sites)
 const COMPUTED_VIDEO = '/wp-content/uploads/bina-vb-computed.mp4';
+const COMPUTED_REMOTE = 'https://videos.example.invalid/clip';
 const COMPUTED_AUDIO = '/wp-content/uploads/bina-vb-computed.mp3';
 // The Blog's settings its computed posts depend on, as the app fills them in (its defaults, then the module's own).
 const BLOG = {
@@ -273,8 +275,8 @@ const COMPUTED_CALLS: [string, string[] | string, Record<string, string>][] = [
 	['et_pb_sidebar', ['__sidebars'], { area: 'sidebar-2' }],
 	['et_pb_audio', ['__audio'], { audio: COMPUTED_AUDIO }],
 	['et_pb_video', ['__video', '__video_cover_src'], { src: COMPUTED_VIDEO, src_webm: '', image_src: LOGO }],
-	['et_pb_slide', ['__video_embed'], { video_url: COMPUTED_VIDEO }],
-	['et_pb_video_slider_item', ['__oembed_thumbnail', '__is_oembed', '__get_oembed'], { src: COMPUTED_VIDEO, image_src: LOGO }],
+	['et_pb_slide', ['__video_embed'], { video_url: COMPUTED_REMOTE }],
+	['et_pb_video_slider_item', ['__oembed_thumbnail', '__is_oembed', '__get_oembed'], { src: `${COMPUTED_REMOTE}.mp4`, image_src: LOGO }],
 	['et_pb_section', ['__video_background_1'], { background_video_mp4_1: COMPUTED_VIDEO, background_video_webm_1: '', background_video_width_1: '640', background_video_height_1: '360' }],
 	['et_pb_row', ['__video_background_2'], { background_video_mp4_2: COMPUTED_VIDEO, background_video_webm_2: '', background_video_width_2: '', background_video_height_2: '' }],
 	// (nothing to compute: no such field, or a field the module does not have)
