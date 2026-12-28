@@ -6,8 +6,9 @@
 // template; each item used (a template: its layouts made again; the set: first answered with the global layouts question, then
 // relinked over the default template, then duplicated); an item renamed, made a favorite, given categories, duplicated (a
 // template, the set with its templates), trashed, restored, deleted; a tag added, renamed, removed; the temporary drafts cleared,
-// the cloud token. The answers, the posts, their meta, the terms and the posts' terms identical, ids numbered; then the
-// Theme Builder page with the library's terms (screen, HTML).
+// the cloud token; a layout duplicated, a condition's children listed (searched, paged), the Theme Builder reset. The answers,
+// the posts, their meta, the terms and the posts' terms identical, ids numbered; then the Theme Builder page with the library's
+// terms (screen, HTML).
 // Then the library item editor (?tb_template=, ?tb_set=: its interim Theme Builder post, templates and layouts made each time
 // it opens): its screen and HTML, the item saved from it (et_theme_builder_api_save with library_theme_builder_id and
 // library_item_id) and its interim posts trashed (et_theme_builder_trash_theme_builder); and a saved template's preview (the
@@ -60,6 +61,15 @@ async function ajax(page: Page, action: string, data: Record<string, unknown> = 
 	}, [action, data] as const);
 }
 
+// The same as a GET request (the condition children's search: its parameters in the URL).
+async function ajax_get(page: Page, action: string, data: Record<string, unknown> = {}): Promise<unknown> {
+	return page.evaluate(async ([action, data]) => {
+		const w = globalThis as unknown as { et_theme_builder_bundle: { config: { api: string; nonces: Record<string, string> } }; jQuery: { get(url: string, data: unknown): { done(f: (r: unknown) => void): { fail(f: (x: { status: number; responseText: string }) => void): void } } } };
+		const { api, nonces } = w.et_theme_builder_bundle.config;
+		return new Promise(resolve => w.jQuery.get(api, { action, nonce: nonces[action], ...data }).done(r => resolve(r)).fail(x => resolve({ failed: x.status, text: x.responseText })));
+	}, [action, data] as const);
+}
+
 // SQL rows from either site (MySQL's values come as strings: everything compared as strings).
 function rows(base: string, query: string): Record<string, string>[] {
 	const list = base === REF
@@ -69,6 +79,16 @@ function rows(base: string, query: string): Record<string, string>[] {
 }
 const one = (base: string, query: string) => Number(Object.values(rows(base, query)[0] ?? {})[0] ?? 0);
 const LIB_TAXONOMIES = "'layout_category', 'layout_tag', 'et_tb_item_type', 'layout_type'";
+
+// The marks et_theme_builder_trash_draft_and_unused_posts() puts on the posts no template uses, made in their dates' order: posts
+// made in the same second on one site may fall in two on the other, so the marks are compared in their posts' order.
+function unused_by_post<T extends { post_id: string; meta_key: string }>(meta: T[]): T[] {
+	const at = meta.flatMap((m, i) => (m.meta_key === '_et_theme_builder_marked_as_unused' ? [i] : []));
+	const sorted = at.map(i => meta[i]).sort((a, b) => Number(a.post_id.slice(1)) - Number(b.post_id.slice(1)));
+	const out = [...meta];
+	at.forEach((i, k) => { out[i] = sorted[k]; });
+	return out;
+}
 
 // What the test wrote after post `after` and term `term_after`: posts and terms numbered in the order made (#1, … and T1, …), each
 // site's URL as SITE, dates as whether they are set; the posts, their meta, the library's terms and the new posts' terms.
@@ -87,8 +107,8 @@ function snapshot(base: string, after: number, term_after: number) {
 			post_date: p.post_date === '0000-00-00 00:00:00' ? 'ZERO' : 'SET', post_modified: 'TIME',
 			post_date_gmt: p.post_date_gmt === '0000-00-00 00:00:00' ? 'ZERO' : 'SET', post_modified_gmt: 'TIME',
 		})),
-		meta: rows(base, `SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id > ${after} ORDER BY meta_id`)
-			.map(m => ({ post_id: num(m.post_id), meta_key: m.meta_key, meta_value: ['_et_theme_builder_marked_as_unused', '_wp_trash_meta_time'].includes(m.meta_key) ? 'TIME' : num(m.meta_value) })),
+		meta: unused_by_post(rows(base, `SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id > ${after} ORDER BY meta_id`)
+			.map(m => ({ post_id: num(m.post_id), meta_key: m.meta_key, meta_value: ['_et_theme_builder_marked_as_unused', '_wp_trash_meta_time'].includes(m.meta_key) ? 'TIME' : num(m.meta_value) }))),
 		terms: rows(base, `SELECT t.term_id, t.name, t.slug, t.term_group, tt.taxonomy, tt.description, tt.parent, tt.count FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id
 			WHERE tt.taxonomy IN (${LIB_TAXONOMIES}) ORDER BY tt.taxonomy, t.slug`).map(t => ({ ...t, term_id: term_ids.get(t.term_id) ?? 'OLD' })),
 		relationships: rows(base, `SELECT r.object_id, r.term_order, tt.taxonomy, t.slug FROM wp_term_relationships r JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id
@@ -224,6 +244,14 @@ async function library(page: Page, ids: Ids): Promise<Record<string, unknown>> {
 	a.term_empty = await ajax(page, 'et_theme_builder_library_update_terms', { et_library_taxonomy: 'layout_tag' });
 	a.clear_temp = await ajax(page, 'et_theme_builder_library_clear_temp_data');
 	a.cloud_token = await ajax(page, 'et_theme_builder_library_get_cloud_token');
+	// The Theme Builder's other actions: a layout duplicated, a condition's children (searched, a page of them), the reset.
+	a.duplicate_layout = await ajax(page, 'et_theme_builder_api_duplicate_layout', { layout_id: ids.body, layout_type: 'body' });
+	a.settings_pages = await ajax_get(page, 'et_theme_builder_api_get_template_settings', { parent: 'singular:post_type:page:id:', search: '', page: 1 });
+	a.settings_search = await ajax_get(page, 'et_theme_builder_api_get_template_settings', { parent: 'singular:post_type:post:id:', search: 'hello', page: 1 });
+	a.settings_terms = await ajax_get(page, 'et_theme_builder_api_get_template_settings', { parent: 'archive:taxonomy:category:term:id:', search: '', page: 1 });
+	a.settings_page_2 = await ajax_get(page, 'et_theme_builder_api_get_template_settings', { parent: 'singular:post_type:post:id:', search: '', page: 2 });
+	a.settings_invalid = await ajax_get(page, 'et_theme_builder_api_get_template_settings', { parent: 'homepage', search: '', page: 1 });
+	a.reset = await ajax(page, 'et_theme_builder_api_reset');
 	return a;
 }
 
