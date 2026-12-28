@@ -1,4 +1,5 @@
-// Long-tail ports, side by side with the reference, Divi active: a page on the Blank Page template, a single project,
+// Long-tail ports, side by side with the reference, Divi active: a page on the Blank Page template, a single project, the
+// Portfolio modules limited to project categories,
 // a post split into pages (<!--nextpage-->, with a more tag), Divi's post info line (author, date, categories, comments),
 // a meta box the user moved in the block editor, and on Appearance → Menus: a box with more than 50 pages (its page
 // links), a quick search for several words and a post type archive added to a menu. The data is made on the reference
@@ -25,6 +26,12 @@ foreach ([['Harbour project', '2026-12-02 09:00:00'], ['River project', '2026-12
 	wp_set_object_terms($id, [$cat], 'project_category');
 	wp_set_object_terms($id, [$tag], 'project_tag');
 }
+$rivers = wp_insert_term('Rivers', 'project_category')['term_id'];
+wp_set_object_terms(get_page_by_path('river-project', OBJECT, 'project')->ID, [$cat, $rivers], 'project_category');
+$v = '_builder_version="4.27.6" _module_preset="default"';
+$portfolios = wp_insert_post(['post_type' => 'page', 'post_title' => 'Portfolios by category', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-05 09:00:00', 'post_date_gmt' => '2026-12-05 09:00:00',
+	'post_content' => "[et_pb_section fb_built=\"1\" $v][et_pb_row $v][et_pb_column type=\"4_4\" $v][et_pb_portfolio include_categories=\"$rivers\" $v][/et_pb_portfolio][et_pb_filterable_portfolio include_categories=\"$cat,$rivers\" $v][/et_pb_filterable_portfolio][/et_pb_column][/et_pb_row][/et_pb_section][et_pb_section fb_built=\"1\" fullwidth=\"on\" $v][et_pb_fullwidth_portfolio include_categories=\"$rivers\" $v][/et_pb_fullwidth_portfolio][/et_pb_section]"]);
+update_post_meta($portfolios, '_et_pb_use_builder', 'on');
 wp_insert_post(['post_title' => 'Split story', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-20 10:00:00', 'post_date_gmt' => '2026-12-20 10:00:00',
 	'post_category' => [get_cat_ID('News')],
 	'post_content' => "<!-- wp:paragraph --><p>The first part.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:more -->\\n<!--more-->\\n<!-- /wp:more -->\\n\\n<!-- wp:paragraph --><p>After the more tag.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:nextpage -->\\n<!--nextpage-->\\n<!-- /wp:nextpage -->\\n\\n<!-- wp:paragraph --><p>The second part.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:nextpage -->\\n<!--nextpage-->\\n<!-- /wp:nextpage -->\\n\\n<!-- wp:paragraph --><p>The third part.</p><!-- /wp:paragraph -->"]);
@@ -73,6 +80,11 @@ test('Long tail: Blank Page, projects, paged posts, post info, meta box order, M
 		const project = permalink('river-project', 'project');
 		sameHtml(project);
 		await compare(browser, 'long-tail-project', async (page, base) => { await page.goto(base + project); await page.waitForLoadState('load'); });
+
+		// The Portfolio, Filterable Portfolio and Fullwidth Portfolio modules limited to project categories.
+		const portfolios = permalink('portfolios-by-category', 'page');
+		sameHtml(portfolios);
+		await compare(browser, 'long-tail-portfolio-categories', async (page, base) => { await page.goto(base + portfolios); await page.waitForLoadState('load'); });
 
 		// A post in three pages, with a more tag on the first: each page and its page links.
 		const split = permalink('split-story');
