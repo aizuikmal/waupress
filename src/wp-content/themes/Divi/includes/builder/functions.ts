@@ -1099,7 +1099,8 @@ export async function et_get_link_url(wp: WP): Promise<string> {
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_get_first_video 4.27.6
 // Fix the issue with thumbnail video player, not working, when video url is added to content without shortcode.
-// (WordPress's [video] shortcode is not ported yet: a video it would play throws)
+// (WordPress's [video] shortcode and auto-embeds are not ported yet: a video post with a video throws; one without a video
+// shows its featured image)
 export async function et_get_first_video(wp: WP): Promise<string | false> {
 	let first_url: string | false = '';
 	let first_video = '';
@@ -1108,6 +1109,9 @@ export async function et_get_first_video(wp: WP): Promise<string | false> {
 	let i = 0;
 	let content = await get_the_content(wp, wp.globals.post!, null, false, await postdata(wp));
 	const urls = content.match(/^\s*https?:\/\/[^\s"]+\s*$/gim) ?? [];
+	// (a URL on a line of its own is embedded by WP_Embed::autoembed on the_content and wrapped by et_video_embed_html: not
+	// ported yet, so the video and the content would not match)
+	if (urls.length) throw new Error("Divi's video post format with a video URL (wp_oembed_get, WordPress's auto-embeds, et_video_embed_html) is not ported yet.");
 	for (const url of urls) {
 		i++;
 		if (i === 1) first_url = url.trim();
@@ -1125,28 +1129,26 @@ export async function et_get_first_video(wp: WP): Promise<string | false> {
 	}
 	let gb_video: RegExpExecArray | null = null;
 	if (first_video === '') {
-		if (!shortcode_exists(wp, 'video')) throw new Error("WordPress's [video] shortcode (wp_video_shortcode), which Divi's video post format plays a video with, is not ported yet.");
 		// Gutenberg compatibility.
-		if (!has_shortcode(wp, content, 'video') && php_empty(first_url)) {
+		if (!has_video_shortcode(wp, content) && php_empty(first_url)) {
 			gb_video = /<!-- wp:video[^\]]+?class="wp-block-video"><video[^\]]+?src="([^\]]+?)"[^\]]+?<!-- \/wp:video -->/.exec(content);
 			first_url = gb_video?.[1] !== undefined ? gb_video[1] : false;
 		}
-		if (!has_shortcode(wp, content, 'video') && !php_empty(first_url)) {
+		if (!has_video_shortcode(wp, content) && !php_empty(first_url)) {
 			const video_shortcode = `[video src="${esc_attr(strval(first_url))}" /]`;
 			if (gb_video) content = content.replaceAll(gb_video[0], video_shortcode);
 			else content = content.replaceAll(strval(first_url), video_shortcode);
 		}
-		if (has_shortcode(wp, content, 'video')) {
-			const match = new RegExp(get_shortcode_regex(wp), 's').exec(content)!;
-			first_video = match[0].replace(/width="[0-9]*"/g, `width="${video_width}"`);
-			first_video = first_video.replace(/height="[0-9]*"/g, `height="${video_height}"`);
-			delete_post_video_on.add(wp);
-			first_video = await do_shortcode(wp, et_pb_fix_shortcodes(first_video));
+		if (has_video_shortcode(wp, content)) {
+			// (preg_match( get_shortcode_regex() ), the width and height set, et_delete_post_video added, then do_shortcode)
+			throw new Error("WordPress's [video] shortcode (wp_video_shortcode), which Divi's video post format plays a video with, is not ported yet.");
 		}
 	}
 	return first_video !== '' ? first_video : false;
 }
 const delete_post_video_on = new WeakSet<WP>();
+// has_shortcode( $content, 'video' ) as WordPress answers it, with its [video] shortcode registered (not ported here yet).
+const has_video_shortcode = (wp: WP, content: string) => content.includes('[') && new RegExp(get_shortcode_regex(wp, ['video']), 's').test(content);
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_delete_post_video 4.27.6
 // Removes the first video shortcode from content on single pages since it is displayed at the top of the page. This will also
@@ -1155,15 +1157,8 @@ const delete_post_video_on = new WeakSet<WP>();
 add_filter('the_content', 'et_delete_post_video', async (wp: WP, content: string) => {
 	if (!delete_post_video_on.has(wp)) return content;
 	if (await has_post_format(wp, 'video', wp.globals.post ?? null)) {
-		if (has_shortcode(wp, content, 'video')) {
-			const regex = new RegExp(get_shortcode_regex(wp), 'gs');
-			// $matches[2] holds an array of shortcodes names in the post
-			for (const match of [...content.matchAll(regex)]) {
-				if (match[2] === 'video') {
-					content = content.replaceAll(match[0], '');
-					if (wp.globals.wp_query?.is_single) break; // is_single() && is_main_query(): the main query, in a template
-				}
-			}
+		if (has_video_shortcode(wp, content)) {
+			throw new Error("Divi's et_delete_post_video on a content with WordPress's [video] shortcode (not ported yet) is not ported yet.");
 		} else {
 			// Gutenberg compatibility.
 			const gb_video = /<figure class="wp-block-video"[^\]]+?<video[^\]]+?src="([^\]]+?)"[^\]]+?<\/figure>/.exec(content);
