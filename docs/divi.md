@@ -879,8 +879,13 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   `et_builder_render_layout` (core.ts: the_content's filters without do_blocks, the builder's wrapper as `<header class="et-l
   et-l--header">` / `et-l--footer`) inside a Theme Builder layout (class-et-builder-element.ts: its own module order group and the
   `_tb_header` / `_tb_footer` class suffix). Divi's wrappers: `includes/theme-builder.ts` and the theme-*.php partials
-  (`theme-before-wrappers.ts`); footer.php returns early while the Theme Builder replaces a partial. A layout's dynamic content on a
-  taxonomy archive, theme-header.php (a template with the theme's header and a layout footer) throw.
+  (`theme-before-wrappers.ts`); footer.php returns early while the Theme Builder replaces a partial. With a body or footer layout
+  but the theme's own header (13h), theme-header.php prints it (`theme-header.ts`: header.php's top bar, slide-in menu and main
+  header, one tab less indented; nothing while the Visual Builder's product tour shows: its status kept per request, as its
+  static). A layout's dynamic content on a taxonomy archive throws.
+- A layout's module styles are wrapped (`.et-db #et-boc .et-l …`) as `et_builder_maybe_wrap_css_selectors` decides it once per layout
+  (frontend.ts `decide_wrap_selectors`, before it renders; class-et-builder-element.ts `_set_style`): when the main post (or,
+  without one, the 404, the layout itself) is a custom post type's builder content.
 - A body layout (13h): `template_include` gives frontend-body-template.php (get_header(), `et_theme_builder_frontend_render_body`:
   Divi's `#main-content` around the layout, get_footer()), the layout rendered as the header's are (`et-l--body`, `_tb_body`
   classes). Its Post Content modules (`module/PostContent.ts`) print `et_theme_builder_frontend_render_post_content`: on a singular
@@ -942,14 +947,15 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   as the Visual Builder spec does), the screen of the layout opened from the Theme Builder's Edit button (its modal and app frame),
   and a save through `et_fb_ajax_save` (answer and post_content identical). Rows put back. `KEEP=1` leaves the rows for htmldiff;
   the next run puts them back first (`CLEANUP=1` only that).
-- `tests/divi-theme-builder-body.spec.ts` (13h): the Default Website Template with a header, a body (a Post Content module, a Text
+- `tests/divi-theme-builder-body.spec.ts` (13h; its posts' ids from 7800000, `bump_post_ids`): the Default Website Template with a header, a body (a Post Content module, a Text
   module with a background and padding, custom CSS) and a footer layout, and a second template used on the News category and all
   posts, excluded from one post, with its own header (a Text module with a background), made through the Theme Builder's ajax on
   both sites; the home page, a post, the excluded post, a page, the News category, another category and the 404, logged out and
   in, each opened twice: screens, HTML identical (layout ids numbered), the first view's HTML too. Rows put back; `KEEP=1` /
   `CLEANUP=1` as the Visual Builder spec. Second test: the same templates with static CSS files off, then the styles in the
   footer, and the Sample Page password protected: a post, the page, the News category and the 404 logged out (HTML identical),
-  a post's screen.
+  a post's screen. Third test: a footer layout only (theme-header.php): the home page, a post, a page, a category and the 404,
+  logged out and in (screens, HTML).
 - Body and footer layouts in the builder, and the Visual Builder on a page with Theme Builder layouts (13h): below.
 - Ported since (13h): a layout's styles in the Visual Builder, the Theme Builder's template preview, the library item editor
   (below), the builder's styles forced inline (next). Not yet: the builder's styles in WordPress's post previews (Critical CSS

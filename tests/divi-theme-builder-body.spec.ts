@@ -236,9 +236,10 @@ test('Divi: Theme Builder layouts with the builder styles inline', async ({ brow
 		const post_path = await link(1);
 		const areas = Object.keys(CONTENT) as Area[];
 		const ids = `--ids=${areas.map(a => made.get(REF)![a]).join(',')}:${areas.map(a => made.get(OURS)![a]).join(',')}`;
-		// Divi's option on the reference, the same serialized value on ours (ours is cloned from it).
+		// Divi's option on the reference, the same serialized value on ours (ours is cloned from it); as Theme Options' save does,
+		// every et-cache file goes (ours: its files' stamp has the option in it).
 		const set_divi_option = (name: string, value: string) => {
-			wpcli('eval', `$o = get_option('et_divi'); $o['${name}'] = '${value}'; update_option('et_divi', $o);`);
+			wpcli('eval', `$o = get_option('et_divi'); $o['${name}'] = '${value}'; update_option('et_divi', $o); ET_Core_PageResource::do_remove_static_resources('all', 'all', true);`);
 			putRawOption(OURS, 'et_divi', getRawOption(REF, 'et_divi')!);
 		};
 		for (const [name, value] of [['et_pb_static_css_file', 'off'], ['et_pb_css_in_footer', 'on']] as const) {
