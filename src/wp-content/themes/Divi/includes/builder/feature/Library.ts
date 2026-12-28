@@ -1,6 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/feature/Library.php: the Divi Library. Its post type and taxonomies
 // (post/type/Layout.php, post/taxonomy/Layout*.php), the assets it adds to the admin pages that load the builder, and its admin
-// hooks on the Library's list and taxonomy screens. Opening a layout (post.php, the builder) comes with Feature 10h.
+// hooks on the Library's list and taxonomy screens. A layout opened in its editor (post.php: WordPress's classic screen, the
+// backend builder's frame) is the builder's (functions.ts, frontend-builder/).
 import type { WP } from '../../../../../../wp-settings';
 import { admin_url } from '../../../../../../wp-settings';
 import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../../../wp-includes/class-wp-scripts';
