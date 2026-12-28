@@ -1398,7 +1398,8 @@ export async function et_fb_process_to_shortcode(wp: WP, object: PhpValue, optio
 	if (php_empty_value(object)) return '';
 	let font_icon_fields: Record<string, Record<string, unknown>> | false = false;
 	if (!php_empty_value(opts.post_type)) {
-		font_icon_fields = vb_dump().font_icon_fields[str_of(opts.post_type)] ?? false;
+		// (a Divi Library item's are the page's: visual-builder-library.json's dump checks)
+		font_icon_fields = vb_dump().font_icon_fields[str_of(opts.post_type) === 'et_pb_layout' ? 'page' : str_of(opts.post_type)] ?? false;
 		if (!font_icon_fields) throw new Error(`BINA's font icon fields for the post type "${str_of(opts.post_type)}" are not ported yet (not in the dump).`);
 	}
 	let items = items_of(object);
