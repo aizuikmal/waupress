@@ -14,7 +14,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { compare, OURS, REF } from './compare';
-import { d1, sql, wpcli } from './sites';
+import { bump_post_ids, d1, restore_post_ids, sql, wpcli } from './sites';
 
 test.setTimeout(3_600_000);
 test.use({ actionTimeout: 30_000 });
@@ -123,7 +123,9 @@ async function saveTemplates(page: Page, base: string, make: boolean): Promise<R
 	}, { make, news: NEWS_ID, excluded: EXCLUDED_ID });
 }
 
-type Before = Record<string, { rows: Record<string, Row>; max: number; layout_term: boolean }>;
+type Before = Record<string, { rows: Record<string, Row>; max: number; layout_term: boolean; seq?: number }>;
+// The test's posts get ids from FIRST on (numbered in the pages: smaller ids could be other numbers there).
+const FIRST = 7800000;
 const KEPT = 'tests/out/divi-tb-body-kept.json';
 
 async function cleanup(browser: Browser, before: Before, made: Map<string, Record<Area, string>>) {
@@ -138,6 +140,7 @@ async function cleanup(browser: Browser, before: Before, made: Map<string, Recor
 		sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${after}`);
 		sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${after}`);
 		sql(base, `DELETE FROM wp_posts WHERE ID > ${after}`);
+		if (before[base].seq !== undefined) restore_post_ids(base, after, before[base].seq!);
 		if (!before[base].layout_term) {
 			sql(base, "DELETE FROM wp_term_taxonomy WHERE taxonomy = 'layout_type' AND term_id IN (SELECT term_id FROM wp_terms WHERE slug = 'layout')");
 			sql(base, "DELETE FROM wp_terms WHERE slug = 'layout' AND term_id NOT IN (SELECT term_id FROM wp_term_taxonomy)");
@@ -157,7 +160,7 @@ test('Divi: Theme Builder body layouts and template conditions on the site', asy
 		if (process.env.CLEANUP) return;
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	}
-	const before: Before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base), max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), layout_term: hasLayoutTerm(base) }]));
+	const before: Before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base), max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), layout_term: hasLayoutTerm(base), seq: bump_post_ids(base, FIRST) }]));
 	const made = new Map<string, Record<Area, string>>(); // each site's layout ids
 	try {
 		for (const base of [REF, OURS]) {
@@ -210,7 +213,7 @@ test('Divi: Theme Builder body layouts and template conditions on the site', asy
 test('Divi: Theme Builder layouts with the builder styles inline', async ({ browser }) => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const { getRawOption, putRawOption } = await import('./sites');
-	const before: Before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base), max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), layout_term: hasLayoutTerm(base) }]));
+	const before: Before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base), max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), layout_term: hasLayoutTerm(base), seq: bump_post_ids(base, FIRST) }]));
 	const et_divi = Object.fromEntries([REF, OURS].map(base => [base, getRawOption(base, 'et_divi')]));
 	const PROTECTED_ID = 2; // the Sample Page
 	const made = new Map<string, Record<Area, string>>();

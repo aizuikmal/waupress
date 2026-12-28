@@ -16,7 +16,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
-import { d1, sql, wpcli } from './sites';
+import { bump_post_ids, d1, restore_post_ids, sql, wpcli } from './sites';
 
 test.setTimeout(1_500_000);
 test.use({ actionTimeout: 30_000, navigationTimeout: 90_000 });
@@ -140,10 +140,10 @@ const FIRST = 7700000;
 function getBefore(base: string): Before {
 	const b = {
 		max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), term_max: one(base, 'SELECT MAX(term_id) AS id FROM wp_terms'),
-		seq: base === REF ? 0 : one(base, "SELECT seq FROM sqlite_sequence WHERE name = 'wp_posts'"),
+		seq: 0,
 		options: Object.fromEntries(OPTIONS.map(name => [name, (rows(base, `SELECT option_value, autoload FROM wp_options WHERE option_name = '${name}'`)[0] as { option_value: string; autoload: string } | undefined) ?? null])),
 	};
-	sql(base, base === REF ? `ALTER TABLE wp_posts AUTO_INCREMENT = ${FIRST}` : `UPDATE sqlite_sequence SET seq = ${FIRST - 1} WHERE name = 'wp_posts'`);
+	b.seq = bump_post_ids(base, FIRST);
 	return b;
 }
 function putBack(base: string, b: Before) {
@@ -155,7 +155,7 @@ function putBack(base: string, b: Before) {
 	sql(base, `UPDATE wp_term_taxonomy SET count = (SELECT COUNT(*) FROM wp_term_relationships r WHERE r.term_taxonomy_id = wp_term_taxonomy.term_taxonomy_id) WHERE taxonomy IN (${LIB_TAXONOMIES})`);
 	sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${b.max}`);
 	sql(base, `DELETE FROM wp_posts WHERE ID > ${b.max}`);
-	sql(base, base === REF ? `ALTER TABLE wp_posts AUTO_INCREMENT = ${b.max + 1}` : `UPDATE sqlite_sequence SET seq = ${b.seq} WHERE name = 'wp_posts'`);
+	restore_post_ids(base, b.max, b.seq);
 	for (const [name, row] of Object.entries(b.options)) {
 		sql(base, `DELETE FROM wp_options WHERE option_name = '${name}'`);
 		if (row) sql(base, `INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('${name}', '${row.option_value.replace(/'/g, "''")}', '${row.autoload}')`);

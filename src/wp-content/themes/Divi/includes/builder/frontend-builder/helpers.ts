@@ -98,9 +98,16 @@ async function et_fb_get_taxonomy_terms(wp: WP, taxonomies: string[]): Promise<R
 	return result;
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-settings.php ET_Builder_Settings::_get_page_settings_values 4.27.6 (its
+// custom CSS: get_post_meta( $post_id, '_et_pb_custom_css', true ), in place of the dump's page's none)
+async function page_custom_css_value(wp: WP, values: Record<string, unknown>, post_id: number) {
+	values.et_pb_custom_css = strval(await get_post_meta(wp, post_id, '_et_pb_custom_css'));
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-settings.php ET_Builder_Settings::get_settings_values 4.27.6 (the
 // page's values as the dump has them, already filled; each active Theme Builder area's values are the dump's page's, with the
-// layout's id and title: a layout with a setting of its own (its meta, excerpt or thumbnail) is not ported yet)
+// layout's id and title and its custom CSS (13h); a layout with another setting of its own (its meta, excerpt or thumbnail) is
+// not ported yet)
 // In Theme Builder we can return results without TB Layouts (the caller's `tb`).
 async function et_builder_settings_get_settings_values(wp: WP, results: Record<string, unknown>, theme_builder_layouts: Awaited<ReturnType<typeof et_theme_builder_get_template_layouts>>): Promise<Record<string, unknown>> {
 	if (!theme_builder_layouts) return results;
@@ -113,11 +120,12 @@ async function et_builder_settings_get_settings_values(wp: WP, results: Record<s
 		const post = await get_post(wp, layout.id);
 		if (!post) throw new Error("BINA's page settings of a missing Theme Builder layout are not ported yet.");
 		for (const [name, field] of vb_dump().page_settings_fields) {
-			if (field.post_field || field.taxonomy_name) continue;
+			if (field.post_field || field.taxonomy_name || name === 'et_pb_custom_css') continue;
 			if (strval(await get_post_meta(wp, post.ID, field.meta_key ?? `_${name}`)) !== '') throw new Error(`BINA's page settings of a Theme Builder layout with its own ${name} are not ported yet.`);
 		}
 		if (post.post_excerpt !== '' || NEEDS_ESCAPING.test(post.post_title)) throw new Error("BINA's page settings of a Theme Builder layout with an excerpt, or a title that needs escaping, are not ported yet.");
 		results[key] = fill_dumped(wp, JSON.parse(template.replaceAll('{{page:id}}', String(post.ID)).replaceAll('{{page:title}}', post.post_title)));
+		await page_custom_css_value(wp, results[key] as Record<string, unknown>, post.ID);
 	}
 	return results;
 }
@@ -170,6 +178,8 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	const is_bfb = !!wp.url.searchParams.get('et_fb') && !!wp.url.searchParams.get('et_bfb') && wp.url.searchParams.get('et_bfb') !== '0' && wp.url.searchParams.get('et_fb') !== '0'; // ! empty( $_GET[…] )
 	const has_valid_body_layout = !theme_builder_layouts || et_theme_builder_is_layout_post_type(post.post_type) || tb_body_has_post_content || is_bfb;
 	Object.assign(helpers.themeBuilder as Record<string, unknown>, { hasValidBodyLayout: has_valid_body_layout, themeBuilderAreas: theme_builder_layouts ?? [] });
+	// (the post's own custom CSS, the page or the layout edited)
+	await page_custom_css_value(wp, (helpers.pageSettingsValues as Record<string, Record<string, unknown>>).post_content, post.ID);
 	if (!tb) helpers.pageSettingsValues = await et_builder_settings_get_settings_values(wp, helpers.pageSettingsValues as Record<string, unknown>, theme_builder_layouts);
 	// @ports wp-content/themes/Divi/includes/builder/class-et-builder-settings.php ET_Builder_Settings::get_title 4.27.6 (the page's
 	// title as the dump has it; no et_builder_page_settings_modal_title filters)
