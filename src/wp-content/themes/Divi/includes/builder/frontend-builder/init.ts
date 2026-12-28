@@ -13,6 +13,8 @@ import { et_builder_bfb_enabled, et_pb_is_allowed, et_pb_is_pagebuilder_used } f
 import { register_assets_hooks } from './assets';
 import { register_view_hooks } from './view';
 import { et_theme_builder_is_layout_post_type } from './theme-builder/theme-builder';
+import { add_filter } from '../../../../../../wp-includes/plugin';
+import { THEME } from '../../../theme';
 
 // et_fb_is_enabled()'s static cache, per request and post.
 const cache = new WeakMap<WP, Map<number | false, boolean>>();
@@ -62,9 +64,15 @@ export async function not_ported_builder_types(wp: WP) {
 	if (await et_builder_tb_enabled(wp) && !et_theme_builder_is_layout_post_type(wp.globals.post?.post_type ?? '')) throw new Error("BINA's Visual Builder in the Theme Builder (?et_tb) on a page that is not a layout is not ported yet.");
 }
 
-// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_frontend_builder 4.27.6 (the hooks of view.php
-// and assets.php; each checks ET_FB_ENABLED; no memory limit here)
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_frontend_builder 4.27.6 (the hooks of init.php,
+// view.php and assets.php; each checks ET_FB_ENABLED; no memory limit here)
 export function et_builder_load_frontend_builder() {
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/init.php et_fb_redirect_post_location 4.27.6
+	// Redirect admin post to FB builder if set: the classic screen's "Build On The Front End" (the app saves the post first).
+	add_filter('redirect_post_location', 'et_fb_redirect_post_location', (wp: WP, location: string) => {
+		const to = wp.globals.post_data?.['et-fb-builder-redirect'];
+		return is_admin(wp) && to !== undefined && to !== null ? String(to) : location;
+	}, 10, THEME);
 	register_view_hooks();
 	register_assets_hooks();
 }

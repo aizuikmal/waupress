@@ -629,8 +629,20 @@ const menu_locations_save: Handler = async (wp, r) => {
 };
 
 // action => [handler, method]; logged-out visitors only reach the nopriv ones.
+// @ports wp-admin/includes/ajax-actions.php wp_ajax_oembed_cache 7.2
+// @ports wp-includes/class-wp-embed.php WP_Embed::cache_oembed 7.2 (a post of a type with a screen; content with an [embed] or a
+// URL on its own line, which would be fetched, throws)
+const oembed_cache: Handler = async (wp, { get }) => {
+	const { get_post, get_post_type_object } = await import('../wp-includes/post');
+	const post = await get_post(wp, Number(get.get('post')) || 0);
+	if (post && (['post', 'page'].includes(post.post_type) || get_post_type_object(wp, post.post_type)?.show_ui) && post.post_content) {
+		if (post.post_content.includes('[embed') || /^\s*https?:\/\/[^\s"]+\s*$/im.test(post.post_content)) throw new Error("WP_Embed::cache_oembed of a post with embeds is not ported yet.");
+	}
+	return text('0');
+};
+
 const ACTIONS: Record<string, Handler> = {
-	'heartbeat': heartbeat, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
+	'heartbeat': heartbeat, 'oembed-cache': oembed_cache, 'closed-postboxes': closed_postboxes, 'meta-box-order': meta_box_order,
 	'hidden-columns': hidden_columns, 'update-welcome-panel': update_welcome_panel, 'logged-in': logged_in,
 	'dashboard-widgets': dashboard_widgets, 'get-community-events': get_community_events, 'inline-save': inline_save,
 	'wp-remove-post-lock': remove_post_lock, 'query-attachments': query_attachments, 'get-attachment': get_attachment,

@@ -19,5 +19,6 @@ export function et_builder_classic_editor_register_actions() {
 }
 
 // WordPress's Visual editor on the classic screen, as the reference prints it with Divi (its TinyMCE buttons, plugins and
-// editor styles): classic-editor.json's `rich`, npm run upstream divi-classic
-if (CLASSIC.rich) register_theme_rich_editor(THEME, CLASSIC.rich);
+// editor styles): classic-editor.json's `rich`, and `rich_unused` where the backend builder's assets did not call
+// wp_enqueue_editor() (a page not using the builder), npm run upstream divi-classic
+if (CLASSIC.rich) register_theme_rich_editor(THEME, { ...CLASSIC.rich, plain_editor_js: (CLASSIC as { rich_unused?: { editor_js: string } }).rich_unused?.editor_js });

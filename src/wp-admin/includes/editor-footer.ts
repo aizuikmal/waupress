@@ -165,13 +165,25 @@ export const print_default_editor_scripts = () => `		<script>
 // dialog), then _WP_Editors::editor_js for the post's editor and the comment reply box, with the post's body classes as
 // {{body_class}}, and wpautop ({{wpautop}}, {{indent}}: ! has_blocks() of the post's content). A theme gives it from its dump;
 // without one, rich editing throws.
-const theme_rich_editor = new Map<string, { default_scripts: string; editor_js: string }>();
-export function register_theme_rich_editor(theme: string, dumped: { default_scripts: string; editor_js: string }) {
+// `plain_editor_js`: _WP_Editors::editor_js alone, where nothing called wp_enqueue_editor() (no default editor scripts: TinyMCE's
+// scripts and the link dialog print in it).
+type RichEditorDump = { default_scripts: string; editor_js: string; plain_editor_js?: string };
+const theme_rich_editor = new Map<string, RichEditorDump>();
+export function register_theme_rich_editor(theme: string, dumped: RichEditorDump) {
 	theme_rich_editor.set(theme, dumped);
 }
-export function rich_editor_footer(wp: WP, body_class: string, wpautop: boolean): string {
+// `reply`: the comment reply box's editor is on the screen (a post type with comments); without it, its quicktags settings go.
+// `default_enqueued`: wp_enqueue_editor() was called (its default editor scripts print first).
+export function rich_editor_footer(wp: WP, body_class: string, wpautop: boolean, reply = true, default_enqueued = true): string {
 	const dumped = theme_rich_editor.get(wp.options.get('stylesheet') ?? '');
 	if (!dumped) throw new Error(`WordPress's Visual (TinyMCE) editor with the theme ${wp.options.get('stylesheet')} is not dumped yet.`);
+	if (!default_enqueued && dumped.plain_editor_js === undefined) throw new Error(`WordPress's Visual (TinyMCE) editor without wp_enqueue_editor() with the theme ${wp.options.get('stylesheet')} is not dumped yet.`);
 	const fill = (t: string) => t.replaceAll('{{siteurl_json}}', wp.siteurl.replaceAll('/', '\\/')).replaceAll('{{siteurl}}', wp.siteurl).replace(/\{\{nonce:([^}]+)\}\}/g, (_m, action: string) => wp_create_nonce(wp, action));
-	return fill(dumped.default_scripts) + fill(dumped.editor_js).replace('{{body_class}}', body_class).replace('{{wpautop}}', String(wpautop)).replace('{{indent}}', String(!wpautop));
+	let editor_js = fill(default_enqueued ? dumped.editor_js : dumped.plain_editor_js!).replace('{{body_class}}', body_class).replace('{{wpautop}}', String(wpautop)).replace('{{indent}}', String(!wpautop));
+	if (!reply) {
+		const reply_qt = `,'replycontent':{id:"replycontent",buttons:"strong,em,link,block,del,ins,img,ul,ol,li,code,close"}`;
+		if (!editor_js.includes(reply_qt)) throw new Error("The dumped editors' settings have no comment reply box to leave out.");
+		editor_js = editor_js.replace(reply_qt, '');
+	}
+	return (default_enqueued ? fill(dumped.default_scripts) : '') + editor_js;
 }

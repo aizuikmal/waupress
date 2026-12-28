@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/Login.php: ET_Builder_Module_Login, the Login module: a title, a text and the
 // login form (or, logged in, a "Logged in as" line with a log out link). Ported with its default settings (the accent
 // background, dark background layout) and its main attributes (title, content, current_page_redirect, the title level, the
-// background color toggle): custom buttons, focus borders and the Customizer's preview of it are not ported yet.
+// background color toggle), also in the Customizer's preview: custom buttons and focus borders are not ported yet. (The
+// builder's preview, is_et_pb_preview(), throws before the modules render.)
 import type { WP } from '../../../../../../wp-settings';
 import { site_url } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
@@ -31,7 +32,7 @@ function uniqid(): string {
 function filter_value(wp: WP, el: Element) {
 	return (raw_value: string, args: FilterArgs, mv: MultiView): string => {
 		const name = args.name ?? '';
-		if (wp.user && name === 'content') {
+		if (wp.user && !is_customize_preview(wp) && name === 'content') {
 			const redirect_url = el.props.current_page_redirect === 'on' ? current_url(wp) : '';
 			raw_value += `${raw_value === '' && !has_value(mv, 'title') ? '' : '<br/>'}${`Logged in as ${esc_html(wp.user.display_name)}`} <a href="${esc_url(wp_logout_url(wp, esc_url(redirect_url)))}">${esc_html('Log out')}</a>`;
 		}
@@ -43,7 +44,6 @@ function filter_value(wp: WP, el: Element) {
 // @ports wp-content/themes/Divi/includes/builder/module/Login.php ET_Builder_Module_Login::render 4.27.6 (default settings and the
 // main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
-	if (is_customize_preview(wp)) throw new Error("BINA's Login module in the Customizer's preview is not ported yet.");
 	const multi_view = et_pb_multi_view_options(el, filter_value(wp, el));
 	const { module_id: id, use_background_color, current_page_redirect } = el.props;
 	const title = await render_element(wp, multi_view, { tag: et_pb_process_header_level(el.props.header_level, 'h2'), content: '{{title}}', attrs: { class: 'et_pb_module_header' } });
@@ -52,7 +52,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	let form = '';
-	if (!wp.user) {
+	if (!wp.user || is_customize_preview(wp)) {
 		const username = esc_html('Username'), password = esc_html('Password');
 		// Prevent an accidental "duplicate ID" error if there's more than one instance of this module
 		const form_id = id !== '' ? esc_attr(id) : uniqid();
@@ -81,6 +81,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	add_classname(el, ['et_pb_newsletter', 'clearfix', get_text_orientation_classname(el)]);
 	// Background layout class names.
 	add_classname(el, get_background_layout_class(el.props));
+	if (is_customize_preview(wp)) add_classname(el, 'et_pb_in_customizer');
 	if (use_background_color !== 'on') add_classname(el, 'et_pb_no_bg');
 	if (!has_value(multi_view, 'title')) add_classname(el, 'et_pb_newsletter_description_no_title');
 	if (!has_value(multi_view, 'content')) add_classname(el, 'et_pb_newsletter_description_no_content');
