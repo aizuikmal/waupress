@@ -526,7 +526,7 @@ export async function export_(wp: WP, r: ThemeAjaxRequest, instance: Instance, r
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_modify_portability_export_wp_query 4.27.6 (predefined layouts left out)
 // @ports wp-includes/post.php get_posts 7.2 (published, newest first; post__in: the selection)
 // @ports wp-includes/meta.php get_metadata 7.2 (all the post's meta: each key's values as stored, in the order added)
-// @ports wp-includes/taxonomy.php wp_get_object_terms 7.2 (the post type's taxonomies, by name)
+// @ports wp-includes/taxonomy.php wp_get_object_terms 7.2 (the post type's taxonomies, by name: MySQL's collation ignores case)
 // The posts as WP_Post objects (no author or guid), each with its meta and its terms (parents before children).
 async function export_posts_query(wp: WP, r: ThemeAjaxRequest, instance: Instance): Promise<Map<string, Php>> {
 	const target = instance.target as string;
@@ -561,7 +561,7 @@ async function export_posts_query(wp: WP, r: ThemeAjaxRequest, instance: Instanc
 		// Include terms.
 		const get_terms: Term_[] = taxonomies.length ? (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.taxonomy, tt.description, tt.parent FROM wp_terms t
 			JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id JOIN wp_term_relationships tr ON tr.term_taxonomy_id = tt.term_taxonomy_id
-			WHERE tt.taxonomy IN (${taxonomies.map(() => '?').join(', ')}) AND tr.object_id = ? ORDER BY t.name ASC`).bind(...taxonomies, id).all<Term_>()).results : [];
+			WHERE tt.taxonomy IN (${taxonomies.map(() => '?').join(', ')}) AND tr.object_id = ? ORDER BY t.name COLLATE NOCASE ASC`).bind(...taxonomies, id).all<Term_>()).results : [];
 		const terms = new Map<number, Term_>();
 		// Order terms to make sure children are after the parents.
 		let term: Term_ | undefined;

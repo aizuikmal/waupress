@@ -625,7 +625,7 @@ Divi sets it from Elegant Themes' answer to its update check where that call is 
   role's string through `parse_str` (a role with no pairs gets no key); `et_pb_role_settings` added with autoload `auto` or
   updated when it changed; `et_pb_clear_templates_cache` in et_divi; `et_fb_delete_builder_assets` (the ajax cache transient:
   nothing in et-cache to unlink yet); `{"success":true}` as JSON (ThemeAjaxRequest's `died.json`).
-- Import and export (any context, the ajax `et_core_portability_export` / `_import`) throw "not ported yet".
+- Import and export: see "Import and export (13f)" below (the Role Editor's `et_pb_roles` context is one of the options ones).
 - `tests/divi-role-editor.spec.ts`: the page, each role tab, the reset and import/export dialogs, the HTML identical; then
   switches of Editor and Author flipped (one by a section's toggle-all), saved, reloaded: screens, `et_pb_role_settings` and
   `et_divi` byte-identical, the HTML identical. Rows put back.
@@ -973,4 +973,72 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   identical); then a builder page under the template (`/<page>/?et_fb=1`, the body's Post Content module put back first): HTML
   identical, the screen (the three areas and the page in the app), the save. Rows put back; `KEEP=1` / `CLEANUP=1` as before.
   While porting, a diff that is not identical is written whole to `tests/out/divi-tb-vb-<path>.diff`.
+
+## Import and export (13f)
+
+`core/components/Portability.ts` is Portability.php: the dialogs (as before) and `ET_Core_Portability`'s import and export for
+every context, as functions of the context's registration (`et_core_portability_load`: what admin_init registered for the
+user: `et_pb_roles`, `et_builder`, `et_builder_layouts`, `epanel`, `epanel_temp`, `et_divi_mods`, `et_theme_builder`;
+`et_code_snippets` throws).
+
+- **PHP values.** The export file is `wp_json_encode()`'s: PHP arrays are `Map`s (their key order: post ids, term ids and image
+  URLs are keys), objects `PhpObject`s (`{}` even when empty: WP_Post objects, presets), `json_decode()` keeps the file's order
+  (`json_decode` in php.ts, `php_value` / `php_of` to and from what WordPress code here takes). A whole float prints as an
+  integer (no JSON_PRESERVE_ZERO_FRACTION). `unserialize` keeps integer keys past 2^53 (the timestamps, hrtime's nanoseconds,
+  key the temporary files) as their digits.
+- **Temporary files** are R2 objects: `wp_tempnam()` (wp-admin/includes/file.ts) makes `tmp/<name>-<6 chars>.tmp` (nothing is
+  served from `tmp/`); the uploaded JSON goes to the uploads (`wp_handle_upload` with `test_type`/`test_size` off) and is
+  deleted after the import, as in PHP (the Theme Builder's stays, as in PHP). `_et_core_portability_temp_files` registers them
+  as in PHP (the paths differ: R2 keys).
+- **The ajax actions**: `et_core_portability_export` (return or the temporary file; `et_core_portability_export` on admin_init 20
+  sends the download in place of the page: `wp.exit`), `_import` (`$_FILES`: admin-ajax.ts now passes the uploaded files;
+  a repeated form name keeps its last value, as PHP), `_cancel` (its nonce is looked for under `et_core_portability_cancel_nonce`,
+  which the dialog does not send: it dies, as on the reference). `wp_send_json()` half way through (a page of images) is thrown
+  (`PortabilityExit`) and sent by the action. `et_core_portability_import_default_presets` (the onboarding's) throws.
+- **Options** (Theme Options, Customizer, Role Editor): the option with `wp_custom_css`, restricted by `include` / `exclude`
+  (`apply_query`), the Google API settings for the Theme Options (without the key; on import the site's key kept); import
+  merges into what the restriction leaves, writes Additional CSS (`wp_update_custom_css_post`, Divi's sync filter) and sets
+  `et_pb_css_synced` to `no`. The Role Editor's export carries `wp_custom_css` too (no restriction), as PHP's does.
+- **A builder layout** (`et_builder`): the posted content and the VB's posted presets and colors (`_filter_post_data`: tags in
+  them throw); import answers the content (presets ids rewritten or the imported presets' ids for the onboarding), the field
+  name changes that rendering it records (`settings_migrated`: Migration.ts now records `maybe_override_processed_fields`'s
+  `field_name_changes`, each module type once in document order as do_shortcode() processes it; a layout saved by a builder
+  older than 4.22.2 throws, its name and value changes are not recorded), and with `replace` the post's content updated.
+- **The Divi Library** (`et_builder_layouts`): published layouts (not predefined ones), newest first, or the selection; each as
+  WP_Post's properties with its raw meta and its terms (parents first, each with its parents' slugs); the presets and global
+  colors its modules use. A featured image is exported only on a paginated export's later pages (the first request's meta is an
+  array, as in PHP). Import: per post, presets applied or rewritten, the content through `et_fb_process_shortcode` /
+  `et_fb_process_to_shortcode`, the featured image uploaded; `import_posts`: an existing layout of that title and slug published
+  instead, else `wp_insert_post` (now: `import_id`, the post's own dates, password, mime type, to_ping/pinged,
+  content_filtered), terms (`restore_parent_categories`), meta (`wp_kses_post`; a serialized string is serialized again,
+  maybe_serialize's double serialization), `set_post_thumbnail`.
+- **Images**: `get_data_images` (attributes, gallery ids, image URLs that pass `wp_http_validate_url`: a host name is not
+  resolved here, PHP rejects one that does not resolve), five per request (`chunk_images`, the earlier chunks in a temporary
+  file), each encoded from its attachment (by guid, a size suffix dropped) or fetched (`wp_remote_get`: any URL, 2 s, 2
+  redirects, an image only; `HttpResponse.bytes` now keeps the body as it came). Upload: an attachment whose file has the
+  same bytes is reused (`_wp_attached_file` LIKE the name), else `media_handle_sideload` (new in wp-admin/includes/media.ts);
+  the URLs (and a gallery's ids) replaced in the data.
+- **Presets** (`feature/global-presets/Settings.ts` now has `get_global_presets`: `_normalize_global_presets`, the per-request
+  object import changes in place, `get_module_preset(_id)`, `maybe_set_global_colors`; History.ts `add_global_history_record`):
+  `import_global_presets`, `prepare_to_import_layout_presets` (UUIDs), `rewrite_module_preset_ids`, `_apply_global_presets`,
+  `get_used_global_presets`, global colors (`_get_used_global_colors`, `_inject_gcid`, `import_global_colors`). A module type
+  the site has no presets for yet (`generate_module_initial_presets_structure`: the modules' names are not dumped) throws.
+- **The Theme Builder** (api.ts): `et_theme_builder_api_export_theme_builder` (steps: each template with its description
+  (`et_theme_builder_library_get_item_description(_from_payload)`, the conditions' labels from the page's dumped
+  templateSettings), its layouts, the presets), `_step` (`serialize_theme_builder` / `serialize_layout`, chunked by images),
+  `_download`; `et_theme_builder_api_import_theme_builder` (the layouts to make in temporary files, their images one file
+  each; global layouts relinked or duplicated as asked) and `_step` (`import_theme_builder` / `import_layout`:
+  `et_theme_builder_insert_layout` now takes the post's fields), then the templates with the new ids and the template settings
+  their conditions name (`flat_template_settings`: the dump's settings with their `validate`). Importing into the Library
+  (`library_template_import`) throws.
+- `tests/divi-portability.spec.ts` (three tests, rows put back after each; both sites' next post and term ids aligned first):
+  the Theme Builder (a fixture with a global header and footer imported in steps, saved as the app saves it, the layouts' rows
+  and the home page; the templates exported in steps and downloaded); options (the Customizer's and the Theme Options'
+  imports, with an image the Media Library has, Google API settings and Additional CSS: answers, et_divi and the rows, the
+  home page; then the Role Editor's, Theme Options', temporary Theme Options' and Customizer's exports); layouts (a builder
+  layout with an image, a preset and a global color imported into the Contact page with replace: the page; a layout exported
+  from posted content; the Divi Library: two layouts, terms with a parent, meta, a featured image, a gallery by ids, seven
+  images in two pages: answers and rows, then the Library exported (paginated) and one layout by selection). Every answer and
+  file identical once hosts and timestamps are put aside. Attachments' `_wp_attachment_metadata` is left out of the rows
+  compared (the image libraries write the sizes' file sizes differently).
 

@@ -15,7 +15,8 @@
 //   parent, tags, meta, a featured image, a gallery, seven images: two pages of five) imported in its pages; the posts, their
 //   meta and terms and the attachments compared; then the Library exported (two pages of images) and downloaded.
 // Before each part both sites' next post and term ids are made the same (the reference's AUTO_INCREMENT, our sqlite_sequence),
-// so the new rows' ids match. Afterwards the rows are put back: the posts, meta, terms and options the test made or changed.
+// so the new rows' ids match. Afterwards the rows are put back: the posts, meta, terms and options the test made or changed
+// (not with KEEP=1, while porting).
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -172,6 +173,7 @@ const snapshot = (base: string): Before => ({
 	options: get_options(base, OPTIONS),
 });
 function put_back(base: string, before: Before) {
+	if (process.env.KEEP === '1') return; // (while porting: the rows left to look at)
 	sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${before.posts} OR term_taxonomy_id > ${before.tts}`);
 	sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before.posts}`);
 	sql(base, `DELETE FROM wp_posts WHERE ID > ${before.posts}`);
