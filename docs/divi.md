@@ -846,7 +846,7 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   'dynamic' )`: the dynamic et-cache files, the Google Fonts and dynamic assets feature caches, the builder's post meta caches),
   `_drop_autosave`, `_get_terms`; since 13h `_duplicate_layout` (the copy through `et_theme_builder_insert_layout` with the
   layout's status, title and content, then its builder meta), `_get_template_settings` (a GET: a page of 30 of a condition's
-  children, searched as WP_Query / WP_Term_Query search; users and roles throw), `_reset` (the live Theme Builder post trashed,
+  children, searched as WP_Query / WP_Term_Query search; users by login, roles), `_reset` (the live Theme Builder post trashed,
   every et-cache file removed, the drafts and unused posts trashed) and the library's actions (below). Export and import (the
   portability) and Divi Cloud's (`_library_get_item`'s exported content, `_library_toggle_cloud_status`, a cloud item's temporary
   layouts or duplicate) throw. Answers as `wp_send_json` prints them (`php_json`: a Map keeps a PHP array's integer keys in order);
@@ -976,7 +976,7 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   (`module/helpers/WoocommerceModules.ts`: a template with the post as its body layout; as in PHP its loop calls the global
   `the_post()`, so the value is the main query's next post, the layout itself in the builder). On a page with templates (not the
   Theme Builder's builder): `pageSettingsValues` per active area (`ET_Builder_Settings::get_settings_values`: the dump's page
-  values with the layout's id and title; a layout with settings of its own throws), the page settings modal's titles per area
+  values with the layout's id and title and (13h) its custom CSS; a layout with other settings of its own throws; the post's own custom CSS too), the page settings modal's titles per area
   (`get_title`), and the shortcode object of the areas (`et_fb_get_builder_shortcode_object`: header, body with the page's content
   in its Post Content module (`et_fb_generate_post_content_module_selector`, `et_fb_generate_tb_body_area_with_post_content`:
   a regular column's; a fullwidth or inner column's throws), or the body and the page's content as `initial_post_content`, or the

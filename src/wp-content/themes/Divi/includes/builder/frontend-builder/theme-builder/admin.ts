@@ -56,6 +56,10 @@ export async function et_theme_builder_admin_page(wp: WP): Promise<Response> {
 	});
 }
 
+// The preloaded settings without their 'validate' key (used server-side only: et_theme_builder_enqueue_scripts unsets it).
+const without_validate = (settings: Record<string, Record<string, PhpValue>> | []) =>
+	(Array.isArray(settings) ? settings : Object.fromEntries(Object.entries(settings).map(([key, { validate: _validate, ...setting }]) => [key, setting])));
+
 // ET_AI_App::get_ai_app_helpers() reads these options (theme-builder.json has them as the reference had them: unset, so
 // et_get_option() gives false).
 const AI_APP_OPTIONS = ['et_ai_layout_heading_font', 'et_ai_layout_body_font', 'et_ai_layout_heading_font_color', 'et_ai_layout_body_font_color', 'et_ai_layout_primary_color',
@@ -112,7 +116,7 @@ export async function et_theme_builder_enqueue_scripts(wp: WP) {
 			live: await et_theme_builder_get_theme_builder_templates(wp, true, theme_builder_id),
 			draft: await et_theme_builder_get_theme_builder_templates(wp, false, theme_builder_id),
 		},
-		preloaded: await et_theme_builder_get_template_settings_options_for_preloading(wp, theme_builder_id),
+		preloaded: without_validate(await et_theme_builder_get_template_settings_options_for_preloading(wp, theme_builder_id)),
 		capabilities: saved === undefined || saved === null ? [] : saved,
 		etAccount: await et_core_get_et_account(wp),
 	};
@@ -206,7 +210,7 @@ async function dashboard_enqueue_scripts(wp: WP) {
 	};
 	for (const [literal, value] of [
 		['"templates":{"hasDraft":false,"live":[],"draft":[]}', `"templates":${enc(templates)}`],
-		['"preloaded":[]', `"preloaded":${enc(await et_theme_builder_get_template_settings_options_for_preloading(wp, 0))}`],
+		['"preloaded":[]', `"preloaded":${enc(without_validate(await et_theme_builder_get_template_settings_options_for_preloading(wp, 0)))}`],
 		['"localLibrary":{"templateCategories":[],"templateTags":[],"themeBuilderId":0,"libraryItemTitle":""}',
 			`"localLibrary":{"templateCategories":${await et_theme_builder_get_terms(wp, 'layout_category')},"templateTags":${await et_theme_builder_get_terms(wp, 'layout_tag')},"themeBuilderId":0,"libraryItemTitle":""}`],
 	]) {
