@@ -348,6 +348,9 @@ test('Divi: the backend builder turned on for a page from the classic editor', a
 		const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', frame, '--login', '--brand', '--all'], { encoding: 'utf8', maxBuffer: 1 << 28 });
 		if (!out.startsWith('identical:')) {
 			const lines = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => normalise_vb(l.slice(1), Object.values(made)));
+			// (the builder's data compared as objects: the keys that differ)
+			const dynamic = (sign: string) => lines(sign).filter(l => l.startsWith('var ETBuilderBackendDynamic = ')).map(l => JSON.parse(l.slice('var ETBuilderBackendDynamic = '.length, -1)) as unknown);
+			expect(dynamic('+'), 'the frame\'s ETBuilderBackendDynamic').toEqual(dynamic('-'));
 			expect(lines('+'), out.slice(0, 20_000)).toEqual(lines('-'));
 		}
 	} finally {
