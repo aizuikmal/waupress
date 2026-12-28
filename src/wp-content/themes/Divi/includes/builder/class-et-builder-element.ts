@@ -3167,6 +3167,13 @@ export function _esc_attr(el: Element, attribute: string, html: 'none' | 'limite
 // (not the fr_FR locale)
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::disable_wptexturize 4.27.6
 // (added once, when the first element is made: "Disable wptexturize for code modules because it break things.")
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-module-use-detection.php ET_Builder_Module_Use_Detection::log_slug_used 4.27.6
+// (WordPress's [gallery], its et_builder_valid_module_slugs addition: the modules log themselves as they render, _render)
+// Log the shortcode tags used.
+add_filter('pre_do_shortcode_tag', 'ET_Builder_Module_Use_Detection::log_slug_used', (wp: WP, override: unknown, tag: string) => {
+	if (tag === 'gallery') builder_state(wp).modules_used.add(tag);
+	return override;
+}, 99, THEME);
 add_filter('no_texturize_shortcodes', 'ET_Builder_Element::disable_wptexturize', (_wp: WP, shortcodes: string[]) => [...shortcodes, 'et_pb_code', 'et_pb_fullwidth_code'], 10, THEME);
 
 export const convert_smart_quotes_and_amp = (text: string) => text.replaceAll('&#8220;', '&quot;').replaceAll('&#8221;', '&quot;').replaceAll('&#8243;', '&quot;')

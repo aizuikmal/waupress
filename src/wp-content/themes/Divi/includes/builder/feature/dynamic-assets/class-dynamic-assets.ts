@@ -80,7 +80,7 @@ async function state(wp: WP): Promise<State> {
 const SHORTCODE_ASSETS = ('et_pb_section et_pb_row et_pb_column et_pb_row_inner et_pb_accordion et_pb_audio et_pb_counter et_pb_blog et_pb_blurb '
 	+ 'et_pb_icon et_pb_button et_pb_circle_counter et_pb_code et_pb_comments et_pb_contact_form et_pb_countdown_timer et_pb_cta et_pb_divider '
 	+ 'et_pb_filterable_portfolio et_pb_fullwidth_code et_pb_fullwidth_header et_pb_fullwidth_image et_pb_fullwidth_map et_pb_fullwidth_menu '
-	+ 'et_pb_fullwidth_portfolio et_pb_fullwidth_post_slider et_pb_fullwidth_post_title et_pb_fullwidth_slider et_pb_gallery et_pb_heading et_pb_image '
+	+ 'et_pb_fullwidth_portfolio et_pb_fullwidth_post_slider et_pb_fullwidth_post_title et_pb_fullwidth_slider et_pb_gallery gallery et_pb_heading et_pb_image '
 	+ 'et_pb_login et_pb_map et_pb_menu et_pb_number_counter et_pb_portfolio et_pb_post_slider et_pb_post_nav et_pb_post_title et_pb_pricing_tables '
 	+ 'et_pb_search et_pb_shop et_pb_sidebar et_pb_signup et_pb_slider et_pb_social_media_follow et_pb_tabs et_pb_team_member et_pb_testimonial '
 	+ 'et_pb_text et_pb_toggle et_pb_video et_pb_video_slider et_pb_wc_additional_info et_pb_wc_add_to_cart et_pb_wc_breadcrumb et_pb_wc_cart_notice '
@@ -133,6 +133,7 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[], speci
 		et_pb_fullwidth_post_slider: css('post_slider', 'fullwidth_post_slider', 'slider_modules', 'slider_base', 'slider_controls', 'posts', 'buttons'),
 		et_pb_fullwidth_post_title: css('post_title', 'fullwidth_post_title', 'buttons'),
 		et_pb_gallery: css('gallery', 'overlay', 'grid_items', 'slider_base', 'slider_controls', 'magnific_popup'),
+		gallery: css('wp_gallery', 'magnific_popup', 'overlay'), // WordPress's [gallery]
 		et_pb_image: css('image', 'overlay'),
 		// forms.css twice, as the Contact Form's.
 		et_pb_login: css('login', 'forms', `forms${specialty_suffix}`, 'fields', 'buttons'),
@@ -247,10 +248,12 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_a
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::enqueue_dynamic_scripts_late 4.27.6
 // The late request (wp_footer): motion effects and sticky elements, with what the modules collected (ET_Builder_Element's
-// $_scroll_effects_fields and $sticky_elements: none until the modules render, 10f). The early scripts the late request
-// would add for missed shortcodes are queued already.
+// $_scroll_effects_fields and $sticky_elements: none until the modules render, 10f), after the scripts of the shortcodes the
+// early request missed (get_late_shortcodes: the ones logged as they rendered, a [gallery] of a post on the blog).
 later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_late', async (wp: WP) => {
 	const s = await state(wp);
+	const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
+	await enqueue_dynamic_scripts(wp, [...builder_state(wp).modules_used].filter(tag => !s.early_shortcodes.includes(tag)));
 	const disable_js = await et_disable_js_on_demand(wp);
 	const js = (file: string) => `${et_get_dynamic_assets_path(wp)}/js/${file}`;
 	const motion = ['scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable', 'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable']
