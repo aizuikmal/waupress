@@ -98,10 +98,11 @@ const main_posts = new WeakMap<WP, Post | null>();
 const prevent_recursion = new WeakSet<WP>(); // the function's static $__prevent_recursion
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_render_post_content 4.27.6
-// (not the Theme Builder's template preview; loop_start / loop_end have no callbacks here)
+// (the Theme Builder's template preview, is_et_theme_builder_template_preview(), is not ported: it throws)
 export async function et_theme_builder_frontend_render_post_content(wp: WP): Promise<string> {
 	const { get_theme_builder_layout_type, begin_theme_builder_layout, end_theme_builder_layout } = await import('../../class-et-builder-element');
-	if (wp.url.searchParams.has('et_tb_preview')) throw new Error("BINA's Theme Builder template preview (the post content placeholder) is not ported yet.");
+	const q = new URLSearchParams(wp.url.search);
+	if (q.get('et_pb_preview') === 'true' && q.has('et_pb_preview_nonce') && q.has('item_id')) throw new Error("BINA's Theme Builder template preview (the post content placeholder) is not ported yet.");
 	// Prevent usage on non-body layouts.
 	if (get_theme_builder_layout_type(wp) !== ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE) return '';
 	// Do not output anything on non-singular pages.
