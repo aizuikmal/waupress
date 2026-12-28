@@ -16,7 +16,7 @@ import { et_pb_is_pagebuilder_used } from '../includes/builder/core';
 import { THEME } from '../theme';
 import { current_user_can } from '../../../../wp-includes/capabilities';
 import { wp_verify_nonce } from '../../../../wp-includes/pluggable';
-import { PhpFloat, PhpObject, type PhpValue } from '../../../../php';
+import { PhpObject, type PhpValue } from '../../../../php';
 import type { ThemeAjaxRequest } from '../../../../wp-admin/admin-ajax';
 import { apply_dumped_assets } from './dumped-assets';
 import EPANEL_DUMP from '../epanel/epanel.json' with { type: 'json' };
@@ -388,7 +388,6 @@ export function php_json(v: unknown): string {
 	if (v === null || v === undefined) return 'null';
 	if (typeof v === 'string') return JSON.stringify(v).replace(/\//g, '\\/').replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 	if (typeof v === 'number' || typeof v === 'boolean') return JSON.stringify(v);
-	if (v instanceof PhpFloat) return Number.isInteger(v.value) ? `${v.value}.0` : JSON.stringify(v.value);
 	if (v instanceof PhpObject) return `{${[...v.entries()].map(([k, x]) => `${php_json(String(k))}:${php_json(x)}`).join(',')}}`;
 	if (v instanceof Map) {
 		const entries = [...v.entries()];

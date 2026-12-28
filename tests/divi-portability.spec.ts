@@ -384,6 +384,8 @@ test('Divi portability: options', async ({ browser }) => {
 			const answers = new Map<string, string>();
 			for (const base of SITES) answers.set(base, (await import_context(sessions.get(base)!, context, file)).join('\n'));
 			same(`the ${context} import`, answers);
+			// The home page viewed: its init (et_sync_custom_css_options, which the reference's wp-cli reads below run too).
+			for (const base of SITES) await fetch(`${base}/`);
 			for (const name of ['et_divi', 'theme_mods_Divi', 'et_google_api_settings', '_et_core_portability_temp_files']) {
 				same(`${name} after the ${context} import`, new Map(SITES.map(base => [base, JSON.stringify(get_options(base, [name]))])));
 			}

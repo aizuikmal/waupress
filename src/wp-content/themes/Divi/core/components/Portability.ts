@@ -17,7 +17,7 @@ import { et_builder_get_all_global_colors, et_builder_should_load_framework, et_
 import { THEME } from '../../theme';
 import { brand_theme } from '../../../../../brand';
 import { ET_CORE_URL, ET_CORE_VERSION, et_core_die, et_core_security_check, php_json, wp_send_json, wp_send_json_error, wp_send_json_success } from '../functions';
-import { json_decode, php_of, php_value, PhpFloat, PhpObject, serialize, type Php, type PhpValue } from '../../../../../php';
+import { json_decode, php_of, php_value, PhpObject, serialize, type Php, type PhpValue } from '../../../../../php';
 import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
 import type { Post } from '../../../../../wp-includes/class-wp-query';
 import type { BuilderData } from '../../includes/builder/class-et-builder-element';
@@ -659,23 +659,23 @@ type ImageMethod = 'encode_images' | 'upload_images';
 // @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::chunk_images 4.27.6 (the
 // et_core_portability_paginate_images filter: true)
 // Five images at a time: this chunk's through `method`, with the earlier chunks' kept in a temporary file till the last.
-export async function chunk_images(wp: WP, images: Map<string, Php>, method: ImageMethod, id: string, chunk = 0): Promise<{ ready: boolean; chunks: number | PhpFloat; images: Map<string, Php> }> {
-	let chunks: number | PhpFloat = 1;
+export async function chunk_images(wp: WP, images: Map<string, Php>, method: ImageMethod, id: string, chunk = 0): Promise<{ ready: boolean; chunks: number; images: Map<string, Php> }> {
+	let chunks: number = 1;
 	let out: Map<string, Php>;
 	if (images.size > IMAGES_PER_CHUNK) {
-		chunks = new PhpFloat(Math.ceil(images.size / IMAGES_PER_CHUNK)); // ceil(): a float
+		chunks = Math.ceil(images.size / IMAGES_PER_CHUNK); // (ceil()'s float: json_encode() prints a whole one as an integer)
 		const slice = IMAGES_PER_CHUNK * chunk;
 		out = await run_image_method(wp, array_merge([...images].slice(slice, slice + IMAGES_PER_CHUNK).reduce((m, [k, v]) => m.set(k, v), new Map<string, Php>())), method);
 		const temp_file_id = await sanitize_file_name(`images_${id}`);
 		const temp = await temp_file(wp, temp_file_id, 'et_core_export');
 		const temp_images = json_decode((await fs_get_contents(wp, temp)) || '', true);
 		if (is_array(temp_images)) out = array_merge(temp_images, out);
-		if (chunk + 1 < chunks.value) await fs_put_contents(wp, temp, php_json(out));
+		if (chunk + 1 < chunks) await fs_put_contents(wp, temp, php_json(out));
 		else await delete_temp_files(wp, 'et_core_export', new Map([[temp_file_id, temp]]));
 	} else {
 		out = await run_image_method(wp, images, method);
 	}
-	return { ready: chunk + 1 >= (chunks instanceof PhpFloat ? chunks.value : chunks), chunks, images: out };
+	return { ready: chunk + 1 >= chunks, chunks, images: out };
 }
 const run_image_method = (wp: WP, images: Map<string, Php>, method: ImageMethod) => (method === 'encode_images' ? encode_images(wp, [...images.values()]) : upload_images(wp, images));
 
@@ -1577,7 +1577,7 @@ async function restore_parent_categories(wp: WP, parents_array: Php, taxonomy: s
 
 // @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::serialize_layout 4.27.6
 // A layout's export (as et_builder's), this chunk of its images encoded.
-export async function serialize_layout(wp: WP, id: string, post_id: number, content: string, theme_builder_meta: Php = new Map(), chunk = 0): Promise<{ ready: boolean; chunks: number | PhpFloat; data: Map<string, Php> }> {
+export async function serialize_layout(wp: WP, id: string, post_id: number, content: string, theme_builder_meta: Php = new Map(), chunk = 0): Promise<{ ready: boolean; chunks: number; data: Map<string, Php> }> {
 	// No post_content as the default case for no fields_validation will run it through perms based wp_kses_post, which is
 	// exactly what we want. Need to run this through stripcslashes() as thats what wp_kses_post() expects.
 	let post_data = new Map<string, Php>([['post_content', stripcslashes(content)], ['ID', post_id]]);
@@ -1601,7 +1601,7 @@ const TB_INSTANCE: Instance = { context: 'et_theme_builder', name: 'Divi Theme B
 
 // @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::serialize_theme_builder 4.27.6
 // One step of the export (a template, a layout's chunk, the presets) added to what the temporary file holds; false past the last.
-export async function serialize_theme_builder(wp: WP, id: string, step: Php, steps: number, step_index = 0, chunk = 0): Promise<{ ready: boolean; chunks: number | PhpFloat; data: Map<string, Php> } | false> {
+export async function serialize_theme_builder(wp: WP, id: string, step: Php, steps: number, step_index = 0, chunk = 0): Promise<{ ready: boolean; chunks: number; data: Map<string, Php> } | false> {
 	if (step_index >= steps) return false;
 	const temp_file_id = await sanitize_file_name(`et_theme_builder_${id}`);
 	let temp = await has_temp_file(wp, temp_file_id, 'et_core_export');
@@ -1612,7 +1612,7 @@ export async function serialize_theme_builder(wp: WP, id: string, step: Php, ste
 		temp = await temp_file(wp, temp_file_id, 'et_core_export');
 		data = new Map<string, Php>([['context', 'et_theme_builder'], ['templates', []], ['layouts', new Map()], ['presets', new Map()], ['has_default_template', false], ['has_global_layouts', false]]);
 	}
-	let chunks: number | PhpFloat = 1;
+	let chunks: number = 1;
 	const step_data = to_array(at(step, 'data'));
 	switch (at(step, 'type')) {
 		case 'template': {
@@ -1648,8 +1648,7 @@ export async function serialize_theme_builder(wp: WP, id: string, step: Php, ste
 			data.set('presets', at(step, 'data') ?? null);
 			break;
 	}
-	const chunk_count = chunks instanceof PhpFloat ? chunks.value : chunks;
-	const ready = step_index + 1 >= steps && chunk + 1 >= chunk_count;
+	const ready = step_index + 1 >= steps && chunk + 1 >= chunks;
 	if (!ready) await fs_put_contents(wp, temp, php_json(data));
 	else await delete_temp_files(wp, 'et_core_export', new Map([[temp_file_id, temp]]));
 	return { ready, chunks, data };
@@ -1673,7 +1672,7 @@ export const is_valid_theme_builder_export = (exported: Php) =>
 // @ports wp-content/themes/Divi/core/components/Portability.php ET_Core_Portability::import_layout 4.27.6
 // A layout's import, this chunk of its images uploaded; on the last, the layout made (et_theme_builder_insert_layout()) with its
 // meta and global colors. False when it cannot be.
-export async function import_layout(wp: WP, id: string, layout: Php, chunk = 0): Promise<{ ready: boolean; chunks: number | PhpFloat; id: number } | false> {
+export async function import_layout(wp: WP, id: string, layout: Php, chunk = 0): Promise<{ ready: boolean; chunks: number; id: number } | false> {
 	let post_id = 0;
 	const imported = await validate(wp, layout);
 	if (imported === false) return false;
@@ -1708,7 +1707,7 @@ export async function import_layout(wp: WP, id: string, layout: Php, chunk = 0):
 export async function import_theme_builder(wp: WP, id: string, step: Map<string, Php>, steps: number, step_index = 0, chunk = 0) {
 	if (step_index >= steps) return false;
 	const layout_id_map = new Map<string, Map<string, Php>>();
-	let chunks: number | PhpFloat = 1;
+	let chunks: number = 1;
 	if (!step.has('type')) step.set('type', '');
 	if (step.get('type') === 'layout') {
 		const presets = step.get('presets') ?? new Map();
@@ -1743,7 +1742,7 @@ export async function import_theme_builder(wp: WP, id: string, step: Map<string,
 			chunks = result.chunks;
 		}
 	}
-	const ready = step_index + 1 >= steps && chunk + 1 >= (chunks instanceof PhpFloat ? chunks.value : chunks);
+	const ready = step_index + 1 >= steps && chunk + 1 >= chunks;
 	return { ready, chunks, layout_id_map };
 }
 

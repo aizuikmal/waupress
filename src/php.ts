@@ -118,9 +118,7 @@ export function parse_str(entries: Iterable<[string, string]>): Record<string, P
 // PhpObject (a Map that json_encode() prints as an object even when it is empty or its keys are 0..n-1). Lists may also be
 // JavaScript arrays. Where a value goes to WordPress (update_option(), meta), php_value() makes it a PhpValue.
 export class PhpObject extends Map<string, Php> {}
-// A float json_encode() prints as PHP does: a whole one with ".0" (ceil()'s, a page count).
-export class PhpFloat { constructor(readonly value: number) {} }
-export type Php = null | boolean | number | string | Php[] | Map<string, Php> | PhpFloat;
+export type Php = null | boolean | number | string | Php[] | Map<string, Php>;
 
 // @ports PHP json_decode ($assoc: objects as arrays, else as objects; null when the text is not JSON)
 export function json_decode(s: string, assoc = false): Php {
@@ -187,7 +185,6 @@ export function json_decode(s: string, assoc = false): Php {
 // a list; an object a plain object carrying its class, stdClass).
 export function php_value(v: Php | undefined): PhpValue {
 	if (v === undefined) return null;
-	if (v instanceof PhpFloat) return v.value;
 	if (Array.isArray(v)) return v.map(php_value);
 	if (v instanceof PhpObject) {
 		const out: Record<string, PhpValue> = {};
