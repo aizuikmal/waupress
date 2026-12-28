@@ -903,8 +903,8 @@ export async function et_pb_get_the_author_posts_link(wp: WP, post: Post): Promi
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_comments_popup_link 4.27.6 (no comments_number filters)
-export function et_pb_get_comments_popup_link(wp: WP, post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): string {
-	const number = get_comments_number(post);
+export async function et_pb_get_comments_popup_link(wp: WP, post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): Promise<string> {
+	const number = await get_comments_number(wp, post);
 	if (number === 0 && !comments_open(wp, post) && post.ping_status !== 'open') return ''; // pings_open()
 	let output: string;
 	if (number > 1) output = (more === false ? '% Comments' : more).replaceAll('%', number_format_i18n(number));
@@ -919,7 +919,7 @@ export async function et_pb_postinfo_meta(wp: WP, post: Post, postinfo: string[]
 	if (postinfo.includes('author')) postinfo_meta.push(` ${esc_html('by')} <span class="author vcard">${await et_pb_get_the_author_posts_link(wp, post)}</span>`);
 	if (postinfo.includes('date')) postinfo_meta.push(`<span class="published">${esc_html(get_the_time(wp, date_format, post))}</span>`);
 	if (postinfo.includes('categories')) throw new Error("Divi's post info categories (get_the_category_list) are not ported yet.");
-	if (postinfo.includes('comments')) postinfo_meta.push(et_pb_get_comments_popup_link(wp, post, comment_zero, comment_one, comment_more));
+	if (postinfo.includes('comments')) postinfo_meta.push(await et_pb_get_comments_popup_link(wp, post, comment_zero, comment_one, comment_more));
 	return postinfo_meta.filter(Boolean).join(' | ');
 }
 

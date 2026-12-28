@@ -26,10 +26,10 @@ export function comments_open(wp: WP, post: Post): boolean {
 }
 
 // @ports wp-includes/comment-template.php get_comments_number 7.2
-export const get_comments_number = (post: Post) => Number(post.comment_count) || 0;
+export const get_comments_number = async (wp: WP, post: Post): Promise<number> => Number(await apply_filters(wp, 'get_comments_number', Number(post.comment_count) || 0, post.ID)) || 0;
 
 // @ports wp-includes/comment-template.php get_comments_link 7.2
-export const get_comments_link = (wp: WP, post: Post) => get_permalink(wp, post) + (get_comments_number(post) ? '#comments' : '#respond');
+export const get_comments_link = async (wp: WP, post: Post) => get_permalink(wp, post) + ((await get_comments_number(wp, post)) ? '#comments' : '#respond');
 
 // Per request: the comment loop's counters (globals $comment_alt, $comment_depth, $comment_thread_alt).
 const loop = new WeakMap<WP, { alt: number; depth: number; thread_alt: number }>();
@@ -238,8 +238,8 @@ export const get_comment_time = (wp: WP, c: Comment, format = '') => mysql2date(
 
 // @ports wp-includes/comment-template.php get_comments_number_text 7.2
 // @ports wp-includes/comment-template.php comments_number 7.2 (what it prints)
-export function comments_number(post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): string {
-	const n = get_comments_number(post);
+export async function comments_number(wp: WP, post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): Promise<string> {
+	const n = await get_comments_number(wp, post);
 	if (n > 1) return more === false ? `${n.toLocaleString('en-US')} Comments` : more.replace('%', n.toLocaleString('en-US'));
 	if (n === 0) return zero === false ? 'No Comments' : zero;
 	return one === false ? '1 Comment' : one;

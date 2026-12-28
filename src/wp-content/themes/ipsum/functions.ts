@@ -18,9 +18,9 @@ register_block_bindings_source('ipsum/comments-cta', {
 		if (!post) return null;
 		if (!comments_open(wp, post)) return '';
 		const title = get_the_title(post).replace(/<[^>]*>/g, '').trim();
-		const text = get_comments_number(post) > 0
+		const text = (await get_comments_number(wp, post)) > 0
 			? title ? `Join the conversation<span class="screen-reader-text"> on ${esc_html(title)}</span>` : 'Join the conversation'
 			: title ? `Be the first to comment<span class="screen-reader-text"> on ${esc_html(title)}</span>` : 'Be the first to comment';
-		return `<a href="${esc_url(get_comments_link(wp, post))}">${text}</a>`;
+		return `<a href="${esc_url(await get_comments_link(wp, post))}">${text}</a>`;
 	},
 });

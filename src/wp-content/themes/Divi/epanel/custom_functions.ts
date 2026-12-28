@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/epanel/custom_functions.php: Divi's options (all in the one `et_divi` option), its fallback
 // menus, the blog excerpts and the post thumbnails of its templates.
 import { esc_attr, esc_html } from '../../../../html';
-import { home_url, type WP } from '../../../../wp-settings';
+import { home_url, is_admin, type WP } from '../../../../wp-settings';
 import { wp_list_categories, get_categories } from '../../../../wp-includes/category-template';
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
@@ -23,6 +23,20 @@ add_post_type_support(THEME, 'page', 'excerpt');
 // by default on the editing screens)
 add_filter('default_hidden_meta_boxes', 'et_show_hidden_metaboxes', (_wp: WP, hidden: string[], screen: { base: string }) =>
 	(screen.base === 'post' || screen.base === 'page' ? ['slugdiv', 'trackbacksdiv', 'commentstatusdiv', 'commentsdiv', 'authordiv', 'revisionsdiv'] : hidden), 10, THEME);
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_comment_count 4.27.6
+// modify the comment counts to only reflect the number of comments minus pings
+add_filter('get_comments_number', 'et_comment_count', async (wp: WP, count: number, post_id: number) => {
+	const is_doing_ajax = wp.url.pathname === '/wp-admin/admin-ajax.php';
+	if (!is_admin(wp) || is_doing_ajax) {
+		// (loaded here: this file loads early)
+		const { get_comments } = await import('../../../../wp-includes/comment');
+		const { separate_comments } = await import('../../../../wp-includes/class-walker-comment');
+		const get_comments_list = (await get_comments(wp, { post_id, status: 'approve' })).comments;
+		return separate_comments(get_comments_list).comment.length;
+	}
+	return count;
+}, 0, THEME);
 
 // PHP's empty() and (string) of an option value.
 export const php_empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === '0' || v === 0

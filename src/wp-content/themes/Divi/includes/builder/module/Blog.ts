@@ -8,6 +8,7 @@ import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { intval } from '../../../../../../php';
 import { esc_url } from '../../../../../../wp-includes/formatting';
+import { get_comments_number } from '../../../../../../wp-includes/comment-template';
 import { empty_wp_query, generate_postdata, have_posts, new_wp_query, the_post, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includes/class-wp-scripts';
 import { number_format_i18n, add_query_arg } from '../../../../../../wp-includes/functions';
@@ -110,7 +111,7 @@ function filter_value(wp: WP, el: Element) {
 			if (keys.has('show_date')) post_meta_datas.push(et_get_safe_localization(`<span class="published">${esc_html(get_the_date(wp, el.props.meta_date ?? '', post))}</span>`));
 			if (keys.has('show_categories')) post_meta_datas.push(await et_builder_get_the_term_list(wp, post, ', '));
 			if (keys.has('show_comments')) {
-				const count = Number(post.comment_count) || 0;
+				const count = await get_comments_number(wp, post);
 				post_meta_datas.push(esc_html(count === 1 ? '%s Comment' : '%s Comments').replace('%s', number_format_i18n(count))); // _nx()
 			}
 			return post_meta_datas.join(' | ');

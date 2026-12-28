@@ -22,7 +22,7 @@ export async function builder_comments_template(wp: WP, header_level: string, fo
 	const navigation = (where: string) => `\t\t\t<div class="comment_navigation_${where} clearfix">\n`
 		+ `\t\t\t\t<div class="nav-previous">${get_previous_comments_link(wp, et_get_safe_localization('<span class="meta-nav">&larr;</span> Older Comments'), null, '') ?? ''}</div>\n`
 		+ `\t\t\t\t<div class="nav-next">${get_next_comments_link(wp, et_get_safe_localization('Newer Comments <span class="meta-nav">&rarr;</span>'), state.max_pages, null, '') ?? ''}</div>\n\t\t\t</div>\n\t\t`;
-	let out = `\n\n<section id="comment-wrap">\n\t<${header} id="comments" class="page_title">${comments_number(post, esc_html('0 Comments'), esc_html('1 Comment'), `% ${esc_html('Comments')}`)}</${header}>\n\t`;
+	let out = `\n\n<section id="comment-wrap">\n\t<${header} id="comments" class="page_title">${await comments_number(wp, post, esc_html('0 Comments'), esc_html('1 Comment'), `% ${esc_html('Comments')}`)}</${header}>\n\t`;
 	if (have_comments(wp)) {
 		out += '\t\t';
 		if (paged) out += navigation('top');
