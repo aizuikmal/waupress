@@ -129,6 +129,7 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 		.replaceAll('{{layout:type}}', layout?.type ?? '').replaceAll('{{layout:scope}}', layout?.scope ?? '').replaceAll('{{layout:built_for}}', layout?.built_for ?? '')
 		// (first: the dump's own request URI, encoded, as this request's: the Visual Builder's dump)
 		.replaceAll('http%3A%2F%2F%2F{{page:name}}%2F%3Fet_fb%3D1%26%23038%3BPageSpeed%3Doff', json_inner(encodeURIComponent(php_current_url)))
+		.replaceAll('http%3A%2F%2F%2Fet_pb_layout%2F{{page:name}}%2F%3Fet_fb%3D1%26%23038%3BPageSpeed%3Doff', json_inner(encodeURIComponent(php_current_url))) // (the Library's dump)
 		.replaceAll('"{{page:id:int}}"', String(post.ID)).replaceAll('{{page:id}}', String(post.ID))
 		.replaceAll('{{page:title}}', json_inner(post.post_title)).replaceAll('{{page:name}}', json_inner(post.post_name))
 		.replaceAll('{{page:date}}', post.post_date).replaceAll('{{page:date_gmt}}', post.post_date_gmt)
