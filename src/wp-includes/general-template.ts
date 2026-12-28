@@ -191,7 +191,16 @@ export const wp_generator = () => `<meta name="generator" content="WordPress ${W
 export function rel_canonical_and_shortlink(wp: WP, q: WP_Query): string {
 	if (!q.is_singular || !q.posts[0]) return '';
 	const post = q.posts[0];
-	let out = post.post_status === 'publish' ? `<link rel="canonical" href="${get_permalink(wp, post)}" />\n` : '';
+	// @ports wp-includes/link-template.php wp_get_canonical_url 7.2 (the queried post: with its page, a post in pages; a comments
+	// page's, get_comments_pagenum_link, is not ported: the post's)
+	let canonical_url = get_permalink(wp, post);
+	const page = Number.parseInt(String(q.query_vars.page ?? 0), 10) || 0;
+	if (page >= 2) {
+		const structure = wp.options.get('permalink_structure') ?? '';
+		canonical_url = !structure ? add_query_arg({ page }, canonical_url)
+			: `${canonical_url.replace(/[/\\]+$/, '')}/${structure.endsWith('/') ? `${page}/` : String(page)}`; // trailingslashit() . user_trailingslashit()
+	}
+	let out = post.post_status === 'publish' ? `<link rel="canonical" href="${canonical_url}" />\n` : '';
 	// @ports wp-includes/link-template.php wp_get_shortlink 7.2
 	const front = post.post_type === 'page' && wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front')) === post.ID;
 	// (`?p=` for public post types only)
