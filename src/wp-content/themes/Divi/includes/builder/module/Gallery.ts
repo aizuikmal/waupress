@@ -2,7 +2,8 @@
 // images (gallery_ids) in a grid with Divi's thumbnails (wp_get_attachment_image_src at 400x284, or 400x516 portrait), their
 // titles and captions, the hover overlay and the pagination. Ported with its default settings and its main attributes for the
 // grid and the slider (gallery_ids, fullwidth, auto, auto_speed, posts_number, orientation, show_title_and_caption,
-// show_pagination, title_level): one value for every device. A random order and a custom hover icon throw.
+// show_pagination, title_level, gallery_orderby, the overlay's colors, the images' filters): one value for every device. A
+// custom hover icon throws.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
@@ -22,18 +23,20 @@ import { get_background_layout_attrs, get_background_layout_class } from './help
 import { et_pb_multi_view_options, has_value, render_element } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
 
-// The images' own CSS filters and blend mode (child_*), which render() passes generate_css_filters() for each image.
-port_setting((name, _field, slug) => slug === 'et_pb_gallery' && /^child_(filter_(hue_rotate|saturate|brightness|contrast|invert|sepia|opacity|blur)|mix_blend_mode)$/.test(name));
+// The images' own CSS filters and blend mode (child_*), which render() passes generate_css_filters() for each image, and the
+// settings it prints with generate_styles() (the overlay's icon and background colors, the hover icon's font): any value and
+// any variant.
+port_setting((name, _field, slug) => slug === 'et_pb_gallery' && (/^child_(filter_(hue_rotate|saturate|brightness|contrast|invert|sepia|opacity|blur)|mix_blend_mode)$/.test(name)
+	|| /^(zoom_icon_color|hover_overlay_color|hover_icon)$/.test(name)));
 
 type Attachment = Post & { image_alt_text: string; image_src_full: [string, number, number, boolean] | false; image_src_thumb: [string, number, number, boolean] | false };
 
 // @ports wp-includes/functions.php wp_parse_id_list 7.2
 const wp_parse_id_list = (list: string) => [...new Set(list.split(/[\s,]+/).filter(Boolean).map(v => Math.abs(Number.parseInt(v, 10) || 0)))];
 
-// @ports wp-content/themes/Divi/includes/builder/module/Gallery.php ET_Builder_Module_Gallery::get_gallery 4.27.6 (a random order throws)
+// @ports wp-content/themes/Divi/includes/builder/module/Gallery.php ET_Builder_Module_Gallery::get_gallery 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/Gallery.php ET_Builder_Module_Gallery::get_attachments 4.27.6
 async function get_gallery(wp: WP, args: { gallery_ids: string; gallery_orderby: string; fullwidth: string; orientation: string }): Promise<Attachment[]> {
-	if (args.gallery_orderby === 'rand') throw new Error("BINA's Gallery module in a random order is not ported yet.");
 	const width = Math.trunc(Number(await apply_filters(wp, 'et_pb_gallery_image_width', args.fullwidth === 'on' ? 1080 : 400)));
 	const height = Math.trunc(Number(await apply_filters(wp, 'et_pb_gallery_image_height', args.fullwidth === 'on' ? 9999 : args.orientation === 'landscape' ? 284 : 516)));
 	// get_posts(): a non-empty include sets post__in and the number of posts, else its default number (numberposts: 5) is
@@ -43,7 +46,8 @@ async function get_gallery(wp: WP, args: { gallery_ids: string; gallery_orderby:
 	const include = has_include ? wp_parse_id_list(args.gallery_ids) : [];
 	// (WP_Query: posts_per_page 0 is 1; an empty post__in is left out)
 	const { posts } = await wp_query(wp, {
-		post_type: 'attachment', post_statuses: ['inherit'], post_mime_type: 'image', post__in: include.length ? include : undefined, orderby: 'post__in', order: 'ASC',
+		post_type: 'attachment', post_statuses: ['inherit'], post_mime_type: 'image', post__in: include.length ? include : undefined,
+		orderby: args.gallery_orderby === 'rand' ? 'rand' : 'post__in', order: 'ASC',
 		posts_per_page: has_include ? include.length || 1 : 5,
 	});
 	const attachments: Attachment[] = [];
@@ -167,7 +171,7 @@ const ON_OFF = ['on', 'off'];
 add_shortcode('et_pb_gallery', (wp, atts, content) => _render(wp, 'et_pb_gallery', atts, content ?? '', render, {
 	is_structure_element: false,
 	allowed: {
-		gallery_ids: null, gallery_orderby: ['off', ''], fullwidth: ON_OFF, auto: ON_OFF, auto_speed: null, posts_number: null, orientation: ['landscape', 'portrait'], show_title_and_caption: ON_OFF,
+		gallery_ids: null, gallery_orderby: ['off', '', 'rand'], fullwidth: ON_OFF, auto: ON_OFF, auto_speed: null, posts_number: null, orientation: ['landscape', 'portrait'], show_title_and_caption: ON_OFF,
 		show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
 	},
 	defaults: {

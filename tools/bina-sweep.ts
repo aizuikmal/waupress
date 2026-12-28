@@ -131,6 +131,22 @@ function samples(name: string, f: Field): string[] {
 	}
 }
 
+// Settings whose output is random on both sites: the attributes that make it the same every time, added to each of their cases.
+// The Gallery's random order is ORDER BY RAND() (RANDOM() on ours), so its sample has one image (the first image both sites have),
+// whose order is the same every time: the random query itself is still made and its output compared.
+const PINNED: Record<string, Record<string, () => string>> = {
+	et_pb_gallery: { gallery_orderby: () => ` gallery_ids="${one_image()}"` },
+};
+let first_image: number | undefined;
+function one_image(): number {
+	if (first_image !== undefined) return first_image;
+	const ref = JSON.parse(wpcli(['post', 'list', '--post_type=attachment', '--post_status=inherit', '--post_mime_type=image', '--orderby=ID', '--order=ASC', '--posts_per_page=-1', '--field=ID', '--format=json']) || '[]') as number[];
+	const ours = new Set(query("SELECT ID FROM wp_posts WHERE post_type = 'attachment' AND post_status = 'inherit' AND post_mime_type LIKE 'image/%'").map(r => Number(r.ID)));
+	first_image = ref.map(Number).find(id => ours.has(id));
+	if (first_image === undefined) throw new Error('The sweep needs an image both sites have (the same ID), for the Gallery\'s random order.');
+	return first_image;
+}
+
 type Case = { field: string; attrs: string };
 function cases_of(slug: string): { cases: Case[]; skipped: string[] } {
 	const cases: Case[] = [], skipped: string[] = [];
@@ -139,7 +155,8 @@ function cases_of(slug: string): { cases: Case[]; skipped: string[] } {
 		const values = samples(name, f);
 		if (!values.length) { skipped.push(`${name} (${f.type})`); continue; }
 		// A scroll effect's value prints only with the effect on.
-		const on = f.type === 'motion' ? ` ${name}_enable="on"` : name === 'enable_grid_motion' ? ' scroll_fade_enable="on"' : ''; // (grid motion: with an effect for the children)
+		const on = (f.type === 'motion' ? ` ${name}_enable="on"` : name === 'enable_grid_motion' ? ' scroll_fade_enable="on"' : '') // (grid motion: with an effect for the children)
+			+ (PINNED[slug]?.[name]?.() ?? '');
 		for (const v of values) cases.push({ field: name, attrs: `${name}="${v}"${on}` });
 		// A global color (Divi's own primary color, from the Customizer: no saved colors needed), with the info the builder saves.
 		const gc = (v: string) => `${name}="${v}" global_colors_info="{%22gcid-primary-color%22:%91%22${name}%22%93}"`;

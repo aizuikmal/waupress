@@ -169,7 +169,7 @@ function make_render(fullwidth: boolean) {
 				const level = et_pb_process_header_level(header_level, 'h2');
 				let meta = '';
 				if (is_show_meta) {
-					const count = get_comments_number(post);
+					const count = await get_comments_number(wp, post);
 					meta = `<p class="post-meta"${multi_view_attrs_show_meta}>${et_get_safe_localization(`by <span class="author vcard">${await et_pb_get_the_author_posts_link(wp, post)}</span>`)} | `
 						+ `${et_get_safe_localization(`<span class="published">${esc_html(get_the_date(wp, '', post))}</span>`)} | ${await get_the_category_list(wp, post.ID, ', ')} | `
 						+ `${esc_html((count === 1 ? '%s Comment' : '%s Comments').replace('%s', number_format_i18n(count)))}</p>`;

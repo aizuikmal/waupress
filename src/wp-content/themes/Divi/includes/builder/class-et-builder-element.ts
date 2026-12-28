@@ -540,7 +540,7 @@ export const port_setting = (predicate: PortedSetting) => { ported_settings.push
 type MultiViewFields = string[] | { responsive: string[]; hover: string[] };
 const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_audio: ['album_name', 'artist_name', 'image_url', 'title'],
-	et_pb_blog: ['show_content', 'show_excerpt', 'show_more', 'show_pagination', 'show_thumbnail'],
+	et_pb_blog: ['show_author', 'show_categories', 'show_comments', 'show_content', 'show_date', 'show_excerpt', 'show_more', 'show_pagination', 'show_thumbnail'],
 	et_pb_blurb: ['content', 'image', 'title'],
 	et_pb_button: ['button_text'],
 	et_pb_circle_counter: ['number', 'percent_sign', 'title'],

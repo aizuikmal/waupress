@@ -1,11 +1,13 @@
 // ← wp-content/themes/Divi/epanel/custom_functions.php: Divi's options (all in the one `et_divi` option), its fallback
 // menus, the blog excerpts and the post thumbnails of its templates.
 import { esc_attr, esc_html } from '../../../../html';
-import { home_url, type WP } from '../../../../wp-settings';
+import { home_url, is_admin, type WP } from '../../../../wp-settings';
 import { wp_list_categories, get_categories } from '../../../../wp-includes/category-template';
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
 import { get_option, update_option } from '../../../../wp-includes/option';
+import { get_comments } from '../../../../wp-includes/comment';
+import { separate_comments } from '../../../../wp-includes/class-walker-comment';
 import { maybe_serialize, type PhpValue } from '../../../../php';
 import { add_action, add_filter, apply_filters } from '../../../../wp-includes/plugin';
 import { THEME } from '../theme';
@@ -294,6 +296,18 @@ add_action('wp_head', 'head_addons', async (wp: WP) => {
 	if ((await et_get_option(wp, 'divi_custom_colors')) === 'on') throw new Error("Divi's ePanel custom colors are not ported yet.");
 	return brand_theme(wp, '<meta content="Divi v.4.27.6" name="generator"/>');
 }, 7, THEME);
+
+//modify the comment counts to only reflect the number of comments minus pings
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_comment_count 4.27.6 (the post's id is always given)
+add_filter('get_comments_number', 'et_comment_count', async (wp: WP, count: number, post_id: number) => {
+	const is_doing_ajax = wp.url.pathname.endsWith('/admin-ajax.php'); // DOING_AJAX
+	if (!is_admin(wp) || is_doing_ajax) {
+		const { comments: get_comments_result } = await get_comments(wp, { post_id, status: 'approve' });
+		const comments_by_type = separate_comments(get_comments_result);
+		return comments_by_type.comment.length;
+	}
+	return count;
+}, 0, THEME);
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_custom_posts_per_page 4.27.6 (the main query of the public
 // site: Divi's posts per page for categories, tags, searches and archives; its own search form's filters; no WooCommerce)

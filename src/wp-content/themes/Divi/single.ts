@@ -55,7 +55,7 @@ export async function single_php(wp: WP): Promise<string> {
 			out += '</div>';
 		}
 		out += await do_action(wp, 'et_after_post');
-		if ((comments_open(wp, post) || get_comments_number(post)) && (await et_get_option(wp, 'divi_show_postcomments', 'on')) === 'on') out += await comments_template(wp, post);
+		if ((comments_open(wp, post) || (await get_comments_number(wp, post))) && (await et_get_option(wp, 'divi_show_postcomments', 'on')) === 'on') out += await comments_template(wp, post);
 		out += '\t\t\t\t\t</div>\n\t\t\t\t</article>\n\n\t\t\t';
 	}
 	out += `\t\t\t</div>\n\n\t\t\t${await get_sidebar(wp)}\t\t</div>\n\t</div>\n\t`;

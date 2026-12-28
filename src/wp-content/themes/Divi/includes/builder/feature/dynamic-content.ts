@@ -640,9 +640,9 @@ export async function et_builder_filter_resolve_default_dynamic_content(wp: WP, 
 		case 'post_comment_count': {
 			if (!post) break;
 			const link = array_get(settings, 'link_to_comments_page', await def(wp, post_id, name, 'link_to_comments_page')) === 'on';
-			content = esc_html(String(get_comments_number(post)));
+			content = esc_html(String(await get_comments_number(wp, post)));
 			if (link) {
-				content = `<a href="${esc_url(get_comments_link(wp, post))}">${await et_builder_wrap_dynamic_content(wp, post_id, name, content, settings)}</a>`;
+				content = `<a href="${esc_url(await get_comments_link(wp, post))}">${await et_builder_wrap_dynamic_content(wp, post_id, name, content, settings)}</a>`;
 				wrapped = true;
 			}
 			break;
