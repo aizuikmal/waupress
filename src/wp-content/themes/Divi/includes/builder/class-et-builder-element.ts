@@ -1373,8 +1373,12 @@ export function get_style(wp: WP, critical = false): string {
 	let output = '';
 	for (const media_query of media_queries) {
 		const wrap_into_media_query = media_query !== 'general';
-		// sort styles by priority (a stable sort, as PHP 8's).
-		const styles = [...styles_array.get(media_query)!].sort((a, b) => (a[1].priority || DEFAULT_PRIORITY) - (b[1].priority || DEFAULT_PRIORITY));
+		// sort styles by priority (et_()->uasort(): equally weighted styles keep their order, an order _user_sort_callback() finds
+		// with array_search(), the first style of the same value: styles alike are kept together where the first one stands).
+		const entries = [...styles_array.get(media_query)!];
+		const same = (a: Style, b: Style) => a.declaration === b.declaration && a.priority === b.priority && a.critical === b.critical;
+		const order_of = new Map(entries.map(([selector, settings]) => [selector, entries.findIndex(([, other]) => same(other, settings))]));
+		const styles = entries.sort((a, b) => ((a[1].priority || DEFAULT_PRIORITY) - (b[1].priority || DEFAULT_PRIORITY)) || order_of.get(a[0])! - order_of.get(b[0])!);
 		// merge styles with identical declarations.
 		const merged = new Map<string, { selector: string; declaration: string }>();
 		let unique = 0;
