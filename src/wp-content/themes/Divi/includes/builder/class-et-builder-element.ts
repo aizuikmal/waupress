@@ -17,7 +17,7 @@ import { php_class, type PhpValue } from '../../../../../php';
 import { esc_attr, esc_html } from '../../../../../html';
 import { get_option } from '../../../../../wp-includes/option';
 import { get_post_meta } from '../../../../../wp-includes/post';
-import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
+import { do_shortcode, has_shortcode, shortcode_parse_atts, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { esc_url, sanitize_url } from '../../../../../wp-includes/formatting';
 import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit,
 	et_set_parallax_bg_wrap_border_radius } from './functions';
@@ -1206,6 +1206,9 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	if (render_slug === 'et_pb_pricing_table') props.set('sticky_transition', parents.get('et_pb_pricing_tables') ?? 'on');
 	if (render_slug === 'et_pb_slide' && parents.get('et_pb_slider')) props.set('sticky_transition', parents.get('et_pb_slider'));
 	const php_str = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : typeof v === 'object' ? v : String(v));
+	// A global module of the Divi Library opened in its own builder (the item's layout type a module, its scope global): each
+	// element is the global module, its synced and unsynced settings shown (selective sync).
+	const global = await library_global_module_data(wp, render_slug, function_name_processed, this_slug, atts, props, content);
 	// Each value left out when it is its default (or the preset's).
 	const attrs: Record<string, string> = {};
 	for (const [key, raw] of props) {
@@ -1270,8 +1273,75 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 		advanced_setting_title_text: rendering?.advanced_setting_title_text ?? own(module.advanced_setting_title_text),
 		wrapper_settings: module.wrapper_settings,
 	};
+	if (global?.unsynced !== undefined) object.unsyncedGlobalSettings = global.unsynced;
+	if (global?.is_global_template) object.libraryModuleScope = 'global';
 	if (module.module_items_config !== undefined) object.module_items_config = module.module_items_config;
 	return object;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_as_builder_data 4.27.6 (its
+// global module part, for a global module of the Divi Library being edited: $is_global_template; a global module used in a post
+// is refused by the settings check, global_module)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_load_global_module 4.27.6 (no previous or next background colors)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_extract_shortcode_content 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_remove_shortcode_content 4.27.6
+// What it gives the element's data: the unsynced settings (unsyncedGlobalSettings: the structure elements around the module
+// by the legacy method, every setting the item's content does not carry; the module by the saved list) and the scope.
+async function library_global_module_data(wp: WP, render_slug: string, function_name_processed: string, this_slug: string, atts: ShortcodeAtts, props: Map<string, unknown>, content: string): Promise<{ unsynced?: string[]; is_global_template: boolean } | null> {
+	const post = wp.globals.post;
+	if (post?.post_type !== 'et_pb_layout') return null;
+	const { get_the_terms } = await import('../../../../../wp-includes/taxonomy');
+	const term = async (taxonomy: string) => (await get_the_terms(wp, [post.ID], taxonomy)).get(post.ID)?.[0]?.slug ?? '';
+	if ((await term('layout_type')) !== 'module') return null;
+	const is_global_template = (await term('scope')) === 'global';
+	if (!is_global_template) return null;
+	const global_module_id = post.ID;
+	let unsynced_global_attributes: unknown[] = [];
+	let use_updated_global_sync_method = false;
+	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner', 'et_pb_column', 'et_pb_column_inner'].includes(render_slug)) {
+		// get_post_meta( …, '_et_pb_excluded_global_options' ): every value
+		const { results } = await wp.db.prepare("SELECT meta_value FROM wp_postmeta WHERE post_id = ? AND meta_key = '_et_pb_excluded_global_options' ORDER BY meta_id").bind(global_module_id).all<{ meta_value: string }>();
+		unsynced_global_attributes = results.map(r => r.meta_value);
+		use_updated_global_sync_method = unsynced_global_attributes.length > 0;
+	}
+	// et_pb_load_global_module( $global_module_id, $function_name_processed ): the item's content (a row as an inner row)
+	let global_module_data = post.post_content;
+	if (function_name_processed === 'et_pb_row_inner') global_module_data = global_module_data.replaceAll('et_pb_row', 'et_pb_row_inner').replaceAll('et_pb_column', 'et_pb_column_inner');
+	if (global_module_data === '') { props.set('global_module', ''); return { unsynced: unsynced_global_attributes.length ? unsynced_global_attributes[0] as string[] : undefined, is_global_template }; }
+	const first = unsynced_global_attributes[0];
+	const unsynced_options = (first !== undefined && first !== '' && first !== '0' ? JSON.parse(String(first)) : []) as string[];
+	let content_synced = use_updated_global_sync_method && !unsynced_options.includes('et_pb_content_field');
+	let is_module_fully_global = use_updated_global_sync_method && !unsynced_options.length;
+	const unsynced_legacy_options: string[] = [];
+	// support legacy selective sync system.
+	if (!use_updated_global_sync_method) {
+		const saved_tabs = atts.get('saved_tabs');
+		content_synced = saved_tabs === undefined || saved_tabs.includes('general') || saved_tabs === 'all';
+		is_module_fully_global = saved_tabs === undefined || saved_tabs === 'all';
+	}
+	// (the global template: its own content, not the global content)
+	const remove_shortcode_content = (text: string, name: string) => {
+		const start = text.indexOf(']') + 1, end = text.lastIndexOf(`[/${name}`);
+		const inner = end !== -1 ? text.slice(start, end) : false;
+		return inner ? text.replaceAll(`]${inner}[`, '][') : text;
+	};
+	let global_atts = Object.fromEntries(shortcode_parse_atts(is_module_fully_global ? remove_shortcode_content(global_module_data, this_slug) : global_module_data));
+	// Run et_pb_module_shortcode_attributes filter to apply migration system on attributes of global module.
+	global_atts = await maybe_override_shortcode_attributes(wp, global_atts, Object.fromEntries(atts), this_slug, atts.get('_address') ?? '', content) as Record<string, string>;
+	if (Object.values(global_atts).some(v => typeof v === 'string' && v.includes('@ET-DC@'))) throw new Error("BINA's dynamic content in a global module's settings in the Visual Builder is not ported yet.");
+	let unsynced: string[] | undefined = unsynced_global_attributes.length ? unsynced_global_attributes[0] as string[] : undefined;
+	for (const [single_attr, value] of props) {
+		if (single_attr in global_atts && !unsynced_options.includes(single_attr)) {
+			if (single_attr === 'global_colors_info') props.set(single_attr, String(value).replaceAll('%91', '[').replaceAll('%93', ']'));
+		} else if (!use_updated_global_sync_method) unsynced_legacy_options.push(single_attr); // prepare array of unsynced options to migrate the legacy modules to new system.
+		else unsynced = unsynced_options;
+	}
+	// migrate unsynced options to the new selective sync method.
+	if (!use_updated_global_sync_method) {
+		unsynced = unsynced_legacy_options;
+		if (!content_synced) unsynced.push('et_pb_content_field');
+	} else unsynced = unsynced_options;
+	return { unsynced, is_global_template };
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::et_pb_maybe_fix_specialty_columns 4.27.6
