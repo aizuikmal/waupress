@@ -7,18 +7,22 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, get_text_orientation_classname,
-	module_classname, module_id, video_background, type Element,
+	is_inside_sticky_module, module_classname, module_id, video_background, type Element,
 } from '../class-et-builder-element';
+import * as sticky_options from './helpers/StickyOptions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_values, has_value, render_attrs, type Mode } from './helpers/MultiViewOptions';
 
-// global $et_pb_social_media_follow_link (set by the module's before_render, read by its networks).
-export const social_media_follow_globals = (wp: WP) => builder_state(wp).globals as { et_pb_social_media_follow_link?: { url_new_window: string; follow_button: Partial<Record<Mode, string>> } };
+// global $et_pb_social_media_follow_link, $et_pb_social_media_follow_sticky (set by the module's before_render, read by its networks).
+export const social_media_follow_globals = (wp: WP) => builder_state(wp).globals as {
+	et_pb_social_media_follow_link?: { url_new_window: string; follow_button: Partial<Record<Mode, string>> }; et_pb_social_media_follow_sticky?: boolean;
+};
 
 // @ports wp-content/themes/Divi/includes/builder/module/SocialMediaFollow.php ET_Builder_Module_Social_Media_Follow::before_render 4.27.6
-// (the follow button's value: one for every device; not a sticky module)
 function before_render(wp: WP, el: Element) {
-	social_media_follow_globals(wp).et_pb_social_media_follow_link = { url_new_window: el.props.url_new_window, follow_button: get_values(et_pb_multi_view_options(el), 'follow_button') };
+	const g = social_media_follow_globals(wp);
+	g.et_pb_social_media_follow_link = { url_new_window: el.props.url_new_window, follow_button: get_values(et_pb_multi_view_options(el), 'follow_button') };
+	g.et_pb_social_media_follow_sticky = sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp));
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/SocialMediaFollow.php ET_Builder_Module_Social_Media_Follow::render 4.27.6
@@ -28,7 +32,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Icon Color (no value with default settings); Icon Size: use_icon_font_size is not ported yet (off).
-	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '%%order_class%% li.et_pb_social_icon a.icon:before', css_property: 'color', render_slug, type: 'color' });
+	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '%%order_class%% li.et_pb_social_icon a.icon:before', hover_pseudo_selector_location: 'suffix',
+		sticky_pseudo_selector_location: 'prefix', css_property: 'color', render_slug, type: 'color' });
 	// Module classnames
 	add_classname(el, ['clearfix', get_text_orientation_classname(el)]);
 	// Background layout class names.
