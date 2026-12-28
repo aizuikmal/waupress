@@ -336,7 +336,7 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
 			const first = await fetch_retry(base + SETTINGS_PATH, { headers: { cookie: s.cookie } });
 			// (ours names what stops it when asked: src/index.ts)
-			const why = first.status === 200 ? '' : (await (await fetch_retry(base + SETTINGS_PATH, { headers: { cookie: s.cookie, 'x-wau-not-ported': 'list' } })).text()).slice(0, 2000);
+			const why = first.status === 200 ? '' : (await (await fetch_retry(base + SETTINGS_PATH, { headers: { cookie: s.cookie, 'x-wau-not-ported': 'list' } })).text()).replace(/^[\s\S]*<!-- wau-not-ported (.*) -->\s*$/, '$1').slice(0, 2000);
 			expect(first.status, `${base}: the first view ${why}`).toBe(200);
 		}
 		const all_ids = Object.values(ids);
