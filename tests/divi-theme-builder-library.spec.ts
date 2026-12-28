@@ -278,7 +278,11 @@ async function same_html(name: string, paths: Record<string, string>, cookies: R
 	const { normalise } = await import('../tools/htmldiff');
 	const pages = { [REF]: await fetched(REF, paths[REF], cookies[REF]), [OURS]: await fetched(OURS, paths[OURS], cookies[OURS]) };
 	const flag = `--ids=${[...ids[REF], ...pages[REF].made].join(',')}:${[...ids[OURS], ...pages[OURS].made].join(',')}`;
-	const [a, b] = [REF, OURS].map(base => normalise(pages[base].text, base, ['--login', '--brand', flag]).split('\n'));
+	// (the item's id in the page's own URL, which the admin menu's Customize link carries URL-encoded, as ITEM; numbers that are
+	// not post ids kept from the numbering: the avatars' sizes, a font's name)
+	const unnumbered = (text: string) => text.replace(/(tb_(?:template|set)(?:%3D|=))\d+/g, '$1ITEM').replace(/(gravatar\.com\/avatar\/[0-9a-f]+\?s=)\d+/g, '$1SIZE')
+		.replace(/Libre Barcode 128/g, 'Libre Barcode CXXVIII');
+	const [a, b] = [REF, OURS].map(base => normalise(unnumbered(pages[base].text), base, ['--login', '--brand', flag]).split('\n'));
 	const { mkdirSync, writeFileSync } = await import('node:fs');
 	mkdirSync('tests/out', { recursive: true });
 	writeFileSync(`tests/out/${name}-ref.html`, a.join('\n'));

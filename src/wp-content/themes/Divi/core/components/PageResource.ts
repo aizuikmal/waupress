@@ -58,7 +58,9 @@ export async function et_pb_get_page_custom_css(wp: WP, post_id: number): Promis
 // A styles manager (the `core` owner's unified resource of a post, its slug decorated with the Theme Builder's layouts) and,
 // with Critical CSS, its deferred part: their files in et-cache, whether each was there when the manager was made (a file
 // written for an older version of the post, another post_modified_gmt, is not), and what set_data() gave each (priority 40).
-export type StylesManager = { post_id: number; slugs: [string, string]; keys: [string, string]; stamp: string; exists: [boolean, boolean]; data: [string[], string[]] };
+// A manager forced inline (`forced_inline`: the module-design resource of the builder's preview page) has no files: its data
+// prints in the footer under its first slug.
+export type StylesManager = { post_id: number; slugs: [string, string]; keys: [string, string]; stamp: string; exists: [boolean, boolean]; data: [string[], string[]]; forced_inline?: boolean };
 // The request's managers (et_core_page_resource_get keeps one per slug), in the order they were made, and the one the Critical
 // CSS feature last saw (ET_Builder_Critical_CSS::enable_builder on et_builder_module_style_manager: $_builder_styles).
 type Managers = { by_slug: Map<string, StylesManager>; builder_styles: StylesManager | null };
@@ -76,6 +78,22 @@ export async function setup_advanced_styles_manager(wp: WP, post_id = 0): Promis
 	if (post_id === 0 && q.is_singular) post_id = q.queried_object_id || (wp.globals.post?.ID ?? 0); // et_core_page_resource_get_the_ID()
 	const { get_post } = await import('../../../../../wp-includes/post');
 	const post = post_id ? await get_post(wp, post_id) : null;
+	// The builder's preview page (template-preview.php, off a singular page): Critical CSS off, the module design resource forced
+	// inline, "-preview", printed in the footer; post 0 is the resource's current post (et_core_page_resource_get_the_ID(): the
+	// global post).
+	const { is_et_pb_preview } = await import('../../includes/builder/core');
+	if (is_et_pb_preview(wp) && !q.is_preview && !q.is_singular) {
+		const resource_post_id = post_id || (wp.globals.post?.ID ?? 0);
+		const file = `et-builder-module-design-preview-${resource_post_id || ''}`;
+		const m = request_managers(wp);
+		let manager = m.by_slug.get(file);
+		if (!manager) {
+			manager = { post_id: resource_post_id, slugs: [`${file}-cached-inline-styles`, ''], keys: ['', ''], stamp: '', exists: [false, false], data: [[], []], forced_inline: true };
+			m.by_slug.set(file, manager);
+		}
+		m.builder_styles = manager; // apply_filters( 'et_builder_module_style_manager' )
+		return manager;
+	}
 	const is_preview = q.is_preview || wp.url.searchParams.has('et_pb_preview');
 	const setting = async (name: string) => { const v = strval(await get_post_meta(wp, post_id, `_${name}`)); return v !== '' ? v : strval(await et_get_option(wp, name, '')); }; // et_builder_setting_is_on/off
 	if (!post || is_preview || (await setting('et_pb_css_in_footer')) === 'on' || (await setting('et_pb_static_css_file')) === 'off' || post_password_required(wp, post)) {
@@ -117,6 +135,7 @@ async function styles_managers_head_output(wp: WP): Promise<string> {
 	const m = request_managers(wp), feature = critical_feature_manager(wp);
 	let out = '';
 	for (const manager of m.by_slug.values()) {
+		if (manager.forced_inline) continue;
 		for (const [i, key] of manager.keys.entries()) {
 			if (!manager.exists[i]) continue;
 			const head = (await wp.env.UPLOADS.head(key))!;
@@ -138,6 +157,7 @@ async function styles_managers_footer_output(wp: WP): Promise<string> {
 	const m = request_managers(wp), feature = critical_feature_manager(wp);
 	let out = '';
 	for (const manager of m.by_slug.values()) {
+		if (manager.forced_inline) continue;
 		for (const [i, key] of manager.keys.entries()) {
 			if (manager.exists[i]) continue;
 			const data = manager.data[i].join('');
@@ -146,12 +166,31 @@ async function styles_managers_footer_output(wp: WP): Promise<string> {
 		}
 	}
 	for (const manager of m.by_slug.values()) {
+		// (_maybe_output_inline_resources: a resource forced inline prints under its own slug)
+		if (manager.forced_inline) {
+			const data = manager.data[0].join('');
+			if (data) out += `<style id="${esc_attr(manager.slugs[0])}">${data.replace(/<[^>]*>/g, '').trim()}</style>`;
+			continue;
+		}
 		for (const i of [0, 1]) {
 			const data = manager.data[i].join('');
 			if (!manager.exists[i] && data) out += `<style id="${esc_attr(`${manager.slugs[i]}-2`)}">${data.replace(/<[^>]*>/g, '')}</style>`;
 		}
 	}
 	return out;
+}
+
+// The builder's preview page's module design resource (ET_Builder_Element::$advanced_styles_manager, made when its first module
+// rendered), whose styles ET_Builder_Element::set_advanced_styles passes on at wp_footer 19.
+export const preview_managers = new WeakMap<WP, StylesManager>();
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_is_builder_used_on_current_request 4.27.6 (the request's posts, or its post)
+async function et_core_is_builder_used_on_current_request(wp: WP): Promise<boolean> {
+	const q = wp.globals.wp_query;
+	if (!q) return false;
+	const posts = q.posts ?? []; // ($wp_query->post: the first of them)
+	for (const post of posts) if (strval(await get_post_meta(wp, post.ID, '_et_pb_use_builder')) === 'on') return true;
+	return false;
 }
 
 // The unified resources of a builder page's first view, whose files the footer writes (per request).
@@ -232,6 +271,13 @@ add_action('wp_footer', 'ET_Core_PageResource::footer_output_cb', async (wp: WP)
 			const critical = get_style(wp, true), styles = get_style(wp);
 			if (!critical) { if (styles) styles_manager_set_data(own, true, styles); }
 			else { styles_manager_set_data(own, false, critical); if (styles) styles_manager_set_data(own, true, styles); }
+		} else if (preview_managers.has(wp)) {
+			// The builder's preview page: its module design resource (set up when the first module rendered) gets the page's
+			// styles once more; et_pb_get_page_custom_css() only when a post of the request uses the builder.
+			const manager = preview_managers.get(wp)!;
+			const custom = await et_core_is_builder_used_on_current_request(wp) ? await et_pb_get_page_custom_css(wp, wp.globals.post?.ID ?? 0) : '';
+			const styles = custom + get_style(wp);
+			if (styles) styles_manager_set_data(manager, false, styles);
 		} else if (!own && !cached_views.has(wp) && (get_style(wp) || get_style(wp, true))) {
 			// The other places Divi prints the builder's styles (the module-design resource: previews, protected posts, static
 			// CSS off, off a singular page) are not ported yet.

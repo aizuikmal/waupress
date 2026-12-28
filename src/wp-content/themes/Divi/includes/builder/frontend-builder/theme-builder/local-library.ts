@@ -3,6 +3,7 @@
 // editor's start (admin_init: its interim Theme Builder post and templates, LocalLibraryItemEditor.ts), saving the edited item
 // back, and the saved template's preview (template-preview.php's item). No hooks: admin.ts adds the item editor's admin_init.
 import type { WP } from '../../../../../../../wp-settings';
+import { esc_html } from '../../../../../../../html';
 import { maybe_unserialize, type PhpValue } from '../../../../../../../php';
 import { current_user_can } from '../../../../../../../wp-includes/capabilities';
 import { sanitize_text_field, wp_unslash } from '../../../../../../../wp-includes/formatting';
@@ -18,6 +19,7 @@ import {
 	ET_THEME_BUILDER_TEMPLATE_POST_TYPE, ET_THEME_BUILDER_THEME_BUILDER_POST_TYPE, type Assoc,
 } from './theme-builder';
 
+const str = (v: PhpValue) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 const text = (v: PhpValue) => sanitize_text_field(typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 // array_map( 'sanitize_text_field', … ) of a posted list (a string throws there: array_map's TypeError).
 function text_list(v: PhpValue, what: string): string[] {
@@ -285,6 +287,71 @@ export async function et_theme_builder_init_library_item_editor(wp: WP) {
 	const { item_editor_instance, init_library_item_editor } = await import('./LocalLibraryItemEditor');
 	const tb_item_id = et_theme_builder_get_item_id(wp);
 	await init_library_item_editor(wp, await item_editor_instance(wp, tb_item_id));
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/local-library.php et_theme_builder_get_preview_custom_css 4.27.6
+// (the saved layout's page settings that print CSS: the custom CSS, the text colors, the content area's and the sections'
+// backgrounds, the overflows, the z-index (read under a key the settings never have: empty); ET_BUILDER_CSS_PREFIX is
+// ".et-db #et-boc .et-l"; no et_pb_page_custom_css callbacks)
+export function et_theme_builder_get_preview_custom_css(layout_meta: PhpValue, layout_type: string): string {
+	const prefixes: Record<string, string> = { header: '.et-l--header', body: '.et-l--body', footer: '.et-l--footer' };
+	const page_settings: Record<string, PhpValue> = {};
+	for (const post_meta of php_values(layout_meta)) page_settings[String(array_get(post_meta, 'key', ''))] = array_get(post_meta, 'value', null);
+	const has = (key: string) => page_settings[key] !== undefined && page_settings[key] !== null; // isset()
+	const value = (key: string) => (has(key) ? String(page_settings[key]) : '');
+	const selector_prefix = ` .et-db #et-boc .et-l${prefixes[layout_type] ?? '.et-l--post'}`;
+	let output = value('_et_pb_custom_css');
+	if (has('_et_pb_light_text_color')) output += `${esc_html(selector_prefix)} .et_pb_bg_layout_dark { color: ${esc_html(value('_et_pb_light_text_color'))} !important; }`;
+	if (has('_et_pb_dark_text_color')) output += `${esc_html(selector_prefix)} .et_pb_bg_layout_light { color: ${esc_html(value('_et_pb_dark_text_color'))} !important; }`;
+	if (has('_et_pb_content_area_background_color')) {
+		const content_area_bg_selector = ' .page.et_pb_pagebuilder_layout #main-content'; // (not the builder plugin)
+		output += `${esc_html(content_area_bg_selector)} { background-color: ${esc_html(value('_et_pb_content_area_background_color'))}; }`;
+	}
+	if (has('_et_pb_section_background_color')) output += `${esc_html(selector_prefix)} > .et_builder_inner_content > .et_pb_section { background-color: ${esc_html(value('_et_pb_section_background_color'))}; }`;
+	// ET_Builder_Module_Helper_Overflow::get_value_x / get_value_y( $page_settings, '', '_et_pb_' )
+	const overflow_x = value('_et_pb_overflow-x'), overflow_y = value('_et_pb_overflow-y');
+	if (overflow_x !== '' && overflow_x !== '0') output += `${esc_html(selector_prefix)} .et_builder_inner_content { overflow-x: ${esc_html(overflow_x)}; }`;
+	if (overflow_y !== '' && overflow_y !== '0') output += `${esc_html(selector_prefix)} .et_builder_inner_content { overflow-y: ${esc_html(overflow_y)}; }`;
+	// (the value read as $page_settings['et_pb_page_z_index']: none)
+	if (has('_et_pb_page_z_index') && value('_et_pb_page_z_index') !== '') output += `${esc_html(`.et-db #et-boc .et-l${selector_prefix}`)} .et_builder_inner_content { z-index: ; }`;
+	return output;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/local-library.php et_theme_builder_render_library_template_preview 4.27.6
+// (the saved layouts rendered in their wrappers, with no layout id: the global post's module group, the post's styles; the
+// builder's outer wrapper is echoed when the first one opens, before the returned HTML, and never closed; each layout's
+// styles so far and its custom CSS go to the preview's module design resource)
+export async function et_theme_builder_render_library_template_preview(wp: WP, item_id: number): Promise<{ echoed: string; html: string }> {
+	const { local_library_item } = await import('./LocalLibraryItem');
+	const item = await local_library_item(wp, item_id);
+	if (!item.item_post) throw new Error("BINA's Theme Builder template preview of a library item that does not exist (PHP's error on its post) is not ported.");
+	const layouts = decoded_layouts(item.item_post.post_content) ?? {};
+	let template_html = '', echoed = '';
+	const layout_post_types: Record<string, string> = { header: 'et_header_layout', body: 'et_body_layout', footer: 'et_footer_layout' };
+	const { et_theme_builder_frontend_render_common_wrappers } = await import('./frontend');
+	const { begin_theme_builder_layout, end_theme_builder_layout, get_style } = await import('../../class-et-builder-element');
+	const { et_builder_get_layout_closing_wrapper, et_builder_get_layout_opening_wrapper, et_builder_render_layout } = await import('../../core');
+	const { preview_managers, setup_advanced_styles_manager, styles_manager_set_data } = await import('../../../../core/components/PageResource');
+	for (const [layout_type, layout] of Object.entries(layouts)) {
+		const layout_meta = array_get(layout, 'post_meta', null);
+		const layout_post_type = layout_post_types[layout_type];
+		const layout_id = 0;
+		echoed += et_theme_builder_frontend_render_common_wrappers(wp, layout_type, true);
+		template_html += await et_builder_get_layout_opening_wrapper(wp, layout_post_type);
+		// (get_post_type( 0 ): the global post's, not a layout's: the default module group)
+		begin_theme_builder_layout(wp, layout_id, wp.globals.post?.post_type ?? '');
+		// (the first module made: ET_Builder_Element's own styles manager, the same resource)
+		if (!preview_managers.has(wp)) preview_managers.set(wp, await setup_advanced_styles_manager(wp, 0));
+		template_html += await et_builder_render_layout(wp, str(array_get(layout, 'post_content', '')));
+		const advanced_styles_manager = await setup_advanced_styles_manager(wp, layout_id);
+		// (Critical CSS is off on the preview page: everything as usual)
+		const custom = et_theme_builder_get_preview_custom_css(layout_meta, layout_type);
+		const styles = custom + get_style(wp, false, layout_id);
+		if (styles) styles_manager_set_data(advanced_styles_manager, false, styles);
+		end_theme_builder_layout(wp);
+		template_html += et_builder_get_layout_closing_wrapper(wp, layout_post_type);
+	}
+	return { echoed, html: template_html };
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/local-library.php is_et_theme_builder_template_preview 4.27.6

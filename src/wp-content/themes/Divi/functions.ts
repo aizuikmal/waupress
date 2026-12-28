@@ -52,6 +52,7 @@ import { et_divi_theme_builder_hooks } from './includes/theme-builder';
 import { et_theme_builder_frontend_hooks } from './includes/builder/frontend-builder/theme-builder/frontend';
 import { et_theme_builder_register_entities, type TemplateLayouts } from './includes/builder/frontend-builder/theme-builder/theme-builder';
 import { et_builder_tbitem_library_register } from './includes/builder/frontend-builder/theme-builder/TBItemLibrary';
+import { et_pb_preview_hooks } from './includes/builder/template-preview';
 
 import { ET_INIT, not_ported, THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
@@ -601,6 +602,7 @@ et_theme_builder_register_entities();
 et_theme_builder_frontend_hooks();
 et_pb_admin_hooks();
 et_bfb_frame_hooks();
+et_pb_preview_hooks(); // (the builder's functions.php: et_pb_register_preview_page)
 et_add_divi_support_center();
 et_common_wp_head_hooks();
 // @ports wp-content/themes/Divi/functions.php et_divi_disable_theme_builder_header_footer_on_blank_template 4.27.6

@@ -460,15 +460,18 @@ export const et_builder_get_layout_opening_wrapper = async (wp: WP, post_type = 
 export const et_builder_get_layout_closing_wrapper = (wp: WP, post_type = wp.globals.post?.post_type ?? '') =>
 	`\n\t\t</div>\n\t</${(LAYOUT_WRAPPERS[post_type] ?? ['div'])[0]}>\n\t`;
 
+// @ports wp-content/themes/Divi/includes/builder/core.php is_et_pb_preview 4.27.6 ($wp_query->get( 'et_pb_preview' ): the query var
+// functions.php's et_pb_register_preview_endpoint adds, from the URL)
+export const is_et_pb_preview = (wp: WP) => wp.url.searchParams.get('et_pb_preview') === 'true' && wp.url.searchParams.has('et_pb_preview_nonce');
+
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_builder_content_wrapper 4.27.6 (not the builder plugin; on
 // the_content and et_builder_render_layout)
 async function et_builder_add_builder_content_wrapper(wp: WP, content: string): Promise<string> {
 	const post = wp.globals.post;
 	const post_id = post?.ID ?? 0;
 	const is_bfb_new_page = wp.url.searchParams.get('is_new_page') === '1';
-	if (wp.url.searchParams.has('et_pb_preview')) throw new Error("Divi's builder preview (is_et_pb_preview) is not ported yet.");
 	if (post?.post_content.includes('<!-- wp:divi/layout')) throw new Error("BINA's Divi Layout block (has_block divi/layout) is not ported yet.");
-	if (!(await et_pb_is_pagebuilder_used(wp, post_id)) && !is_bfb_new_page) return content;
+	if (!(await et_pb_is_pagebuilder_used(wp, post_id)) && !is_et_pb_preview(wp) && !is_bfb_new_page) return content;
 	// Divi builder layout should only be used in singular template unless we are rendering a theme builder layout as they
 	// can appear on any page.
 	if (!wp.globals.wp_query?.is_singular && !is_bfb_new_page && !et_theme_builder_is_layout_post_type(post?.post_type ?? '')) return content;
