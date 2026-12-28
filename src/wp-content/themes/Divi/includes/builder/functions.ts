@@ -18,12 +18,13 @@ import { esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../
 import { get_provider } from '../../../../../wp-includes/class-wp-oembed';
 import { wp_oembed_get } from '../../../../../wp-includes/embed';
 import { wp_embed_cached_html } from '../../../../../wp-includes/class-wp-embed';
-import { get_the_ID } from './feature/dynamic-content';
+import { et_builder_parse_dynamic_content, get_the_ID } from './feature/dynamic-content';
 import { get_author_posts_url, get_permalink } from '../../../../../wp-includes/link-template';
 import { wp_create_nonce, wp_verify_nonce } from '../../../../../wp-includes/pluggable';
 import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
 import { vb_dump } from './frontend-builder/dump';
-import { et_builder_portability_link, et_pb_get_all_roles_list, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './core';
+import { et_builder_get_all_global_colors, et_builder_portability_link, et_pb_get_all_roles_list, et_pb_is_allowed, et_pb_is_pagebuilder_used } from './core';
+import { et_pb_build_extended_font_icon_value, et_pb_maybe_old_divi_font_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { builder_state, convert_smart_quotes_and_amp, fb_processing, get_media_query, get_style, is_theme_builder_layout, module_slugs, set_fb_processing, set_style, type BuilderData } from './class-et-builder-element';
 import { generate_responsive_css, get_property_values } from './module/helpers/ResponsiveOptions';
 import { et_get_option, et_update_option, php_empty, strval } from '../../epanel/custom_functions';
@@ -1240,8 +1241,7 @@ for (const action of ['et_fb_save_layout', 'et_fb_update_layout']) {
 // global $fb_processing_counter: et_fb_process_shortcode() calls running (they nest: a section's builder data processes its rows).
 const fb_counters = new WeakMap<WP, number>();
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_process_shortcode 4.27.6 (no global modules; responsive or
-// hover content attributes throw)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_process_shortcode 4.27.6 (no global modules)
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_reset_shortcode_object_processing 4.27.6
 // The content's shortcodes as the builder's data, each through its callback while the shortcode object is being built.
 export async function et_fb_process_shortcode(wp: WP, content: string, parent_address = '', parent_type = '', theme_builder_area = ''): Promise<BuilderData[] | string> {
@@ -1256,8 +1256,11 @@ export async function et_fb_process_shortcode(wp: WP, content: string, parent_ad
 		const attr = shortcode_parse_atts(match[3]);
 		const i = index++;
 		const address = parent_address !== '' ? `${parent_address}.${i}` : String(i);
+		// As responsive content attributes value might be has been encoded before saving to database,
+		// so we need to decode it before passing back to builder.
 		for (const key of ['content__hover', 'content_tablet', 'content_phone', 'raw_content__hover', 'raw_content_tablet', 'raw_content_phone']) {
-			if (attr.has(key)) throw new Error(`BINA's responsive and hover content ([${tag}] ${key}) in the Visual Builder is not ported yet.`);
+			const value = attr.get(key);
+			if (value !== undefined) attr.set(key, value.replaceAll('%22', '"').replaceAll('%92', '\\').replaceAll('%91', '&#91;').replaceAll('%93', '&#93;'));
 		}
 		attr.set('_i', String(i));
 		attr.set('_address', address);
@@ -1269,7 +1272,7 @@ export async function et_fb_process_shortcode(wp: WP, content: string, parent_ad
 		}
 		set_fb_processing(wp, { parent_address, parent_type, theme_builder_area });
 		const output = await callback(wp, attr, match[5] ?? '', tag) as unknown as BuilderData;
-		out.push(et_fb_add_additional_attrs(attr, output));
+		out.push(await et_fb_add_additional_attrs(wp, attr, output));
 	}
 	const left = fb_counters.get(wp)! - 1;
 	fb_counters.set(wp, left);
@@ -1277,13 +1280,29 @@ export async function et_fb_process_shortcode(wp: WP, content: string, parent_ad
 	return out;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_add_additional_attrs 4.27.6 (a hover value with a global
-// color: not ported)
-function et_fb_add_additional_attrs(processed_attrs: Map<string, string>, output: BuilderData): BuilderData {
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_add_additional_attrs 4.27.6
+// Allowlist any additional attributes: a hover value with a global color, the color itself.
+async function et_fb_add_additional_attrs(wp: WP, processed_attrs: Map<string, string>, output: BuilderData): Promise<BuilderData> {
 	if (!output || typeof output !== 'object' || !output.attrs || !Object.keys(output.attrs as object).length) return output;
-	for (const [attr, value] of processed_attrs) {
-		if (/_hover(_enabled)?$/.test(attr) && value.includes('gcid-')) throw new Error(`BINA's global colors in hover values ([${attr}]) in the Visual Builder are not ported yet.`);
+	const allowed_attrs: Record<string, string> = {};
+	for (const [attr, raw] of processed_attrs) {
+		let value = raw;
+		if (!/_hover(_enabled)?$/.test(attr)) continue;
+		// if color value includes `gcid-`, check for associated Global Color value.
+		if (php_empty(value) || !value.includes('gcid-')) continue;
+		const global_color_info = await et_builder_get_all_global_colors(wp, true);
+		// If there are no matching Global Colors, return null.
+		if (!global_color_info) continue;
+		// Match substring (needed for attrs like gradient stops).
+		for (const [gcid, details] of Object.entries(global_color_info)) if (value.includes(gcid)) value = value.replaceAll(gcid, details?.color ?? '');
+		// (PHP escapes the output when the colors hold a 'color' key: none does)
+		allowed_attrs[attr] = value;
 	}
+	// Extra conversion for the case with the `font_icon__hover` option.
+	if (!php_empty(allowed_attrs.font_icon__hover) && await et_pb_maybe_old_divi_font_icon(wp, allowed_attrs.font_icon__hover)) {
+		allowed_attrs.font_icon__hover = await et_pb_build_extended_font_icon_value(wp, allowed_attrs.font_icon__hover, null, null, true);
+	}
+	if (Object.keys(allowed_attrs).length) output.attrs = { ...(output.attrs as Record<string, unknown>), ...allowed_attrs };
 	return output;
 }
 
@@ -1441,8 +1460,8 @@ const STRUCTURE_SLUGS = ['et_pb_section', 'et_pb_row', 'et_pb_row_inner', 'et_pb
 const JSON_ATTRIBUTES = ['checkbox_options', 'radio_options', 'select_options', 'conditional_logic_rules'];
 const CUSTOM_DATE_ATTRIBUTES: Record<string, string> = { et_pb_blog: 'meta_date', et_pb_fullwidth_post_title: 'date_format', et_pb_post_title: 'date_format' };
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_process_to_shortcode 4.27.6 (global presets applied and dynamic
-// content throw; not the builder plugin's wpautop)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_process_to_shortcode 4.27.6 (global presets applied throw;
+// not the builder plugin's wpautop)
 // The builder's data back into shortcodes.
 export async function et_fb_process_to_shortcode(wp: WP, object: PhpValue, options: Item = {}, library_item_type = '', escape_content_slashes = true, inject_responsive_hover = false): Promise<string> {
 	const opts: Item = { force_valid_slugs: false, post_type: false, apply_global_presets: false, ...options };
@@ -1527,7 +1546,7 @@ export async function et_fb_process_to_shortcode(wp: WP, object: PhpValue, optio
 			value = value.replaceAll('"', '%22');
 			if (attribute === 'breadcrumb_separator') value = value.replaceAll('\\', '%5c');
 			if (attribute.startsWith('custom_css_') || JSON_ATTRIBUTES.includes(attribute)) value = value.replaceAll('\\', '%92');
-			else if (value.includes('@ET-DC@')) throw new Error(`BINA's dynamic content ([${type}] ${attribute}) is not ported yet.`);
+			else if (et_builder_parse_dynamic_content(value).is_dynamic()) value = value.replaceAll('\\', '%92');
 			if (CUSTOM_DATE_ATTRIBUTES[type] === attribute) value = value.replaceAll('\\', '%92');
 			attributes += ` ${esc_attr(attribute)}="${value}"`;
 		}
@@ -1819,25 +1838,71 @@ add_action('wp_ajax_et_fb_retrieve_builder_data', 'et_fb_retrieve_builder_data',
 	return die(`${definitions.slice(0, -1)},"shortcode_object":${wp_json_encode(shortcode_object)}}`);
 }, 10, THEME);
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_computed_property 4.27.6 (the checks; each module's
-// computed callback is its own port, none yet: a field with one throws)
+// The computed fields' callbacks (by the name the dump gives them), each its own port; another one throws.
+const COMPUTED_CALLBACKS: Record<string, (wp: WP, depends_on: Item, conditional_tags: Item, current_page: Item) => Promise<unknown>> = {
+	'ET_Builder_Module_Helper_ResponsiveOptions::get_video_background': async (wp, depends_on) => (await import('./module/helpers/ResponsiveOptions')).get_video_background(wp, depends_on),
+};
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_computed_property 4.27.6 (the callbacks of
+// COMPUTED_CALLBACKS; the conditional tags and current page are passed sanitized, not narrowed to et_fb_conditional_tag_params()'s
+// and et_fb_current_page_params()' keys: no ported callback reads them)
 add_action('wp_ajax_et_pb_process_computed_property', 'et_pb_process_computed_property', async (wp: WP, r: ThemeAjaxRequest) => {
 	const die = (body: string) => { r.died = { status: 200 }; return body; };
 	if (!wp_verify_nonce(wp, sanitize_text_field(str_of(r.post.et_pb_process_computed_property_nonce)) || null, 'et_pb_process_computed_property_nonce')) return die('-1');
 	if (!(await current_user_can(wp, 'edit_posts'))) return die('-1');
+	// Shouldn't even be a possibility, but... (the answer is JSON, as computing `__page` can exit here too)
 	if (!('depends_on' in r.post) || !('conditional_tags' in r.post) || !('current_page' in r.post)) return die(wp_json_encode(null));
-	const current_page = rec(r.post.current_page);
+	const conditional_tags = rec(sanitize_text_fields(r.post.conditional_tags ?? {}));
+	const current_page = rec(sanitize_text_fields(r.post.current_page ?? {}));
+	const module_slug = sanitize_text_field(str_of(r.post.module_type));
 	const request_type = sanitize_text_field(str_of(r.post.request_type));
-	const page_id = absint(current_page.id);
-	if (['404', 'archive', 'home'].includes(request_type)) throw new Error("BINA's computed properties outside a post or page are not ported yet.");
-	const page = page_id ? await get_post(wp, page_id) : null;
-	if (!page || !(await can_post(wp, page, 'edit'))) return die('-1');
-	const module = vb_dump().modules[sanitize_text_field(str_of(r.post.module_type))];
-	const requested = Array.isArray(r.post.computed_property) || (r.post.computed_property && typeof r.post.computed_property === 'object')
-		? Object.values(rec(r.post.computed_property)).map(v => sanitize_text_field(str_of(v))) : [sanitize_text_field(str_of(r.post.computed_property))];
-	const callbacks = requested.filter(p => module?.computed[p]);
-	if (callbacks.length) throw new Error(`BINA's computed properties (${callbacks.map(p => `${p}: ${module!.computed[p]}`).join(', ')}) are not ported yet.`);
-	return die('-1'); // nothing to compute (the array case: no results; a single one: no callback)
+	if (['404', 'archive', 'home'].includes(request_type)) {
+		// On non-singular page, we do not have $current_page id, so we will check if user has theme_builder capability.
+		if (!(await et_pb_is_allowed(wp, 'theme_builder'))) return die('-1');
+	} else {
+		// For other pages, we will check if user can edit specific post.
+		const page = absint(current_page.id) ? await get_post(wp, absint(current_page.id)) : null;
+		if (!page || !(await can_post(wp, page, 'edit'))) return die('-1');
+	}
+	// Check if there is page id.
+	if (php_empty_value(current_page.id) && request_type !== '404') return die('-1');
+	// $_POST['depends_on'] is a single dimensional assoc array created by jQuery.ajax data param, sanitize each key and value.
+	const depends_on: Item = {};
+	for (const [key, value] of Object.entries(rec(r.post.depends_on))) {
+		let sanitized_value: string;
+		if (typeof value === 'string' && value.includes('%')) {
+			// `sanitize_text_fields` removes octets `%[a-f0-9]{2}` and would zap icon values / `%date`
+			// so we prefix octets with `_` to protected them and remove the prefix after sanitization.
+			sanitized_value = sanitize_text_field(value.replace(/%([a-f0-9]{2})/g, '%_$1')).replace(/%_([a-f0-9]{2})/g, '%$1');
+		} else sanitized_value = typeof value === 'object' && value !== null ? '' : sanitize_text_field(str_of(value));
+		depends_on[sanitize_text_field(key)] = sanitized_value;
+	}
+	// Since VB performance, a single ajax request can compute several properties: computed_property can be an array.
+	const many = Array.isArray(r.post.computed_property) || (r.post.computed_property !== null && typeof r.post.computed_property === 'object');
+	const computed_property = many ? Object.values(rec(r.post.computed_property)).map(v => sanitize_text_field(str_of(v))) : sanitize_text_field(str_of(r.post.computed_property));
+	// get all fields for module (the dump's, ET_Builder_Element::get_module_fields()), and only valid fields passed through.
+	const module = vb_dump().modules[module_slug];
+	const fields = module?.fields ?? {};
+	for (const key of Object.keys(depends_on)) if (!(key in fields)) delete depends_on[key];
+	const callback = (property: string) => {
+		const name = module?.computed[property];
+		if (!name) return null;
+		const ported = COMPUTED_CALLBACKS[name];
+		if (!ported) throw new Error(`BINA's computed property ${property} (${name}) is not ported yet.`);
+		return ported;
+	};
+	if (Array.isArray(computed_property)) {
+		const results: Record<string, unknown> = {};
+		for (const property of computed_property) {
+			const cb = property in fields ? callback(property) : null;
+			if (cb) results[property] = await cb(wp, depends_on, conditional_tags, current_page);
+		}
+		if (!Object.keys(results).length) return die('-1');
+		return die(wp_json_encode(results));
+	}
+	// computed property field.
+	const cb = callback(computed_property);
+	return die(cb ? wp_json_encode(await cb(wp, depends_on, conditional_tags, current_page)) : '-1');
 }, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_set_parallax_bg_wrap_border_radius 4.27.6

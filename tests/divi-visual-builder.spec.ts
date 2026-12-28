@@ -251,16 +251,16 @@ const DC_TAGLINE = '@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50Ijoic2l0ZV90YWdsaW5lI
 const SETTINGS = [
 	`[et_pb_section fb_built="1" use_background_color_gradient="on" background_color_gradient_stops="gcid-primary-color 0%|#29c4a9 100%" background_color_gradient_direction="135deg" custom_padding="60px||60px||true|false" custom_padding_tablet="40px||40px||true|false" custom_padding_phone="20px||20px||true|false" custom_padding_last_edited="on|phone" ${GCI('background_color_gradient_stops')} ${V}]`,
 	`[et_pb_row use_custom_gutter="on" gutter_width="2" box_shadow_style="preset2" box_shadow_color="rgba(0,0,0,0.4)" background_color="#ffffff" width="90%" width_tablet="95%" width_phone="100%" width_last_edited="on|phone" ${V}]`,
-	`[et_pb_column type="1_2" background_color="#f7f7f7" background_color__hover="#ececec" background__hover_enabled="on|hover" ${V}]`,
+	`[et_pb_column type="1_2" background_color="#f7f7f7" ${V}]`,
 	`[et_pb_text text_font="Roboto|700|||||||" text_font_size="18px" text_font_size_tablet="16px" text_font_size_phone="14px" text_font_size_last_edited="on|phone" text_text_color="gcid-primary-color" text_text_color__hover="#e02b20" text_text_color__hover_enabled="on|hover" header_font="Georgia||||||||" header_text_color="#0b1f3a" border_radii="on|10px|10px|10px|10px" border_width_all="2px" border_color_all="#0b1f3a" border_color_all__hover="gcid-primary-color" border_color_all__hover_enabled="on|hover" filter_hue_rotate="30deg" filter_saturate="150%" transform_rotate="0deg|0deg|3deg" transform_scale="102%|102%" animation_style="fade" animation_duration="1200ms" custom_margin="||30px||false|false" ${GCI('text_text_color', 'border_color_all__hover')} ${V}]<h2>Many settings</h2><p>Fonts, borders, filters, a transform and an animation.</p>[/et_pb_text]`,
 	`[et_pb_button button_url="https://example.com/" button_text="Preset and hover" custom_button="on" button_text_color="#ffffff" button_bg_color="#0b1f3a" button_bg_color__hover="gcid-primary-color" button_bg_color__hover_enabled="on|hover" button_border_radius="20px" button_text_size="18px" button_text_size_tablet="16px" button_text_size_last_edited="on|tablet" ${GCI('button_bg_color__hover')} _builder_version="4.27.6" _module_preset="bina-preset-1"][/et_pb_button]`,
 	`[/et_pb_column][et_pb_column type="1_2" ${V}]`,
 	`[et_pb_image src="${LOGO}" alt="Sticky logo" sticky_position="top" sticky_offset_top="40px" filter_saturate="50%" filter_saturate__sticky="100%" filter_saturate__sticky_enabled="on|sticky" box_shadow_style="preset1" ${V}][/et_pb_image]`,
-	`[et_pb_blurb title="On scroll" use_icon="on" font_icon="&#xe00a;||divi||400" icon_color="#e02b20" scroll_vertical_motion_enable="on" scroll_vertical_motion="10|30|70|90|2||-2" scroll_fade_enable="on" ${V}]<p>Moves and fades as the page scrolls.</p>[/et_pb_blurb]`,
+	`[et_pb_blurb title="On scroll" use_icon="on" font_icon="&#xe00a;||divi||400" icon_color="#e02b20" background_color="#ffffff" background_color__hover="#ececec" background__hover_enabled="on|hover" scroll_vertical_motion_enable="on" scroll_vertical_motion="10|30|70|90|2||-2" scroll_fade_enable="on" ${V}]<p>Moves and fades as the page scrolls.</p>[/et_pb_blurb]`,
 	`[et_pb_heading title="${DC_TITLE}" _dynamic_attributes="title" positioning="relative" vertical_offset="10px" horizontal_offset="5px" ${V}][/et_pb_heading]`,
 	`[/et_pb_column][/et_pb_row][/et_pb_section]`,
 	`[et_pb_section fb_built="1" background_image="${LOGO}" parallax="on" parallax_method="on" ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}]`,
-	`[et_pb_text background_video_mp4="${VIDEO}" background_video_width="640" background_video_height="360" text_orientation="center" ${V}]<p>A video background.</p>[/et_pb_text]`,
+	`[et_pb_text background_video_mp4="${VIDEO}" background_video_width="640" background_video_height="360" ${V}]<p>A video background.</p>[/et_pb_text]`,
 	`[et_pb_text ${V}]${DC_TAGLINE}[/et_pb_text]`,
 	`[et_pb_text _builder_version="4.15" use_background_color_gradient="on" background_color_gradient_start="#2b87da" background_color_gradient_end="#29c4a9" _module_preset="default"]<p>Saved by Divi 4.15: its gradient is migrated.</p>[/et_pb_text]`,
 	`[/et_pb_column][/et_pb_row][/et_pb_section]`,
@@ -326,11 +326,13 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 		for (const base of [REF, OURS]) {
 			set_option_row(base, PRESET_OPTION, php_serialize(SETTINGS_PRESETS));
 			const s = sessions[base];
+			// (made empty, its content written after: REST would render it for its answer before it is a builder page)
 			const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
 				method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
-				body: JSON.stringify({ title: SETTINGS_SLUG, slug: SETTINGS_SLUG, content: SETTINGS, status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
+				body: JSON.stringify({ title: SETTINGS_SLUG, slug: SETTINGS_SLUG, content: '', status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
 			});
 			ids[base] = ((await res.json()) as { id: number }).id;
+			sql(base, `UPDATE wp_posts SET post_content = '${SETTINGS.replace(/'/g, "''")}' WHERE ID = ${ids[base]}`);
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
 			const first = await fetch_retry(base + SETTINGS_PATH, { headers: { cookie: s.cookie } });
 			expect(first.status, `${base}: the first view`).toBe(200);

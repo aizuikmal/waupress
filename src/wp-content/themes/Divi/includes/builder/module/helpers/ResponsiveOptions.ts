@@ -1,10 +1,10 @@
 // ← wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php: ET_Builder_Module_Helper_ResponsiveOptions,
 // a setting's desktop, tablet and phone values (its _tablet, _phone and _last_edited attributes) and the CSS for them.
 // (create() and generate_responsive_fields() make the field definitions: those come from the dump, module-fields.json;
-// get_video_background(), the Visual Builder's computed video field, is not ported: the front end's is ET_Builder_Element's)
+// get_video_background() is the Visual Builder's computed video field: its video per mode from ET_Builder_Element's)
 import type { WP } from '../../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../../html';
-import { get_media_query, set_style } from '../../class-et-builder-element';
+import { get_media_query, get_video_background as element_video_background, set_style } from '../../class-et-builder-element';
 import { et_builder_process_range_value } from '../../functions';
 
 export type Device = 'desktop' | 'tablet' | 'phone';
@@ -355,4 +355,28 @@ export function declare_responsive_css(wp: WP, values_array: DeviceValues, css_s
 		const media_query = device_media_query(device);
 		set_style(wp, function_name, { selector: css_selector, declaration: declaration as string, ...(media_query ? { media_query } : {}), ...(priority !== '' ? { priority } : {}) });
 	}
+}
+
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_video_background 4.27.6
+// The computed __video_background field (et_pb_process_computed_property): the background video's markup per mode, from the
+// module's video settings (`args`, its depends_on values); the conditional tags and current page are not read.
+// (none: PHP's empty array, [] as JSON)
+export async function get_video_background(wp: WP, args: Record<string, unknown> = {}): Promise<Record<string, string> | []> {
+	const computed = args.computed_variables as { base_name?: string } | undefined;
+	const base_name = computed && typeof computed === 'object' && computed.base_name !== undefined ? computed.base_name : 'background';
+	const attr_prefix = `${base_name}_`;
+	// Build custom args, per mode.
+	const mode_args = (suffix: string, device?: string) => {
+		const out: Record<string, unknown> = {};
+		for (const name of ['video_mp4', 'video_webm', 'video_width', 'video_height']) out[`${attr_prefix}${name}${suffix}`] = args[`${attr_prefix}${name}${suffix}`] ?? '';
+		out.computed_variables = device ? { base_name, device } : { base_name };
+		return out;
+	};
+	const video_backgrounds: Record<string, string> = {};
+	// Get video background markup.
+	for (const [mode, suffix, device] of [['desktop', '', undefined], ['hover', '__hover', '_hover'], ['tablet', '_tablet', 'tablet'], ['phone', '_phone', 'phone']] as const) {
+		const video = await element_video_background(wp, mode_args(suffix, device));
+		if (video && video !== '0') video_backgrounds[mode] = video;
+	}
+	return Object.keys(video_backgrounds).length ? video_backgrounds : [];
 }
