@@ -6,9 +6,9 @@
 // template; each item used (a template: its layouts made again; the set: first answered with the global layouts question, then
 // relinked over the default template, then duplicated); an item renamed, made a favorite, given categories, duplicated (a
 // template, the set with its templates), trashed, restored, deleted; a tag added, renamed, removed; the temporary drafts cleared,
-// the cloud token; a layout duplicated, a condition's children listed (searched, paged), the Theme Builder reset. The answers,
-// the posts, their meta, the terms and the posts' terms identical, ids numbered; then the Theme Builder page with the library's
-// terms (screen, HTML).
+// the cloud token; a layout duplicated, a condition's children listed (searched, paged). The answers, the posts, their meta,
+// the terms and the posts' terms identical, ids numbered; then the Theme Builder page with the library's terms (screen, HTML),
+// Divi's Dashboard (HTML), and the Theme Builder reset (its answer, the posts and meta after it).
 // Then the library item editor (?tb_template=, ?tb_set=: its interim Theme Builder post, templates and layouts made each time
 // it opens): its screen and HTML, the item saved from it (et_theme_builder_api_save with library_theme_builder_id and
 // library_item_id) and its interim posts trashed (et_theme_builder_trash_theme_builder); and a saved template's preview (the
@@ -256,7 +256,6 @@ async function library(page: Page, ids: Ids): Promise<Record<string, unknown>> {
 	a.settings_users = await ajax_get(page, 'et_theme_builder_api_get_template_settings', { parent: 'archive:user:id:', search: '', page: 1 });
 	a.settings_user_search = await ajax_get(page, 'et_theme_builder_api_get_template_settings', { parent: 'archive:user:id:', search: 'admin', page: 1 });
 	a.settings_roles = await ajax_get(page, 'et_theme_builder_api_get_template_settings', { parent: 'archive:user:role:', search: '', page: 1 });
-	a.reset = await ajax(page, 'et_theme_builder_api_reset');
 	return a;
 }
 
@@ -292,6 +291,23 @@ test('Divi: the Theme Builder library', async ({ browser }) => {
 		const ids = `--ids=${[...ref.ids.keys()].join(',')}:${[...ours.ids.keys()].join(',')}`;
 		const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', PATH, '--login', '--brand', '--all', ids], { encoding: 'utf8', maxBuffer: 1 << 28 });
 		expect(out.startsWith('identical:'), `the page with the library's terms: ${out}`).toBe(true);
+		// Divi's Dashboard, which prints the Theme Builder's data too (its templates, the library's terms).
+		const dashboard = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', '/wp-admin/admin.php?page=et_onboarding', '--login', '--brand', '--all', ids], { encoding: 'utf8', maxBuffer: 1 << 28 });
+		expect(dashboard.startsWith('identical:'), `Divi's Dashboard with the templates and the library's terms: ${dashboard}`).toBe(true);
+
+		// The Theme Builder reset: its answer, the posts it trashed.
+		const reset: Record<string, unknown> = {};
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await open(page, base);
+			reset[base] = await ajax(page, 'et_theme_builder_api_reset');
+			await context.close();
+		}
+		expect(reset[OURS], 'the reset').toEqual(reset[REF]);
+		const [ref_after, ours_after] = [snapshot(REF, before[REF].max, before[REF].term_max), snapshot(OURS, before[OURS].max, before[OURS].term_max)];
+		expect(ours_after.posts, 'the posts after the reset').toEqual(ref_after.posts);
+		expect(ours_after.meta, 'their meta after the reset').toEqual(ref_after.meta);
 	} finally {
 		for (const base of [REF, OURS]) putBack(base, before[base]);
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });

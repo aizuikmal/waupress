@@ -176,16 +176,13 @@ export function et_theme_builder_admin_hooks() {
 
 // A value as wp_localize_script encodes a nested one.
 const enc = localized_json;
-// et_theme_builder_enqueue_scripts on Divi's Dashboard: its data as the reference has it for a site with no Theme Builder
-// templates, layout categories or tags, Divi Cloud domain token or Role Editor settings and the AI app's defaults unset, from
-// dashboard.json, with this site's name, tagline and Elegant Themes account; any other state throws.
+// et_theme_builder_enqueue_scripts on Divi's Dashboard: its data as the reference has it for a site with no Divi Cloud domain
+// token or Role Editor settings and the AI app's defaults unset, from dashboard.json, with this site's name, tagline and Elegant
+// Themes account, its Theme Builder templates and their conditions' children, the library's categories and tags (13h; the dump's
+// are none: replaced where they stand); any other state throws.
 async function dashboard_enqueue_scripts(wp: WP) {
 	if (!et_builder_is_et_onboarding_page(wp)) return;
 	dashboard_dumped();
-	const tb = await wp.db.prepare("SELECT COUNT(*) AS n FROM wp_posts WHERE post_type IN ('et_template', 'et_theme_builder', 'et_header_layout', 'et_body_layout', 'et_footer_layout')").first<{ n: number }>();
-	if (tb?.n) throw new Error("BINA's Divi Dashboard with Theme Builder templates is not ported yet.");
-	const terms = await wp.db.prepare("SELECT COUNT(*) AS n FROM wp_term_taxonomy WHERE taxonomy IN ('layout_category', 'layout_tag')").first<{ n: number }>();
-	if (terms?.n) throw new Error("BINA's Divi Dashboard with layout categories or tags is not ported yet.");
 	if (String(await get_option(wp, 'et_server_domain_token', '')) !== '') throw new Error("BINA's Divi Dashboard with a Divi Cloud domain token is not ported yet.");
 	const roles = await get_option(wp, 'et_pb_role_settings', []);
 	if (roles && typeof roles === 'object' && Object.keys(roles).length) throw new Error("BINA's Divi Dashboard with Role Editor settings is not ported yet.");
@@ -200,5 +197,21 @@ async function dashboard_enqueue_scripts(wp: WP) {
 		site_domain: enc(new URL(wp.siteurl).hostname), // wp_parse_url( get_site_url() )['host']
 	};
 	const filled = fill_values(wp, DASHBOARD.theme_builder, values);
+	// (no library item editor here: the live and draft templates, their conditions' children, the library's terms)
+	const extra = filled.extra.scripts?.['et-theme-builder'] as { data: string } | undefined;
+	if (!extra) throw new Error('dashboard.json: the Theme Builder step has no et_theme_builder_bundle data.');
+	const templates = {
+		hasDraft: (await et_theme_builder_get_theme_builder_post_id(wp, false, false)) !== 0,
+		live: await et_theme_builder_get_theme_builder_templates(wp, true, 0), draft: await et_theme_builder_get_theme_builder_templates(wp, false, 0),
+	};
+	for (const [literal, value] of [
+		['"templates":{"hasDraft":false,"live":[],"draft":[]}', `"templates":${enc(templates)}`],
+		['"preloaded":[]', `"preloaded":${enc(await et_theme_builder_get_template_settings_options_for_preloading(wp, 0))}`],
+		['"localLibrary":{"templateCategories":[],"templateTags":[],"themeBuilderId":0,"libraryItemTitle":""}',
+			`"localLibrary":{"templateCategories":${await et_theme_builder_get_terms(wp, 'layout_category')},"templateTags":${await et_theme_builder_get_terms(wp, 'layout_tag')},"themeBuilderId":0,"libraryItemTitle":""}`],
+	]) {
+		if (!extra.data.includes(literal)) throw new Error(`dashboard.json: the data blob has no ${literal}.`);
+		extra.data = extra.data.replace(literal, () => value);
+	}
 	apply_dumped_assets(wp, filled);
 }

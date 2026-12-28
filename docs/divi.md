@@ -738,8 +738,9 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   admin-bar are queued, as wp-admin/admin.php runs it), `et_onboarding_data` made here; the app's strings and Divi's React swap
   come from a reference dump (`npm run upstream divi-dashboard` -> `onboarding/dashboard.json`; the page throws until it runs).
 - On the Dashboard the Theme Builder's `et_theme_builder_enqueue_scripts` (theme-builder/admin.ts) adds the Theme Builder,
-  Library, Cloud and AI apps' data: one dumped step, with the site's name, tagline, host and Elegant Themes account filled in;
-  Theme Builder templates, layout terms, a Divi Cloud token, Role Editor settings or the AI app's defaults set throw.
+  Library, Cloud and AI apps' data: one dumped step, with the site's name, tagline, host and Elegant Themes account filled in,
+  and (13h) the Theme Builder's templates, their conditions' children and the library's categories and tags in place of the
+  dump's none; a Divi Cloud token, Role Editor settings or the AI app's defaults set throw.
   `et_common_data` prints there too (the same as on Theme Options).
 - Its load-time ajax: `et_onboarding_get_overview_status` (published counts), `et_onboarding_get_result_list` (the pages the
   onboarding made), `et_onboarding_get_account_status` (the cached account data, else `wp_send_json_error()`: the reference's
@@ -1041,15 +1042,15 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   custom CSS (its saved page settings, `et_theme_builder_get_preview_custom_css`) and the styles so far, then the page's again at
   wp_footer 19, printed in the footer. The Visual Builder's own preview (posted content) throws; without an item the page waits
   ("Loading preview...").
-- `tests/divi-theme-builder-library.spec.ts`: a header and a body layout (content and a custom CSS row written directly) in two
-  templates saved live, then through the app's ajax with its nonces every library step above (save a template with new terms, a
-  set into a category, the lists, a set's templates and default, each use, rename, favorite, categories, duplicates, trash,
-  restore, delete, terms added / renamed / removed, the temporary data and cloud token), a layout duplicated, conditions' children
-  (pages, a search, a category list, a second page, an invalid parent, users, a user search, roles), the reset: answers, posts,
-  meta (the unused marks in their
-  posts' order), terms and term relationships identical, ids numbered; the Theme Builder page with the library's terms (screen,
-  HTML). Second test: a saved template and set; the item editor of each (screen, HTML with the interim posts the load made
-  numbered), the item saved from its editor and its interim posts trashed (answers and rows), the template preview (HTML and
-  screen), an author's archive under a template for the author and the administrators' role (HTML). The test's posts get ids
-  from 7700000 on both sites (numbered in pages, smaller ids could be other numbers there);
+- `tests/divi-theme-builder-library.spec.ts`: a header and a body layout (content and a custom CSS row written directly) in three
+  templates saved live (the default, all pages, an author and the administrators' role), then through the app's ajax with its
+  nonces every library step above (save a template with new terms, a set into a category, the lists, a set's templates and
+  default, each use, rename, favorite, categories, duplicates, trash, restore, delete, terms added / renamed / removed, the
+  temporary data and cloud token), a layout duplicated, conditions' children (pages, a search, a category list, a second page, an
+  invalid parent, users, a user search, roles): answers, posts, meta (the unused marks in their posts' order), terms and term
+  relationships identical, ids numbered; the Theme Builder page with the library's terms (screen, HTML), Divi's Dashboard (HTML);
+  the reset (its answer, posts and meta after it). Second test: a saved template and set; the item editor of each (screen, HTML
+  with the interim posts the load made numbered), the item saved from its editor and its interim posts trashed (answers and
+  rows), an author's archive under the authors' template (HTML), the template preview (HTML and screen). The test's posts get ids
+  from 7700000 on both sites (`bump_post_ids`, tests/sites.ts: numbered in pages, smaller ids could be other numbers there);
   everything put back.
