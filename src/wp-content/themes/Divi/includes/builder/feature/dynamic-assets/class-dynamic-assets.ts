@@ -132,6 +132,7 @@ function get_shortcode_assets_list(wp: WP, processed_shortcodes: string[], speci
 		et_pb_fullwidth_portfolio: css('fullwidth_portfolio', 'grid_items', 'overlay', 'slider_controls'),
 		et_pb_fullwidth_post_slider: css('post_slider', 'fullwidth_post_slider', 'slider_modules', 'slider_base', 'slider_controls', 'posts', 'buttons'),
 		et_pb_fullwidth_post_title: css('post_title', 'fullwidth_post_title', 'buttons'),
+		et_pb_fullwidth_slider: css('fullwidth_slider', 'slider_modules', 'slider_base', 'slider_controls', 'buttons'),
 		et_pb_gallery: css('gallery', 'overlay', 'grid_items', 'slider_base', 'slider_controls', 'magnific_popup'),
 		et_pb_image: css('image', 'overlay'),
 		// forms.css twice, as the Contact Form's.

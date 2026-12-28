@@ -1186,11 +1186,13 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	for (const [key, value] of atts) if (/(__hover|__hover_enabled|__sticky|__sticky_enabled|_last_edited|_tablet|_phone)$/.test(key)) props.set(key, value);
 	for (const key of props.keys()) if (atts.has(key)) props.set(key, atts.get(key)!);
 	// What the modules' before_render() writes into the props that the builder data shows: the Pricing Tables' and the Slider's
-	// sticky_transition handed to their items (PricingTables::before_render / PricingTablesItem::before_render, Slider's
+	// sticky_transition handed to their items (PricingTables::before_render / PricingTablesItem::before_render, the Sliders'
 	// $et_pb_slider / SliderItem::before_render).
 	const parents = vb_parent_props.get(wp) ?? new Map<string, string>();
 	vb_parent_props.set(wp, parents);
 	if (render_slug === 'et_pb_pricing_tables' || render_slug === 'et_pb_slider') parents.set(render_slug, php_str_value(props.get('sticky_transition') ?? 'on'));
+	// (the Fullwidth Slider's before_render sets the same $et_pb_slider)
+	if (render_slug === 'et_pb_fullwidth_slider') parents.set('et_pb_slider', php_str_value(props.get('sticky_transition') ?? 'on'));
 	if (render_slug === 'et_pb_pricing_table') props.set('sticky_transition', parents.get('et_pb_pricing_tables') ?? 'on');
 	if (render_slug === 'et_pb_slide' && parents.get('et_pb_slider')) props.set('sticky_transition', parents.get('et_pb_slider'));
 	const php_str = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : typeof v === 'object' ? v : String(v));
