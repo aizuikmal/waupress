@@ -328,7 +328,22 @@ export async function remove_all_static_resources(wp: WP) {
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
 }
-add_action('switch_theme', 'et_core_page_resource_auto_clear', remove_all_static_resources, 10, THEME);
+// (on switch_theme the builder's classes autoload, so the feature caches and the post meta caches go too: post 'all' is no post)
+add_action('switch_theme', 'et_core_page_resource_auto_clear', async (wp: WP) => {
+	await remove_all_static_resources(wp);
+	await purge_feature_caches(wp);
+}, 10, THEME);
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (no post:
+// the Google Fonts and dynamic assets feature caches, the builder's post meta caches)
+async function purge_feature_caches(wp: WP) {
+	const { delete_option } = await import('../../../../../wp-includes/option');
+	await delete_option(wp, '_et_builder_gf_feature_cache'); // ET_Builder_Google_Fonts_Feature::purge_cache()
+	await delete_option(wp, '_et_builder_da_feature_cache'); // ET_Builder_Dynamic_Assets_Feature::purge_cache()
+	// ET_Builder_Module_Features::purge_cache() and the post meta caches (delete_post_meta_by_key).
+	for (const key of ['et_enqueued_post_fonts', '_et_dynamic_cached_shortcodes', '_et_dynamic_cached_attributes', '_et_builder_module_features_cache']) {
+		await wp.db.prepare('DELETE FROM wp_postmeta WHERE meta_key = ?').bind(key).run();
+	}
+}
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::remove_static_resources 4.27.6 (for 'all'
 // posts and owners, not forced unless asked: a user who can edit posts (not cron). Slug 'all' (after_setup_theme): all of
 // et-cache; the builder's feature caches are not loaded yet there, and the remove-all flag goes when forced. Slug 'dynamic' (the
@@ -363,12 +378,7 @@ export async function remove_static_resources(wp: WP, force = false, slug: 'all'
 		if (keys.length) await wp.env.UPLOADS.delete(keys);
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
-	await delete_option(wp, '_et_builder_gf_feature_cache'); // ET_Builder_Google_Fonts_Feature::purge_cache()
-	await delete_option(wp, '_et_builder_da_feature_cache'); // ET_Builder_Dynamic_Assets_Feature::purge_cache()
-	// ET_Builder_Module_Features::purge_cache() and the post meta caches (delete_post_meta_by_key).
-	for (const key of ['et_enqueued_post_fonts', '_et_dynamic_cached_shortcodes', '_et_dynamic_cached_attributes', '_et_builder_module_features_cache']) {
-		await wp.db.prepare('DELETE FROM wp_postmeta WHERE meta_key = ?').bind(key).run();
-	}
+	await purge_feature_caches(wp);
 }
 
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (one post,

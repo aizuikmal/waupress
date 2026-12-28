@@ -127,10 +127,11 @@ async function metadata_set(wp: WP, key: string, value: string[]) {
 	else await (await da_feature(wp)).cache_set(key, value, (await folder_name(wp)) ?? '');
 }
 
-// The page's files made before what they depend on changed (cache_stamp: Divi would have cleared et-cache when it was saved,
-// et_core_page_resource_auto_clear, and with it the detection caches, remove_static_resources): the page's cache goes too,
-// before it is read, so the files made again come from the content, as in Divi after a save.
+// A singular page's files made before the post changed (cache_stamp: Divi clears a post's files when it is saved,
+// et_core_page_resource_auto_clear's save_post, and with them its post meta caches): its cached shortcodes go too, before they
+// are read. (Other pages' cache is the feature cache, which a post's save leaves.)
 async function clear_stale_metadata(wp: WP) {
+	if (!wp.globals.wp_query!.is_singular) return;
 	const folder = await folder_name(wp);
 	if (!folder) return;
 	const prefix = `wp-content/et-cache/${folder}/`;
@@ -139,8 +140,7 @@ async function clear_stale_metadata(wp: WP) {
 	if (!listed.length) return;
 	const stamp = await cache_stamp(wp);
 	if (listed.some(o => o.customMetadata?.stamp === stamp)) return;
-	if (wp.globals.wp_query!.is_singular) await delete_post_meta(wp, metadata_post_id(wp), '_et_dynamic_cached_shortcodes');
-	else if ((await da_feature(wp)).cache_get('_et_dynamic_cached_shortcodes', folder) !== null) await (await da_feature(wp)).cache_set('_et_dynamic_cached_shortcodes', '', folder);
+	await delete_post_meta(wp, metadata_post_id(wp), '_et_dynamic_cached_shortcodes');
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_shortcodes 4.27.6
