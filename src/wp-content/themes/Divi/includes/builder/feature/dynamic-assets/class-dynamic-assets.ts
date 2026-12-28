@@ -26,6 +26,7 @@ import { et_pb_is_pagebuilder_used } from '../../core';
 import { et_builder_is_critical_enabled } from '../../framework';
 import { extract, type FoldContent } from '../CriticalCSS';
 import { et_pb_get_social_net_fa_icons } from '../../module/SocialMediaFollowItem';
+import { et_pb_get_font_icon_modules } from '../icon-manager/ExtendedFontIcons';
 import {
 	et_disable_js_on_demand, et_get_dynamic_assets_path, et_is_media_embedded_in_content, et_should_generate_dynamic_assets, et_use_dynamic_css,
 } from './dynamic-assets';
@@ -314,6 +315,10 @@ const FONT_ICON_FIELDS = ['font_icon', 'button_icon', 'hover_icon', 'scroll_down
 const contains_divi_font_icon = (content: string) => /="([^"]*)\|\|(divi)\|\|(400|900)"/mi.test(content) || /="%%([^"]*)%%"/mi.test(content)
 	|| new RegExp(`(${FONT_ICON_FIELDS})="[\\s\\S]"`, 'miu').test(content);
 
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_check_if_post_contains_fa_font_icon 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_font_icon_names_regex 4.27.6 (any field)
+const et_pb_check_if_post_contains_fa_font_icon = (content: string) => /="([^"]*)\|\|(fa)\|\|(400|900)"/mi.test(content);
+
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_check_if_post_contains_network_with_fa_icon 4.27.6
 const et_pb_check_if_post_contains_network_with_fa_icon = (content: string) => new RegExp(`social_network="(${et_pb_get_social_net_fa_icons().join('|')})"`, 'mi').test(content);
 
@@ -358,7 +363,10 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 	// page's shortcodes and content decide.
 	const s = await state(wp);
 	const use_social_icons = ['et_pb_social_media_follow', 'et_pb_team_member'].some(d => s.early_shortcodes.includes(d));
-	const use_fa_icons = use_social_icons && et_pb_check_if_post_contains_network_with_fa_icon(s.all_content);
+	// Font Awesome in the icon settings of a module with one (et_pb_get_font_icon_modules()), as the Divi icons: by the content
+	// looked at; else a social network with a Font Awesome icon.
+	let use_fa_icons = (et_pb_get_font_icon_modules() ?? []).some(d => s.early_shortcodes.includes(d)) && et_pb_check_if_post_contains_fa_font_icon(content);
+	if (use_social_icons && !use_fa_icons) use_fa_icons = et_pb_check_if_post_contains_network_with_fa_icon(s.all_content);
 	if (use_divi_icons) list.set('et_icons_all', css('icons_all'));
 	else if (use_social_icons) list.set('et_icons_social', css('icons_base_social'));
 	else list.set('et_icons_base', css('icons_base'));
