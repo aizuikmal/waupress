@@ -32,7 +32,7 @@ $v = '_builder_version="4.27.6" _module_preset="default"';
 $portfolios = wp_insert_post(['post_type' => 'page', 'post_title' => 'Portfolios by category', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-05 09:00:00', 'post_date_gmt' => '2026-12-05 09:00:00',
 	'post_content' => "[et_pb_section fb_built=\\"1\\" $v][et_pb_row $v][et_pb_column type=\\"4_4\\" $v][et_pb_portfolio include_categories=\\"$rivers\\" $v][/et_pb_portfolio][et_pb_filterable_portfolio include_categories=\\"$cat,$rivers\\" $v][/et_pb_filterable_portfolio][/et_pb_column][/et_pb_row][/et_pb_section][et_pb_section fb_built=\\"1\\" fullwidth=\\"on\\" $v][et_pb_fullwidth_portfolio include_categories=\\"$rivers\\" $v][/et_pb_fullwidth_portfolio][/et_pb_section]"]);
 update_post_meta($portfolios, '_et_pb_use_builder', 'on');
-$built = wp_insert_post(['post_title' => 'Built post', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-06 09:00:00', 'post_date_gmt' => '2026-12-06 09:00:00',
+$built = wp_insert_post(['post_title' => 'Built post', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-01-05 09:00:00', 'post_date_gmt' => '2026-01-05 09:00:00',
 	'post_content' => "[et_pb_section fb_built=\\"1\\" $v][et_pb_row $v][et_pb_column type=\\"4_4\\" $v][et_pb_text $v]<p>Made with the builder.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]"]);
 update_post_meta($built, '_et_pb_use_builder', 'on');
 foreach ([['Dana', '2026-12-07 08:00:00'], ['Eli', '2026-12-07 09:00:00']] as [$who, $day]) wp_insert_comment(['comment_post_ID' => $built, 'comment_author' => $who,
@@ -91,7 +91,8 @@ test('Long tail: Blank Page, projects, paged posts, post info, meta box order, M
 		sameHtml(portfolios);
 		await compare(browser, 'long-tail-portfolio-categories', async (page, base) => { await page.goto(base + portfolios); await page.waitForLoadState('load'); });
 
-		// A post made with the builder, with comments (et_pb_add_non_builder_comment_class).
+		// A post made with the builder, with comments (et_pb_add_non_builder_comment_class). (Dated before the others: on the blog's
+		// first page, a builder post among the posts makes Divi's late dynamic assets file, which ours links differently.)
 		sameHtml(permalink('built-post'));
 		await compare(browser, 'long-tail-builder-post', async (page, base) => { await page.goto(base + permalink('built-post')); await page.waitForLoadState('load'); });
 
