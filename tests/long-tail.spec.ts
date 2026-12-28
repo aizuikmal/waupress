@@ -135,3 +135,58 @@ test('Long tail: Blank Page, projects, paged posts, post info, meta box order, M
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
 	}
 });
+
+// Classic widgets in Divi's sidebars, as a site imported from an older WordPress has them: WordPress's Search, Meta, Recent
+// Posts, Recent Comments, Archives (a list and a dropdown), Categories, Pages and Navigation Menu, and Divi's About Me,
+// Adsense and Advertisement. The pages that show them, and each widget's form and preview for the Legacy Widget block
+// (widget-types/<id>/encode, with an instance and with its form posted).
+const WIDGETS = `
+$menu = wp_get_nav_menu_object('Main') ?: wp_get_nav_menu_object(wp_create_nav_menu('Main'));
+wp_update_nav_menu_item($menu->term_id, 0, ['menu-item-title' => 'Example', 'menu-item-url' => 'https://example.com/', 'menu-item-status' => 'publish']);
+$w = fn($base, $instances) => update_option("widget_$base", $instances + ['_multiwidget' => 1]);
+$w('search', [2 => ['title' => 'Find & search']]);
+$w('meta', [2 => ['title' => '']]);
+$w('recent-posts', [2 => ['title' => 'Latest "news"', 'number' => 3, 'show_date' => true]]);
+$w('recent-comments', [2 => ['title' => '', 'number' => 5]]);
+$w('archives', [2 => ['title' => '', 'count' => 1, 'dropdown' => 0], 3 => ['title' => 'Months', 'count' => 0, 'dropdown' => 1]]);
+$w('categories', [2 => ['title' => 'Topics', 'count' => 1, 'hierarchical' => 1, 'dropdown' => 0]]);
+$w('pages', [2 => ['title' => '', 'sortby' => 'post_title', 'exclude' => '']]);
+$w('nav_menu', [2 => ['title' => 'Links', 'nav_menu' => $menu->term_id]]);
+$w('aboutmewidget', [2 => ['title' => 'Me', 'imagePath' => '', 'aboutText' => '<p>Hello, <em>reader</em>.</p>']]);
+$w('adsensewidget', [2 => ['title' => 'Ads', 'adsenseCode' => '<span class="ad">An ad</span>']]);
+$ad = ['title' => '', 'use_relpath' => 0, 'new_window' => 1];
+foreach (['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'] as $n) foreach (['Path', 'Url', 'Title', 'Alt'] as $f) $ad["banner$n$f"] = '';
+$ad['bannerOnePath'] = 'https://example.com/banner.png'; $ad['bannerOneUrl'] = 'https://example.com/'; $ad['bannerTwoPath'] = 'https://example.com/second.png';
+$w('advwidget', [2 => $ad]);
+$s = get_option('sidebars_widgets');
+$s['sidebar-1'] = ['search-2', 'meta-2', 'recent-posts-2', 'recent-comments-2', 'archives-2', 'archives-3', 'categories-2', 'pages-2', 'nav_menu-2'];
+$s['sidebar-2'] = ['aboutmewidget-2', 'adsensewidget-2', 'advwidget-2'];
+update_option('sidebars_widgets', $s);
+`;
+
+function sameRest(path: string, data: unknown) {
+	const out = execFileSync('npx', ['tsx', 'tools/restdiff.ts', path, '--all', '--method=POST', `--data=${JSON.stringify(data)}`], { encoding: 'utf8' });
+	expect(out.startsWith('identical:'), out).toBe(true);
+}
+
+test('Long tail: classic widgets in Divi\'s sidebars, their forms and previews', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	try {
+		wpcli('--user=admin', 'eval', WIDGETS);
+		execFileSync('npx', ['tsx', 'tools/clone-ref.ts'], { stdio: 'inherit' });
+		const post = permalink('a-walk-in-the-park');
+		for (const path of ['/', post]) sameHtml(path);
+		await compare(browser, 'long-tail-widgets', async (page, base) => { await page.goto(base + post); await page.waitForLoadState('load'); });
+		const instances: Record<string, Record<string, unknown>> = {
+			search: { title: 'Find' }, meta: {}, 'recent-posts': { title: '', number: 2, show_date: false }, 'recent-comments': { number: 2 },
+			archives: { dropdown: 1, count: 1 }, categories: { count: 0 }, pages: { sortby: 'ID', exclude: '' }, nav_menu: {},
+			aboutmewidget: { aboutText: 'Hi' }, adsensewidget: {}, advwidget: { bannerOnePath: 'https://example.com/b.png' },
+		};
+		for (const [id, raw] of Object.entries(instances)) {
+			sameRest(`/wp/v2/widget-types/${id}/encode`, { instance: { raw }, number: 2 });
+			sameRest(`/wp/v2/widget-types/${id}/encode`, { instance: {}, number: 2, form_data: `widget-${id}[2][title]=A+%26+B` });
+		}
+	} finally {
+		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+	}
+});

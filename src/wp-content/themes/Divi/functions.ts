@@ -36,6 +36,7 @@ import { et_gb_block_editor_integration_hooks } from './includes/builder/feature
 import { et_divi_get_row_advanced_options_selector_replacement } from './et-pagebuilder/et-pagebuilder';
 import { et_common_wp_head_hooks } from './common/admin'; // et_common_data in the admin head
 import './includes/functions/sidebars';
+import './includes/widgets'; // includes/widgets.php: the theme's widgets
 import './includes/functions/sanitization';
 import { footer_php } from './footer';
 import { header_php } from './header';

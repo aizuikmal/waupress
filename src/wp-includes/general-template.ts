@@ -374,3 +374,60 @@ export const wp_lostpassword_url = (wp: WP, redirect = '') =>
 // @ports wp-includes/general-template.php wp_logout_url 7.2 (no logout_url filters)
 export const wp_logout_url = (wp: WP, redirect = '') =>
 	wp_nonce_url(wp, add_query_arg(redirect ? { redirect_to: redirect } : {}, `${wp.siteurl}/wp-login.php?action=logout`), 'log-out');
+
+// PHP's (string) cast of a checked() / selected() value: true is "1", false and null "".
+const php_strval = (v: unknown) => (v === true ? '1' : v === false || v === null || v === undefined ? '' : String(v));
+// @ports wp-includes/general-template.php __checked_selected_helper 7.2 (returned, not echoed)
+export const __checked_selected_helper = (helper: unknown, current: unknown, type: string) => (php_strval(helper) === php_strval(current) ? ` ${type}='${type}'` : '');
+// @ports wp-includes/general-template.php checked 7.2 (returned, not echoed)
+export const checked = (value: unknown, current: unknown = true) => __checked_selected_helper(value, current, 'checked');
+// @ports wp-includes/general-template.php selected 7.2 (returned, not echoed)
+export const selected = (value: unknown, current: unknown = true) => __checked_selected_helper(value, current, 'selected');
+
+// @ports wp-includes/general-template.php wp_register 7.2 (returned, not echoed; no register filters)
+export async function wp_register(wp: WP, before = '<li>', after = '</li>'): Promise<string> {
+	const { current_user_can } = await import('./capabilities');
+	if (!wp.user) return wp.options.get('users_can_register') && wp.options.get('users_can_register') !== '0' ? `${before}<a href="${esc_url(`${wp.siteurl}/wp-login.php?action=register`)}">Register</a>${after}` : '';
+	if (await current_user_can(wp, 'read')) return `${before}<a href="${wp.siteurl}/wp-admin/">Site Admin</a>${after}`;
+	return '';
+}
+
+// @ports wp-includes/general-template.php wp_loginout 7.2 (returned, not echoed; no loginout filters)
+export const wp_loginout = (wp: WP, redirect = '') => (!wp.user
+	? `<a href="${esc_url(add_query_arg(redirect ? { redirect_to: redirect } : {}, `${wp.siteurl}/wp-login.php`))}">Log in</a>`
+	: `<a href="${esc_url(wp_logout_url(wp, redirect))}">Log out</a>`);
+
+// current_theme_supports( 'html5', $what ): a block theme supports them all (_add_default_theme_supports), a classic one the
+// kinds it listed.
+export async function current_theme_supports_html5(wp: WP, what: string): Promise<boolean> {
+	const { wp_is_block_theme } = await import('../wp-content/themes');
+	if (wp_is_block_theme(wp)) return true;
+	const { get_theme_support } = await import('./theme');
+	const kinds = get_theme_support(wp, 'html5');
+	return Array.isArray(kinds) ? kinds.flat().includes(what) : !!kinds;
+}
+
+// @ports wp-includes/general-template.php get_search_form 7.2 (returned; no searchform.php in the themes here; no
+// pre_get_search_form, search_form_args, search_form_format or get_search_form filters)
+export async function get_search_form(wp: WP, args: { aria_label?: string } = {}): Promise<string> {
+	const format = (await current_theme_supports_html5(wp, 'search-form')) ? 'html5' : 'xhtml';
+	// Build a string containing an aria-label to use for the search form.
+	const aria_label = args.aria_label ? `aria-label="${esc_attr(args.aria_label)}" ` : '';
+	const query = wp.globals.wp_query ? get_search_query(wp.globals.wp_query) : '';
+	if (format === 'html5') {
+		return `<form role="search" ${aria_label}method="get" class="search-form" action="${esc_url(`${wp.options.get('home') ?? wp.siteurl}/`)}">
+				<label>
+					<span class="screen-reader-text">Search for:</span>
+					<input type="search" class="search-field" placeholder="${esc_attr('Search &hellip;')}" value="${query}" name="s" />
+				</label>
+				<input type="submit" class="search-submit" value="${esc_attr('Search')}" />
+			</form>`;
+	}
+	return `<form role="search" ${aria_label}method="get" id="searchform" class="searchform" action="${esc_url(`${wp.options.get('home') ?? wp.siteurl}/`)}">
+				<div>
+					<label class="screen-reader-text" for="s">Search for:</label>
+					<input type="text" value="${query}" name="s" id="s" />
+					<input type="submit" id="searchsubmit" value="${esc_attr('Search')}" />
+				</div>
+			</form>`;
+}
