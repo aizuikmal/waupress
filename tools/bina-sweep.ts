@@ -226,7 +226,8 @@ async function remove_pages(base: string, ids: number[], always = false) {
 }
 
 // The page as compared: the second view, with the et-cache stylesheets it links appended, normalised as tools/htmldiff.ts does.
-async function view(base: string, slug: string, ids: string, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
+// `others`: the round's other pages ("ref:ours" ids), shown as #R<n> (a Blog module of pages lists them, with each site's ids).
+async function view(base: string, slug: string, ids: string, headers: Record<string, string> = {}, others: string[] = []): Promise<{ status: number; text: string }> {
 	await fetch_retry(`${base}/${slug}/`, { headers });
 	const res = await fetch_retry(`${base}/${slug}/`, { headers });
 	let text = await res.text();
@@ -236,9 +237,10 @@ async function view(base: string, slug: string, ids: string, headers: Record<str
 	}
 	// The page's id as #1 where it stands as the page's id (its body classes, links, REST and shortlinks, its et-cache folder and
 	// files), not any number that happens to be the same (a colour, a width).
-	const id = ids.split(':')[base === REF ? 0 : 1];
-	const numbered = normalise(`${res.status}\n${text}`, base, [])
-		.replace(new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g'), '$1#1');
+	const side = base === REF ? 0 : 1;
+	const id_re = (id: string) => new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g');
+	let numbered = normalise(`${res.status}\n${text}`, base, []).replace(id_re(ids.split(':')[side]), '$1#1');
+	for (const [n, other] of others.entries()) if (other !== ids) numbered = numbered.replace(id_re(other.split(':')[side]), `$1#R${n}`);
 	// (the round's other sweep pages show in Divi's page menu, with each site's own ids; the Login form's field ids are uniqid()s)
 	return { status: res.status, text: numbered.replace(/page-item-\d+/g, 'page-item-N').replace(/\b(user_(?:login|pass)_)[0-9a-f]{13}\b/g, '$1UNIQID') };
 }
@@ -304,7 +306,8 @@ async function sweep_module(slug: string, sessions: Record<string, Session>): Pr
 		const next: Case[][] = [];
 		for (const [i, group] of round.entries()) {
 			const ids = `${refs[i].id}:${ours[i].id}`;
-			const [a, b] = await Promise.all([view(REF, refs[i].slug, ids), view(OURS, ours[i].slug, ids)]);
+			const others = refs.map((p, j) => `${p.id}:${ours[j].id}`);
+			const [a, b] = await Promise.all([view(REF, refs[i].slug, ids, {}, others), view(OURS, ours[i].slug, ids, {}, others)]);
 			const d = diff(a.text, b.text);
 			if (!d.length) for (const c of group) results.push({ ...c, status: 'identical' });
 			else if (group.length === 1) results.push({ ...group[0], status: 'differs', detail: d.slice(0, 12) });

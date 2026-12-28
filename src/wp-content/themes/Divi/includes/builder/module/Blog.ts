@@ -2,7 +2,7 @@
 // (query_posts over the site's posts, as the theme's index lists them) in a list (fullwidth) or a grid. Ported with its
 // default settings and its main attributes (layout, number of posts, categories, offset, the date format, the elements
 // shown, the excerpt length, the title level, pagination, the post type, the overlay, the images' filters): standard posts
-// (other post formats throw), excerpts or the post content (the content of a post with builder modules, a manual excerpt, a
+// (other post formats throw), excerpts or the post content (the content of a post with builder modules, a
 // custom hover icon and the posts of the current page on an archive, Theme Builder's loop, throw), the first page (the
 // module's own pages, ?et_blog, throw).
 import type { WP } from '../../../../../../wp-settings';
@@ -14,7 +14,8 @@ import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includ
 import { number_format_i18n, add_query_arg } from '../../../../../../wp-includes/functions';
 import { get_the_date } from '../../../../../../wp-includes/general-template';
 import { get_permalink, pagenum_link_filters } from '../../../../../../wp-includes/link-template';
-import { apply_the_content, get_the_content, get_the_title, post_password_required, wpautop } from '../../../../../../wp-includes/post-template';
+import { apply_the_content, get_the_content, get_the_excerpt, get_the_title, post_password_required, wpautop } from '../../../../../../wp-includes/post-template';
+import { apply_filters } from '../../../../../../wp-includes/plugin';
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { get_term } from '../../../../../../wp-includes/taxonomy';
 import { php_intval } from '../../../../../../wp-includes/class-wp-customize-manager';
@@ -107,7 +108,8 @@ function filter_value(wp: WP, el: Element) {
 			}
 			const use_manual_excerpt = el.props.use_manual_excerpt ?? 'off';
 			const excerpt_length = el.props.excerpt_length ?? '270';
-			if (post.post_excerpt !== '' && use_manual_excerpt !== 'off') throw new Error("BINA's Blog module with a manual excerpt (the_excerpt filters) is not ported yet.");
+			// has_excerpt(): ! empty( $post->post_excerpt )
+			if (post.post_excerpt !== '' && post.post_excerpt !== '0' && use_manual_excerpt !== 'off') return apply_filters(wp, 'the_excerpt', await get_the_excerpt(wp, post));
 			// truncate_post() is given the setting as it is, compares it with the text's length and adds 1 to it: with PHP 8, a value
 			// that is not a whole number compares as a string, warns, or stops the page (a TypeError, for a non-numeric one).
 			if (!/^\d+$/.test(excerpt_length)) throw new Error(`BINA's [et_pb_blog] excerpt_length="${excerpt_length}" (not a whole number: PHP's string comparison, warning or TypeError in truncate_post()) is not ported yet.`);

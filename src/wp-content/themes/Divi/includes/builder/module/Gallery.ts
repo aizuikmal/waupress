@@ -178,7 +178,7 @@ add_shortcode('et_pb_gallery', (wp, atts, content) => _render(wp, 'et_pb_gallery
 	is_structure_element: false,
 	allowed: {
 		gallery_ids: null, gallery_orderby: ['off', '', 'rand'], fullwidth: ON_OFF, auto: ON_OFF, auto_speed: null, posts_number: null, orientation: ['landscape', 'portrait'], show_title_and_caption: ON_OFF,
-		show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+		show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], background_layout: ['light', 'dark'],
 	},
 	defaults: {
 		gallery_ids: '', gallery_orderby: 'off', gallery_captions: '', fullwidth: 'off', auto: 'off', auto_speed: '7000', posts_number: '4', orientation: 'landscape', show_title_and_caption: 'on',

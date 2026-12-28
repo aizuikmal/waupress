@@ -17,9 +17,13 @@ import { apply_the_content, get_the_password_form, post_password_required, wp_li
 import type { WP_Query } from '../../../../wp-includes/class-wp-query';
 import { is_customize_preview } from '../../../../wp-includes/customize-preview';
 import { et_strip_shortcodes } from '../includes/builder/functions';
+import { do_shortcode } from '../../../../wp-includes/shortcodes';
 
 // add_post_type_support( 'page', 'excerpt' ), as this file loads
 add_post_type_support(THEME, 'page', 'excerpt');
+
+// add_filter( 'the_excerpt', 'do_shortcode' ), as this file loads
+add_filter('the_excerpt', 'do_shortcode', (wp: WP, excerpt: string) => do_shortcode(wp, excerpt), 10, THEME);
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_show_hidden_metaboxes 4.27.6 (custom fields and excerpts shown
 // by default on the editing screens)
