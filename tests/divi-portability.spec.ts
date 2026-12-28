@@ -7,8 +7,8 @@
 // - The Theme Builder: a fixture export (a default template with a global header and footer) imported in its steps, the
 //   templates it answers saved as the app saves them (et_theme_builder_api_save); the layouts' rows and the home page compared;
 //   then those templates exported in steps and downloaded.
-// - Options: the Customizer's (et_divi_mods, with Additional CSS) and the Theme Options' (epanel, with a logo image that is
-//   already in the Media Library, and Google API settings) imported; et_divi and the rows they touch compared and the home page;
+// - Options: the Customizer's (et_divi_mods, with Additional CSS), the Theme Options' (epanel, with a logo image that is
+//   already in the Media Library, and Google API settings) and the Role Editor's (et_pb_roles) imported; et_divi and the rows they touch compared and the home page;
 //   then every options context exported: the Role Editor's, the Theme Options' (temporary ones too), the Customizer's.
 // - Layouts: a builder layout (et_builder: an image, a preset, a global color) imported into a page (replace), the page
 //   compared; a layout exported from posted content. The Divi Library: a fixture export of two layouts (categories with a
@@ -234,6 +234,12 @@ const EPANEL_FIXTURE = JSON.stringify({
 	data: { divi_logo: `${EXAMPLE}/logo.png`, divi_show_facebook_icon: 'false', divi_show_twitter_icon: 'on', divi_disable_toptier: 'on', et_google_api_settings: { enqueue_google_maps_script: 'on', use_google_fonts: 'on', api_key: 'from-the-file' } },
 	presets: '', global_colors: '', images: { [`${EXAMPLE}/logo.png`]: { encoded: b64('logo.png'), url: `${EXAMPLE}/logo.png` } }, thumbnails: [],
 });
+// The Role Editor's settings: two roles' switches.
+const ROLES_FIXTURE = JSON.stringify({
+	context: 'et_pb_roles',
+	data: { editor: { ab_testing: 'off', et_pb_accordion: 'off', save_library: 'off' }, author: { use_visual_builder: 'off', edit_colors: 'off' } },
+	presets: '', global_colors: '', images: [], thumbnails: [],
+});
 // A builder layout: a text in a color that is a global color, its preset, and an image.
 const LAYOUT_FIXTURE = JSON.stringify({
 	context: 'et_builder',
@@ -386,14 +392,14 @@ test('Divi portability: options', async ({ browser }) => {
 		copy_options(['et_divi', 'theme_mods_Divi', 'et_google_api_settings', 'et_pb_role_settings']);
 		align_ids();
 		for (const base of SITES) original.set(base, (await export_context(sessions.get(base)!, 'et_divi_mods')).file);
-		// The imports: the Customizer's, then the Theme Options'.
-		for (const [context, file] of [['et_divi_mods', MODS_FIXTURE], ['epanel', EPANEL_FIXTURE]]) {
+		// The imports: the Customizer's, the Theme Options', the Role Editor's.
+		for (const [context, file] of [['et_divi_mods', MODS_FIXTURE], ['epanel', EPANEL_FIXTURE], ['et_pb_roles', ROLES_FIXTURE]]) {
 			const answers = new Map<string, string>();
 			for (const base of SITES) answers.set(base, (await import_context(sessions.get(base)!, context, file)).join('\n'));
 			same(`the ${context} import`, answers);
 			// The home page viewed: its init (et_sync_custom_css_options, which the reference's wp-cli reads below run too).
 			for (const base of SITES) await fetch(`${base}/`);
-			for (const name of ['et_divi', 'theme_mods_Divi', 'et_google_api_settings', '_et_core_portability_temp_files']) {
+			for (const name of ['et_divi', 'theme_mods_Divi', 'et_google_api_settings', 'et_pb_role_settings', '_et_core_portability_temp_files']) {
 				same(`${name} after the ${context} import`, new Map(SITES.map(base => [base, JSON.stringify(get_options(base, [name]))])));
 			}
 			same_rows(`the Additional CSS after the ${context} import`, "SELECT post_title, post_name, post_status, post_content FROM wp_posts WHERE post_type = 'custom_css'");

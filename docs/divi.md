@@ -1033,9 +1033,10 @@ user: `et_pb_roles`, `et_builder`, `et_builder_layouts`, `epanel`, `epanel_temp`
   (`library_template_import`) throws.
 - `tests/divi-portability.spec.ts` (three tests, rows put back after each; both sites' next post and term ids aligned first):
   the Theme Builder (a fixture with a global header and footer imported in steps, saved as the app saves it, the layouts' rows
-  and the home page; the templates exported in steps and downloaded); options (the Customizer's and the Theme Options'
-  imports, with an image the Media Library has, Google API settings and Additional CSS: answers, et_divi and the rows, the
-  home page; then the Role Editor's, Theme Options', temporary Theme Options' and Customizer's exports); layouts (a builder
+  and the home page; the templates exported in steps and downloaded); options (the Customizer's, the Theme Options' and the
+  Role Editor's imports, with an image the Media Library has, Google API settings and Additional CSS: answers, et_divi and
+  the rows, the home page; then the Role Editor's, Theme Options', temporary Theme Options' and Customizer's exports, and each
+  site's own Customizer settings imported back, which empties et-cache); layouts (a builder
   layout with an image, a preset and a global color imported into the Contact page with replace: the page; a layout exported
   from posted content; the Divi Library: two layouts, terms with a parent, meta, a featured image, a gallery by ids, seven
   images in two pages: answers and rows, then the Library exported (paginated) and one layout by selection). Every answer and
