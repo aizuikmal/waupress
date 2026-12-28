@@ -18,6 +18,7 @@ import { add_post_meta, delete_post_meta, get_post, get_post_meta, register_post
 import { THEME } from '../../../../theme';
 import { get_the_title } from '../../../../../../../wp-includes/post-template';
 import { tb_dump } from './dump';
+import * as V from './template-setting-validations';
 
 export const ET_THEME_BUILDER_THEME_BUILDER_POST_TYPE = 'et_theme_builder';
 export const ET_THEME_BUILDER_TEMPLATE_POST_TYPE = 'et_template';
@@ -196,7 +197,8 @@ export type TemplateLayouts = {
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::from_current 4.27.6
 // (no Extra layout home; [type, subtype, id], or null)
-async function et_theme_builder_request_from_current(wp: WP): Promise<[string, string, number] | null> {
+type TBRequest = [type: string, subtype: string, id: number];
+async function et_theme_builder_request_from_current(wp: WP): Promise<TBRequest | null> {
 	const q = wp.globals.wp_query!;
 	const object = await get_queried_object(wp, q) as { ID?: number; term_id?: number; taxonomy?: string; post_type?: string; name?: string } | null;
 	const id = q.queried_object_id || Number(object?.ID ?? object?.term_id ?? 0);
@@ -214,15 +216,149 @@ async function et_theme_builder_request_from_current(wp: WP): Promise<[string, s
 	return null;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::get_template 4.27.6
-// (templates used on, or excluded from, some pages: their conditions are not ported yet and throw; else the first default
-// template, when it is enabled)
-function et_theme_builder_request_get_template(templates: Template[]): Template | null {
-	for (const template of templates) {
-		if (template.enabled && (template.use_on.length || template.exclude_from.length)) {
-			throw new Error("BINA's Theme Builder templates with conditions (use on / exclude from) on the site are not ported yet.");
-		}
+// A template setting, as et_theme_builder_get_flat_template_settings_options() keeps it (what matching a request and the child
+// options need: `validate` is the PHP function's name, as the Theme Builder's data blob prints it; `options`, a setting with
+// children's: what they are).
+export type TemplateSetting = { id: string; priority: number; validate: keyof typeof V; options?: { type: 'post_type' | 'taxonomy' | 'user' | 'user_role'; value: string } };
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_flat_template_settings_options 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_settings_options 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_settings_options_for_post_type 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_settings_options_for_archive_pages 4.27.6
+// The settings' ids, in the reference's order (its post types, taxonomies and the labels the archive group is sorted by: the
+// dump's setting_ids); each one's priority, validation and child options as those functions give them, by the id's shape.
+export function et_theme_builder_get_flat_template_settings_options(): Map<string, TemplateSetting> {
+	const shapes: [RegExp, number, keyof typeof V, TemplateSetting['options'] extends infer O ? O extends { type: infer T } ? T | '' : never : never][] = [
+		[/^singular:post_type:([^:]+):all$/, 70, 'et_theme_builder_template_setting_validate_singular_post_type_all', ''],
+		[/^homepage$/, 110, 'et_theme_builder_template_setting_validate_homepage', ''],
+		[/^archive:post_type:([^:]+)$/, 60, 'et_theme_builder_template_setting_validate_archive_post_type', ''],
+		[/^singular:taxonomy:([^:]+):term:id:$/, 80, 'et_theme_builder_template_setting_validate_singular_taxonomy_term_id', 'taxonomy'],
+		[/^singular:post_type:([^:]+):id:$/, 100, 'et_theme_builder_template_setting_validate_singular_post_type_id', 'post_type'],
+		[/^singular:post_type:([^:]+):children:id:$/, 90, 'et_theme_builder_template_setting_validate_singular_post_type_children_id', 'post_type'],
+		[/^archive:all$/, 30, 'et_theme_builder_template_setting_validate_archive_all', ''],
+		[/^archive:taxonomy:([^:]+):all$/, 70, 'et_theme_builder_template_setting_validate_archive_taxonomy_all', ''],
+		[/^archive:taxonomy:([^:]+):term:id:$/, 75, 'et_theme_builder_template_setting_validate_archive_taxonomy_term_id', 'taxonomy'],
+		[/^archive:user:all$/, 50, 'et_theme_builder_template_setting_validate_archive_user_all', ''],
+		[/^archive:user:id:$/, 55, 'et_theme_builder_template_setting_validate_archive_user_id', 'user'],
+		[/^archive:user:role:$/, 53, 'et_theme_builder_template_setting_validate_archive_user_role', 'user_role'],
+		[/^archive:date:all$/, 40, 'et_theme_builder_template_setting_validate_archive_date_all', ''],
+		[/^search$/, 1, 'et_theme_builder_template_setting_validate_search', ''],
+		[/^404$/, 1, 'et_theme_builder_template_setting_validate_404', ''],
+	];
+	const flat = new Map<string, TemplateSetting>();
+	for (const id of tb_dump().setting_ids) {
+		const shape = shapes.find(([re]) => re.test(id));
+		if (!shape) throw new Error(`BINA's Theme Builder template setting ${id} is not ported yet.`);
+		const [re, priority, validate, type] = shape;
+		flat.set(id, { id, priority, validate, ...(type ? { options: { type, value: re.exec(id)?.[1] ?? '' } } : {}) });
 	}
+	return flat;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::_get_template_setting_ancestor 4.27.6
+// (null where PHP returns an empty array)
+function _get_template_setting_ancestor(flat_settings: Map<string, TemplateSetting>, setting_id: string): TemplateSetting | null {
+	let id = setting_id;
+	if (!flat_settings.has(id)) {
+		// If the setting is not found, check if a valid parent exists.
+		const parent_id = id.split(ET_THEME_BUILDER_SETTING_SEPARATOR);
+		parent_id.pop();
+		parent_id.push('');
+		id = parent_id.join(ET_THEME_BUILDER_SETTING_SEPARATOR);
+	}
+	// The setting is still not found - bail.
+	return flat_settings.get(id) ?? null;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::_get_higher_priority_template_setting 4.27.6
+// (no et_theme_builder_prioritized_template_setting filters)
+async function _get_higher_priority_template_setting(wp: WP, flat_settings: Map<string, TemplateSetting>, a: string, b: string): Promise<string> {
+	const map = [...flat_settings.keys()];
+	const a_ancestor = _get_template_setting_ancestor(flat_settings, a);
+	const b_ancestor = _get_template_setting_ancestor(flat_settings, b);
+	if (!a_ancestor || !b_ancestor) {
+		if (a_ancestor) return a;
+		if (b_ancestor) return b;
+		return '';
+	}
+	// Priorities are not equal - use a simple comparison.
+	if (a_ancestor.priority !== b_ancestor.priority) return a_ancestor.priority >= b_ancestor.priority ? a : b;
+	// Equal priorities, but the ancestors are not the same - use the order in $flat_settings so we have a deterministic result
+	// even if $a and $b are swapped.
+	if (a_ancestor.id !== b_ancestor.id) return map.indexOf(a_ancestor.id) <= map.indexOf(b_ancestor.id) ? a : b;
+	// Equal priorities, same ancestor.
+	const ancestor = a_ancestor;
+	const a_pieces = a.split(ET_THEME_BUILDER_SETTING_SEPARATOR);
+	const b_pieces = b.split(ET_THEME_BUILDER_SETTING_SEPARATOR);
+	// Hierarchical post types are a special case by spec since we have to take hierarchy into account.
+	const { get_post_type_object, get_post_ancestors } = await import('../../../../../../../wp-includes/post');
+	if (/^singular:post_type:[^:]+:children:id:$/.test(ancestor.id) && get_post_type_object(wp, a_pieces[2])?.hierarchical) {
+		const a_post_id = intval(a_pieces[5]), b_post_id = intval(b_pieces[5]);
+		// $b is a child of $a so it should take priority.
+		if ((await get_post_ancestors(wp, b_post_id)).includes(a_post_id)) return b;
+		// $a is a child of $b so it should take priority.
+		if ((await get_post_ancestors(wp, a_post_id)).includes(b_post_id)) return a;
+		// neither $a nor $b is an ancestor to the other - continue the comparisons.
+	}
+	// Term archive listings are a special case by spec since we have to take hierarchy into account.
+	const { get_taxonomy, term_is_ancestor_of } = await import('../../../../../../../wp-includes/taxonomy');
+	if (/^archive:taxonomy:[^:]+:term:id:$/.test(ancestor.id) && get_taxonomy(wp, a_pieces[2])?.hierarchical) {
+		const a_term_id = intval(a_pieces[5]), b_term_id = intval(b_pieces[5]);
+		// $b is a child of $a so it should take priority.
+		if (await term_is_ancestor_of(wp, a_term_id, b_term_id, a_pieces[2])) return b;
+		// $a is a child of $b so it should take priority.
+		if (await term_is_ancestor_of(wp, b_term_id, a_term_id, a_pieces[2])) return a;
+	}
+	// Find the first difference in the settings and compare it. The difference should be representing an id or a slug.
+	for (const [index, a_piece] of a_pieces.entries()) {
+		const b_piece = b_pieces[index];
+		if (b_piece === a_piece) continue;
+		// ((float) of a piece: its leading number, 0 without one; strcmp() of the two settings)
+		const floatval = (v: string | undefined) => Number(/^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?/.exec(v ?? '')?.[0] ?? 0);
+		const prioritized = is_numeric(a_piece) ? (floatval(a_piece) <= floatval(b_piece) ? a : b) : (a <= b ? a : b);
+		return apply_filters(wp, 'et_theme_builder_prioritized_template_setting', prioritized, a, b);
+	}
+	// We should only reach this point if $a and $b are equal so it doesn't matter which we return.
+	return a;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::_fulfills_template_setting 4.27.6
+async function _fulfills_template_setting(wp: WP, request: TBRequest, flat_settings: Map<string, TemplateSetting>, setting_id: string): Promise<boolean> {
+	const ancestor = _get_template_setting_ancestor(flat_settings, setting_id);
+	if (!ancestor) return false;
+	return !!(await V[ancestor.validate](wp, request[0], request[1], request[2], setting_id.split(ET_THEME_BUILDER_SETTING_SEPARATOR)));
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::get_template 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::reduce_get_template 4.27.6
+// The highest-priority enabled template used on the request and not excluded from it, else the first default template when
+// it is enabled (null where PHP returns an empty array).
+async function et_theme_builder_request_get_template(wp: WP, request: TBRequest, templates: Template[], flat_settings: Map<string, TemplateSetting>): Promise<Template | null> {
+	const applicable_templates: { template: Template; top_setting_id: string }[] = [];
+	templates: for (const template of templates) {
+		if (!template.enabled) continue;
+		for (const setting_id of template.exclude_from.map(String)) {
+			// The setting is explicitly excluded - bail from testing the template any further.
+			if (await _fulfills_template_setting(wp, request, flat_settings, setting_id)) continue templates;
+		}
+		let highest_priority = '';
+		for (const setting_id of template.use_on.map(String)) {
+			if (await _fulfills_template_setting(wp, request, flat_settings, setting_id)) {
+				highest_priority = await _get_higher_priority_template_setting(wp, flat_settings, highest_priority, setting_id);
+			}
+		}
+		if (highest_priority !== '') applicable_templates.push({ template, top_setting_id: highest_priority });
+	}
+	let applicable_template: { template: Template; top_setting_id: string } | null = null;
+	for (const candidate of applicable_templates) {
+		if (!applicable_template) { applicable_template = candidate; continue; }
+		const higher = await _get_higher_priority_template_setting(wp, flat_settings, applicable_template.top_setting_id, candidate.top_setting_id);
+		if (applicable_template.top_setting_id !== higher) applicable_template = candidate;
+	}
+	// Found the highest priority applicable template - return it.
+	if (applicable_template) return applicable_template.template;
+	// Return the first default template. We don't expect there to be multiple ones but it is technically possible with direct
+	// database edits, for example.
 	const default_template = templates.find(t => t.default);
 	return default_template?.enabled ? default_template : null;
 }
@@ -250,7 +386,7 @@ export async function et_theme_builder_get_template_layouts(wp: WP): Promise<Tem
 			layouts = edited;
 		}
 		const found = layouts ? null : await et_theme_builder_get_theme_builder_templates(wp, true, 0);
-		const template = found === null ? null : et_theme_builder_request_get_template(Array.isArray(found) ? found : Object.values(found));
+		const template = found === null ? null : await et_theme_builder_request_get_template(wp, request, Array.isArray(found) ? found : Object.values(found), et_theme_builder_get_flat_template_settings_options());
 		if (template) {
 			const { header, body, footer } = template.layouts;
 			// The Default Website Template has a special case - it should not take over if it does not override any areas
@@ -274,20 +410,62 @@ export const et_theme_builder_overrides_layout = async (wp: WP, layout: typeof E
 	!!(await et_theme_builder_get_template_layouts(wp))?.[layout].override;
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_settings_options_for_preloading 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_load_template_setting_options 4.27.6
-// The child options of the live and draft templates' conditions (a specific page, a category's posts, …): conditions with no
-// child options (all pages, the homepage, …) preload nothing. Child options (et_theme_builder_get_template_setting_child_options)
-// are not ported yet.
-export async function et_theme_builder_get_template_settings_options_for_preloading(wp: WP, tb_id: number): Promise<PhpValue[]> {
+// The child options of the live and draft templates' conditions (a specific page, a category's posts, …), keyed by setting id.
+export async function et_theme_builder_get_template_settings_options_for_preloading(wp: WP, tb_id: number): Promise<Record<string, Assoc>> {
 	const templates = [...new Set([...await et_theme_builder_get_theme_builder_template_ids(wp, true, tb_id), ...await et_theme_builder_get_theme_builder_template_ids(wp, false, tb_id)])];
-	const flat_parent_settings = new Set(tb_dump().setting_ids); // et_theme_builder_get_flat_template_settings_options()
+	const setting_ids: string[] = [];
 	for (const template_id of templates) {
-		for (const setting_id of [...await get_post_meta_all(wp, template_id, '_et_use_on'), ...await get_post_meta_all(wp, template_id, '_et_exclude_from')].map(String)) {
-			const parent_id = setting_id.split(ET_THEME_BUILDER_SETTING_SEPARATOR).slice(0, -1).join(ET_THEME_BUILDER_SETTING_SEPARATOR) + ET_THEME_BUILDER_SETTING_SEPARATOR;
-			if (flat_parent_settings.has(parent_id)) throw new Error(`BINA's Theme Builder conditions with child options (${setting_id}) are not ported yet.`);
-		}
+		setting_ids.push(...[...await get_post_meta_all(wp, template_id, '_et_use_on'), ...await get_post_meta_all(wp, template_id, '_et_exclude_from')].map(String));
 	}
-	return [];
+	return et_theme_builder_load_template_setting_options(wp, [...new Set(setting_ids)]);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_load_template_setting_options 4.27.6
+async function et_theme_builder_load_template_setting_options(wp: WP, setting_ids: string[]): Promise<Record<string, Assoc>> {
+	const flat_parent_settings = et_theme_builder_get_flat_template_settings_options();
+	const groups = new Map<string, { parent: TemplateSetting; settings: Record<string, string> }>();
+	for (const setting_id of setting_ids) {
+		const pieces = setting_id.split(ET_THEME_BUILDER_SETTING_SEPARATOR);
+		const entity_id = pieces.slice(-1).join('');
+		const parent_id = pieces.slice(0, -1).join(ET_THEME_BUILDER_SETTING_SEPARATOR) + ET_THEME_BUILDER_SETTING_SEPARATOR;
+		// Top-level, invalid or unknown setting.
+		const parent = flat_parent_settings.get(parent_id);
+		if (!parent) continue;
+		if (!groups.has(parent_id)) groups.set(parent_id, { parent, settings: {} });
+		groups.get(parent_id)!.settings[setting_id] = entity_id;
+	}
+	let settings: Record<string, Assoc> = {};
+	for (const group of groups.values()) settings = { ...settings, ...await et_theme_builder_get_template_setting_child_options(wp, group.parent, Object.values(group.settings)) };
+	return settings;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_setting_child_options 4.27.6
+// (the included ones only, as preloading asks: no search or paging; users and roles are not ported yet; no
+// et_theme_builder_before/after_get_template_setting_child_options callbacks)
+// @ports wp-includes/post.php get_posts 7.2 (post__in, post_status any: not trashed or auto-drafts; newest first)
+// @ports wp-includes/taxonomy.php get_terms 7.2 (include, hide_empty false: by name)
+async function et_theme_builder_get_template_setting_child_options(wp: WP, parent: TemplateSetting, include_: string[]): Promise<Record<string, Assoc>> {
+	const include = include_.map(intval);
+	const values: Record<string, Assoc> = {};
+	const child = (id: string, label: string, title: string) => { values[id] = { id, parent: parent.id, label, title, priority: parent.priority, validate: parent.validate }; };
+	if (!include.length) throw new Error("BINA's Theme Builder child options without an include list (a search, a page of them) are not ported yet.");
+	const marks = include.map(() => '?').join(', ');
+	switch (parent.options?.type) {
+		case 'post_type': {
+			const { results } = await wp.db.prepare(`SELECT ID, post_title, post_name FROM wp_posts WHERE post_type = ? AND ID IN (${marks}) AND post_status NOT IN ('trash', 'auto-draft') ORDER BY post_date DESC, ID DESC`)
+				.bind(parent.options.value, ...include).all<{ ID: number; post_title: string; post_name: string }>();
+			for (const post of results) child(parent.id + post.ID, post.post_title, post.post_name);
+			break;
+		}
+		case 'taxonomy': {
+			const { results } = await wp.db.prepare(`SELECT t.term_id, t.name, t.slug FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = ? AND t.term_id IN (${marks}) ORDER BY t.name`)
+				.bind(parent.options.value, ...include).all<{ term_id: number; name: string; slug: string }>();
+			for (const term of results) child(parent.id + term.term_id, term.name, term.slug);
+			break;
+		}
+		default: throw new Error(`BINA's Theme Builder child options of ${parent.id} (users, roles) are not ported yet.`);
+	}
+	return values;
 }
 
 // ---- Saving ----

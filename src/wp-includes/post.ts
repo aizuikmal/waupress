@@ -10,6 +10,21 @@ import { get_option, update_option } from './option';
 // @ports wp-includes/post.php get_post 7.2
 export const get_post = (wp: WP, id: number) => wp.db.prepare('SELECT * FROM wp_posts WHERE ID = ?').bind(id).first<Post>();
 
+// @ports wp-includes/post.php get_post_ancestors 7.2 (the ids, nearest first; stops at a loop)
+export async function get_post_ancestors(wp: WP, id: number): Promise<number[]> {
+	const post = id ? await get_post(wp, id) : null;
+	if (!post || !Number(post.post_parent) || Number(post.post_parent) === post.ID) return [];
+	const ancestors = [Number(post.post_parent)];
+	let id_ = ancestors[0];
+	for (;;) {
+		const parent = Number((await get_post(wp, id_))?.post_parent ?? 0);
+		// Loop detection: If the ancestor has been seen before, break.
+		if (!parent || parent === post.ID || ancestors.includes(parent)) break;
+		ancestors.push(id_ = parent);
+	}
+	return ancestors;
+}
+
 // @ports wp-includes/post.php get_post_meta 7.2 (single value)
 export async function get_post_meta(wp: WP, id: number, key: string): Promise<PhpValue> {
 	const row = await wp.db.prepare('SELECT meta_value FROM wp_postmeta WHERE post_id = ? AND meta_key = ? ORDER BY meta_id LIMIT 1').bind(id, key).first<{ meta_value: string }>();
