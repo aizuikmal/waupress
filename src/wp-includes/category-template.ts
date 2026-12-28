@@ -221,3 +221,39 @@ export function wp_generate_tag_cloud(given_tags: (Term & { link: string; id: nu
 	if (args.format === 'list') return `<ul class='wp-tag-cloud' role='list'>\n\t<li>${a.join('</li>\n\t<li>')}</li>\n</ul>\n`;
 	return a.join(args.separator);
 }
+
+type DropdownCategoriesArgs = { show_option_none: string; orderby: string; show_count: boolean; hierarchical: boolean; id: string; name: string; class: string; taxonomy: string; option_none_value: number; selected: number | string };
+// @ports wp-includes/class-walker-category-dropdown.php Walker_CategoryDropdown 7.2 (the term id as the value; no list_cats filters)
+class Walker_CategoryDropdown extends Walker<FullTerm, [DropdownCategoriesArgs]> {
+	override tree_type = 'category';
+	override db_fields = { parent: 'parent', id: 'term_id' };
+	override async start_el(out: Out, category: FullTerm, depth: number, args: DropdownCategoriesArgs) {
+		const pad = '&nbsp;'.repeat(depth * 3);
+		out.s += `\t<option class="level-${depth}" value="${esc_attr(String(category.term_id))}"`;
+		// Type-juggling causes false matches, so we force everything to a string.
+		if (String(category.term_id) === String(args.selected)) out.s += ' selected="selected"';
+		out.s += `>${pad}${category.name}`;
+		if (args.show_count) out.s += `&nbsp;&nbsp;(${number_format_i18n(category.count)})`;
+		out.s += '</option>\n';
+	}
+}
+
+// @ports wp-includes/category-template.php wp_dropdown_categories 7.2 (returned; a taxonomy's terms with their emptiness and
+// counts as the front end asks: hide_empty, pad_counts with show_count and hierarchical; no show_option_all, tab_index,
+// required or wp_dropdown_cats filters)
+export async function wp_dropdown_categories(wp: WP, given: Partial<DropdownCategoriesArgs>): Promise<string> {
+	const q = wp.globals.wp_query;
+	const args: DropdownCategoriesArgs = {
+		show_option_none: '', orderby: 'id', show_count: false, hierarchical: false, id: '', name: 'cat', class: 'postform', taxonomy: 'category', option_none_value: -1,
+		selected: q?.is_category ? String(q.query_vars.cat ?? '') : 0, ...given,
+	};
+	const categories = await get_categories(wp, { taxonomy: args.taxonomy, orderby: args.orderby, hide_empty: true, hierarchical: args.hierarchical, pad_counts: args.show_count && args.hierarchical });
+	const name = esc_attr(args.name), cls = esc_attr(args.class), id = args.id ? esc_attr(args.id) : name;
+	let output = `<select  name='${name}' id='${id}' class='${cls}'>\n`;
+	if (!categories.length && args.show_option_none) output += `\t<option value='${esc_attr(String(args.option_none_value))}' selected='selected'>${args.show_option_none}</option>\n`;
+	if (categories.length) {
+		if (args.show_option_none) output += `\t<option value='${esc_attr(String(args.option_none_value))}'${String(args.option_none_value) === String(args.selected) ? " selected='selected'" : ''}>${args.show_option_none}</option>\n`;
+		output += await new Walker_CategoryDropdown().walk(categories, args.hierarchical ? 0 : -1, args);
+	}
+	return `${output}</select>\n`;
+}

@@ -147,7 +147,7 @@ test('Long tail: Blank Page, projects, paged posts, post info, meta box order, M
 });
 
 // Classic widgets in Divi's sidebars, as a site imported from an older WordPress has them: WordPress's Search, Meta, Recent
-// Posts, Recent Comments, Archives (a list and a dropdown), Categories, Pages, Navigation Menu, Text (visual and legacy) and
+// Posts, Recent Comments, Archives and Categories (as lists and dropdowns), Pages, Navigation Menu, Text (visual and legacy) and
 // Custom HTML, Tag Cloud, Calendar, and Divi's About Me,
 // Adsense and Advertisement. The pages that show them, and each widget's form and preview for the Legacy Widget block
 // (widget-types/<id>/encode, with an instance and with its form posted).
@@ -160,7 +160,8 @@ $w('meta', [2 => ['title' => '']]);
 $w('recent-posts', [2 => ['title' => 'Latest "news"', 'number' => 3, 'show_date' => true]]);
 $w('recent-comments', [2 => ['title' => '', 'number' => 5]]);
 $w('archives', [2 => ['title' => '', 'count' => 1, 'dropdown' => 0], 3 => ['title' => 'Months', 'count' => 0, 'dropdown' => 1]]);
-$w('categories', [2 => ['title' => 'Topics', 'count' => 1, 'hierarchical' => 1, 'dropdown' => 0]]);
+$w('categories', [2 => ['title' => 'Topics', 'count' => 1, 'hierarchical' => 1, 'dropdown' => 0], 3 => ['title' => '', 'count' => 1, 'hierarchical' => 1, 'dropdown' => 1],
+	4 => ['title' => 'Flat', 'count' => 0, 'hierarchical' => 0, 'dropdown' => 1]]);
 $w('pages', [2 => ['title' => '', 'sortby' => 'post_title', 'exclude' => '']]);
 $w('nav_menu', [2 => ['title' => 'Links', 'nav_menu' => $menu->term_id]]);
 $w('aboutmewidget', [2 => ['title' => 'Me', 'imagePath' => '', 'aboutText' => '<p>Hello, <em>reader</em>.</p>']]);
@@ -175,7 +176,7 @@ $w('custom_html', [2 => ['title' => 'HTML', 'content' => '<div class="mine">Cust
 $w('calendar', [2 => ['title' => 'When']]);
 $w('tag_cloud', [2 => ['title' => '', 'count' => 1, 'taxonomy' => 'post_tag'], 3 => ['title' => 'Topics cloud', 'count' => 0, 'taxonomy' => 'category']]);
 $s = get_option('sidebars_widgets');
-$s['sidebar-1'] = ['search-2', 'meta-2', 'recent-posts-2', 'recent-comments-2', 'archives-2', 'archives-3', 'categories-2', 'pages-2', 'nav_menu-2', 'text-2', 'text-3', 'custom_html-2', 'tag_cloud-2', 'tag_cloud-3', 'calendar-2'];
+$s['sidebar-1'] = ['search-2', 'meta-2', 'recent-posts-2', 'recent-comments-2', 'archives-2', 'archives-3', 'categories-2', 'categories-3', 'categories-4', 'pages-2', 'nav_menu-2', 'text-2', 'text-3', 'custom_html-2', 'tag_cloud-2', 'tag_cloud-3', 'calendar-2'];
 $s['sidebar-2'] = ['aboutmewidget-2', 'adsensewidget-2', 'advwidget-2'];
 update_option('sidebars_widgets', $s);
 `;

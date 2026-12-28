@@ -1,24 +1,66 @@
-// ← wp-includes/widgets/class-wp-widget-categories.php: WP_Widget_Categories, the post categories as a list (the dropdown is
-// not ported yet).
+// ← wp-includes/widgets/class-wp-widget-categories.php: WP_Widget_Categories, the post categories as a list or a dropdown.
 import type { WP } from '../../wp-settings';
 import type { Instance, WidgetImpl } from '../widgets';
 import { esc_attr } from '../../html';
-import { sanitize_text_field } from '../formatting';
+import { esc_url, sanitize_text_field } from '../formatting';
 import { checked, current_theme_supports_html5 } from '../general-template';
-import { wp_list_categories } from '../category-template';
-import { php_empty, widget_title } from '../class-wp-widget';
+import { wp_dropdown_categories, wp_list_categories } from '../category-template';
+import { php_empty, widget_number, widget_title } from '../class-wp-widget';
+
+// The widget's static $first_dropdown: the first dropdown on a page gets the id "cat".
+const first_dropdown_done = new WeakSet<WP>();
 
 export const WP_Widget_Categories: WidgetImpl = {
-	// @ports wp-includes/widgets/class-wp-widget-categories.php WP_Widget_Categories::widget 7.2 (the list; the widget_title filters: WordPress's own; no
-	// widget_categories_args or navigation_widgets_format filters)
+	// @ports wp-includes/widgets/class-wp-widget-categories.php WP_Widget_Categories::widget 7.2 (the widget_title filters: WordPress's own; no
+	// widget_categories_dropdown_args, widget_categories_args or navigation_widgets_format filters)
 	async widget(wp: WP, args, instance) {
 		const default_title = 'Categories';
 		let title = widget_title(instance.title ? String(instance.title) : default_title);
 		const count = !php_empty(instance.count);
 		const hierarchical = !php_empty(instance.hierarchical);
-		if (!php_empty(instance.dropdown)) throw new Error("The Categories widget's dropdown (wp_dropdown_categories) is not ported yet.");
 		let out = args.before_widget;
 		if (title) out += (args.before_title ?? '') + title + (args.after_title ?? '');
+		if (!php_empty(instance.dropdown)) {
+			out += `<form action="${esc_url(wp.options.get('home') ?? wp.siteurl)}" method="get">`;
+			const dropdown_id = first_dropdown_done.has(wp) ? `categories-dropdown-${widget_number(args.widget_id)}` : 'cat';
+			first_dropdown_done.add(wp);
+			out += `<label class="screen-reader-text" for="${esc_attr(dropdown_id)}">${title}</label>`;
+			out += await wp_dropdown_categories(wp, { orderby: 'name', show_count: count, hierarchical, show_option_none: 'Select Category', id: dropdown_id });
+			out += '</form>';
+			// wp_print_inline_script_tag( wp_remove_surrounding_empty_script_tags( ob_get_clean() ) . "\n//# sourceURL=" . rawurlencode( __METHOD__ ) )
+			out += `<script>
+( ( dropdownId ) => {
+	const dropdown = document.getElementById( dropdownId );
+	function onSelectChange() {
+		setTimeout( () => {
+			if ( 'escape' === dropdown.dataset.lastkey ) {
+				return;
+			}
+			if ( dropdown.value && parseInt( dropdown.value ) > 0 && dropdown instanceof HTMLSelectElement ) {
+				dropdown.parentElement.submit();
+			}
+		}, 250 );
+	}
+	function onKeyUp( event ) {
+		if ( 'Escape' === event.key ) {
+			dropdown.dataset.lastkey = 'escape';
+		} else {
+			delete dropdown.dataset.lastkey;
+		}
+	}
+	function onClick() {
+		delete dropdown.dataset.lastkey;
+	}
+	dropdown.addEventListener( 'keyup', onKeyUp );
+	dropdown.addEventListener( 'click', onClick );
+	dropdown.addEventListener( 'change', onSelectChange );
+})( ${JSON.stringify(dropdown_id).replace(/</g, '\\u003C').replace(/>/g, '\\u003E')} );
+
+//# sourceURL=WP_Widget_Categories%3A%3Awidget
+</script>
+`;
+			return out + args.after_widget;
+		}
 		const format = (await current_theme_supports_html5(wp, 'navigation-widgets')) ? 'html5' : 'xhtml';
 		if (format === 'html5') {
 			// The title may be filtered: Strip out HTML and make sure the aria-label is never empty.
