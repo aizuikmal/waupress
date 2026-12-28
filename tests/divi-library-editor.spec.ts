@@ -73,9 +73,9 @@ const normalise_vb = (line: string) => line.replace(/(\/et-cache\/[\w-]+\/(?:hel
 	.replace(/("date_time":")\d{4}-\d\d-\d\d \d\d:\d\d"/g, '$1TIME"')
 	.replace(/("time":")\d+"/g, '$1TIME"');
 
-// The item's row, meta (not the lock) and terms, its id numbered.
+// The item's row, meta (not the lock), terms and revisions, its id numbered and the site's URL put aside.
 function stored(base: string, id: number) {
-	const number = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.replaceAll(String(id), '#ID')]));
+	const number = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.replaceAll(base, 'SITE').replaceAll(String(id), '#ID')]));
 	return {
 		post: rows(base, `SELECT post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status, post_password, post_name, post_parent, menu_order, post_type, guid FROM wp_posts WHERE ID = ${id}`).map(number),
 		meta: rows(base, `SELECT meta_key, meta_value FROM wp_postmeta WHERE post_id = ${id} AND meta_key <> '_edit_lock' ORDER BY meta_key, meta_id`).map(number),
