@@ -69,8 +69,9 @@ $mk = function ($title, $content, $day, $format = '') {
 	if ($format) set_post_format($id, $format);
 	return $id;
 };
-$img = fn($title) => get_posts(['post_type' => 'attachment', 'title' => $title, 'post_status' => 'inherit', 'fields' => 'ids'])[0];
-$ids = implode(',', [$img('Harbour at dusk'), $img('Hill station morning'), $img('Site logo')]);
+// The first three images no test has edited (an edited image's file name carries the time each site saved it: -e<ms>).
+$ids = implode(',', array_slice(get_posts(['post_type' => 'attachment', 'post_mime_type' => 'image', 'post_status' => 'inherit', 'orderby' => 'ID', 'order' => 'ASC', 'fields' => 'ids', 'posts_per_page' => -1,
+	'meta_query' => [['key' => '_wp_attachment_backup_sizes', 'compare' => 'NOT EXISTS']]]), 0, 3));
 $clip = content_url('uploads/2026/12/clip.mp4');
 $mk('A video block', "<!-- wp:paragraph -->\\n<p>A video block that plays by itself.</p>\\n<!-- /wp:paragraph -->\\n\\n<!-- wp:video -->\\n<figure class=\\"wp-block-video\\"><video autoplay controls loop muted src=\\"$clip\\"></video></figure>\\n<!-- /wp:video -->", '2026-12-23 07:00:00');
 $mk('An embedded video', "Before the video.\\n\\n${YOUTUBE}\\n\\nThe same video, in an embed shortcode:\\n\\n[embed width=\\"400\\"]${YOUTUBE}[/embed]\\n\\nAfter the videos.", '2026-12-23 08:00:00');
