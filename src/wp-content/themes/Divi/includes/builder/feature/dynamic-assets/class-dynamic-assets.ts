@@ -759,6 +759,7 @@ later_hook(add_action, 'wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::defer_head_style 4.27.6
 const deferred = new WeakSet<WP>();
 later_hook(add_filter, 'style_loader_tag', 'ET_Dynamic_Assets::defer_head_style', (wp: WP, tag: string, handle: string, href: string, media: string) => {
-	if (!deferred.has(wp) || handle !== 'divi-dynamic') return tag;
+	// (the assets this class enqueued in the head: the dynamic file and the late one)
+	if (!deferred.has(wp) || (handle !== 'divi-dynamic' && handle !== 'divi-dynamic-late')) return tag;
 	return `<link rel='preload' id='${handle}-css' href='${href}' as='style' media='${media}' onload="this.onload=null;this.rel='stylesheet'" />\n`;
 }, 10, THEME);
