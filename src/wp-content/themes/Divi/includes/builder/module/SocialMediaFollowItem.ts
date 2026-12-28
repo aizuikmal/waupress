@@ -1,8 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/SocialMediaFollowItem.php: ET_Builder_Module_Social_Media_Follow_Item, a
 // Social Media Follow module's network (et_pb_social_media_follow_network): its link, follow button and the network's
 // color (saved with the network as its background_color). Ported with its default settings and its main attributes
-// (social_network, url, the Skype account and action, background_color, the content): no icon colors or sizes, no
-// padding.
+// (social_network, url, the Skype account and action, background_color, the content) and its icon color (per device, hover
+// and sticky: in a sticky Social Media Follow): no icon sizes, no padding.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { esc_url, sanitize_text_field, wp_strip_all_tags } from '../../../../../../wp-includes/formatting';
@@ -56,7 +56,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	if ((el.props.custom_padding ?? '') !== '' || (el.props.custom_padding_tablet ?? '') !== '' || (el.props.custom_padding_phone ?? '') !== '') {
 		set_style(wp, render_slug, { selector: '.et_pb_social_media_follow li%%order_class%% a', declaration: 'width: auto; height: auto;' });
 	}
-	// Icon Color (no value with default settings); Icon Size: use_icon_font_size is not ported yet (off).
+	// Icon Color; Icon Size: use_icon_font_size is not ported yet (off).
 	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon .icon:before',
 		hover_selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon:hover .icon:before', sticky_pseudo_selector_location: 'prefix', css_property: 'color', render_slug,
 		type: 'color', is_sticky_module: !!social_media_follow_globals(wp).et_pb_social_media_follow_sticky });
@@ -96,9 +96,10 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 add_shortcode('et_pb_social_media_follow_network', (wp, atts, content) => _render(wp, 'et_pb_social_media_follow_network', atts, content ?? '', render, {
 	is_structure_element: false, child: true,
 	allowed: {
-		social_network: ['', ...Object.keys(NETWORKS)], url: null, skype_url: null, skype_action: ['call', 'chat'], background_color: null, follow_button: ['on', 'off'],
-		url_new_window: ['on', 'off'],
-	},
+		social_network: ['', ...Object.keys(NETWORKS)], url: null, skype_url: null, skype_action: ['call', 'chat'], follow_button: ['on', 'off'],
+		url_new_window: ['on', 'off'], icon_color: null,
+	}, // (background_color, every variant: the background processor's)
+	responsive: ['icon_color'], hover: ['icon_color'], sticky: ['icon_color'],
 	defaults: {
 		social_network: '', url: '#', skype_url: '', skype_action: 'call', icon_color: '', use_icon_font_size: 'off', background_color: '', follow_button: '',
 		url_new_window: '', module_id: '',

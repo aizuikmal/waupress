@@ -148,8 +148,8 @@ add_shortcode('et_pb_slide', async (wp, atts, content) => _render(wp, 'et_pb_sli
 	is_structure_element: false, child: true,
 	allowed: {
 		heading: null, button_text: null, button_link: null, url_new_window: ['on', 'off'], image: null, image_alt: null, alignment: ['center', 'bottom'],
-		background_color: null, background_image: null, background_layout: ['light', 'dark'],
-	},
+		background_layout: ['light', 'dark'],
+	}, // (the background, every variant: the background processor's)
 	defaults: {
 		heading: '', button_text: '', button_link: '#', url_new_window: 'off', image: '', image_alt: '', alignment: 'center', video_url: '', button_rel: '',
 		custom_button: 'off', use_bg_overlay: '', use_text_overlay: '', header_level: 'h2', text_border_radius: '', background_color: await et_builder_accent_color(wp),

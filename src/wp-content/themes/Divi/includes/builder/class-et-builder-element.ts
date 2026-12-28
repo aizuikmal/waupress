@@ -591,15 +591,16 @@ const multi_view_fields = (slug: string, kind: 'responsive' | 'hover'): string[]
 // What BINA renders: an attribute the module lists in `allowed` (or a common one), a setting of the module (its fields, from
 // module-fields.json) left at its default (or a variant left empty / off), or a setting whose processing is ported. Anything
 // else is a feature not ported yet, named.
-async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts, allowed: Record<string, string[] | null>, options: Pick<ModuleOptions, 'responsive' | 'hover'> = {}) {
+async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts, allowed: Record<string, string[] | null>, options: Pick<ModuleOptions, 'responsive' | 'hover' | 'sticky'> = {}) {
 	const definition = module_definition(slug);
 	const enabled_dynamic_attributes = _get_enabled_dynamic_attributes(attrs);
 	for (const [name, value] of attrs) {
 		// A dynamic content value ("@ET-DC@…@", in the Visual Builder: the public site checks the resolved value).
 		if (_is_dynamic_value(name, value, enabled_dynamic_attributes)) continue;
-		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover)$/.exec(name);
-		if (variant && (variant[2].startsWith('__') ? options.hover : options.responsive)?.includes(variant[1])) continue;
-		if (variant && multi_view_fields(slug, variant[2].startsWith('__') ? 'hover' : 'responsive').includes(variant[1])) continue;
+		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover|__sticky_enabled|__sticky)$/.exec(name);
+		const mode = !variant ? '' : variant[2].startsWith('__hover') ? 'hover' : variant[2].startsWith('__sticky') ? 'sticky' : 'responsive';
+		if (variant && options[mode as 'responsive' | 'hover' | 'sticky']?.includes(variant[1])) continue;
+		if (variant && mode !== 'sticky' && multi_view_fields(slug, mode as 'responsive' | 'hover').includes(variant[1])) continue;
 		const values = name in allowed ? allowed[name] : name in COMMON_DEFAULTS ? COMMON_DEFAULTS[name] : undefined;
 		if (values === null || (values !== undefined && values.includes(value))) continue;
 		const { base, variant: suffix } = field_base_name(name);
@@ -809,10 +810,11 @@ export type ModuleOptions = {
 	slug?: string;              // $this->slug, when it differs from the shortcode's (another module's callback)
 	child?: boolean;            // $this->type === 'child'
 	use_raw_content?: boolean;  // $this->use_raw_content (the Code module)
-	// The settings whose tablet and phone values (_tablet, _phone, _last_edited) and hover values (__hover, __hover_enabled)
-	// the module renders (through generate_styles): their attributes take any value.
+	// The settings whose tablet and phone values (_tablet, _phone, _last_edited), hover values (__hover, __hover_enabled) and
+	// sticky values (__sticky, __sticky_enabled) the module renders (through generate_styles): their attributes take any value.
 	responsive?: string[];
 	hover?: string[];
+	sticky?: string[];
 	maybe_inherit_values?: (wp: WP, el: Element) => void | Promise<void>; // the values a module item inherits from its module (before the migrations)
 	before_render?: (wp: WP, el: Element) => void | Promise<void>;
 };
@@ -1399,15 +1401,17 @@ export type GenerateStylesArgs = {
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_styles 4.27.6
-// (the one processor of the ported modules, process_extended_icon, for the responsive values)
+// (the one processor of the ported modules: process_extended_icon)
 export async function generate_styles(wp: WP, el: Element, args: GenerateStylesArgs): Promise<void> {
 	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, hover: true, css_property: '',
 		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null, ...args };
+	// (what a processor reads of $args)
+	const processor_args = { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '', base_attr_name: a.base_attr_name, attrs: el.props };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
 		if (a.processor === 'process_extended_icon') {
-			await process_extended_icon(wp, a.selector, values, { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '' });
+			await process_extended_icon(wp, a.selector, values, processor_args, 'responsive');
 		} else {
 			// Append important tag to responsive's additional css.
 			const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
@@ -1419,8 +1423,8 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const hover_value = hover_options.get_value(a.base_attr_name, el.props);
 		const hover_selector = a.hover_selector !== '' ? a.hover_selector
 			: a.hover_pseudo_selector_location === 'order_class' ? hover_options.add_hover_to_order_class(a.selector) : hover_options.add_hover_to_selectors(a.selector);
-		if (a.processor && hover_value) throw new Error(`BINA's hover values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
-		if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
+		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, hover_selector, hover_value, processor_args, 'hover');
+		else if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
 	}
 	// Sticky Option.
 	if (a.sticky) {
@@ -1430,8 +1434,8 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const is_sticky_module = a.is_sticky_module === null || a.is_sticky_module === undefined ? sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp)) : a.is_sticky_module;
 		// Generate sticky selector.
 		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
-		if (a.processor && sticky_value) throw new Error(`BINA's sticky values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
-		if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
+		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, sticky_selector, sticky_value, processor_args, 'sticky');
+		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
 	}
 }
 
