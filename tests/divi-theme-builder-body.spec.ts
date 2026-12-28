@@ -202,3 +202,62 @@ test('Divi: Theme Builder body layouts and template conditions on the site', asy
 		else await cleanup(browser, before, made);
 	}
 });
+
+// 13h: the same templates with the builder's styles forced inline (the module design resource: no et-cache files, the styles
+// printed in the footer): Divi's "Static CSS File Generation" off, then "Output Styles Inline" (styles in the footer) on; and a
+// password protected page (its unified resource forced inline). A post (the second template), the protected page, the News
+// category (each layout's own resource) and the 404, logged out: HTML identical (layout ids numbered), a post's screen.
+test('Divi: Theme Builder layouts with the builder styles inline', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	const { getRawOption, putRawOption } = await import('./sites');
+	const before: Before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base), max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), layout_term: hasLayoutTerm(base) }]));
+	const et_divi = Object.fromEntries([REF, OURS].map(base => [base, getRawOption(base, 'et_divi')]));
+	const PROTECTED_ID = 2; // the Sample Page
+	const made = new Map<string, Record<Area, string>>();
+	try {
+		for (const base of [REF, OURS]) {
+			await migrated(base);
+			expect(one(base, `SELECT COUNT(*) AS n FROM wp_posts WHERE post_type IN (${TB_TYPES_SQL})`), `${base}: no Theme Builder posts before the test`).toBe(0);
+		}
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const ids = await saveTemplates(await context.newPage(), base, true);
+			await context.close();
+			made.set(base, ids);
+			for (const area of Object.keys(CONTENT) as Area[]) sql(base, `UPDATE wp_posts SET post_content = '${CONTENT[area].replace(/'/g, "''")}' WHERE ID = ${Number(ids[area])}`);
+			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${Number(ids.body)}, '_et_pb_custom_css', '${BODY_CSS}')`);
+			sql(base, `UPDATE wp_posts SET post_password = 'bina' WHERE ID = ${PROTECTED_ID}`);
+			if (base === REF) wpcli('cache', 'flush');
+		}
+		const link = async (id: number) => new URL(((await (await fetch(`${REF}/wp-json/wp/v2/posts/${id}?_fields=link`)).json()) as { link: string }).link).pathname;
+		const post_path = await link(1);
+		const areas = Object.keys(CONTENT) as Area[];
+		const ids = `--ids=${areas.map(a => made.get(REF)![a]).join(',')}:${areas.map(a => made.get(OURS)![a]).join(',')}`;
+		// Divi's option on the reference, the same serialized value on ours (ours is cloned from it).
+		const set_divi_option = (name: string, value: string) => {
+			wpcli('eval', `$o = get_option('et_divi'); $o['${name}'] = '${value}'; update_option('et_divi', $o);`);
+			putRawOption(OURS, 'et_divi', getRawOption(REF, 'et_divi')!);
+		};
+		for (const [name, value] of [['et_pb_static_css_file', 'off'], ['et_pb_css_in_footer', 'on']] as const) {
+			set_divi_option(name, value);
+			for (const path of [post_path, '/sample-page/', '/category/news/', '/wauh7-no-such-page/']) {
+				const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, '--all', '--brand', ids], { encoding: 'utf8' });
+				expect(out.startsWith('identical:'), `${name} ${value}, ${path}: ${out}`).toBe(true);
+			}
+			await compare(browser, `divi-tb-body-inline-${name}`, async (page, base) => {
+				await page.goto(base + post_path);
+				await page.waitForLoadState('load');
+				await page.evaluate('document.fonts.ready');
+				await page.waitForTimeout(600);
+			}, { mask });
+			if (et_divi[REF] !== null) putRawOption(REF, 'et_divi', et_divi[REF]!);
+			if (et_divi[OURS] !== null) putRawOption(OURS, 'et_divi', et_divi[OURS]!);
+		}
+	} finally {
+		for (const base of [REF, OURS]) {
+			sql(base, `UPDATE wp_posts SET post_password = '' WHERE ID = ${PROTECTED_ID}`);
+			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
+		}
+		await cleanup(browser, before, made);
+	}
+});

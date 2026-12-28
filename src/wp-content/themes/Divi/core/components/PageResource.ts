@@ -71,10 +71,16 @@ type Managers = { by_slug: Map<string, StylesManager>; builder_styles: StylesMan
 const managers = new WeakMap<WP, Managers>();
 const request_managers = (wp: WP) => { let m = managers.get(wp); if (!m) managers.set(wp, m = { by_slug: new Map(), builder_styles: null }); return m; };
 
+// The request's current post for its resources (et_core_page_resource_get_the_ID(): get_the_ID() the first time it is asked, at
+// the latest in the head: the singular post, or an archive's first post), kept by the head (head_late_output_cb below).
+const resource_ids = new WeakMap<WP, number>();
+const et_core_page_resource_get_the_ID = (wp: WP) => resource_ids.get(wp) ?? (wp.globals.post?.ID ?? 0);
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_advanced_styles_manager 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_decorate_page_resource_slug 4.27.6
-// (a post's static unified files with Critical CSS on; previews, the styles in the footer, static CSS files off, password
-// protected posts (forced inline: the module-design resource) and post 0 off a singular page are not ported yet; no WP Editor
+// (a post's static unified files with Critical CSS on; or the styles forced inline in the footer: post 0 off a singular page, the
+// builder's preview page, the styles in the footer, static CSS files off (the module-design resource), a password protected post
+// (its unified resource, inline); WordPress's post previews (where Critical CSS turns itself off midway) throw; no WP Editor
 // templates; not a layout edited in the Visual Builder: -tb-for-)
 export async function setup_advanced_styles_manager(wp: WP, post_id = 0): Promise<StylesManager> {
 	const q = wp.globals.wp_query!;
@@ -82,34 +88,42 @@ export async function setup_advanced_styles_manager(wp: WP, post_id = 0): Promis
 	if (post_id === 0 && q.is_singular) post_id = q.queried_object_id || (wp.globals.post?.ID ?? 0); // et_core_page_resource_get_the_ID()
 	const { get_post } = await import('../../../../../wp-includes/post');
 	const post = post_id ? await get_post(wp, post_id) : null;
-	// The builder's preview page (template-preview.php, off a singular page): Critical CSS off, the module design resource forced
-	// inline, "-preview", printed in the footer; post 0 is the resource's current post (et_core_page_resource_get_the_ID(): the
-	// global post).
 	const { is_et_pb_preview } = await import('../../includes/builder/core');
-	if (is_et_pb_preview(wp) && !q.is_preview && !q.is_singular) {
-		const resource_post_id = post_id || (wp.globals.post?.ID ?? 0);
-		const file = `et-builder-module-design-preview-${resource_post_id || ''}`;
+	if (q.is_preview) throw new Error("BINA's builder styles in a post preview (the module-design resource, Critical CSS turned off by it) are not ported yet.");
+	const is_preview = is_et_pb_preview(wp);
+	// (the builder's preview page turns Critical CSS off: et_builder_critical_css_enabled)
+	const is_critical_enabled = !is_preview && await et_builder_is_critical_enabled(wp);
+	const setting = async (name: string) => { const v = strval(await get_post_meta(wp, post_id, `_${name}`)); return v !== '' ? v : strval(await et_get_option(wp, name, '')); }; // et_builder_setting_is_on/off
+	const forced_in_footer = !!post_id && (await setting('et_pb_css_in_footer')) === 'on';
+	let forced_inline = !post_id || is_preview || forced_in_footer || (await setting('et_pb_static_css_file')) === 'off';
+	const unified_styles = !forced_inline && !forced_in_footer;
+	const { et_builder_post_is_of_custom_post_type } = await import('../../includes/builder/core');
+	let resource_slug = unified_styles ? 'unified' : 'module-design';
+	resource_slug += unified_styles && await et_builder_post_is_of_custom_post_type(wp, post_id) ? '-cpt' : '';
+	const { et_theme_builder_decorate_page_resource_slug, et_theme_builder_is_layout_post_type } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
+	if (q.is_singular && post && et_theme_builder_is_layout_post_type(post.post_type)) throw new Error("BINA's styles manager of a Theme Builder layout edited for a post (-tb-for-) is not ported yet.");
+	resource_slug = await et_theme_builder_decorate_page_resource_slug(wp, post_id, resource_slug);
+	// If the post is password protected and a password has not been provided yet, no content (including any custom style) will be
+	// printed: its styles go inline.
+	if (!forced_inline && post && post_password_required(wp, post)) forced_inline = true;
+	// Don't let previews cause existing saved static css files to be modified.
+	if (is_preview) resource_slug += '-preview';
+	if (forced_inline || forced_in_footer) {
+		// No files: inline in the footer (output location 'footer'), the deferred part beside it with Critical CSS.
+		const owner = unified_styles ? 'core' : 'builder';
+		const resource_post_id = post_id || et_core_page_resource_get_the_ID(wp);
+		const files = [`et-${owner}-${resource_slug}-${resource_post_id || ''}`, `et-${owner}-${resource_slug}-deferred-${resource_post_id || ''}`];
 		const m = request_managers(wp);
-		let manager = m.by_slug.get(file);
+		let manager = m.by_slug.get(files[0]);
 		if (!manager) {
-			manager = { post_id: resource_post_id, slugs: [`${file}-cached-inline-styles`, ''], keys: ['', ''], stamp: '', exists: [false, false], data: [[], []], forced_inline: true };
-			m.by_slug.set(file, manager);
+			manager = { post_id: resource_post_id, slugs: [`${files[0]}-cached-inline-styles`, is_critical_enabled ? `${files[1]}-cached-inline-styles` : ''], keys: ['', ''], stamp: '', exists: [false, false], data: [[], []], forced_inline: true };
+			m.by_slug.set(files[0], manager);
 		}
 		m.builder_styles = manager; // apply_filters( 'et_builder_module_style_manager' )
 		return manager;
 	}
-	const is_preview = q.is_preview || wp.url.searchParams.has('et_pb_preview');
-	const setting = async (name: string) => { const v = strval(await get_post_meta(wp, post_id, `_${name}`)); return v !== '' ? v : strval(await et_get_option(wp, name, '')); }; // et_builder_setting_is_on/off
-	if (!post || is_preview || (await setting('et_pb_css_in_footer')) === 'on' || (await setting('et_pb_static_css_file')) === 'off' || post_password_required(wp, post)) {
-		throw new Error("BINA's builder styles printed inline (the module-design resource: previews, post 0, styles in the footer, static CSS off, protected posts) are not ported yet.");
-	}
-	if (!(await et_builder_is_critical_enabled(wp))) throw new Error("BINA's builder styles without Critical CSS are not ported yet.");
-	const { et_builder_post_is_of_custom_post_type } = await import('../../includes/builder/core');
-	let resource_slug = `unified${await et_builder_post_is_of_custom_post_type(wp, post_id) ? '-cpt' : ''}`;
-	// et_theme_builder_decorate_page_resource_slug(): on a singular page, the layouts in use.
-	const { et_theme_builder_decorate_page_resource_slug, et_theme_builder_is_layout_post_type } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
-	if (q.is_singular && et_theme_builder_is_layout_post_type(post.post_type)) throw new Error("BINA's styles manager of a Theme Builder layout edited for a post (-tb-for-) is not ported yet.");
-	resource_slug = await et_theme_builder_decorate_page_resource_slug(wp, post_id, resource_slug);
+	if (!post) throw new Error("BINA's styles manager of a post that does not exist is not ported yet.");
+	if (!is_critical_enabled) throw new Error("BINA's builder styles without Critical CSS are not ported yet.");
 	const m = request_managers(wp);
 	let manager = m.by_slug.get(`${resource_slug}-${post_id}`);
 	if (!manager) {
@@ -125,7 +139,8 @@ export async function setup_advanced_styles_manager(wp: WP, post_id = 0): Promis
 }
 
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::set_data 4.27.6 (the manager, or its deferred part)
-export const styles_manager_set_data = (manager: StylesManager, deferred: boolean, data: string) => { manager.data[deferred ? 1 : 0].push(set_data(data)); };
+// (a manager forced inline without Critical CSS has no deferred part: its own)
+export const styles_manager_set_data = (manager: StylesManager, deferred: boolean, data: string) => { manager.data[deferred && manager.slugs[1] !== '' ? 1 : 0].push(set_data(data)); };
 
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::_maybe_enqueue_static_resources 4.27.6 (the
 // styles managers' files that exist, head-late)
@@ -172,8 +187,10 @@ async function styles_managers_footer_output(wp: WP): Promise<string> {
 	for (const manager of m.by_slug.values()) {
 		// (_maybe_output_inline_resources: a resource forced inline prints under its own slug)
 		if (manager.forced_inline) {
-			const data = manager.data[0].join('');
-			if (data) out += `<style id="${esc_attr(manager.slugs[0])}">${data.replace(/<[^>]*>/g, '').trim()}</style>`;
+			for (const i of [0, 1]) {
+				const data = manager.data[i].join('');
+				if (data) out += `<style id="${esc_attr(manager.slugs[i])}">${data.replace(/<[^>]*>/g, '').trim()}</style>`;
+			}
 			continue;
 		}
 		for (const i of [0, 1]) {
@@ -284,26 +301,19 @@ async function unified_vb_styles_output(wp: WP, post: Post): Promise<string> {
 add_action('wp_footer', 'ET_Core_PageResource::footer_output_cb', async (wp: WP) => {
 	const first = first_views.get(wp);
 	if (!first) {
-		// ET_Builder_Element::set_advanced_styles (wp_footer 19): the page's styles go to its manager, made in the head on a
-		// singular page (not a builder page: no page custom CSS), when its file is not there.
-		const own = page_managers.get(wp);
-		if (own && !(own.exists[0] && own.exists[1])) {
-			// (the page's custom CSS when a post of the request uses the builder: before the critical styles, else before the others)
-			const custom = await et_core_is_builder_used_on_current_request(wp) ? await et_pb_get_page_custom_css(wp, own.post_id) : '';
+		// ET_Builder_Element::set_advanced_styles (wp_footer 19): the page's styles go to the builder's own manager when its file is
+		// not there: a singular page's, made in the head (a builder page's with its custom CSS), the builder's preview page's (made
+		// as its first module rendered), else, when modules rendered off a singular page, post 0's (forced inline).
+		const own = page_managers.get(wp) ?? preview_managers.get(wp);
+		const has_styles = !!(get_style(wp) || get_style(wp, true));
+		const manager = own ?? (!cached_views.has(wp) && has_styles ? await setup_advanced_styles_manager(wp, 0) : undefined);
+		if (manager && !(manager.exists[0] && manager.exists[1])) {
+			// (the page's custom CSS when a post of the request uses the builder: et_pb_get_page_custom_css() of the post, or of the
+			// global post; before the critical styles, else before the others)
+			const custom = await et_core_is_builder_used_on_current_request(wp) ? await et_pb_get_page_custom_css(wp, page_managers.has(wp) ? manager.post_id : wp.globals.post?.ID ?? 0) : '';
 			const critical = get_style(wp, true), styles = get_style(wp);
-			if (!critical) { if (custom + styles) styles_manager_set_data(own, true, custom + styles); }
-			else { styles_manager_set_data(own, false, custom + critical); if (styles) styles_manager_set_data(own, true, styles); }
-		} else if (preview_managers.has(wp)) {
-			// The builder's preview page: its module design resource (set up when the first module rendered) gets the page's
-			// styles once more; et_pb_get_page_custom_css() only when a post of the request uses the builder.
-			const manager = preview_managers.get(wp)!;
-			const custom = await et_core_is_builder_used_on_current_request(wp) ? await et_pb_get_page_custom_css(wp, wp.globals.post?.ID ?? 0) : '';
-			const styles = custom + get_style(wp);
-			if (styles) styles_manager_set_data(manager, false, styles);
-		} else if (!own && !cached_views.has(wp) && (get_style(wp) || get_style(wp, true))) {
-			// The other places Divi prints the builder's styles (the module-design resource: previews, protected posts, static
-			// CSS off, off a singular page) are not ported yet.
-			throw new Error("BINA's builder styles outside a builder page's unified styles (et-builder-module-design) are not ported yet.");
+			if (!critical) { if (custom + styles) styles_manager_set_data(manager, true, custom + styles); }
+			else { styles_manager_set_data(manager, false, custom + critical); if (styles) styles_manager_set_data(manager, true, styles); }
 		}
 		return styles_managers_footer_output(wp);
 	}
@@ -332,6 +342,7 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	const in_vb = await (await import('../../includes/builder/frontend-builder/init')).ET_FB_ENABLED(wp);
 	const q = wp.globals.wp_query!;
 	const post = wp.globals.post;
+	if (!resource_ids.has(wp) && post) resource_ids.set(wp, post.ID); // et_core_page_resource_get_the_ID()'s static
 	const post_preview = q.is_preview || wp.url.searchParams.has('et_pb_preview_nonce');
 	const is_preview = post_preview || is_customize_preview(wp);
 	const is_singular = q.is_singular;
@@ -371,17 +382,16 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	// the deferred part is preloaded when not empty. The files are made on the first view (in the footer, with the styles of
 	// the layouts and the page), printed from the next one on, and gone when Divi clears the page's files: everything
 	// (switch_theme, customize_save_after), or the post's own when it is saved (save_post_cb: another post_modified_gmt).
-	// (not in the Visual Builder: its builder styles manager is not set up there)
-	if (is_singular && post && !in_vb && !builder_inline && !builder_in_footer && await et_builder_is_critical_enabled(wp)) {
+	// With the styles in the footer, static CSS files off or a password protected post, the manager is forced inline: no files,
+	// its styles printed in the footer (setup_advanced_styles_manager). (not in the Visual Builder: its builder styles manager is
+	// not set up there; not in a post preview: not ported, it throws when styles are to be printed)
+	if (is_singular && post && !in_vb && !q.is_preview && (builder_inline || builder_in_footer || await et_builder_is_critical_enabled(wp))) {
 		page_managers.set(wp, await setup_advanced_styles_manager(wp, post.ID));
 	}
-	// Off a singular page, each Theme Builder layout's own styles manager (unified-cpt-<layout id>), made at template_include
-	// (et_theme_builder_frontend_enqueue_styles).
+	// Off a singular page, each Theme Builder layout's own styles manager (unified-cpt-<layout id>, or its module design resource
+	// forced inline), made at template_include (et_theme_builder_frontend_enqueue_styles).
 	const { layout_styles_managers } = await import('../../includes/builder/frontend-builder/theme-builder/frontend');
-	for (const layout_id of layout_styles_managers.get(wp) ?? []) {
-		if (builder_inline || builder_in_footer || !(await et_builder_is_critical_enabled(wp))) throw new Error("BINA's Theme Builder layout styles without Critical CSS are not ported yet.");
-		await setup_advanced_styles_manager(wp, layout_id);
-	}
+	for (const layout_id of layout_styles_managers.get(wp) ?? []) await setup_advanced_styles_manager(wp, layout_id);
 	out += await styles_managers_head_output(wp);
 	return out + inline;
 }, 103, THEME);
