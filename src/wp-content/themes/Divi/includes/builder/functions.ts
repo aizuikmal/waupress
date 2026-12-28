@@ -12,6 +12,7 @@ import { comments_open, get_comments_number } from '../../../../../wp-includes/c
 import { add_query_arg, number_format_i18n, wp_json_encode } from '../../../../../wp-includes/functions';
 import { get_the_time } from '../../../../../wp-includes/general-template';
 import { get_terms, get_the_term_list } from '../../../../../wp-includes/taxonomy';
+import { get_the_category_list } from '../../../../../wp-includes/category-template';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
 import { esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../../../wp-includes/formatting';
@@ -913,12 +914,16 @@ export function et_pb_get_comments_popup_link(wp: WP, post: Post, zero: string |
 	return `<span class="comments-number"><a href="${esc_url(`${get_permalink(wp, post)}#respond`)}">${esc_html(output)}</a></span>`;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_postinfo_meta 4.27.6 (the categories of a post: not ported yet)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_postinfo_meta 4.27.6
 export async function et_pb_postinfo_meta(wp: WP, post: Post, postinfo: string[], date_format: string, comment_zero: string, comment_one: string, comment_more: string): Promise<string> {
 	const postinfo_meta: string[] = [];
 	if (postinfo.includes('author')) postinfo_meta.push(` ${esc_html('by')} <span class="author vcard">${await et_pb_get_the_author_posts_link(wp, post)}</span>`);
 	if (postinfo.includes('date')) postinfo_meta.push(`<span class="published">${esc_html(get_the_time(wp, date_format, post))}</span>`);
-	if (postinfo.includes('categories')) throw new Error("Divi's post info categories (get_the_category_list) are not ported yet.");
+	if (postinfo.includes('categories')) {
+		const categories_list = await get_the_category_list(wp, post.ID, ', ');
+		// do not output anything if no categories retrieved.
+		if (categories_list !== '') postinfo_meta.push(categories_list);
+	}
 	if (postinfo.includes('comments')) postinfo_meta.push(et_pb_get_comments_popup_link(wp, post, comment_zero, comment_one, comment_more));
 	return postinfo_meta.filter(Boolean).join(' | ');
 }

@@ -43,7 +43,9 @@ import { navigation_php, no_results_php } from './includes/navigation';
 import { social_icons_php } from './includes/social_icons';
 import { index_php } from './index';
 import { page_php } from './page';
+import { page_template_blank_php } from './page-template-blank';
 import { single_php } from './single';
+import { single_project_php } from './single-project';
 import { _404_php } from './404';
 import { comments_php } from './comments';
 import { sidebar_footer_php, sidebar_php } from './sidebar';
@@ -59,7 +61,7 @@ import { et_add_divi_support_center } from './core/components/SupportCenter';
 import { add_admin_submenu_item, onboarding_scripts } from './onboarding/onboarding';
 import { et_theme_builder_add_admin_page, et_theme_builder_admin_hooks } from './includes/builder/frontend-builder/theme-builder/admin';
 import { et_bfb_frame_hooks } from './includes/builder/frontend-builder/bfb-template';
-import { et_divi_role_editor_page, et_pb_admin_hooks, et_pb_post_format } from './includes/builder/functions';
+import { et_divi_role_editor_page, et_pb_admin_hooks, et_pb_post_format, et_pb_postinfo_meta } from './includes/builder/functions';
 import './includes/builder/ab-testing'; // the builder loads before the theme's init (et_divi_activate_features)
 import './epanel/shortcodes/shortcodes';
 import './includes/builder/main-modules'; // on init, after the theme's shortcodes
@@ -101,7 +103,7 @@ add_theme_support(THEME, 'post-formats', ['video', 'audio', 'quote', 'gallery', 
 for (const f of ['woocommerce', 'wc-product-gallery-zoom', 'wc-product-gallery-lightbox', 'wc-product-gallery-slider', 'customize-selective-refresh-widgets', 'wp-block-styles']) add_theme_support(THEME, f);
 
 register_theme_templates(THEME, {
-	'index.php': index_php, 'page.php': page_php, 'single.php': single_php, '404.php': _404_php, 'comments.php': comments_php, 'header.php': header_php, 'footer.php': footer_php, 'sidebar.php': sidebar_php, 'sidebar-footer.php': sidebar_footer_php,
+	'index.php': index_php, 'page.php': page_php, 'page-template-blank.php': page_template_blank_php, 'single.php': single_php, 'single-project.php': single_project_php, '404.php': _404_php, 'comments.php': comments_php, 'header.php': header_php, 'footer.php': footer_php, 'sidebar.php': sidebar_php, 'sidebar-footer.php': sidebar_footer_php,
 	'includes/navigation.php': navigation_php, 'includes/no-results.php': no_results_php, 'includes/social_icons.php': social_icons_php,
 	'theme-before-wrappers.php': theme_before_wrappers_php, 'theme-after-header.php': theme_after_header_php, 'theme-footer.php': theme_footer_php,
 	'theme-after-footer.php': theme_after_footer_php, 'theme-after-wrappers.php': theme_after_wrappers_php,
@@ -281,11 +283,12 @@ export async function et_divi_post_format_content(wp: WP): Promise<string> {
 	throw new Error(`Divi's ${format} post format is not ported yet.`);
 }
 
-// @ports wp-content/themes/Divi/functions.php et_divi_post_meta 4.27.6 (the post info line: off by default)
+// @ports wp-content/themes/Divi/functions.php et_divi_post_meta 4.27.6
 export async function et_divi_post_meta(wp: WP): Promise<string> {
 	const postinfo = await et_get_option(wp, wp.globals.wp_query?.is_single ? 'divi_postinfo2' : 'divi_postinfo1');
-	if (!php_empty(postinfo)) throw new Error("Divi's post info line (et_pb_postinfo_meta) is not ported yet.");
-	return '';
+	if (php_empty(postinfo)) return '';
+	const list = Object.values(postinfo as Record<string, unknown>).map(strval); // in_array() over the saved list
+	return '<p class="post-meta">' + await et_pb_postinfo_meta(wp, wp.globals.post!, list, strval(await et_get_option(wp, 'divi_date_format', 'M j, Y')), esc_html('0 comments'), esc_html('1 comment'), `% ${esc_html('comments')}`) + '</p>';
 }
 
 // Divi's body classes (functions.php, and the builder's at priority 9 and 10), in the order WordPress runs them.

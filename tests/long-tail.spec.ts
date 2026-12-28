@@ -1,0 +1,123 @@
+// Long-tail ports, side by side with the reference, Divi active: a page on the Blank Page template, a single project,
+// a post split into pages (<!--nextpage-->, with a more tag), Divi's post info line (author, date, categories, comments),
+// a meta box the user moved in the block editor, and on Appearance → Menus: a box with more than 50 pages (its page
+// links), a quick search for several words and a post type archive added to a menu. The data is made on the reference
+// through WordPress's own functions and cloned into ours (tools/clone-ref.ts). Ipsum is put back.
+import { expect, test, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { compare, OURS, REF } from './compare';
+import { getRawOption, putRawOption, setUserMeta, wpcli } from './sites';
+
+test.setTimeout(900_000);
+test.use({ actionTimeout: 30_000 });
+const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou'];
+
+const DATA = `
+$page = fn($title, $extra = []) => wp_insert_post($extra + ['post_type' => 'page', 'post_title' => $title, 'post_status' => 'publish', 'post_author' => 1,
+	'post_content' => "<!-- wp:paragraph --><p>About $title.</p><!-- /wp:paragraph -->", 'post_date' => '2026-12-01 09:00:00', 'post_date_gmt' => '2026-12-01 09:00:00']);
+$page('Blank canvas', ['page_template' => 'page-template-blank.php']);
+for ($i = 1; $i <= 52; $i++) $page(sprintf('Filler page %02d', $i));
+$cat = wp_insert_term('Harbours', 'project_category')['term_id'];
+$tag = wp_insert_term('Photography', 'project_tag')['term_id'];
+foreach ([['Harbour project', '2026-12-02 09:00:00'], ['River project', '2026-12-03 09:00:00'], ['Hill project', '2026-12-04 09:00:00']] as [$title, $day]) {
+	$id = wp_insert_post(['post_type' => 'project', 'post_title' => $title, 'post_status' => 'publish', 'post_author' => 1, 'post_date' => $day, 'post_date_gmt' => $day,
+		'post_content' => "<!-- wp:paragraph --><p>About $title.</p><!-- /wp:paragraph -->"]);
+	wp_set_object_terms($id, [$cat], 'project_category');
+	wp_set_object_terms($id, [$tag], 'project_tag');
+}
+wp_insert_post(['post_title' => 'Split story', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-20 10:00:00', 'post_date_gmt' => '2026-12-20 10:00:00',
+	'post_category' => [get_cat_ID('News')],
+	'post_content' => "<!-- wp:paragraph --><p>The first part.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:more -->\\n<!--more-->\\n<!-- /wp:more -->\\n\\n<!-- wp:paragraph --><p>After the more tag.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:nextpage -->\\n<!--nextpage-->\\n<!-- /wp:nextpage -->\\n\\n<!-- wp:paragraph --><p>The second part.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:nextpage -->\\n<!--nextpage-->\\n<!-- /wp:nextpage -->\\n\\n<!-- wp:paragraph --><p>The third part.</p><!-- /wp:paragraph -->"]);
+wp_insert_post(['post_title' => 'A walk by the old park', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-21 10:00:00', 'post_date_gmt' => '2026-12-21 10:00:00']);
+wp_create_nav_menu('Main');
+`;
+
+// The page's HTML on both sites (hosts and nonces normalised by tools/htmldiff.ts).
+function sameHtml(path: string, ...flags: string[]) {
+	const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, '--all', ...flags], { encoding: 'utf8' });
+	expect(out.startsWith('identical:'), out).toBe(true);
+}
+const permalink = (slug: string, type = 'post') => new URL(wpcli('eval', `echo get_permalink(get_page_by_path('${slug}', OBJECT, '${type}'));`)).pathname;
+const idOf = (slug: string, type: string) => wpcli('eval', `echo get_page_by_path('${slug}', OBJECT, '${type}')->ID;`);
+
+async function login(page: Page, base: string) {
+	await page.goto(`${base}/wp-login.php`);
+	await page.waitForLoadState('load');
+	await page.fill('#user_login', 'admin');
+	await page.fill('#user_pass', 'admin');
+	await page.click('#wp-submit');
+	await page.waitForURL(/wp-admin/);
+}
+async function menus(page: Page, base: string, path = '') {
+	await login(page, base);
+	await page.goto(`${base}/wp-admin/nav-menus.php${path}`);
+	await page.waitForLoadState('load');
+	await page.mouse.move(0, 790);
+	await page.waitForTimeout(600);
+}
+
+test('Long tail: Blank Page, projects, paged posts, post info, meta box order, Menus paging and search', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	try {
+		wpcli('--user=admin', 'eval', DATA);
+		execFileSync('npx', ['tsx', 'tools/clone-ref.ts'], { stdio: 'inherit' });
+
+		// Divi's Blank Page template: no header or footer.
+		const blank = permalink('blank-canvas', 'page');
+		sameHtml(blank);
+		await compare(browser, 'long-tail-blank-page', async (page, base) => { await page.goto(base + blank); await page.waitForLoadState('load'); });
+
+		// A single project: its categories, the Skills / Posted on box, the previous and next projects.
+		const project = permalink('river-project', 'project');
+		sameHtml(project);
+		await compare(browser, 'long-tail-project', async (page, base) => { await page.goto(base + project); await page.waitForLoadState('load'); });
+
+		// A post in three pages, with a more tag on the first: each page and its page links.
+		const split = permalink('split-story');
+		for (const path of [split, `${split}2/`, `${split}3/`]) sameHtml(path);
+		await compare(browser, 'long-tail-nextpage-2', async (page, base) => { await page.goto(`${base}${split}2/`); await page.waitForLoadState('load'); });
+
+		// Divi's post info line on, for single posts and for the blog (Theme Options' defaults).
+		wpcli('eval', `$o = get_option('et_divi'); $o['divi_postinfo2'] = ['author', 'date', 'categories', 'comments']; $o['divi_postinfo1'] = ['author', 'date', 'categories']; update_option('et_divi', $o);`);
+		putRawOption(OURS, 'et_divi', getRawOption(REF, 'et_divi')!);
+		sameHtml(split);
+		sameHtml(permalink('a-walk-in-the-park'));
+		sameHtml('/');
+		await compare(browser, 'long-tail-post-info', async (page, base) => { await page.goto(base + permalink('a-walk-in-the-park')); await page.waitForLoadState('load'); });
+
+		// The block editor with Divi's Page Settings box moved by the user (meta-box-order_page) into the main column.
+		for (const base of [REF, OURS]) setUserMeta(base, 1, 'meta-box-order_page', { side: '', normal: 'et_settings_meta_box', advanced: '' });
+		sameHtml(`/wp-admin/post.php?post=${idOf('about', 'page')}&action=edit`, '--login', '--editor', '--brand');
+
+		// Menus: every box shown, the Pages box with 53 more pages than fit: its View All pages, the first and the second.
+		for (const base of [REF, OURS]) setUserMeta(base, 1, 'metaboxhidden_nav-menus', []);
+		sameHtml('/wp-admin/nav-menus.php', '--login', '--brand');
+		sameHtml('/wp-admin/nav-menus.php?page-tab=all&paged=2', '--login', '--brand');
+		await compare(browser, 'long-tail-menus-paged', async (page, base) => {
+			await menus(page, base, '?page-tab=all&paged=2');
+			await page.click('#add-post-type-page .accordion-section-title');
+			await page.waitForTimeout(400);
+		}, { mask });
+
+		// The Posts box's quick search for two words (ajax), then the Projects archive added to the menu.
+		await compare(browser, 'long-tail-menus-search', async (page, base) => {
+			await menus(page, base);
+			await page.click('#add-post-type-post .accordion-section-title');
+			await page.click('#posttype-post-tabs a[data-type="tabs-panel-posttype-post-search"]');
+			await page.fill('#quick-search-posttype-post', 'walk park');
+			await page.waitForSelector('#post-search-checklist li');
+			await page.waitForTimeout(800);
+		}, { mask });
+		await compare(browser, 'long-tail-menus-archive', async (page, base) => {
+			await menus(page, base);
+			await page.click('#add-post-type-project .accordion-section-title');
+			await page.click('#posttype-project-tabs a[data-type="project-all"]');
+			await page.locator('#projectchecklist > li:first-child input.menu-item-checkbox').check(); // the archive, first
+			await page.click('#posttype-project .submit-add-to-menu');
+			await page.waitForSelector('#menu-to-edit > li');
+			await page.waitForTimeout(600);
+		}, { mask });
+	} finally {
+		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+	}
+});
