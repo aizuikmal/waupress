@@ -168,8 +168,7 @@ What prints where, and the port that prints it:
 
 ### Not ported yet (each throws "not ported yet" when used)
 
-- Post formats: a video post with a video (WordPress's `[video]` shortcode, auto-embeds), a gallery post with a gallery
-  (`[gallery]`, `get_post_gallery`); see 13h.
+- The Blog module with video or gallery posts (`et_get_first_video` with its overlay, `et_pb_gallery_images( 'slider' )`).
 - Customizer fonts.
 - ePanel custom colours (`divi_custom_colors`: Divi calls a function it never defines, a fatal error on the reference too).
 - ePanel code boxes (AdSense, Integration) with HTML outside `<script>`s (`et_core_fix_unclosed_html_tags`' DOMDocument).
@@ -680,8 +679,7 @@ What the ePanel's settings change on the public site, and the templates that rea
   `et_get_first_video`, `et_delete_post_video`, `et_delete_post_first_video`, `et_pb_gallery_images`. Filters Divi adds while a page
   is made (`et_delete_post_audio`, `et_delete_post_video`) are added once at the end of the_content's priority 10 and switched on
   for the request. `format-<x>` / `single-format-<x>` classes and the `post_format-post-format-<x>` term class.
-  Still throwing: a video post with a video (a URL on its own line: auto-embeds and `et_video_embed_html`; `[video]` or a video
-  block: `wp_video_shortcode`), a gallery post with a gallery, the slider gallery layout.
+  Video and gallery posts with a video or a gallery: see 13i.
 - **`<!--nextpage-->`:** `wp_link_pages` / `_wp_link_page` (post-template.ts) with Divi's `page-links` arguments; Divi's templates
   pass `generate_postdata()`'s pages to `the_content` (so a single post's `<!--more-->` gives its `more-<id>` span, as WordPress);
   the canonical link of page 2+ (`wp_get_canonical_url`). A preview of a post in pages throws.
@@ -952,3 +950,45 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   rendering (`et_theme_builder_frontend_render_post_content`), template conditions (use on / exclude from), a layout's own module
   styles and custom CSS, the Visual Builder on a page that has Theme Builder templates (its unified styles `-tb-<id>`), the Theme
   Builder's library item editor.
+
+## WordPress's embeds, videos and galleries; Divi's video and gallery posts (13i)
+
+WordPress (`src/wp-includes`):
+
+- **Auto-embeds** (`class-wp-embed.ts`, WP_Embed): `run_shortcode` (the `[embed]` shortcode, alone in `$shortcode_tags` for one
+  `do_shortcode()`: `with_shortcode_tags` in `shortcodes.ts`) and `autoembed` (a URL on a line or in a paragraph of its own) on
+  `the_content` and `widget_block_content` at 8; `shortcode` with its cache (the `_oembed_<md5>` / `_oembed_time_<md5>` post meta
+  WordPress writes, `{{unknown}}` for a failure; without a post, an `oembed_cache` post), `maybe_make_link`, the `[embed]`
+  placeholder for `strip_shortcodes`. Not ported: `cache_oembed` / `delete_oembed_caches` when a post is saved, the edit
+  screen's Ajax caching. `embed.ts`: the embed handlers (`wp_embed_register_handler`: a YouTube embed URL, an audio or video file
+  as an `[audio]` / `[video]` shortcode), `wp_maybe_enqueue_oembed_host_js`; `class-wp-oembed.ts`: discovery (`discover`: the
+  page's oEmbed link tags, for a URL no sanctioned provider matches). A file under wp-content/ of this site is no post
+  (`url_to_postid` 0); this site's own posts (`get_oembed_response_data`), an untrusted provider's HTML and XML answers throw.
+- **`[video]`** (`wp_video_shortcode`, `media.ts`): MediaElement's markup for a file, a YouTube or a Vimeo URL, or the post's
+  attached video; the theme's content width.
+- **`[gallery]`** (`gallery_shortcode`): the images of the post or of `ids`, linked to their attachment pages or files
+  (`wp_get_attachment_link`, `post-template.ts`), html5 for a block theme (else the default gallery `<style>`), the `post_gallery`
+  filter first; `get_attachments` (`post.ts`: `get_posts` / `get_children` for attachments). `get_post_galleries` /
+  `get_post_gallery` (shortcodes and gallery blocks). A gallery of a post that is not public throws for a logged-in user
+  (`read_post`); `orderby="rand"` throws.
+- The post template block's posts get the format classes (`format-<x>`, `post_format-post-format-<x>`).
+
+Divi:
+
+- **Video posts** (`includes/builder/functions.ts`): `et_get_first_video` (the first URL on its own line through
+  `wp_oembed_get`, asked on each view as PHP does; else the first `[video]` or video block, through `do_shortcode`) and
+  `et_delete_post_video`; `functions.ts`: `et_video_embed_html` on `embed_oembed_html` from `et_before_content` (an embed in its
+  `et_post_video` wrapper; the first one of a single video post hidden: it shows at the top).
+- **Gallery posts**: `et_delete_post_gallery` (the content's first gallery out), `et_pb_gallery_images` (the first gallery in
+  Divi's layout, `et_gallery_layout` on `post_gallery` 1000 with `et_gallery_layout_turn_on`: a list on a single post, a slider on
+  the blog; `'slider'`: the gallery's `ids` as slides), `et_get_gallery_attachments`, `et_divi_gallery_layout_enable` (the ePanel's
+  `divi_gallery_layout_enable` for every `[gallery]`); the block editor integration's old-style gallery filters
+  (`gb_galleries_to_shortcodes`, `get_post_gallery`, `et_delete_post_gallery`).
+- `[embed]` in a module or in dynamic content: `et_maybe_enable_embed_shortcode` runs `WP_Embed::run_shortcode`.
+- Dynamic assets: `[gallery]` is one of the detected shortcodes (`wp_gallery`, `magnific_popup`, `overlay`), logged as it
+  renders (`ET_Builder_Module_Use_Detection::log_slug_used`), so a gallery on the blog is detected late: the late file and the
+  late scripts (`enqueue_dynamic_scripts` for the missed shortcodes: Magnific Popup).
+- `tests/wp-embeds.spec.ts`: posts with a YouTube URL on its own line and in `[embed]`, a `[video]` of a local mp4
+  (`tests/fixtures/clip.mp4`, VP9, put in both sites' uploads), a `[gallery]` of the fixture images, and video and gallery posts
+  (one each with a YouTube URL, a `[video]`, a `[gallery]`), with Divi and with ipsum; screens (iframes masked) and HTML, and both
+  sites' oEmbed cache rows.

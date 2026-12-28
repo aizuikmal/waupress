@@ -3,9 +3,10 @@
 // Of the builder's modules, the structure elements and the batch-1 modules are ported.
 //
 // Divi writes the CSS it puts together to et-cache files and reuses them until something clears the cache; here they
-// are kept in R2 (wp-content/et-cache/…) the same way. Divi's per-page caches of what it detected
-// (_et_dynamic_cached_shortcodes / _attributes) are not kept: the modules are read from the content on every request, and
-// nothing is detected late (the ported modules render no other shortcodes and no attributes that need assets).
+// are kept in R2 (wp-content/et-cache/…) the same way. Divi's per-page cache of the shortcodes it detected
+// (_et_dynamic_cached_shortcodes: a post's meta, or the dynamic assets feature cache for other pages) is kept as Divi keeps it:
+// the content's, then with those detected late (a [gallery] of a post on the blog); the attributes' (_attributes) is not
+// (no late attributes are ported).
 import type { StorageObject } from '../../../../../../../drivers/types';
 import type { WP } from '../../../../../../../wp-settings';
 import {
@@ -21,6 +22,8 @@ import { et_divi_get_top_nav_items } from '../../../../functions';
 import { et_get_option, strval } from '../../../../epanel/custom_functions';
 import { comments_open } from '../../../../../../../wp-includes/comment-template';
 import { THEME } from '../../../../theme';
+import { ET_Builder_Global_Feature_Base } from '../../class-et-builder-global-feature-base';
+import type { PhpValue } from '../../../../../../../php';
 import { ET_CORE_VERSION } from '../../../../core/functions';
 import { et_pb_is_pagebuilder_used } from '../../core';
 import { et_builder_is_critical_enabled } from '../../framework';
@@ -39,6 +42,7 @@ export function et_dynamic_assets_hooks() { for (const register of registrations
 
 type State = {
 	all_content: string; page_builder_used: boolean; early_shortcodes: string[]; tb_template_ids: number[];
+	missed_shortcodes?: string[];  // $_missed_shortcodes: get_late_shortcodes(), at wp_footer
 	processed_files: Set<string>;  // $_processed_files: the files the early generation read for its (non-critical) file on this request
 	early_global_assets: string[]; // $_early_global_asset_list's keys
 };
@@ -65,15 +69,69 @@ async function state(wp: WP): Promise<State> {
 			// (no global post, as on the 404: the retriever returns '' before looking at the layouts)
 			if (layout.id && post) all_content += (await get_post(wp, layout.id))?.post_content ?? '';
 		}
+		// If cached shortcodes exist, grab them from the post meta; if there are none, parse the content to retrieve used
+		// shortcodes, and cache the found shortcodes.
+		let early_shortcodes = await metadata_get(wp, '_et_dynamic_cached_shortcodes');
+		if (!early_shortcodes?.length) {
+			early_shortcodes = get_early_shortcodes(all_content);
+			await metadata_set(wp, '_et_dynamic_cached_shortcodes', early_shortcodes);
+		}
 		// (get_theme_builder_template_ids() lists them header, body, footer: the same order)
 		states.set(wp, {
 			all_content,
 			page_builder_used: q.is_singular && !!post && await et_pb_is_pagebuilder_used(wp, post.ID),
-			early_shortcodes: get_early_shortcodes(all_content),
+			early_shortcodes,
 			tb_template_ids, processed_files: new Set(), early_global_assets: [],
 		});
 	}
 	return states.get(wp)!;
+}
+
+// ET_Builder_Dynamic_Assets_Feature::instance(), primed, for this request.
+const features = new WeakMap<WP, Promise<ET_Builder_Global_Feature_Base>>();
+const da_feature = (wp: WP) => {
+	if (!features.has(wp)) features.set(wp, (async () => {
+		const feature = new ET_Builder_Global_Feature_Base(wp, '_et_builder_da_feature_cache');
+		await feature.cache_prime();
+		return feature;
+	})());
+	return features.get(wp)!;
+};
+// The post a singular page's metadata goes with ($this->_post_id).
+const metadata_post_id = (wp: WP) => wp.globals.post?.ID ?? -1;
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::metadata_exists 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::metadata_get 4.27.6
+// A detection cache (a list of shortcodes): the post's meta on a singular page, else the feature cache's, by the page's folder;
+// null when there is none.
+async function metadata_get(wp: WP, key: string): Promise<string[] | null> {
+	let value: PhpValue | null;
+	if (wp.globals.wp_query!.is_singular) {
+		const exists = await wp.db.prepare('SELECT 1 FROM wp_postmeta WHERE post_id = ? AND meta_key = ? LIMIT 1').bind(metadata_post_id(wp), key).first();
+		value = exists ? await get_post_meta(wp, metadata_post_id(wp), key) : null;
+	} else {
+		value = (await da_feature(wp)).cache_get(key, (await folder_name(wp)) ?? '');
+	}
+	if (value === null || value === '' || typeof value !== 'object') return null;
+	return Object.values(value as Record<string, PhpValue>).map(strval);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::metadata_set 4.27.6
+async function metadata_set(wp: WP, key: string, value: string[]) {
+	if (wp.globals.wp_query!.is_singular) await update_post_meta(wp, metadata_post_id(wp), key, value);
+	else await (await da_feature(wp)).cache_set(key, value, (await folder_name(wp)) ?? '');
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_shortcodes 4.27.6
+// The shortcodes the early detection missed (logged as they rendered), once per request: with any, the cache lists them too.
+async function get_late_shortcodes(wp: WP): Promise<string[]> {
+	const s = await state(wp);
+	if (!s.missed_shortcodes) {
+		const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
+		s.missed_shortcodes = [...builder_state(wp).modules_used].filter(tag => !s.early_shortcodes.includes(tag));
+		if (s.missed_shortcodes.length) await metadata_set(wp, '_et_dynamic_cached_shortcodes', [...s.missed_shortcodes, ...s.early_shortcodes]);
+	}
+	return s.missed_shortcodes;
 }
 
 // get_shortcode_assets_list()'s modules, in its order: ET_Dynamic_Assets::get_early_shortcodes() lists the content's in this order.
@@ -222,6 +280,7 @@ const check_if_attribute_exits = (attribute: string, content: string) => new Reg
 // not ported: modules that would need them throw.
 later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_and_output', async (wp: WP) => {
 	if (!(await et_use_dynamic_css(wp)) || !(await et_should_generate_dynamic_assets(wp))) return '';
+	const missed = await get_late_shortcodes(wp);
 	const folder = await folder_name(wp);
 	if (!folder) return '';
 	const s = await state(wp);
@@ -229,8 +288,6 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_a
 	if (!late) return '';
 	let size = late.size;
 	if (late.customMetadata?.late !== '1') {
-		const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
-		const missed = [...builder_state(wp).modules_used].filter(tag => !s.early_shortcodes.includes(tag));
 		const needs_globals = ['et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_portfolio', 'et_pb_gallery', 'et_pb_blog', 'et_pb_sidebar', 'et_pb_circle_counter', 'et_pb_social_media_follow', 'et_pb_team_member'];
 		if (missed.some(tag => needs_globals.includes(tag))) throw new Error(`BINA's late detected assets of ${missed.join(', ')} (the late global assets) are not ported yet.`);
 		const css = missed.length ? await assets_css(wp, get_shortcode_assets_list(wp, missed, false), s.processed_files) : '';
@@ -252,8 +309,7 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_a
 // early request missed (get_late_shortcodes: the ones logged as they rendered, a [gallery] of a post on the blog).
 later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_late', async (wp: WP) => {
 	const s = await state(wp);
-	const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
-	await enqueue_dynamic_scripts(wp, [...builder_state(wp).modules_used].filter(tag => !s.early_shortcodes.includes(tag)));
+	await enqueue_dynamic_scripts(wp, await get_late_shortcodes(wp));
 	const disable_js = await et_disable_js_on_demand(wp);
 	const js = (file: string) => `${et_get_dynamic_assets_path(wp)}/js/${file}`;
 	const motion = ['scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable', 'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable']
@@ -613,29 +669,31 @@ later_hook(add_action, 'wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic
 	if (!folder) return;
 	const deps = [await style_css_handle(wp)];
 	let critical = '', has_critical = false, version = '4.27.6';
+	const head = new Map<string, string>(); // $head: handle -> the file's URL
 	for (const file of await dynamic_assets_files(wp, folder)) {
 		if (file.size === 0) continue;
-		version = String(Math.floor(file.uploaded.getTime() / 1000)); // filemtime(); the last file's is the critical style's
+		version = String(Math.floor(file.uploaded.getTime() / 1000)); // filemtime(); the last file's is every style's
 		if (file.key.endsWith('-critical.css')) { has_critical = true; critical += await (await wp.env.UPLOADS.get(file.key))!.text(); }
-		else if (file.key.includes('-late')) {
-			wp_register_style(wp, 'divi-dynamic-late', `${wp.siteurl}/${file.key}`, deps, version);
-			wp_enqueue_style(wp, 'divi-dynamic-late');
-		} else {
-			wp_register_style(wp, 'divi-dynamic', `${wp.siteurl}/${file.key}`, deps, version);
-			wp_enqueue_style(wp, 'divi-dynamic');
-		}
+		else head.set(file.key.includes('-late') ? 'divi-dynamic-late' : 'divi-dynamic', `${wp.siteurl}/${file.key}`);
 	}
+	// Enqueue inline styles (the critical file's), then the rest (deferred, with critical CSS).
 	if (has_critical) {
-		deferred.add(wp);
+		deferred.set(wp, new Set(head.keys()));
 		wp_register_style(wp, 'divi-dynamic-critical', false, deps, version);
 		wp_enqueue_style(wp, 'divi-dynamic-critical');
 		wp_add_inline_style(wp, 'divi-dynamic-critical', critical);
 	}
+	for (const [handle, src] of head) {
+		wp_register_style(wp, handle, src, deps, version);
+		wp_enqueue_style(wp, handle);
+	}
 }, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::defer_head_style 4.27.6
-const deferred = new WeakSet<WP>();
+// (on with critical CSS: the head styles this class enqueued, $_enqueued_assets->head)
+const deferred = new WeakMap<WP, Set<string>>();
 later_hook(add_filter, 'style_loader_tag', 'ET_Dynamic_Assets::defer_head_style', (wp: WP, tag: string, handle: string, href: string, media: string) => {
-	if (!deferred.has(wp) || handle !== 'divi-dynamic') return tag;
+	// Ignore assets not enqueued by this class.
+	if (!deferred.get(wp)?.has(handle)) return tag;
 	return `<link rel='preload' id='${handle}-css' href='${href}' as='style' media='${media}' onload="this.onload=null;this.rel='stylesheet'" />\n`;
 }, 10, THEME);
