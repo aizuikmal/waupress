@@ -120,7 +120,7 @@ export async function shortcode(wp: WP, atts: ShortcodeAtts | Record<string, Php
 		if (!empty(cache)) return apply_filters(wp, 'embed_oembed_html', String(cache), url, attr, post_id);
 	}
 	// Filters whether to inspect the given URL for discoverable link tags.
-	attr.discover = await apply_filters(wp, 'embed_oembed_discover', true);
+	attr = { ...attr, discover: await apply_filters(wp, 'embed_oembed_discover', true) }; // (a copy: $this->last_attr keeps none)
 	// Use oEmbed to get the HTML.
 	const html = await wp_oembed_get(wp, url, attr);
 	if (post_id) {

@@ -946,13 +946,14 @@ export async function et_builder_get_the_term_list(wp: WP, post: Post, separator
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_delete_post_first_video 4.27.6
-// Delete the first video url from the post content.
+// A video post's content without its URLs on lines of their own, when it has a first video (shown on its own).
 export async function et_delete_post_first_video(wp: WP, content: string): Promise<string> {
 	if ((await et_pb_post_format(wp)) !== 'video') return content;
 	const first_video = await et_get_first_video(wp);
 	if (first_video !== false) {
-		const urls = content.match(/^\s*https?:\/\/[^\s"]+\s*/gim) ?? [];
-		if (urls.length) for (const url of urls) content = content.replaceAll(url, ''); // str_replace( $urls[0], '', $content )
+		// |^\s*https?:\/\/[^\s"]+\s*|im (PCRE's ^ at \n only, its ASCII white space)
+		const urls = [...content.matchAll(/(?:^|(?<=\n))[ \t\n\x0B\f\r]*https?:\/\/[^ \t\n\x0B\f\r"]+[ \t\n\x0B\f\r]*/gi)].map(m => m[0]);
+		for (const url of urls) content = content.replaceAll(url, ''); // str_replace( $urls[0], '', $content )
 	}
 	return content;
 }
