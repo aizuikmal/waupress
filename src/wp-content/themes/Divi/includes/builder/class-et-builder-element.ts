@@ -20,7 +20,7 @@ import { get_post_meta } from '../../../../../wp-includes/post';
 import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { esc_url, sanitize_url } from '../../../../../wp-includes/formatting';
 import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit,
-	et_set_parallax_bg_wrap_border_radius } from './functions';
+	et_set_parallax_bg_wrap_border_radius, et_pb_get_font_icon_symbols } from './functions';
 import { generate_responsive_css, get_any_value, get_checked_property_value, get_default_value, get_property_values, get_responsive_status, is_any_responsive_enabled, is_enabled as responsive_is_enabled, is_responsive_enabled,
 	get_value as responsive_get_value, get_inheritance_background_value, get_inheritance_background_video_value, get_property_value, get_field_name, type DeviceValues, type VideoStatus,
 	type VideoValues } from './module/helpers/ResponsiveOptions';
@@ -541,7 +541,7 @@ type MultiViewFields = string[] | { responsive: string[]; hover: string[] };
 const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_audio: ['album_name', 'artist_name', 'image_url', 'title'],
 	et_pb_blog: ['show_content', 'show_excerpt', 'show_more', 'show_pagination', 'show_thumbnail'],
-	et_pb_blurb: ['content', 'image', 'title'],
+	et_pb_blurb: ['content', 'font_icon', 'image', 'title'],
 	et_pb_button: ['button_text'],
 	et_pb_circle_counter: ['number', 'percent_sign', 'title'],
 	et_pb_code: ['raw_content'],
@@ -1399,15 +1399,17 @@ export type GenerateStylesArgs = {
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_styles 4.27.6
-// (the one processor of the ported modules, process_extended_icon, for the responsive values)
+// (the one processor of the ported modules, process_extended_icon)
 export async function generate_styles(wp: WP, el: Element, args: GenerateStylesArgs): Promise<void> {
 	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, hover: true, css_property: '',
 		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null, ...args };
+	// The processor's $args: the ones it reads.
+	const processor_args = { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '', base_attr_name: a.base_attr_name, attrs: el.props };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
 		if (a.processor === 'process_extended_icon') {
-			await process_extended_icon(wp, a.selector, values, { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '' });
+			await process_extended_icon(wp, a.selector, values, processor_args, 'responsive');
 		} else {
 			// Append important tag to responsive's additional css.
 			const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
@@ -1419,8 +1421,8 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const hover_value = hover_options.get_value(a.base_attr_name, el.props);
 		const hover_selector = a.hover_selector !== '' ? a.hover_selector
 			: a.hover_pseudo_selector_location === 'order_class' ? hover_options.add_hover_to_order_class(a.selector) : hover_options.add_hover_to_selectors(a.selector);
-		if (a.processor && hover_value) throw new Error(`BINA's hover values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
-		if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
+		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, hover_selector, hover_value, processor_args, 'hover');
+		else if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
 	}
 	// Sticky Option.
 	if (a.sticky) {
@@ -1430,8 +1432,8 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const is_sticky_module = a.is_sticky_module === null || a.is_sticky_module === undefined ? sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp)) : a.is_sticky_module;
 		// Generate sticky selector.
 		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
-		if (a.processor && sticky_value) throw new Error(`BINA's sticky values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
-		if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
+		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, sticky_selector as string, sticky_value, processor_args, 'sticky');
+		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
 	}
 }
 
@@ -2582,11 +2584,16 @@ function is_field_default(el: Element, definition: ModuleDefinition, name: strin
 	return d === value;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (an icon saved by index, %%n%%, throws)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (the default symbols function only)
 export async function et_pb_process_font_icon(wp: WP, font_icon: string): Promise<string> {
+	// Do it if $font_icon is an extended icon.
 	if (et_pb_maybe_extended_icon(font_icon)) return et_pb_get_extended_font_icon_value(wp, font_icon);
+	// the exact font icon value is saved.
 	if (!/^%%/.test(font_icon.trim())) return font_icon;
-	throw new Error("BINA's font icons saved by index (%%n%%: content from older builders) are not ported yet.");
+	// the font icon value is saved in the following format: %%index_number%%.
+	const icon_index = php_intval(font_icon.replaceAll('%', ''));
+	const icon_symbols = et_pb_get_font_icon_symbols();
+	return icon_symbols[icon_index] ?? '';
 }
 
 // The icon's code as the button CSS reads it: str_replace( ';', '', str_replace( '&#x', '', html_entity_decode( … ) ) ).

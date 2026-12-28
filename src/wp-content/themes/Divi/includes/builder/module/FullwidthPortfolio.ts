@@ -10,12 +10,17 @@ import { THEME } from '../../../theme';
 import { no_results_php } from '../../navigation';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_css_filters, generate_styles, get_parallax_image_background, module_classname,
-	module_id, video_background, type Element,
+	module_id, video_background, port_setting, type Element,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
+import { get_property_values } from './helpers/ResponsiveOptions';
+import * as sticky_options from './helpers/StickyOptions';
+
+// The overlay's hover icon render() prints (any value, any variant: generate_styles() and its icon processor; the overlay goes with each project).
+port_setting((name, _field, slug) => slug === 'et_pb_fullwidth_portfolio' && name === 'hover_icon');
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php ET_Builder_Module_Fullwidth_Portfolio::get_portfolio_item 4.27.6
 // (the query: no project categories given; its projects' data is not ported yet)
@@ -49,7 +54,12 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	await generate_styles(wp, el, { hover: false, base_attr_name: 'zoom_icon_color', selector: `${zoom_and_hover_selector} .et_overlay:before`, css_property: 'color', render_slug, type: 'color', important: true });
 	await generate_styles(wp, el, { hover: false, base_attr_name: 'hover_overlay_color', selector: `${zoom_and_hover_selector} .et_overlay`, css_property: ['background-color', 'border-color'], render_slug, type: 'color' });
 	// Overlay (its markup goes with each project).
-	render_overlay({ icon: el.props.hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
+	const hover_icon = el.props.hover_icon;
+	const hover_icon_values = get_property_values(el.props, 'hover_icon');
+	const hover_icon_tablet = hover_icon_values.tablet ?? '';
+	const hover_icon_phone = hover_icon_values.phone ?? '';
+	const hover_icon_sticky = sticky_options.get_value('hover_icon', el.props);
+	await render_overlay(wp, { icon: hover_icon, icon_tablet: hover_icon_tablet, icon_phone: hover_icon_phone, icon_sticky: hover_icon_sticky });
 	// Overlay Icon Styles.
 	await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: `${zoom_and_hover_selector} .et_overlay:before`, processor: 'process_extended_icon' });
 	await get_portfolio_item(wp, { posts_number, include_categories });

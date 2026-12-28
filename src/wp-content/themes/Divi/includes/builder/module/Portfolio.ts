@@ -10,10 +10,13 @@ import { THEME } from '../../../theme';
 import { no_results_php } from '../../navigation';
 import {
 	_render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname, module_classname,
-	module_id, remove_classname, video_background, type Element,
+	module_id, remove_classname, video_background, port_setting, type Element,
 } from '../class-et-builder-element';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, render_attrs, render_element } from './helpers/MultiViewOptions';
+
+// The overlay's hover icon render() prints (any value, any variant: generate_styles() and its icon processor; the overlay goes with each project).
+port_setting((name, _field, slug) => (slug === 'et_pb_portfolio' || slug === 'et_pb_filterable_portfolio') && name === 'hover_icon');
 
 // @ports wp-content/themes/Divi/includes/builder/module/Portfolio.php ET_Builder_Module_Portfolio::get_portfolio_item 4.27.6 (the
 // query: no project categories given, the main query's page; its projects' data is not ported yet)

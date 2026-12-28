@@ -11,7 +11,7 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_render, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, add_classname, module_classname, module_id,
-	remove_classname, video_background, type Element,
+	remove_classname, video_background, port_setting, type Element,
 } from '../class-et-builder-element';
 import {
 	add_et_pb_video_oembed_data_parse, et_builder_get_oembed, et_pb_check_oembed_provider, et_pb_normalize_youtube_url, et_pb_set_video_oembed_thumbnail_resolution, et_pb_validate_youtube_url,
@@ -19,6 +19,9 @@ import {
 } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, render_attrs, render_element, set_custom_prop } from './helpers/MultiViewOptions';
+
+// The play icon the slider's and its videos' render() print (any value, any variant: generate_styles() and its icon processor).
+port_setting((name, _field, slug) => (slug === 'et_pb_video_slider' || slug === 'et_pb_video_slider_item') && name === 'font_icon');
 
 // What the slider passes its videos (global $et_pb_slider_image_overlay: the desktop value; $et_pb_video_slider_sticky: no
 // sticky settings here).
