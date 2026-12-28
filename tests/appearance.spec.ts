@@ -116,7 +116,10 @@ async function save_in_editor(page: Page, script: string) {
 async function front(page: Page, base: string, path = '/') {
 	await page.goto(base + path);
 	await page.waitForLoadState('load');
-	await page.waitForTimeout(500);
+	// The home page's third featured image (Hill station) sits ~3500px down, outside the 800px viewport, and is
+	// decoding="async": Chrome decodes it only when the full-page shot resizes the viewport, and the capture can land
+	// before it paints (a blank space where the image goes). Decode every image first, as the other public-site shots do.
+	await settle(page);
 }
 
 test('Site Editor: edit the footer, then reset it', async ({ browser }) => {
