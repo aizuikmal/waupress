@@ -2441,7 +2441,8 @@ function process_scroll_effects(wp: WP, el: Element, function_name: string) {
 				if (grid_motion === 'on') {
 					const grid_modules = ['et_pb_gallery', 'et_pb_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_filterable_portfolio', 'et_pb_shop', 'et_pb_blog'];
 					item.grid_motion = grid_motion;
-					item.children_count = grid_modules.includes(function_name) ? module_prop(props, 'posts_number', '10') : 0;
+					// ($this->prop( 'posts_number', 10 ): the int 10 when the module has no posts number, as the Fullwidth Portfolio)
+					item.children_count = grid_modules.includes(function_name) ? (props.posts_number === undefined || props.posts_number === '' ? 10 : props.posts_number) : 0;
 					item.module_index = builder_state(wp).module_order.get(function_name) ?? -1;
 				}
 				if (child_slug && grid_motion === 'on') {
