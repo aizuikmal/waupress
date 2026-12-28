@@ -4,7 +4,7 @@
 // swaps in. (No conditional values: no module of BINA sets them.)
 import type { WP } from '../../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../../html';
-import { esc_url } from '../../../../../../../wp-includes/formatting';
+import { esc_url, force_balance_tags } from '../../../../../../../wp-includes/formatting';
 import { wp_json_encode } from '../../../../../../../wp-includes/functions';
 import { safecss_filter_attr } from '../../../../../../../wp-includes/kses';
 import { do_shortcode } from '../../../../../../../wp-includes/shortcodes';
@@ -175,7 +175,7 @@ async function filter_value(wp: WP, mv: MultiView, raw_value: string, args: Filt
 		const cleaned_value = raw_value.replace(/^<\/p>([\s\S]*)$/iu, '$1').replace(/^([\s\S]*)<p>$/iu, '$1');
 		if (raw_value !== cleaned_value) {
 			raw_value = cleaned_value.replace(/^\n+|\n+$/g, '');
-			if (name !== 'raw_content') throw new Error("BINA's force_balance_tags() (a module's tablet, phone or hover content) is not ported yet.");
+			if (name !== 'raw_content') raw_value = force_balance_tags(raw_value);
 		}
 		// Try to process shortcode.
 		if (raw_value.includes('&#91;') && raw_value.includes('&#93;')) {

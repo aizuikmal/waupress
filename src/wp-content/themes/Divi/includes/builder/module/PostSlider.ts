@@ -14,7 +14,7 @@ import { esc_url } from '../../../../../../wp-includes/formatting';
 import { number_format_i18n } from '../../../../../../wp-includes/functions';
 import { get_the_date } from '../../../../../../wp-includes/general-template';
 import { get_permalink } from '../../../../../../wp-includes/link-template';
-import { get_the_title } from '../../../../../../wp-includes/post-template';
+import { apply_the_content, get_the_excerpt, get_the_title } from '../../../../../../wp-includes/post-template';
 import { get_post_thumbnail_id, get_the_post_thumbnail, has_post_thumbnail } from '../../../../../../wp-includes/post-thumbnail-template';
 import { get_post, wp_get_attachment_url } from '../../../../../../wp-includes/post';
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -26,7 +26,7 @@ import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_image_css_filters, generate_styles, get_parallax_image_background, module_classname,
 	module_id, render_button, video_background, type Element,
 } from '../class-et-builder-element';
-import { et_builder_accent_color, et_pb_get_the_author_posts_link, et_pb_process_header_level } from '../functions';
+import { et_builder_accent_color, et_pb_get_the_author_posts_link, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
 import { get_gradient_properties, get_gradient_style, reapply_module_background_on_slide } from './helpers/Background';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_attrs, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
@@ -45,8 +45,8 @@ type SlidePost = Post & { has_post_thumbnail: boolean; post_featured_image: stri
 
 // @ports wp-content/themes/Divi/includes/builder/module/PostSlider.php ET_Builder_Module_Post_Slider::get_blog_posts 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPostSlider.php ET_Builder_Module_Fullwidth_Post_Slider::get_blog_posts 4.27.6
-// (the front end, not the current loop; excerpts: content_source off; a manual excerpt throws)
-async function get_blog_posts(wp: WP, args: { posts_number: string; include_categories: string; orderby: string; excerpt_length: string; offset_number: string; post__not_in?: number[] }) {
+// (the front end, not the current loop; excerpts: content_source off)
+async function get_blog_posts(wp: WP, args: { posts_number: string; include_categories: string; orderby: string; use_manual_excerpt: string; excerpt_length: string; offset_number: string; post__not_in?: number[] }) {
 	const query_args: QV = { posts_per_page: Math.trunc(Number.parseInt(args.posts_number, 10)) || 0, post_status: ['publish', 'private'], perm: 'readable' };
 	if (args.post__not_in) query_args.post__not_in = args.post__not_in;
 	if (args.include_categories !== '') query_args.cat = args.include_categories;
@@ -69,8 +69,10 @@ async function get_blog_posts(wp: WP, args: { posts_number: string; include_cate
 		wp.globals.wp_query = query;
 		for (const post of query.posts) {
 			wp.globals.post = post; // $query->the_post()
-			if (post.post_excerpt !== '') throw new Error("BINA's Post Slider modules with a manual excerpt (the_content of get_the_excerpt) are not ported yet.");
-			const slide_content = await strip_shortcodes(wp, await truncate_post(wp, Math.trunc(Number.parseInt(args.excerpt_length, 10)) || 0, true));
+			// has_excerpt(): a manual excerpt, through the_content (not the Divi Builder plugin)
+			const slide_content = !['', '0'].includes(post.post_excerpt) && args.use_manual_excerpt !== 'off'
+				? await apply_the_content(wp, et_strip_shortcodes(wp, await get_the_excerpt(wp, post), true))
+				: await strip_shortcodes(wp, await truncate_post(wp, Math.trunc(Number.parseInt(args.excerpt_length, 10)) || 0, true));
 			const has_thumbnail = await has_post_thumbnail(wp, post.ID);
 			const thumbnail = has_thumbnail ? await get_post(wp, await get_post_thumbnail_id(wp, post.ID)) : null;
 			const post_featured_image = thumbnail ? esc_url((await wp_get_attachment_url(wp, thumbnail)) || '') : '';
@@ -102,7 +104,7 @@ function make_render(fullwidth: boolean) {
 		if (!fullwidth && s.globals[rendering_key]) return '';
 		const multi_view = et_pb_multi_view_options(el, filter_value);
 		const { show_arrows, show_pagination, auto, auto_speed, auto_ignore_hover, show_content_on_mobile, show_cta_on_mobile, show_image_video_mobile, posts_number,
-			include_categories, more_text, image_placement, use_bg_overlay, orderby, button_rel, header_level, offset_number, excerpt_length, parallax, parallax_method,
+			include_categories, more_text, image_placement, use_bg_overlay, orderby, use_manual_excerpt, button_rel, header_level, offset_number, excerpt_length, parallax, parallax_method,
 			background_blend = '' } = el.props;
 		const use_gradient_options = el.props.use_background_color_gradient;
 		const gradient_overlays_image = el.props.background_color_gradient_overlays_image;
@@ -126,7 +128,7 @@ function make_render(fullwidth: boolean) {
 		const multi_view_attrs_show_image = await render_attrs(wp, multi_view, { visibility: { show_image: 'on' } });
 		// Background layout class names.
 		const background_layout_class_names = get_background_layout_class(el.props);
-		const args = { posts_number, include_categories: (await filter_include_categories(wp, include_categories)).join(','), orderby, excerpt_length, offset_number, post__not_in: undefined as number[] | undefined };
+		const args = { posts_number, include_categories: (await filter_include_categories(wp, include_categories)).join(','), orderby, use_manual_excerpt, excerpt_length, offset_number, post__not_in: undefined as number[] | undefined };
 		if (!fullwidth) {
 			// ET_Post_Stack::get_main_post(): the main query's post, left out on its own page.
 			const main_query = wp.globals.wp_query ?? empty_wp_query();

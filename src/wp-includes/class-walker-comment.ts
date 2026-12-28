@@ -45,9 +45,9 @@ export function get_comment_pages_count(wp: WP): number {
 
 // @ports wp-includes/comment-template.php comments_template 7.2 (the theme's comments.php, or the template a 'comments_template'
 // filter gives: `template`; separated by type)
-export async function comments_template(wp: WP, post: Post, withcomments = false, template?: (wp: WP) => Promise<string>): Promise<string> {
+export async function comments_template(wp: WP, post: Post | null, withcomments = false, template?: (wp: WP) => Promise<string>): Promise<string> {
 	const q = wp.globals.wp_query ?? empty_wp_query(); // (none on a REST request)
-	if (!(q.is_single || q.is_page || withcomments)) return '';
+	if (!(q.is_single || q.is_page || withcomments) || !post) return '';
 	const args: CommentQuery = { status: 'approve', post_id: post.ID, hierarchical: wp.options.get('thread_comments') === '1' ? 'threaded' : false };
 	if (wp.user) args.include_unapproved = [wp.user.ID];
 	else { const email = await wp_get_unapproved_comment_author_email(wp); if (email) args.include_unapproved = [email]; }

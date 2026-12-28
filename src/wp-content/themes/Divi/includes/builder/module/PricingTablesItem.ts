@@ -4,11 +4,13 @@
 // or - (excluded)) and its bullet, header and price area colors (per device, hover and sticky: the header's in a sticky Pricing
 // Tables): no custom button or button rel.
 import type { WP } from '../../../../../../wp-settings';
+import { esc_html } from '../../../../../../html';
 import { add_shortcode, do_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, module_classname, remove_classname,
 	render_button, video_background, type Element,
+	get_media_query, set_style, type StyleArgs,
 } from '../class-et-builder-element';
 import { et_pb_extract_items, et_pb_fix_shortcodes, et_pb_process_header_level } from '../functions';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
@@ -64,8 +66,16 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Pricing Area Background Color. (Selector begins with current module item selector so this will never be sticky.)
 	await generate_styles(wp, el, { base_attr_name: 'price_background_color', selector: '%%order_class%%.et_pb_pricing_table .et_pb_pricing_content_top',
 		hover_selector: '%%order_class%%.et_pb_pricing_table:hover .et_pb_pricing_content_top', css_property: 'background-color', render_slug, type: 'color', is_sticky_module: false });
-	// Custom Padding Left On Center: the body text alignment is empty.
-	if (Object.values(body_text_align_values).includes('center')) throw new Error("BINA's Pricing Table body text alignment is not ported yet.");
+	// Custom Padding Left On Center.
+	for (const [body_text_align_device, body_text_align_value] of Object.entries(body_text_align_values)) {
+		if (body_text_align_value !== 'center') continue;
+		const padding_left_style: StyleArgs = { selector: '%%order_class%%.et_pb_pricing_table .et_pb_pricing li', declaration: esc_html('padding-left: 0;') };
+		if (body_text_align_device !== 'desktop') {
+			const current_media_query = body_text_align_device === 'tablet' ? 'max_width_980' : 'max_width_767';
+			padding_left_style.media_query = get_media_query(current_media_query);
+		}
+		set_style(wp, render_slug, padding_left_style);
+	}
 	button_url = button_url.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
 	const button = await render_button(wp, {
 		button_classname: ['et_pb_pricing_table_button'],

@@ -196,6 +196,8 @@ async function enqueue_dynamic_scripts(wp: WP, shortcodes: string[]) {
 	}
 	const comments = has(['et_pb_comments']) || !(await et_use_dynamic_css(wp));
 	if ((comments && wp.globals.post && comments_open(wp, wp.globals.post)) || disable_js) wp_enqueue_script(wp, 'comment-reply');
+	// (magnific popup also for a show_in_lightbox attribute in the content, whatever its value)
+	const show_in_lightbox = check_if_attribute_exits('show_in_lightbox', s.all_content, s.presets_attributes);
 	const scripts: [string, string[], string[]][] = [
 		['jquery-mobile', ['et_pb_portfolio', 'et_pb_slider', 'et_pb_post_slider', 'et_pb_fullwidth_slider', 'et_pb_fullwidth_post_slider', 'et_pb_video_slider', 'et_slide', 'et_tabs'], ['jquery']],
 		['magnific-popup', ['et_pb_gallery', 'gallery', 'et_pb_wc_gallery'], ['jquery']],
@@ -204,7 +206,7 @@ async function enqueue_dynamic_scripts(wp: WP, shortcodes: string[]) {
 	];
 	const files: Record<string, string> = { 'jquery-mobile': 'jquery.mobile.js', 'magnific-popup': 'magnific-popup.js', easypiechart: 'easypiechart.js', salvattore: 'salvattore.js' };
 	for (const [handle, needles, deps] of scripts) {
-		if (!has(needles) && !disable_js) continue;
+		if (!has(needles) && !(handle === 'magnific-popup' && show_in_lightbox) && !disable_js) continue;
 		wp_register_script(wp, handle, js(files[handle]), deps, ET_CORE_VERSION, true);
 		wp_enqueue_script(wp, handle);
 	}
@@ -243,8 +245,8 @@ const check_if_attribute_exits = (attribute: string, content: string, presets_at
 // The late file: the modules that rendered but were not in the page's content (a Theme Builder layout's on a page with no
 // global post: the 404), their CSS less the files the early file read on this request. Written once; with CSS in it, a script
 // puts it in the head on every view (late generation runs each time: the late attributes are always looked at), and it is
-// linked from the next view on. Of the late attributes and the late global assets, the icons are ported (gutters' grid items,
-// animations…: modules that would need them throw).
+// linked from the next view on. Of the late attributes and the late global assets: the icons, the lightbox's magnific popup,
+// animations and sticky elements (gutters' grid items: modules that would need them throw).
 later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_and_output', async (wp: WP) => {
 	if (!(await et_use_dynamic_css(wp)) || !(await et_should_generate_dynamic_assets(wp))) return '';
 	const folder = await folder_name(wp);
@@ -275,17 +277,17 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_a
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_attributes 4.27.6
 // (no cached attributes: the modules' attribute values logged as they rendered, with the presets', looked at once in the footer;
-// of what it sets: the icons, animations, sticky elements and motion effects, not the gutters, specialty sections, lightboxes,
+// of what it sets: the icons, animations, sticky elements, lightboxes and motion effects, not the gutters, specialty sections,
 // fullwidth or show_content)
-type LateFlags = { fa_icon: boolean; custom_icon: boolean; social_icon: boolean; animation_style: boolean; use_sticky: boolean; use_motion_effect: boolean };
+type LateFlags = { fa_icon: boolean; custom_icon: boolean; social_icon: boolean; animation_style: boolean; use_sticky: boolean; show_in_lightbox: boolean; use_motion_effect: boolean };
 const late_flags = new WeakMap<WP, Promise<LateFlags>>();
 function get_late_attributes(wp: WP): Promise<LateFlags> {
 	if (!late_flags.has(wp)) late_flags.set(wp, (async () => {
 		const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
 		const s = await state(wp);
 		// (a password protected post's content is not run again here, as Divi does: the early detection read that content)
-		const attributes: Record<string, PhpValue> = { ...builder_state(wp).module_attr_values_used, ...s.presets_attributes };
-		const late: LateFlags = { fa_icon: false, custom_icon: false, social_icon: false, animation_style: false, use_sticky: false, use_motion_effect: false };
+		const attributes: Record<string, PhpValue> = { ...Object.fromEntries([...builder_state(wp).module_attr_values_used].map(([k, v]) => [k, [...v]])), ...s.presets_attributes };
+		const late: LateFlags = { fa_icon: false, custom_icon: false, social_icon: false, animation_style: false, use_sticky: false, show_in_lightbox: false, use_motion_effect: false };
 		for (const [attribute, raw] of Object.entries(attributes)) {
 			const value = (Array.isArray(raw) ? raw : [raw]).map(v => strval(v));
 			// Determine whether we need to load the FA resources for the font icon options.
@@ -296,6 +298,7 @@ function get_late_attributes(wp: WP): Promise<LateFlags> {
 			switch (attribute) {
 				case 'animation_style': late.animation_style = value.length > 0; break;
 				case 'sticky_position': late.use_sticky = value.length > 0; break;
+				case 'show_in_lightbox': late.show_in_lightbox = value.length > 0 && value.includes('on'); break;
 				case 'social_network':
 					if (value.some(v => et_pb_get_social_net_fa_icons().includes(v))) late.fa_icon = true;
 					if (value.some(v => et_pb_get_social_net_divi_icons().includes(v))) late.social_icon = true;
@@ -311,13 +314,14 @@ function get_late_attributes(wp: WP): Promise<LateFlags> {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_global_assets_list 4.27.6
-// (the icons, animations and sticky elements)
+// (the icons, the lightbox, animations and sticky elements)
 function get_late_global_assets_list(wp: WP, late: LateFlags): Assets {
 	const assets_prefix = et_get_dynamic_assets_path(wp);
 	const list: Assets = new Map();
 	if (late.custom_icon) list.set('et_icons_all', { css: [`${assets_prefix}/css/icons_all.css`] });
 	else if (late.social_icon) list.set('et_icons_social', { css: [`${assets_prefix}/css/icons_base_social.css`] });
 	if (late.fa_icon) list.set('et_icons_fa', { css: [`${assets_prefix}/css/icons_fa_all.css`] });
+	if (late.show_in_lightbox) list.set('et_jquery_magnific_popup', { css: [`${assets_prefix}/css/magnific_popup.css`] });
 	if (late.animation_style) list.set('animations', { css: [`${assets_prefix}/css/animations.css`] });
 	if (late.use_sticky) list.set('sticky', { css: [`${assets_prefix}/css/sticky_elements.css`] });
 	return list;
@@ -325,12 +329,16 @@ function get_late_global_assets_list(wp: WP, late: LateFlags): Assets {
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::enqueue_dynamic_scripts_late 4.27.6
 // The late request (wp_footer): motion effects and sticky elements, with what the modules collected (ET_Builder_Element's
-// $_scroll_effects_fields and $sticky_elements: none until the modules render, 10f). The early scripts the late request
-// would add for missed shortcodes are queued already.
+// $_scroll_effects_fields and $sticky_elements: none until the modules render, 10f), and magnific popup for a lightbox
+// (_late_show_in_lightbox). The other early scripts the late request would add for missed shortcodes are queued already.
 later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_late', async (wp: WP) => {
 	const s = await state(wp);
 	const disable_js = await et_disable_js_on_demand(wp);
 	const js = (file: string) => `${et_get_dynamic_assets_path(wp)}/js/${file}`;
+	if ((await get_late_attributes(wp)).show_in_lightbox) {
+		wp_register_script(wp, 'magnific-popup', js('magnific-popup.js'), ['jquery'], ET_CORE_VERSION, true);
+		wp_enqueue_script(wp, 'magnific-popup');
+	}
 	const motion = ['scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable', 'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable']
 		.some(dep => check_if_attribute_exits(dep, s.all_content, s.presets_attributes)) || (await get_late_attributes(wp)).use_motion_effect;
 	if (motion || disable_js) {
@@ -426,8 +434,8 @@ async function et_pb_are_widgets_used(wp: WP): Promise<boolean> {
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_global_assets_list 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_gutters_asset_list 4.27.6
-// (no WooCommerce or PageNavi, no lightbox attributes: the icons, the post formats, the posts, the gutters
-// (with grid items, the specialty files when a section of the page is one), the Circle Counter's animations)
+// (no WooCommerce or PageNavi: the icons, the post formats, the posts, the gutters
+// (with grid items, the specialty files when a section of the page is one), the lightbox's magnific popup, the Circle Counter's animations)
 async function get_global_assets_list(wp: WP, content: string): Promise<Assets> {
 	const q = wp.globals.wp_query!;
 	const post = wp.globals.post;
@@ -492,6 +500,8 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 			list.set(`et_divi_gutters${w}${sp}_grid_items`, css(`gutters${w}${sp}_grid_items`));
 		}
 	}
+	// (of the content asked about: get_custom_global_assets_list() gives the part above the fold as _all_content)
+	if (check_if_attribute_exits('show_in_lightbox', content, s.presets_attributes)) list.set('et_jquery_magnific_popup', css('magnific_popup'));
 	// Load animation assets if any module uses animations.
 	if (check_if_attribute_exits('animation_style', s.all_content, s.presets_attributes) || s.early_shortcodes.includes('et_pb_circle_counter')) list.set('animations', css('animations'));
 	if (check_if_attribute_exits('sticky_position', s.all_content, s.presets_attributes)) list.set('sticky', css('sticky_elements'));

@@ -4,11 +4,13 @@
 // attributes (show_bullet, show_featured_drop_shadow): no colors, custom button, button rel or header level, one value for
 // every device.
 import type { WP } from '../../../../../../wp-settings';
+import { esc_html } from '../../../../../../html';
 import { add_shortcode, shortcode_atts, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, is_inside_sticky_module, module_classname,
 	module_id, remove_classname, video_background, type Element,
+	get_media_query, set_style, type StyleArgs,
 } from '../class-et-builder-element';
 import * as sticky_options from './helpers/StickyOptions';
 import { et_pb_multi_view_options, get_value, render_attrs } from './helpers/MultiViewOptions';
@@ -101,8 +103,16 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 		['featured_table_price_background_color', '%%order_class%% .et_pb_featured_table .et_pb_pricing_content_top', 'background-color'],
 		['price_background_color', '%%order_class%% .et_pb_pricing_content_top', 'background-color'],
 	]) await generate_styles(wp, el, { base_attr_name, selector, css_property, render_slug, type: 'color' });
-	// Custom Padding Left On Center: the body text alignment is empty.
-	if (Object.values(body_text_align_values).includes('center')) throw new Error("BINA's Pricing Tables body text alignment is not ported yet.");
+	// Custom Padding Left On Center.
+	for (const [body_text_align_device, body_text_align_value] of Object.entries(body_text_align_values)) {
+		if (body_text_align_value !== 'center') continue;
+		const padding_left_style: StyleArgs = { selector: '%%order_class%% .et_pb_pricing li', declaration: esc_html('padding-left: 0;') };
+		if (body_text_align_device !== 'desktop') {
+			const current_media_query = body_text_align_device === 'tablet' ? 'max_width_980' : 'max_width_767';
+			padding_left_style.media_query = get_media_query(current_media_query);
+		}
+		set_style(wp, render_slug, padding_left_style);
+	}
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Module classnames
