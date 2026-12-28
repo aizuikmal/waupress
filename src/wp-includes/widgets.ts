@@ -223,10 +223,12 @@ Object.assign(widget_types.get('block')!, {
 		// @ports wp-includes/widgets/class-wp-widget-block.php WP_Widget_Block::get_dynamic_classname 7.2
 		const first = parse_blocks(content)[0]?.blockName ?? null;
 		const classname = first && BLOCK_CLASSNAMES[first] ? `widget_block ${BLOCK_CLASSNAMES[first]}` : 'widget_block';
-		// widget_block_content: do_blocks 9, do_shortcode 11, wp_filter_content_tags 12.
+		// widget_block_content: WP_Embed's run_shortcode and autoembed 8, do_blocks 9, do_shortcode 11, wp_filter_content_tags 12.
 		const { do_blocks } = await import('./blocks');
 		const { wp_filter_content_tags } = await import('./media');
-		let html = await do_blocks(wp, content);
+		const { autoembed, run_shortcode } = await import('./class-wp-embed');
+		let html = await autoembed(wp, await run_shortcode(wp, content));
+		html = await do_blocks(wp, html);
 		html = await do_shortcode(wp, html);
 		html = await wp_filter_content_tags(wp, html, 'widget_block_content');
 		return args.before_widget.replace('widget_block', classname) + html + args.after_widget;

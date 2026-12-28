@@ -14,8 +14,24 @@ const conditions = new Map<string, (wp: WP, tag: string) => boolean>();
 export const add_shortcode_condition = (theme: string, when: (wp: WP, tag: string) => boolean) => { conditions.set(theme, when); };
 const registered = (wp: WP, tag: string, theme: string) => conditions.get(theme)?.(wp, tag) ?? true;
 
+// $shortcode_tags swapped for a while on this request (WP_Embed::run_shortcode: only [embed], then the original put back).
+const swapped = new WeakMap<WP, Map<string, ShortcodeCallback>>();
+// $orig = $shortcode_tags; $shortcode_tags = $tags; …; $shortcode_tags = $orig.
+export async function with_shortcode_tags<T>(wp: WP, tags: Map<string, ShortcodeCallback>, fn: () => Promise<T>): Promise<T> {
+	const orig = swapped.get(wp);
+	swapped.set(wp, tags);
+	try {
+		return await fn();
+	} finally {
+		if (orig) swapped.set(wp, orig);
+		else swapped.delete(wp);
+	}
+}
+
 // The shortcodes registered on this request: WordPress's own, and the active theme's.
 function shortcode_tags(wp: WP): Map<string, ShortcodeCallback> {
+	const swap = swapped.get(wp);
+	if (swap) return swap;
 	const theme = wp.options.get('stylesheet') ?? '';
 	const out = new Map<string, ShortcodeCallback>();
 	for (const [tag, r] of registry) if (!r.theme || (r.theme === theme && registered(wp, tag, r.theme))) out.set(tag, r.callback);
@@ -85,7 +101,7 @@ async function replace_async(text: string, re: RegExp, fn: (m: RegExpExecArray) 
 }
 
 // @ports wp-includes/shortcodes.php do_shortcode_tag 7.2
-async function do_shortcode_tag(wp: WP, m: RegExpExecArray): Promise<string> {
+export async function do_shortcode_tag(wp: WP, m: RegExpExecArray | string[]): Promise<string> {
 	const [all, open = '', tag, attr_text = '', , content, close = ''] = m;
 	if (open === '[' && close === ']') return all.slice(1, -1); // [[tag]]: escaped, printed as [tag]
 	const callback = shortcode_tags(wp).get(tag);

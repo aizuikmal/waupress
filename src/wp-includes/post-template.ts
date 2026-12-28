@@ -72,6 +72,32 @@ export function get_the_title(post: Post, wp?: WP): string {
 	return apply_the_title(title);
 }
 
+// @ports wp-includes/post-template.php wp_get_attachment_link 7.2
+// Retrieves an attachment page link using an image or icon, if possible: to the file, or to its attachment page ($permalink).
+export async function wp_get_attachment_link(wp: WP, id: number, size: string | [number, number] = 'thumbnail', permalink = false, icon = false, text: string | false = false, attr: Record<string, string> = {}): Promise<string> {
+	const { get_attached_file, get_post, wp_get_attachment_url } = await import('./post');
+	const { wp_get_attachment_image } = await import('./media');
+	const { get_attachment_link } = await import('./link-template');
+	const _post = await get_post(wp, id);
+	if (!_post || _post.post_type !== 'attachment' || !(await wp_get_attachment_url(wp, _post))) return 'Missing Attachment';
+	let url = (await wp_get_attachment_url(wp, _post)) as string;
+	if (permalink) url = await get_attachment_link(wp, _post);
+	let link_text: string;
+	if (text) link_text = text;
+	else if (size && size !== 'none') link_text = await wp_get_attachment_image(wp, _post, size, icon, attr);
+	else link_text = '';
+	const trim = (v: string) => v.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+	if (trim(link_text) === '') link_text = _post.post_title;
+	if (trim(link_text) === '') link_text = esc_html(String(await get_attached_file(wp, _post.ID) || '').replace(/^.*\//, '').replace(/\.[^.]*$/, '')); // pathinfo( …, PATHINFO_FILENAME )
+	// Filters the list of attachment link attributes.
+	const attributes = await apply_filters<Record<string, string>>(wp, 'wp_get_attachment_link_attributes', { href: url }, _post.ID);
+	let link_attributes = '';
+	for (const [name, value] of Object.entries(attributes)) link_attributes += ` ${esc_attr(name)}='${name === 'href' ? esc_url(value) : esc_attr(value)}'`;
+	const link_html = `<a${link_attributes}>${link_text}</a>`;
+	// Filters a retrieved attachment page link.
+	return apply_filters(wp, 'wp_get_attachment_link', link_html, id, size, permalink, icon, text, attr);
+}
+
 // @ports wp-includes/post-template.php post_password_required 7.2
 export function post_password_required(wp: WP, post: Post): boolean {
 	if (!post.post_password) return false;

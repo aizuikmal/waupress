@@ -12,7 +12,8 @@ import { esc_url } from '../../../../../../wp-includes/formatting';
 import { add_query_arg } from '../../../../../../wp-includes/functions';
 import { get_edit_post_link, get_permalink } from '../../../../../../wp-includes/link-template';
 import { wp_create_nonce } from '../../../../../../wp-includes/pluggable';
-import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
+import { add_action, add_filter, apply_filters } from '../../../../../../wp-includes/plugin';
+import { do_shortcode } from '../../../../../../wp-includes/shortcodes';
 import { admin_url } from '../../../../../../wp-settings';
 import { THEME } from '../../../theme';
 import { brand_theme } from '../../../../../../brand';
@@ -277,3 +278,48 @@ add_filter('block_editor_settings_all', 'ET_GB_Editor_Typography::block_editor_s
 
 // ET_Builder_Classic_Editor::instance(): its actions (on init at 20, after the builder has loaded).
 et_builder_classic_editor_register_actions();
+
+// ---- Block editor galleries on the front end (ET_GB_Block_Editor_Integration::init_hooks, not is_admin()) ----
+
+// $_gb_gallery_regexp: a gallery block as the block editor saved it before WordPress 5.9 (a list).
+const GB_GALLERY_REGEXP = /<ul class="wp-block-gallery[^"]*?">.*?<\/ul>/mis;
+
+// @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::gb_gallery_to_shortcode 4.27.6
+// Convert a single GB gallery to shortcode.
+function gb_gallery_to_shortcode(gallery: string): string {
+	const ids = [...gallery.matchAll(/data-id="(\d+)"/gi)].map(m => m[1]);
+	const columns_match = /<ul class="wp-block-gallery columns-(\d)[^"]*?">/i.exec(gallery);
+	const columns = columns_match ? columns_match[1] : 3;
+	return `[gallery columns="${Math.trunc(Number(columns)) || 0}" ids="${ids.map(id => Math.trunc(Number(id)) || 0).join(',')}"]`;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::gb_galleries_to_shortcodes 4.27.6
+// Convert all GB galleries to shortcodes.
+const gb_galleries_to_shortcodes = (content: string) => content.replace(new RegExp(GB_GALLERY_REGEXP.source, 'gmis'), m => gb_gallery_to_shortcode(m));
+
+// The front end's filters (a request outside wp-admin).
+const front_end = (wp: WP) => !wp.url.pathname.startsWith('/wp-admin/');
+// If "Enable Divi Gallery" option is enabled: converts GB galleries to shortcodes.
+add_filter('the_content', 'ET_GB_Block_Editor_Integration::gb_galleries_to_shortcodes', async (wp: WP, content: string) =>
+	(front_end(wp) && (await apply_filters(wp, 'et_gb_gallery_to_shortcode', false)) === true ? gb_galleries_to_shortcodes(content) : content), 1, THEME);
+// @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::get_post_gallery 4.27.6
+// Makes sure `get_post_gallery` returns a GB gallery if no shortcode is found (et_gb_gallery_include_in_get_post_gallery: Divi's
+// functions.php returns true).
+add_filter('get_post_gallery', 'ET_GB_Block_Editor_Integration::get_post_gallery', async (wp: WP, gallery: unknown, post: Post | null) => {
+	if (!front_end(wp) || gallery) return gallery;
+	const content = post?.post_content ?? '';
+	if (content === '') return gallery;
+	const matches = GB_GALLERY_REGEXP.exec(content);
+	if (matches) {
+		// Found a GB gallery: as a shortcode, or as it is.
+		if (await apply_filters(wp, 'et_gb_gallery_to_shortcode', true)) return do_shortcode(wp, gb_gallery_to_shortcode(matches[0]));
+		return matches[0];
+	}
+	return gallery;
+}, 10, THEME);
+// @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::et_delete_post_gallery 4.27.6
+// Delete first GB gallery in content, if a gallery shortcode was not already.
+add_filter('et_delete_post_gallery', 'ET_GB_Block_Editor_Integration::et_delete_post_gallery', (wp: WP, content: string, deleted: boolean) =>
+	(!front_end(wp) || deleted ? content : content.replace(GB_GALLERY_REGEXP, '')), 10, THEME);
+// Provide other code a simple way to access the conversion function via this custom filter.
+add_filter('et_gb_galleries_to_shortcodes', 'ET_GB_Block_Editor_Integration::gb_galleries_to_shortcodes', (wp: WP, content: string) => (front_end(wp) ? gb_galleries_to_shortcodes(content) : content), 10, THEME);

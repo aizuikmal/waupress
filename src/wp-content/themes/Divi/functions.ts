@@ -8,7 +8,10 @@ import type { WP_Admin_Bar } from '../../../wp-includes/admin-bar';
 import { current_user_can } from '../../../wp-includes/capabilities';
 import { is_customize_preview } from '../../../wp-includes/customize-preview';
 import { register_nav_menus } from '../../../wp-includes/nav-menu';
-import { add_action, add_filter, do_action, remove_action } from '../../../wp-includes/plugin';
+import { add_action, add_filter, apply_filters, do_action, remove_action } from '../../../wp-includes/plugin';
+import { get_shortcode_regex } from '../../../wp-includes/shortcodes';
+import { has_post_format } from '../../../wp-includes/post-formats';
+import { ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, et_theme_builder_overrides_layout } from './includes/builder/frontend-builder/theme-builder/theme-builder';
 import { esc_url } from '../../../wp-includes/formatting';
 import { get_post_meta } from '../../../wp-includes/post';
 import { wp_nav_menu } from '../../../wp-includes/nav-menu-template';
@@ -283,6 +286,57 @@ export async function et_divi_post_meta(wp: WP): Promise<string> {
 	out += '</p>';
 	return out;
 }
+
+// static $post_video_num: the videos et_video_embed_html has seen on this request.
+const post_video_nums = new WeakMap<WP, number>();
+// add_filter( 'embed_oembed_html', 'et_video_embed_html' ), from et_before_content on.
+const video_embed_html_on = new WeakSet<WP>();
+// @ports wp-content/themes/Divi/functions.php et_video_embed_html 4.27.6
+// An embedded video in its own wrapper; the first one of a single video post is hidden (it shows at the top of the page).
+async function et_video_embed_html(wp: WP, video: string): Promise<string> {
+	if (wp.globals.wp_query?.is_single && (await et_pb_post_format(wp)) === 'video') {
+		const post_video_num = (post_video_nums.get(wp) ?? 0) + 1;
+		post_video_nums.set(wp, post_video_num);
+		// Hide first video in the post content on single video post page
+		if (post_video_num === 1) return '';
+	}
+	return `<div class='et_post_video'>${video}</div>`;
+}
+add_filter('embed_oembed_html', 'et_video_embed_html', (wp: WP, video: string) => (video_embed_html_on.has(wp) ? et_video_embed_html(wp, video) : video), 10, THEME, true);
+// @ports wp-content/themes/Divi/functions.php et_do_video_embed_html 4.27.6
+add_action('et_before_content', 'et_do_video_embed_html', (wp: WP) => { video_embed_html_on.add(wp); }, 10, THEME);
+
+// @ports wp-content/themes/Divi/functions.php et_delete_post_gallery 4.27.6 (is_main_query(): the_content of the main query's
+// post, in a template)
+// Removes galleries on single gallery posts, since we display images from all galleries on top of the page.
+add_filter('the_content', 'et_delete_post_gallery', async (wp: WP, content: string) => {
+	let deleted = false;
+	const q = wp.globals.wp_query;
+	if ((q?.is_single || q?.is_archive) && (await has_post_format(wp, 'gallery', wp.globals.post ?? null))) {
+		// Do not remove galleries when TB has taken over.
+		if (await et_theme_builder_overrides_layout(wp, ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE)) return content;
+		// $matches[2] holds an array of shortcodes names in the post
+		for (const match of content.matchAll(new RegExp(get_shortcode_regex(wp), 'gs'))) {
+			if (match[2] === 'gallery') {
+				content = content.replaceAll(match[0], '');
+				deleted = true;
+				break;
+			}
+		}
+		content = await apply_filters(wp, 'et_delete_post_gallery', content, deleted);
+	}
+	return content;
+}, 10, THEME);
+// Include GB galleries in `get_post_gallery` (et_gb_gallery_include_in_get_post_gallery, __return_true: see
+// BlockEditorIntegration.ts).
+
+// @ports wp-content/themes/Divi/functions.php et_divi_gallery_layout_enable 4.27.6
+// Enable Divi gallery override if user activates it.
+const et_divi_gallery_layout_enable = async (wp: WP, option: boolean) => ((await et_get_option(wp, 'divi_gallery_layout_enable')) === 'on' ? true : option);
+add_filter('et_gallery_layout_enable', 'et_divi_gallery_layout_enable', et_divi_gallery_layout_enable, 10, THEME);
+// @ports wp-content/themes/Divi/functions.php et_divi_gb_gallery_to_shortcode 4.27.6
+// Enable GB gallery to shortcode conversion.
+add_filter('et_gb_gallery_to_shortcode', 'et_divi_gb_gallery_to_shortcode', (wp: WP) => et_divi_gallery_layout_enable(wp, false), 10, THEME);
 
 // Divi's body classes (functions.php, and the builder's at priority 9 and 10), in the order WordPress runs them.
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_add_body_classes 4.27.6 (no Theme Builder templates yet)

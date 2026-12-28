@@ -44,7 +44,7 @@ import { global_colors, load_global_colors, replace_global_colors } from './core
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
 import { _should_handle_render, get_migrations, maybe_override_content, maybe_override_shortcode_attributes, version_compare as migration_version_compare } from './module/settings/Migration';
-import { _encode_legacy_dynamic_content_value, _get_enabled_dynamic_attributes, _is_dynamic_value, _resolve_value, get_the_ID, resolve_dynamic_attrs } from './feature/dynamic-content';
+import { _encode_legacy_dynamic_content_value, _get_enabled_dynamic_attributes, _is_dynamic_value, _resolve_value, et_maybe_enable_embed_shortcode, get_the_ID, resolve_dynamic_attrs } from './feature/dynamic-content';
 
 // A module instance while it renders ($this): its slug (the module class's: et_pb_toggle renders et_pb_accordion_item),
 // its unprocessed attributes, props, classes, processed content, and its styles' priority (a child module's is 11).
@@ -916,8 +916,7 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		// Line breaks should be converted before do_shortcode to avoid legit rendered shortcode line breaks being trimmed.
 		if (options.use_raw_content) content = et_builder_convert_line_breaks(et_builder_replace_code_content_entities(content));
 		content = et_pb_fix_shortcodes(content, !!options.use_raw_content);
-		// et_maybe_enable_embed_shortcode( $content, true )
-		if (has_shortcode(wp, content, 'embed')) throw new Error("BINA's [embed] in a module (et_maybe_enable_embed_shortcode) is not ported yet.");
+		content = await et_maybe_enable_embed_shortcode(wp, content, true);
 		el.content = await do_shortcode(wp, content);
 	}
 	el.props.content = el.content;

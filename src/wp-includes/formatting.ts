@@ -314,7 +314,7 @@ export function wpautop(text: string, br = true): string {
 
 // @ports wp-includes/formatting.php wp_replace_in_html_tags 7.2 (one needle)
 // @ports wp-includes/formatting.php wp_html_split 7.2
-function wp_replace_in_html_tags(haystack: string, needle: string, replace: string): string {
+export function wp_replace_in_html_tags(haystack: string, needle: string, replace: string): string {
 	let out = '', at = 0;
 	while (at < haystack.length) {
 		const lt = haystack.indexOf('<', at);
@@ -329,6 +329,10 @@ function wp_replace_in_html_tags(haystack: string, needle: string, replace: stri
 	}
 	return out;
 }
+
+// @ports wp-includes/formatting.php tag_escape 7.2 (no tag_escape filters)
+// Escapes an HTML tag name.
+export const tag_escape = (tag_name: string) => tag_name.replace(/[^a-zA-Z0-9-_:]/g, '').toLowerCase();
 
 // @ports wp-includes/formatting.php sanitize_file_name 7.2
 // Async: the file types come from functions.ts, which this file must not load up front (the unit specs import it).

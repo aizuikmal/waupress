@@ -1,5 +1,7 @@
 # Makes the media fixtures (drawn here, so there is no licence question). Re-run only to change them:
 #   uv run --with pillow python tests/fixtures/make.py
+# clip.mp4 (the [video] of tests/wp-embeds.spec.ts) is ffmpeg's test pattern, in VP9 (Playwright's Chromium has no H.264):
+#   ffmpeg -f lavfi -i testsrc2=s=640x360:d=2:r=24 -c:v libvpx-vp9 -b:v 200k -pix_fmt yuv420p -movflags +faststart -an tests/fixtures/clip.mp4
 import math, os
 from PIL import Image, ImageDraw, ImageFont
 

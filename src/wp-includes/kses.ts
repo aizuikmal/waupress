@@ -86,6 +86,9 @@ const element_attribute_spec = (tag: string, name: string): AttrSpec | null => {
 	return /^data-[a-z0-9_-]+$/.test(name) ? true : null; // 'data-*' => true
 };
 
+// @ports wp-includes/kses.php wp_kses_allowed_html 7.2 (the 'post' context's tag names, no wp_kses_allowed_html filters)
+export const wp_kses_allowed_post_tags = (): ReadonlySet<string> => POST_TAGS;
+
 // wp_kses_uri_attributes(): attributes whose values are URIs.
 const URI_ATTRS = new Set(['action', 'archive', 'background', 'cite', 'classid', 'codebase', 'data', 'formaction', 'href', 'icon', 'longdesc', 'manifest', 'poster', 'profile', 'src', 'usemap', 'xmlns']);
 // @ports wp-includes/functions.php wp_allowed_protocols 7.2 (no kses_allowed_protocols filters)
