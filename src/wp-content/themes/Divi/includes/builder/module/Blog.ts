@@ -1,18 +1,18 @@
 // ← wp-content/themes/Divi/includes/builder/module/Blog.php: ET_Builder_Module_Blog, the Blog module: its own post loop
 // (query_posts over the site's posts, as the theme's index lists them) in a list (fullwidth) or a grid. Ported with its
 // default settings and its main attributes (layout, number of posts, categories, offset, the date format, the elements
-// shown, the excerpt length, the title level, pagination): standard posts (other post formats throw), excerpts (the
-// post content, a manual excerpt, the overlay and the posts of the current page, Theme Builder's loop, throw), the
-// first page (the module's own pages, ?et_blog, throw).
+// shown, the excerpt length, the title level, pagination): standard posts (other post formats throw), excerpts or the
+// post content (the content of a post with builder modules, a manual excerpt, the overlay and the posts of the current
+// page, Theme Builder's loop, throw), the first page (the module's own pages, ?et_blog, throw).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
-import { empty_wp_query, have_posts, new_wp_query, the_post, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
+import { empty_wp_query, generate_postdata, have_posts, new_wp_query, the_post, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includes/class-wp-scripts';
 import { number_format_i18n, add_query_arg } from '../../../../../../wp-includes/functions';
 import { get_the_date } from '../../../../../../wp-includes/general-template';
 import { get_permalink, pagenum_link_filters } from '../../../../../../wp-includes/link-template';
-import { get_the_title, post_password_required, wpautop } from '../../../../../../wp-includes/post-template';
+import { apply_the_content, get_the_content, get_the_title, post_password_required, wpautop } from '../../../../../../wp-includes/post-template';
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { get_term } from '../../../../../../wp-includes/taxonomy';
 import { THEME } from '../../../theme';
@@ -25,7 +25,8 @@ import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, get_text_orientation_classname,
 	module_classname, module_id, remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
-import { et_builder_get_the_term_list, et_delete_post_first_video, et_pb_get_the_author_posts_link, et_pb_post_format, et_pb_process_header_level } from '../functions';
+import { et_builder_get_the_term_list, et_delete_post_first_video, et_pb_get_the_author_posts_link, et_pb_post_format, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
+import { et_pb_is_pagebuilder_used } from '../core';
 import { get_background_layout_attrs } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
@@ -72,7 +73,26 @@ function filter_value(wp: WP, el: Element) {
 		const name = args.name ?? '';
 		const post = wp.globals.post as Post;
 		if (name === 'post_content' && args.context === 'content') {
-			if (raw_value === 'on') throw new Error("BINA's Blog module showing the post content (the_content of each post) is not ported yet.");
+			if (raw_value === 'on') {
+				// $post_content = et_strip_shortcodes( et_delete_post_first_video( get_the_content() ), true ), with the globals the_post()
+				// set up (setup_postdata(): $more is off in the module's loop, so a more tag cuts it)
+				const elements = await generate_postdata(wp, wp.globals.wp_query!, post);
+				const post_content = et_strip_shortcodes(wp, await et_delete_post_first_video(wp, await get_the_content(wp, post, null, false, elements)), true);
+				// global $more
+				let content: string;
+				// page builder doesn't support more tag, so display the_content() in case of post made with page builder
+				if (await et_pb_is_pagebuilder_used(wp, post.ID)) {
+					wp.globals.more = true;
+					content = post_content;
+				} else {
+					wp.globals.more = false; // $more = null
+					content = await et_delete_post_first_video(wp, await get_the_content(wp, post, esc_html('read more...'), false, { ...elements, more: false }));
+				}
+				// $et_pb_rendering_column_content = true while it renders: builder modules in the post take the inner module order
+				// classes and the internal module styles (ET_Builder_Element::$internal_modules_styles).
+				if (content.includes('[et_pb_')) throw new Error("BINA's Blog module showing the content of a post with builder modules (inner module order classes and styles) is not ported yet.");
+				return apply_the_content(wp, content);
+			}
 			const use_manual_excerpt = el.props.use_manual_excerpt ?? 'off';
 			const excerpt_length = el.props.excerpt_length ?? '270';
 			if (post.post_excerpt !== '' && use_manual_excerpt !== 'off') throw new Error("BINA's Blog module with a manual excerpt (the_excerpt filters) is not ported yet.");
@@ -280,7 +300,7 @@ add_shortcode('et_pb_blog', (wp, atts, content) => _render(wp, 'et_pb_blog', att
 	is_structure_element: false,
 	allowed: {
 		fullwidth: ON_OFF, post_type: ['post'], use_current_loop: ['off'], posts_number: null, include_categories: null, meta_date: null, show_thumbnail: ON_OFF,
-		show_content: ['off'], use_manual_excerpt: ON_OFF, excerpt_length: null, show_more: ON_OFF, show_author: ON_OFF, show_date: ON_OFF, show_categories: ON_OFF,
+		show_content: ON_OFF, use_manual_excerpt: ON_OFF, excerpt_length: null, show_more: ON_OFF, show_author: ON_OFF, show_date: ON_OFF, show_categories: ON_OFF,
 		show_comments: ON_OFF, show_excerpt: ON_OFF, show_pagination: ON_OFF, offset_number: null, use_overlay: ['off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
 		background_layout: ['light', 'dark'],
 	},

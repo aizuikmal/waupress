@@ -116,6 +116,9 @@ const CASES: Record<string, string> = {
 	'bina-case-video-1': wrap(`[et_pb_video src="/wp-content/uploads/bina-sample.mp4" ${V}][/et_pb_video]`),
 	'bina-case-video-2': FILLER + wrap(`[et_pb_video src="/wp-content/uploads/bina-sample.mp4" src_webm="/wp-content/uploads/bina-sample.webm" image_src="${LOGO}" ${V}][/et_pb_video]`),
 	'bina-case-video-slider-1': FILLER + wrap(`[et_pb_video_slider ${V}][et_pb_video_slider_item src="/wp-content/uploads/bina-one.mp4" ${V}][/et_pb_video_slider_item][et_pb_video_slider_item src="/wp-content/uploads/bina-two.mp4" image_src="${LOGO}" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
+	'bina-case-video-3': wrap(`[et_pb_video src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" ${V}][/et_pb_video]`),
+	'bina-case-video-4': wrap(`[et_pb_video src="https://vimeo.com/76979871" image_src="${LOGO}" ${V}][/et_pb_video]`),
+	'bina-case-video-slider-3': wrap(`[et_pb_video_slider ${V}][et_pb_video_slider_item src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" ${V}][/et_pb_video_slider_item][et_pb_video_slider_item src="https://vimeo.com/76979871" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
 	'bina-case-video-slider-2': wrap(`[et_pb_video_slider show_arrows="off" show_thumbnails="off" show_image_overlay="on" ${V}][et_pb_video_slider_item src="/wp-content/uploads/bina-one.mp4" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
 	// The fixture's media (tests/global-setup.ts MEDIA): 32 is "Harbour at dusk" (alt text and caption), 36 the site logo.
 	'bina-case-gallery-1': wrap(`[et_pb_gallery gallery_ids="32,36" ${V}][/et_pb_gallery]`),
@@ -278,9 +281,10 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 					for (let i = 0; i < 2; i++) { await page.goto(`${base}/${slug}/`); await page.waitForLoadState('load'); }
 					await page.evaluate('document.fonts.ready');
 					await page.waitForTimeout(600);
-				}, { mask: ['#wp-admin-bar-wp-logo', '.et_pb_map'] });
+				}, { mask: ['#wp-admin-bar-wp-logo', '.et_pb_map', '.fluid-width-video-wrapper iframe', '.et_pb_video_box iframe'] });
 				// (logged in, the toolbar carries WauPress's own brand: the screenshots mask it, the HTML is checked logged out; a Map's
-				// canvas is Google's live tiles, loaded from the network at their own pace: masked, its markup is in the HTML check)
+				// canvas is Google's live tiles, loaded from the network at their own pace: masked, its markup is in the HTML check; a
+				// YouTube / Vimeo player likewise)
 				if (!login) html_identical(`/${slug}/`, false, made);
 			}
 		}

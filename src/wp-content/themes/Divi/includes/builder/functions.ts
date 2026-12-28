@@ -16,6 +16,9 @@ import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
 import { esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../../../wp-includes/formatting';
 import { get_provider } from '../../../../../wp-includes/class-wp-oembed';
+import { wp_oembed_get } from '../../../../../wp-includes/embed';
+import { wp_embed_cached_html } from '../../../../../wp-includes/class-wp-embed';
+import { get_the_ID } from './feature/dynamic-content';
 import { get_author_posts_url, get_permalink } from '../../../../../wp-includes/link-template';
 import { wp_create_nonce, wp_verify_nonce } from '../../../../../wp-includes/pluggable';
 import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
@@ -31,7 +34,9 @@ import { et_core_get_roles_by_capabilities, et_core_load_main_fonts } from '../.
 import { et_pb_roles_portability_view } from '../../core/components/Portability';
 import ROLE_EDITOR_DUMP from './role-editor.json' with { type: 'json' };
 import CLASSIC from './feature/classic-editor.json' with { type: 'json' };
-import { get_option, set_transient, update_option } from '../../../../../wp-includes/option';
+import { get_option, get_transient, set_transient, update_option } from '../../../../../wp-includes/option';
+import { is_error, wp_remote_get, wp_remote_retrieve_response_code } from '../../../../../wp-includes/http';
+import { createHash } from 'node:crypto';
 import type { PhpValue } from '../../../../../php';
 import { et_builder_framework_returns_early, et_builder_get_custom_fonts, et_builder_get_font_family, et_builder_get_fonts, et_builder_get_websafe_fonts, et_builder_old_fonts_mapping, et_builder_should_load_framework, et_pb_prep_code_module_for_wpautop } from './core';
 import { ET_CORE_VERSION, et_core_use_google_fonts } from '../../core/functions';
@@ -893,17 +898,84 @@ const et_pb_get_youtube_url_regex = () => /^(?:https?:\/\/)?(?:m\.|www\.)?(?:you
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_validate_youtube_url 4.27.6
 export const et_pb_validate_youtube_url = (url: string) => et_pb_get_youtube_url_regex().test(url);
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_oembed 4.27.6 (not ported: it fetches the embed)
-export function et_builder_get_oembed(url: string): never {
-	throw new Error(`BINA's oEmbed videos (et_builder_get_oembed / wp_oembed_get of ${url}) are not ported yet.`);
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_normalize_youtube_url 4.27.6
+// Normalizes a YouTube URL of any known format to https://www.youtube.com/watch?v=XXXX.
+export function et_pb_normalize_youtube_url(url: string): string {
+	const youtube_embed_video = et_pb_get_youtube_url_regex().exec(esc_url(url));
+	return `https://www.youtube.com/watch?v=${youtube_embed_video?.[1] ?? ''}`;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_set_video_oembed_thumbnail_resolution 4.27.6 (a YouTube
-// thumbnail's high resolution check fetches it: not ported)
-export function et_pb_set_video_oembed_thumbnail_resolution(image_src: string, resolution = 'default'): string {
-	if (resolution === 'high' && image_src.includes('hqdefault.jpg')) throw new Error(`BINA's YouTube thumbnails in high resolution (${image_src}) are not ported yet.`);
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_video_oembed_data_parse 4.27.6
+// Returns the thumbnail URL of an oEmbed answer, without its scheme, instead of its HTML.
+function et_pb_video_oembed_data_parse(_wp: WP, _return: string | false, data: Record<string, unknown>, _url: string): string | false {
+	if (data.thumbnail_url !== undefined && data.thumbnail_url !== null) return esc_url(String(data.thumbnail_url).replaceAll('https://', '//').replaceAll('http://', '//'), ['http']);
+	return false;
+}
+// A module adds it around et_builder_get_oembed( $src, 'image' ) and removes it after (add_filter / remove_filter while it
+// renders): the callback is on the hook for every request, and works only while this request has it on.
+add_filter('oembed_dataparse', 'et_pb_video_oembed_data_parse', (wp: WP, ret: string | false, data: Record<string, unknown>, url: string) =>
+	(builder_state(wp).globals.et_pb_video_oembed_data_parse ? et_pb_video_oembed_data_parse(wp, ret, data, url) : ret), 10, THEME, true);
+// add_filter( 'oembed_dataparse', 'et_pb_video_oembed_data_parse', 10, 3 ) / remove_filter( … ) on this request.
+export const add_et_pb_video_oembed_data_parse = (wp: WP) => { builder_state(wp).globals.et_pb_video_oembed_data_parse = true; };
+export const remove_et_pb_video_oembed_data_parse = (wp: WP) => { builder_state(wp).globals.et_pb_video_oembed_data_parse = false; };
+
+// wp_cache_get() / wp_cache_set(): WordPress's object cache without a persistent backend lasts the request.
+const object_cache = new WeakMap<WP, Map<string, string | false>>();
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_oembed 4.27.6 (wp_oembed_get() asks the provider each
+// time in PHP; here what it answers is also kept in the shown post's meta the way WP_Embed keeps it, wp_embed_cached_html(), so
+// a URL seen once renders without the network: the HTML under the key WordPress itself uses for the URL, a thumbnail, which
+// the 'image' group asks for with et_pb_video_oembed_data_parse on, under the key of the URL with `group` added to the embed
+// arguments)
+// Get cached embedded item on page load. Use the item source as the key, so some modules with the same item can share it.
+export async function et_builder_get_oembed(wp: WP, url: string, group = 'video', is_cache = true): Promise<string | false> {
+	const item_src = esc_url(url);
+	// Temporarily save embedded item on page load only. Use the item source as the key, so some modules with the same item
+	// can share it.
+	if (!object_cache.has(wp)) object_cache.set(wp, new Map());
+	const cache = object_cache.get(wp)!;
+	let item_embed = is_cache ? (cache.get(`${group}:${item_src}`) ?? false) : false;
+	if (!item_embed) {
+		item_embed = await wp_embed_cached_html(wp, get_the_ID(wp), item_src, group === 'video' ? {} : { group }, () => wp_oembed_get(wp, item_src));
+		if (is_cache) cache.set(`${group}:${item_src}`, item_embed);
+	}
+	return apply_filters(wp, 'et_builder_get_oembed', item_embed, url, group, is_cache);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_set_video_oembed_thumbnail_resolution 4.27.6 (the answer of
+// the high resolution image's check is kept in a transient per image URL, so a thumbnail seen once renders without the
+// network; PHP asks each time)
+// Replace YouTube video thumbnails to high resolution if the high resolution image exists.
+export async function et_pb_set_video_oembed_thumbnail_resolution(wp: WP, image_src: string, resolution = 'default'): Promise<string> {
+	if (resolution === 'high' && image_src.includes('hqdefault.jpg')) {
+		const high_res_image_src = image_src.replaceAll('hqdefault.jpg', 'maxresdefault.jpg');
+		const protocol = wp.url.protocol === 'https:' ? 'https://' : 'http://'; // is_ssl()
+		const processed_image_url = esc_url(high_res_image_src.replaceAll('//', protocol), ['http', 'https']);
+		const transient = `et_pb_maxres_${createHash('md5').update(processed_image_url).digest('hex')}`;
+		let code = await get_transient(wp, transient);
+		if (code === false) {
+			const response = await wp_remote_get(wp, processed_image_url, { timeout: 30 });
+			code = is_error(response) ? 0 : wp_remote_retrieve_response_code(response) || 0;
+			await set_transient(wp, transient, code);
+		}
+		// Youtube doesn't guarantee that high res image exists for any video, so we need to check whether it exists and fallback to
+		// default image in case of error.
+		if (Number(code) !== 200) return image_src;
+		return high_res_image_src;
+	}
 	return image_src;
 }
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php {closure} 4.27.6 (on oembed_dataparse: Vimeo's extra div; adding
+// the class re-serializes the HTML through DOMDocument, not ported: throws)
+// Adds `fitvidsignore` class to vimeo videos parent tags which have unusual aspect ratios.
+add_filter('oembed_dataparse', 'et_builder_vimeo_fitvidsignore', (_wp: WP, html: string | false, data: Record<string, unknown>) => {
+	if (data.provider_name !== 'Vimeo') return html;
+	if (html === false || html === '') throw new Error("BINA's Vimeo oEmbed answers without HTML (DOMDocument::loadHTML of an empty string) are not ported yet.");
+	if (!/<div[\s>/]/i.test(html)) return html; // $doc->getElementsByTagName( 'div' ) is empty
+	throw new Error("BINA's Vimeo oEmbed HTML with a wrapping div (the fitvidsignore class set through DOMDocument) is not ported yet.");
+}, 10, THEME);
+
 // ---- One-time rewrite flushes (init 9) ----
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_maybe_flush_rewrite_rules 4.27.6 (flush_rewrite_rules: our
