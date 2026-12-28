@@ -146,8 +146,11 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	helpers.productTourStatus = tour_enabled ? 'on' : 'off';
 	helpers.postStatus = post.post_status;
 	helpers.show_page_creation = strval(await get_post_meta(wp, post.ID, '_et_pb_show_page_creation')); // (not a layout block preview)
-	// et_fb_current_page_params(): the permalink is the URL it was opened at without et_fb (the Theme Builder's: its dump's).
+	// et_fb_current_page_params(): the page's own values the dump's placeholders do not hold: the permalink, the URL it was opened
+	// at without et_fb (the Theme Builder's: its dump's); its page layout.
 	if (!tb) (helpers.currentPage as Record<string, unknown>).permalink = esc_url(remove_query_arg(['et_fb'], current_url));
+	// (its page layout: the post's _et_pb_page_layout, the Page Settings box's)
+	(helpers.currentPage as Record<string, unknown>).page_layout = strval(await get_post_meta(wp, post.ID, '_et_pb_page_layout'));
 	const bfb = await et_builder_bfb_enabled(wp);
 	Object.assign(helpers.conditionalTags as Record<string, unknown>, { is_limited_mode: et_builder_is_limited_mode(wp), is_bfb: bfb });
 	helpers.appPreferences = await et_fb_app_preferences(wp, helpers.appPreferences as Record<string, Record<string, unknown>>);
