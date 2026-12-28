@@ -293,6 +293,15 @@ export async function et_builder_framework_returns_early(wp: WP): Promise<boolea
 	return returns;
 }
 
+// framework.php's ET_BUILDER_LOAD_ON_AJAX: an admin-ajax.php request for one of the builder's actions, outside the Customizer:
+// init.php then loads view.php and assets.php for it.
+export async function et_builder_load_on_ajax(wp: WP): Promise<boolean> {
+	if (wp.url.pathname !== '/wp-admin/admin-ajax.php') return false;
+	const form = wp.req.method === 'POST' ? await wp.req.clone().formData().catch(() => null) : null;
+	const field = (name: string) => (form?.get(name) as string | null) ?? wp.url.searchParams.get(name);
+	return field('wp_customize') !== 'on' && BUILDER_LOAD_REQUESTS.includes(field('action') ?? '');
+}
+
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_should_load_framework 4.27.6 (no WP-CLI, imports,
 // WPML; the backend builder is off: et_bfb_settings is not ported)
 // `portability`: the answer the et_builder portability's `view` gets. On a builder page with the backend builder on, the

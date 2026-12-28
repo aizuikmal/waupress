@@ -128,6 +128,12 @@ async function call_widget(wp: WP, type: WidgetType, args: WidgetArgs, instance:
 	return type.widget(wp, args, instance);
 }
 
+// What a theme does with a widget's output where it buffers it from the dynamic_sidebar action to the next one, the last widget's
+// with the area's closing markup until dynamic_sidebar_after (ob_start() / ob_get_clean() in its callbacks): Divi's Visual
+// Builder balances its tags (frontend-builder/view.ts).
+const sidebar_buffers: ((wp: WP, html: string) => Promise<string> | string)[] = [];
+export const add_sidebar_buffer = (buffer: (wp: WP, html: string) => Promise<string> | string) => { sidebar_buffers.push(buffer); };
+
 // @ports wp-includes/widgets.php dynamic_sidebar 7.2 (the sidebar's widgets as a string; `had_widgets` is its return)
 export async function dynamic_sidebar(wp: WP, index: number | string = 1): Promise<{ html: string; had_widgets: boolean }> {
 	const id = sidebar_index(wp, index);
@@ -141,6 +147,9 @@ export async function dynamic_sidebar(wp: WP, index: number | string = 1): Promi
 	let html = partials ? start_dynamic_sidebar(wp, id) : '';
 	html += sidebar.before_sidebar ? sidebar.before_sidebar.replace('%1$s', sidebar.id).replace('%2$s', sidebar.class) : '';
 	let did_one = false;
+	// The output from each widget's dynamic_sidebar action to the next one (the last: to dynamic_sidebar_after), for the
+	// themes that buffer it there (sidebar_buffers).
+	const segments: string[] = [];
 	for (const widget_id of ids) {
 		const w = await registered_widget(wp, widget_id);
 		if (!w) continue;
@@ -151,10 +160,14 @@ export async function dynamic_sidebar(wp: WP, index: number | string = 1): Promi
 		if (partials) args.before_widget = filter_dynamic_sidebar_params(wp, args.before_widget, id, widget_id);
 		// @ports wp-includes/class-wp-customize-widgets.php WP_Customize_Widgets::tally_rendered_widgets 7.2 (the dynamic_sidebar action)
 		if (wp.customize) { const t = (wp.globals.customize_rendered ??= { sidebars: [], widgets: [] }); if (!t.widgets.includes(widget_id)) t.widgets.push(widget_id); }
-		html += await call_widget(wp, w.type, args, w.instance);
+		segments.push(await call_widget(wp, w.type, args, w.instance)); // (do_action( 'dynamic_sidebar' ) before it)
 		did_one = true;
 	}
-	if (sidebar.after_sidebar) html += sidebar.after_sidebar;
+	if (sidebar.after_sidebar) { if (segments.length) segments[segments.length - 1] += sidebar.after_sidebar; else html += sidebar.after_sidebar; }
+	for (let segment of segments) {
+		for (const buffer of sidebar_buffers) segment = await buffer(wp, segment);
+		html += segment;
+	}
 	if (partials) html += end_dynamic_sidebar(wp, id);
 	return { html, had_widgets: did_one };
 }

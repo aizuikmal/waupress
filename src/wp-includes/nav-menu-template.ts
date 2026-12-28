@@ -4,7 +4,7 @@
 // item filters: _nav_menu_item_id_use_once and wp_nav_menu_remove_menu_item_has_children_class.
 import { esc_attr } from '../html';
 import { home_url, type WP } from '../wp-settings';
-import { get_queried_object, type Post } from './class-wp-query';
+import { empty_wp_query, get_queried_object, type Post } from './class-wp-query';
 import { Walker, type Out } from './class-wp-walker';
 import { esc_url } from './formatting';
 import { get_permalink } from './link-template';
@@ -130,8 +130,8 @@ const untrailingslashit = (s: string) => s.replace(/[/\\]+$/, '');
 
 // @ports wp-includes/nav-menu-template.php _wp_menu_item_classes_by_context 7.2
 export async function _wp_menu_item_classes_by_context(wp: WP, items: MenuItem[]): Promise<void> {
-	const q = wp.globals.wp_query;
-	if (!q) return;
+	// ($wp_query: an empty query where there is no main one, as in admin-ajax.php)
+	const q = wp.globals.wp_query ?? empty_wp_query();
 	const queried = (await get_queried_object(wp, q)) as (Partial<Post> & Partial<Term>) | null;
 	const qo = queried ?? {};
 	const queried_object_id = Number(q.queried_object_id) || 0;
