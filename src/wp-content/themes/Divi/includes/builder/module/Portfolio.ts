@@ -336,7 +336,7 @@ async function render_filterable(wp: WP, el: Element, _attrs: ShortcodeAtts, _co
 	const data_background_layout = get_background_layout_attrs(el.props);
 	const pagination_classes_multi_view_attr = await render_attrs(wp, multi_view, { classes: { clearfix: { show_pagination: 'on' }, no_pagination: { show_pagination: 'off' } } });
 	const pagination_multi_view = await render_element(wp, multi_view, { tag: 'div', attrs: { class: 'et_pb_portofolio_pagination' }, visibility: { show_pagination: 'on' }, required: { show_pagination: 'on' } });
-	return `<div${module_id(el)} class="${module_classname(el)}" data-posts-number="${esc_attr(posts_number)}"${''}${data_background_layout}>
+	return `<div${module_id(el)} class="${module_classname(el)}" data-posts-number="${intval(posts_number)}"${''}${data_background_layout}>
 				${parallax_image_background}
 				${video}
 				${background_pattern(el)}
