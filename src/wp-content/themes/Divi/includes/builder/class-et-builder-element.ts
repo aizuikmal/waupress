@@ -589,7 +589,9 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 		const values = name in allowed ? allowed[name] : name in COMMON_DEFAULTS ? COMMON_DEFAULTS[name] : undefined;
 		if (values === null || (values !== undefined && values.includes(value))) continue;
 		const { base, variant: suffix } = field_base_name(name);
-		const field = definition?.fields[base] ?? (definition && base in definition.default_props ? { type: 'prop', default: definition.default_props[base] } : undefined);
+		// (the background's own hover / responsive / sticky toggles, background__hover_enabled and the like, have no field of their own)
+		const field = definition?.fields[base] ?? (definition && base in definition.default_props ? { type: 'prop', default: definition.default_props[base] } : undefined)
+			?? (definition && base === 'background' && suffix !== '' ? { type: 'background' } as ModuleField : undefined);
 		if (field && !(base in allowed)) {
 			if (suffix === '' && [field.default, field.default_on_front].some(d => typeof d === 'string' && d === value)) continue;
 			if (suffix === '' && value === '' && [field.default, field.default_on_front].every(d => d === undefined || d === null || d === '')) continue;
