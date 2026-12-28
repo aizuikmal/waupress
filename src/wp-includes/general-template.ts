@@ -7,7 +7,8 @@ import { add_query_arg, mysql2date, number_format_i18n, wp_nonce_url } from './f
 import { esc_url, wptexturize } from './formatting';
 import { get_day_link, get_month_link, get_pagenum_link, get_permalink, get_year_link } from './link-template';
 import { html_entity_decode } from './class-wp-scripts';
-import { get_page_template_slug, get_post_type_object } from './post';
+import { get_page_template_slug, get_post_type_object, post_type_supports } from './post';
+import { get_post_format } from './post-formats';
 import { get_option } from './option';
 import { apply_filters } from './plugin';
 import { get_the_title } from './post-template';
@@ -25,6 +26,9 @@ export const get_search_query = (q: WP_Query) => esc_attr(String(q.query_vars.s 
 
 // @ports wp-includes/general-template.php wp_get_document_title 7.2
 export async function wp_get_document_title(wp: WP, q: WP_Query): Promise<string> {
+	// Filters the document title before it is generated: a non-empty one is used as it is.
+	const pre = await apply_filters(wp, 'pre_get_document_title', '');
+	if (pre) return pre;
 	const parts: string[] = [];
 	const obj = await get_queried_object(wp, q);
 	const date_of = () => (wp.globals.post ? wp.globals.post.post_date : '');
@@ -66,7 +70,13 @@ export async function get_body_class(wp: WP, q: WP_Query, admin_bar: boolean): P
 			for (const part of slug.split('/')) c.push(`${post.post_type}-template-${sanitize_html_class(part.replace(/\.php$/, '').replace(/[./]/g, '-'))}`);
 			c.push(`${post.post_type}-template-${sanitize_html_class(slug.replace(/\./g, '-'))}`);
 		} else c.push(`${post.post_type}-template-default`);
-		if (q.is_single) c.push('single', `single-${sanitize_html_class(post.post_type)}`, `postid-${post.ID}`, ...(post.post_type === 'post' ? ['single-format-standard'] : []));
+		if (q.is_single) {
+			c.push('single', `single-${sanitize_html_class(post.post_type)}`, `postid-${post.ID}`);
+			if (post_type_supports(wp, post.post_type, 'post-formats')) {
+				const post_format = await get_post_format(wp, post);
+				c.push(post_format ? `single-format-${sanitize_html_class(post_format)}` : 'single-format-standard');
+			}
+		}
 		if (q.is_page) {
 			c.push('page', `page-id-${post.ID}`);
 			if (await wp.db.prepare("SELECT 1 FROM wp_posts WHERE post_parent = ? AND post_type = 'page' AND post_status = 'publish' LIMIT 1").bind(post.ID).first()) c.push('page-parent');

@@ -10,7 +10,7 @@ import { get_categories } from '../../../wp-includes/category-template';
 import { get_pages } from '../../../wp-includes/post-template';
 import { et_get_option } from './epanel/custom_functions';
 import dump from './epanel/epanel.json' with { type: 'json' };
-import { brand_theme_value } from '../../../brand';
+import { brand_theme_epanel_layout, brand_theme_on, brand_theme_value } from '../../../brand';
 
 // One entry of the list: a box (text, select, checkbox, …) or a piece of the tabs' frame (contenttab-wrapstart, …).
 export type EpanelOption = {
@@ -60,5 +60,6 @@ export async function et_load_core_options(wp: WP): Promise<{ options: (EpanelOp
 		if (v.std === '%fresh_install%') return { ...v, std: fresh_install ? 'on' : 'false' };
 		return v;
 	});
-	return { options, main_tabs: EPANEL.main_tabs, tabs: brand_theme_value(wp, EPANEL.tabs) };
+	const layout = { options, main_tabs: EPANEL.main_tabs, tabs: brand_theme_value(wp, EPANEL.tabs) };
+	return brand_theme_on(wp) ? brand_theme_epanel_layout(layout) : layout;
 }

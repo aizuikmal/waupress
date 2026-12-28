@@ -5,13 +5,17 @@ import { admin_url, is_admin } from '../../../../../wp-settings';
 import { add_action, add_filter, apply_filters, do_action } from '../../../../../wp-includes/plugin';
 import { delete_post_meta, get_post, get_post_meta, update_post_meta, wp_delete_post_revision, wp_get_post_autosave, wp_update_post } from '../../../../../wp-includes/post';
 import { esc_attr, esc_html } from '../../../../../html';
-import { do_shortcode, get_shortcode_regex, shortcode_callback, shortcode_parse_atts, shortcode_tag_names } from '../../../../../wp-includes/shortcodes';
-import type { Post, QueryVars, WP_Query } from '../../../../../wp-includes/class-wp-query';
+import { do_shortcode, get_shortcode_regex, has_shortcode, shortcode_callback, shortcode_exists, shortcode_parse_atts, shortcode_tag_names } from '../../../../../wp-includes/shortcodes';
+import { generate_postdata, type Post, type QueryVars, type WP_Query } from '../../../../../wp-includes/class-wp-query';
 import { get_post_author, get_the_author } from '../../../../../wp-includes/author-template';
 import { comments_open, get_comments_number } from '../../../../../wp-includes/comment-template';
 import { add_query_arg, number_format_i18n, wp_json_encode } from '../../../../../wp-includes/functions';
 import { get_the_time } from '../../../../../wp-includes/general-template';
 import { get_terms, get_the_term_list } from '../../../../../wp-includes/taxonomy';
+import { get_the_category_list } from '../../../../../wp-includes/category-template';
+import { get_post_format, has_post_format } from '../../../../../wp-includes/post-formats';
+import { apply_the_content, get_the_content, get_the_title, has_block, post_password_required } from '../../../../../wp-includes/post-template';
+import { get_url_in_content } from '../../../../../wp-includes/formatting';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
 import { esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../../../wp-includes/formatting';
@@ -913,12 +917,16 @@ export function et_pb_get_comments_popup_link(wp: WP, post: Post, zero: string |
 	return `<span class="comments-number"><a href="${esc_url(`${get_permalink(wp, post)}#respond`)}">${esc_html(output)}</a></span>`;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_postinfo_meta 4.27.6 (the categories of a post: not ported yet)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_postinfo_meta 4.27.6
 export async function et_pb_postinfo_meta(wp: WP, post: Post, postinfo: string[], date_format: string, comment_zero: string, comment_one: string, comment_more: string): Promise<string> {
 	const postinfo_meta: string[] = [];
 	if (postinfo.includes('author')) postinfo_meta.push(` ${esc_html('by')} <span class="author vcard">${await et_pb_get_the_author_posts_link(wp, post)}</span>`);
 	if (postinfo.includes('date')) postinfo_meta.push(`<span class="published">${esc_html(get_the_time(wp, date_format, post))}</span>`);
-	if (postinfo.includes('categories')) throw new Error("Divi's post info categories (get_the_category_list) are not ported yet.");
+	if (postinfo.includes('categories')) {
+		const categories_list = await get_the_category_list(wp, post.ID, ', ');
+		// do not output anything if no categories retrieved.
+		if (categories_list !== '') postinfo_meta.push(categories_list);
+	}
 	if (postinfo.includes('comments')) postinfo_meta.push(et_pb_get_comments_popup_link(wp, post, comment_zero, comment_one, comment_more));
 	return postinfo_meta.filter(Boolean).join(' | ');
 }
@@ -936,10 +944,16 @@ export async function et_builder_get_the_term_list(wp: WP, post: Post, separator
 	return taxonomy ? get_the_term_list(wp, post.ID, taxonomy, '', separator) : '';
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_delete_post_first_video 4.27.6 (not a video post: the content)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_delete_post_first_video 4.27.6
+// Delete the first video url from the post content.
 export async function et_delete_post_first_video(wp: WP, content: string): Promise<string> {
 	if ((await et_pb_post_format(wp)) !== 'video') return content;
-	throw new Error("Divi's video post format (et_get_first_video) is not ported yet.");
+	const first_video = await et_get_first_video(wp);
+	if (first_video !== false) {
+		const urls = content.match(/^\s*https?:\/\/[^\s"]+\s*/gim) ?? [];
+		if (urls.length) for (const url of urls) content = content.replaceAll(url, ''); // str_replace( $urls[0], '', $content )
+	}
+	return content;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_strip_shortcodes 4.27.6
@@ -958,13 +972,253 @@ export function et_strip_shortcodes(wp: WP, content: string, truncate_post_based
 	return content;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_post_format 4.27.6 (get_post_format: the post_format term)
+// ---- Post formats (single.php, index.php) ----
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_post_format 4.27.6
+// Get post format with filterable output: the format, or false for the standard one.
 export async function et_pb_post_format(wp: WP): Promise<string | false> {
-	const post = wp.globals.post!;
-	const format = await wp.db.prepare(`SELECT t.slug FROM wp_term_relationships r JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id JOIN wp_terms t ON t.term_id = tt.term_id
-		WHERE r.object_id = ? AND tt.taxonomy = 'post_format' LIMIT 1`).bind(post.ID).first<{ slug: string }>();
-	return format ? format.slug.replace(/^post-format-/, '') : false;
+	const post = wp.globals.post ?? null;
+	return apply_filters(wp, 'et_pb_post_format', await get_post_format(wp, post), post?.ID ?? 0);
 }
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_post_format_in_pagebuilder 4.27.6
+// Return post format into false when using pagebuilder.
+add_filter('et_pb_post_format', 'et_pb_post_format_in_pagebuilder', async (wp: WP, post_format: string | false, post_id: number) =>
+	((await et_pb_is_pagebuilder_used(wp, post_id)) ? false : post_format), 10, THEME);
+
+// What setup_postdata() set up for the loop's post (its page and pages, $more), for get_the_content() as these helpers call it.
+const postdata = (wp: WP) => generate_postdata(wp, wp.globals.wp_query!, wp.globals.post!);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_get_first_audio_block 4.27.6
+// Return the first audio block from the post content.
+async function et_get_first_audio_block(wp: WP): Promise<string> {
+	const content = await get_the_content(wp, wp.globals.post!, null, false, await postdata(wp));
+	// It is assumed that audio module figures will not contain other figures.
+	const matches = /<figure\s+[^>]*?class=(['"])[^'"]*?wp-block-audio[^'"]*?\1[^>]*?>.*?<\/figure>/.exec(content);
+	return matches ? matches[0] : '';
+}
+
+// global $_et_pbgap_audio_to_remove: the audio et_pb_get_audio_player() showed, which et_delete_post_audio takes out of the
+// content; et_pb_get_audio_player() adds that filter (here added once, at the end of the_content's priority 10, and on from
+// the request's first player).
+const audio_to_remove = new WeakMap<WP, string>();
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_audio_player 4.27.6
+// Return audio player.
+export async function et_pb_get_audio_player(wp: WP): Promise<string | false> {
+	let shortcode_audio = '';
+	const regex = new RegExp(get_shortcode_regex(wp, ['audio']), 'gs');
+	const content = await get_the_content(wp, wp.globals.post!, null, false, await postdata(wp));
+	for (const match of content.matchAll(regex)) {
+		// Remove audio shortcode if its contains first attached audio file URL
+		// first attached audio file is automatically appended on post's format content.
+		if (match[2] === 'audio') {
+			audio_to_remove.set(wp, content.match(regex)![0]); // $matches[0][0]
+			shortcode_audio = await do_shortcode(wp, audio_to_remove.get(wp)!);
+			break;
+		}
+	}
+	if (shortcode_audio === '') {
+		audio_to_remove.set(wp, await et_get_first_audio_block(wp));
+		shortcode_audio = audio_to_remove.get(wp)!;
+	}
+	if (shortcode_audio === '') return false;
+	const output = `<div class="et_audio_container">
+			    ${shortcode_audio}
+		    </div>`;
+	delete_post_audio_on.add(wp); // add_filter( 'the_content', 'et_delete_post_audio' )
+	return output;
+}
+const delete_post_audio_on = new WeakSet<WP>();
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_delete_post_audio 4.27.6
+// Removes the audio shortcode of the first attached (NOT embedded) audio from content on single pages since it is displayed at
+// the top of the page. This will also remove the audio shortcode url from archive pages content.
+add_filter('the_content', 'et_delete_post_audio', async (wp: WP, content: string) => {
+	if (!delete_post_audio_on.has(wp)) return content;
+	const to_remove = audio_to_remove.get(wp) ?? '';
+	if ((await has_post_format(wp, 'audio', wp.globals.post ?? null)) && to_remove) content = content.replaceAll(to_remove, '');
+	return content;
+}, 10, THEME, true);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_divi_post_format_content 4.27.6
+// Displays post audio, quote and link post formats content.
+export async function et_divi_post_format_content(wp: WP): Promise<string> {
+	const post_format = await et_pb_post_format(wp);
+	const text_color_class = await et_divi_get_post_text_color(wp);
+	const inline_style = await et_divi_get_post_bg_inline_style(wp);
+	const post = wp.globals.post!;
+	if (post_password_required(wp, post)) return '';
+	switch (post_format) {
+		case 'audio':
+			return `<div class="et_audio_content${esc_attr(text_color_class)}"${inline_style}>
+                        <h2><a href="${esc_url(get_permalink(wp, post))}">${esc_html(get_the_title(post))}</a></h2>
+                        ${strval(await et_pb_get_audio_player(wp))}
+				    </div>`;
+		case 'quote':
+			return `<div class="et_quote_content${esc_attr(text_color_class)}"${inline_style}>
+                        ${strval(await et_get_blockquote_in_content(wp))}
+                        <a href="${esc_url(get_permalink(wp, post))}" class="et_quote_main_link">${esc_html('Read more')}</a>
+				    </div>`;
+		case 'link':
+			return `<div class="et_link_content${esc_attr(text_color_class)}"${inline_style}>
+                        <h2><a href="${esc_url(get_permalink(wp, post))}">${esc_html(get_the_title(post))}</a></h2>
+                        <a href="${esc_url(await et_get_link_url(wp))}" class="et_link_main_url">${esc_html(await et_get_link_url(wp))}</a>
+				    </div>`;
+	}
+	return '';
+}
+
+// remove_filter( 'the_content', 'et_remove_blockquote_from_content' ) while et_get_blockquote_in_content() runs the_content.
+const keep_blockquote = new WeakSet<WP>();
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_get_blockquote_in_content 4.27.6
+// Extract and return the first blockquote from content.
+export async function et_get_blockquote_in_content(wp: WP): Promise<string | false> {
+	// $more = 1: Disable `$more` flag to get the blockquote that may exist after <!--more--> tag.
+	const elements = { ...(await postdata(wp)), more: true };
+	keep_blockquote.add(wp);
+	let content: string;
+	try {
+		content = await apply_the_content(wp, await get_the_content(wp, wp.globals.post!, null, false, elements));
+	} finally {
+		keep_blockquote.delete(wp);
+	}
+	const matches = /<blockquote(.+?)<\/blockquote>/is.exec(content);
+	return matches ? matches[0] : false;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_get_link_url 4.27.6
+// Return link from the post content.
+export async function et_get_link_url(wp: WP): Promise<string> {
+	const post = wp.globals.post!;
+	const link_url = strval(await get_post_meta(wp, post.ID, '_format_link_url'));
+	if (link_url !== '') return link_url;
+	const content = await get_the_content(wp, post, null, false, await postdata(wp));
+	const has_url = get_url_in_content(content);
+	return has_url ? has_url : strval(await apply_filters(wp, 'the_permalink', get_permalink(wp, post)));
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_get_first_video 4.27.6
+// Fix the issue with thumbnail video player, not working, when video url is added to content without shortcode.
+// (WordPress's [video] shortcode is not ported yet: a video it would play throws)
+export async function et_get_first_video(wp: WP): Promise<string | false> {
+	let first_url: string | false = '';
+	let first_video = '';
+	const video_width = Math.trunc(Number(await apply_filters(wp, 'et_blog_video_width', 1080))) || 0;
+	const video_height = Math.trunc(Number(await apply_filters(wp, 'et_blog_video_height', 630))) || 0;
+	let i = 0;
+	let content = await get_the_content(wp, wp.globals.post!, null, false, await postdata(wp));
+	const urls = content.match(/^\s*https?:\/\/[^\s"]+\s*$/gim) ?? [];
+	for (const url of urls) {
+		i++;
+		if (i === 1) first_url = url.trim();
+		const oembed = await wp_oembed_get(wp, esc_url(url));
+		if (!oembed) continue;
+		first_video = oembed;
+		first_video = first_video.replace(/<embed /g, '<embed wmode="transparent" ');
+		first_video = first_video.replace(/<\/object>/g, '<param name="wmode" value="transparent" /></object>');
+		// If the url comes from a GB embed block.
+		if (new RegExp(`wp-block-embed.+?${url.replace(/[.\\+*?[^\]$(){}=!<>|:\-#]/g, '\\$&')}`, 's').test(content)) {
+			// We need to remove some useless markup later.
+			delete_post_video_on.add(wp); // add_filter( 'the_content', 'et_delete_post_video' )
+		}
+		break;
+	}
+	let gb_video: RegExpExecArray | null = null;
+	if (first_video === '') {
+		if (!shortcode_exists(wp, 'video')) throw new Error("WordPress's [video] shortcode (wp_video_shortcode), which Divi's video post format plays a video with, is not ported yet.");
+		// Gutenberg compatibility.
+		if (!has_shortcode(wp, content, 'video') && php_empty(first_url)) {
+			gb_video = /<!-- wp:video[^\]]+?class="wp-block-video"><video[^\]]+?src="([^\]]+?)"[^\]]+?<!-- \/wp:video -->/.exec(content);
+			first_url = gb_video?.[1] !== undefined ? gb_video[1] : false;
+		}
+		if (!has_shortcode(wp, content, 'video') && !php_empty(first_url)) {
+			const video_shortcode = `[video src="${esc_attr(strval(first_url))}" /]`;
+			if (gb_video) content = content.replaceAll(gb_video[0], video_shortcode);
+			else content = content.replaceAll(strval(first_url), video_shortcode);
+		}
+		if (has_shortcode(wp, content, 'video')) {
+			const match = new RegExp(get_shortcode_regex(wp), 's').exec(content)!;
+			first_video = match[0].replace(/width="[0-9]*"/g, `width="${video_width}"`);
+			first_video = first_video.replace(/height="[0-9]*"/g, `height="${video_height}"`);
+			delete_post_video_on.add(wp);
+			first_video = await do_shortcode(wp, et_pb_fix_shortcodes(first_video));
+		}
+	}
+	return first_video !== '' ? first_video : false;
+}
+const delete_post_video_on = new WeakSet<WP>();
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_delete_post_video 4.27.6
+// Removes the first video shortcode from content on single pages since it is displayed at the top of the page. This will also
+// remove the video shortcode url from archive pages content. (Added by et_get_first_video(): here once, at the end of the_content's
+// priority 10, and on from the request's first video.)
+add_filter('the_content', 'et_delete_post_video', async (wp: WP, content: string) => {
+	if (!delete_post_video_on.has(wp)) return content;
+	if (await has_post_format(wp, 'video', wp.globals.post ?? null)) {
+		if (has_shortcode(wp, content, 'video')) {
+			const regex = new RegExp(get_shortcode_regex(wp), 'gs');
+			// $matches[2] holds an array of shortcodes names in the post
+			for (const match of [...content.matchAll(regex)]) {
+				if (match[2] === 'video') {
+					content = content.replaceAll(match[0], '');
+					if (wp.globals.wp_query?.is_single) break; // is_single() && is_main_query(): the main query, in a template
+				}
+			}
+		} else {
+			// Gutenberg compatibility.
+			const gb_video = /<figure class="wp-block-video"[^\]]+?<video[^\]]+?src="([^\]]+?)"[^\]]+?<\/figure>/.exec(content);
+			if (gb_video?.[0]) content = content.replaceAll(gb_video[0], '');
+			// Remove GB embed caption for the first video.
+			else content = content.replace(/<figure class="wp-block-embed.+?><div.+?>\s*?<\/div>.+?<\/figure>/, '');
+		}
+	}
+	return content;
+}, 10, THEME, true);
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_gallery_images 4.27.6 (the default layout, for a gallery post
+// with no gallery in it: get_post_gallery() finds none and nothing prints. WordPress's galleries (the [gallery] shortcode,
+// get_post_galleries, Divi's et_gallery_layout) are not ported yet: a post with one throws)
+export async function et_pb_gallery_images(wp: WP, force_gallery_layout = ''): Promise<string> {
+	const post = wp.globals.post!;
+	if (force_gallery_layout === 'slider') throw new Error("Divi's slider gallery layout (et_pb_gallery_images( 'slider' )) is not ported yet.");
+	if (has_shortcode(wp, post.post_content, 'gallery') || post.post_content.includes('[gallery') || has_block('gallery', post.post_content)) {
+		throw new Error("Divi's gallery post format with a gallery (get_post_gallery, WordPress's [gallery] shortcode, et_gallery_layout) is not ported yet.");
+	}
+	return ''; // printf( do_shortcode( '%1$s' ), get_post_gallery() ): false
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_divi_get_post_text_color 4.27.6
+// Return text color css class.
+export async function et_divi_get_post_text_color(wp: WP): Promise<string> {
+	let text_color_class = '';
+	const post_format = await et_pb_post_format(wp);
+	if (post_format && ['audio', 'link', 'quote'].includes(post_format)) {
+		const text_color = strval(await get_post_meta(wp, wp.globals.post!.ID, '_et_post_bg_layout'));
+		text_color_class = text_color ? text_color : 'light';
+		text_color_class = ` et_pb_text_color_${text_color_class}`;
+	}
+	return text_color_class;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_divi_get_post_bg_inline_style 4.27.6
+// Return css style attribute that hold background color inline style.
+export async function et_divi_get_post_bg_inline_style(wp: WP): Promise<string> {
+	let inline_style = '';
+	const post_id = wp.globals.post!.ID;
+	const post_use_bg_color = !php_empty(await get_post_meta(wp, post_id, '_et_post_use_bg_color'));
+	const bg_color = strval(await get_post_meta(wp, post_id, '_et_post_bg_color'));
+	const post_bg_color = bg_color && bg_color !== '' ? bg_color : '#ffffff';
+	if (post_use_bg_color) inline_style = ` style="background-color: ${esc_html(post_bg_color)};"`;
+	return inline_style;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_remove_blockquote_from_content 4.27.6 (no Theme Builder body
+// layout yet)
+// Remove the blockquote from post content.
+add_filter('the_content', 'et_remove_blockquote_from_content', async (wp: WP, content: string) => {
+	if (keep_blockquote.has(wp) || (await et_pb_post_format(wp)) !== 'quote') return content;
+	return content.replace(/<blockquote(.+?)<\/blockquote>/is, '');
+}, 10, THEME);
 
 // ---- Video modules' helpers (Video, Video Slider) ----
 
