@@ -49,7 +49,7 @@ export const wp_redirect = (wp: WP, location: string) => {
 	return new Response(null, { status: 302, headers });
 };
 
-// @ports wp-admin/post.php editpost 7.2 (posts and pages: the block editor's meta box form, the classic form)
+// @ports wp-admin/post.php editpost 7.2 (posts, pages and a theme's post type: the block editor's meta box form, the classic form)
 // @ports wp-admin/includes/post.php redirect_post 7.2 (no custom fields form)
 async function editpost(wp: WP, c: Context, form: Record<string, string | File>): Promise<Response> {
 	const data = parse_request(await c.req.parseBody({ all: true }) as Record<string, string>);
@@ -130,7 +130,7 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 			// The block editor's meta box loader: WP_Screen::get asks use_block_editor_for_post(), which checks its nonce.
 			if (wp.url.searchParams.has('meta-box-loader') && !wp_verify_nonce(wp, wp.url.searchParams.get('meta-box-loader-nonce'), 'meta-box-loader')) return wp_nonce_ays(wp, '');
 			if (!wp_verify_nonce(wp, req('_wpnonce'), `update-post_${post_id}`)) return wp_nonce_ays(wp, '');
-			if (post && ['post', 'page'].includes(post.post_type)) return editpost(wp, c, form);
+			if (post && ['post', 'page', 'et_pb_layout'].includes(post.post_type)) return editpost(wp, c, form); // (a theme's: the Divi Library's layouts)
 			if (!post || post.post_type !== 'attachment') return wp_die(h`Invalid post type.`, '', 400);
 			if (!(await can_post(wp, post, 'edit'))) return wp_die(h`Sorry, you are not allowed to edit this post.`, '', 403);
 			const update: PostUpdate = { post_title: req('post_title'), post_excerpt: req('excerpt'), post_content: req('content') };

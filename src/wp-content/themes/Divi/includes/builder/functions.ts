@@ -1664,9 +1664,9 @@ export async function et_builder_update_settings(wp: WP, settings: Item, post_id
 	}
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_ajax_save 4.27.6 (a post, page or Theme Builder layout (its
-// et_save_post callback clears caching plugins' caches: none here); not a layout block preview, global module selective sync or
-// A/B stats clearing, which throw)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_ajax_save 4.27.6 (a post, page, Divi Library item or Theme
+// Builder layout (its et_save_post callback clears caching plugins' caches: none here); not a layout block preview or A/B stats
+// clearing, which throw)
 // @ports wp-content/themes/Divi/functions.php et_divi_save_post 4.27.6 (et_save_post)
 add_action('wp_ajax_et_fb_ajax_save', 'et_fb_ajax_save', async (wp: WP, r: ThemeAjaxRequest) => {
 	if (!wp_verify_nonce(wp, sanitize_text_field(str_of(r.post.et_fb_save_nonce)) || null, 'et_fb_save_nonce')) return send_json(r, false);
@@ -1701,7 +1701,10 @@ add_action('wp_ajax_et_fb_ajax_save', 'et_fb_ajax_save', async (wp: WP, r: Theme
 		// wp_update_post() unslashes what it is given (wp_insert_post): the backslashes et_fb_process_to_shortcode doubled.
 		update = (await wp_update_post(wp, post_id, { post_content: stripslashes(post_content), ...(status ? { post_status: status } : {}) })) ? post_id : false;
 	}
-	if (layout_type === 'module' && 'unsyncedGlobalSettings' in r.post && str_of(r.post.unsyncedGlobalSettings) !== 'none') throw new Error("BINA's global modules' selective sync is not ported yet.");
+	// A global module of the Divi Library: its unsynced options (selective sync). (stripslashes(): r.post is unslashed already)
+	if (layout_type === 'module' && 'unsyncedGlobalSettings' in r.post && str_of(r.post.unsyncedGlobalSettings) !== 'none') {
+		await update_post_meta(wp, post_id, '_et_pb_excluded_global_options', sanitize_text_field(str_of(r.post.unsyncedGlobalSettings)));
+	}
 	const post_author = wp.user?.ID ?? 0;
 	const autosave = await wp_get_post_autosave(wp, post_id, post_author);
 	if (autosave) await wp_delete_post_revision(wp, autosave.ID);
