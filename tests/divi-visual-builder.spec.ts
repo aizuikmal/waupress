@@ -352,6 +352,9 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 		// 1. The Visual Builder: the shortcode object, the page's HTML, the screen.
 		const dynamic = { [REF]: await backend_dynamic(REF, sessions[REF], SETTINGS_PATH), [OURS]: await backend_dynamic(OURS, sessions[OURS], SETTINGS_PATH) };
 		same('shortcode-object', dynamic[OURS].shortcode_object, dynamic[REF].shortcode_object, all_ids);
+		// (the rest of ETBuilderBackendDynamic, each site's URL as SITE)
+		const rest = (base: string) => JSON.parse(JSON.stringify({ ...dynamic[base], shortcode_object: undefined }).replaceAll(base.replace(/^https?:\/\//, ''), 'SITE')) as unknown;
+		same('dynamic', rest(OURS), rest(REF), all_ids);
 		html_identical(ids, SETTINGS_PATH);
 		await compare(browser, 'divi-visual-builder-settings', (page, base) => open(page, base, SETTINGS_PATH), { mask: ['#wp-admin-bar-wp-logo'] });
 		// 2. Each module rendered as the app renders it (et_fb_ajax_render_shortcode): the answers.
