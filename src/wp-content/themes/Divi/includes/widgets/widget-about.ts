@@ -26,11 +26,12 @@ port_widget('aboutmewidget', {
 	},
 	// @ports wp-content/themes/Divi/includes/widgets/widget-about.php AboutMeWidget::update 4.27.6
 	async update(wp, new_instance, old_instance) {
-		const text = String(new_instance.aboutText ?? '');
+		// ($new_instance['aboutText'] missing: null, kept as it is for a user with unfiltered_html)
+		const text = new_instance.aboutText ?? null;
 		return {
 			...old_instance, title: sanitize_text_field(String(new_instance.title ?? '')), imagePath: esc_url(String(new_instance.imagePath ?? '')),
 			// stripslashes( wp_filter_post_kses( addslashes( … ) ) ): wp_kses_post
-			aboutText: (await current_user_can(wp, 'unfiltered_html')) ? text : wp_kses_post(text),
+			aboutText: (await current_user_can(wp, 'unfiltered_html')) ? text : wp_kses_post(String(text ?? '')),
 		};
 	},
 	// @ports wp-content/themes/Divi/includes/widgets/widget-about.php AboutMeWidget::form 4.27.6

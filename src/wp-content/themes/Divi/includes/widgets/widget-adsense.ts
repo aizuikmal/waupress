@@ -22,9 +22,10 @@ port_widget('adsensewidget', {
 	},
 	// @ports wp-content/themes/Divi/includes/widgets/widget-adsense.php AdsenseWidget::update 4.27.6
 	async update(wp, new_instance, old_instance) {
-		const code = String(new_instance.adsenseCode ?? '');
+		// ($new_instance['adsenseCode'] missing: null, kept as it is for a user with unfiltered_html)
+		const code = new_instance.adsenseCode ?? null;
 		// stripslashes( wp_filter_post_kses( addslashes( … ) ) ): wp_kses_post
-		return { ...old_instance, title: sanitize_text_field(String(new_instance.title ?? '')), adsenseCode: (await current_user_can(wp, 'unfiltered_html')) ? code : wp_kses_post(code) };
+		return { ...old_instance, title: sanitize_text_field(String(new_instance.title ?? '')), adsenseCode: (await current_user_can(wp, 'unfiltered_html')) ? code : wp_kses_post(String(code ?? '')) };
 	},
 	// @ports wp-content/themes/Divi/includes/widgets/widget-adsense.php AdsenseWidget::form 4.27.6
 	form(field, given) {

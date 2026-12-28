@@ -1,5 +1,5 @@
 // Long-tail ports, side by side with the reference, Divi active: a page on the Blank Page template, a single project, the
-// Portfolio modules limited to project categories,
+// Portfolio modules limited to project categories, a post made with the builder with comments,
 // a post split into pages (<!--nextpage-->, with a more tag), Divi's post info line (author, date, categories, comments),
 // a meta box the user moved in the block editor, and on Appearance → Menus: a box with more than 50 pages (its page
 // links), a quick search for several words and a post type archive added to a menu. The data is made on the reference
@@ -32,6 +32,11 @@ $v = '_builder_version="4.27.6" _module_preset="default"';
 $portfolios = wp_insert_post(['post_type' => 'page', 'post_title' => 'Portfolios by category', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-05 09:00:00', 'post_date_gmt' => '2026-12-05 09:00:00',
 	'post_content' => "[et_pb_section fb_built=\\"1\\" $v][et_pb_row $v][et_pb_column type=\\"4_4\\" $v][et_pb_portfolio include_categories=\\"$rivers\\" $v][/et_pb_portfolio][et_pb_filterable_portfolio include_categories=\\"$cat,$rivers\\" $v][/et_pb_filterable_portfolio][/et_pb_column][/et_pb_row][/et_pb_section][et_pb_section fb_built=\\"1\\" fullwidth=\\"on\\" $v][et_pb_fullwidth_portfolio include_categories=\\"$rivers\\" $v][/et_pb_fullwidth_portfolio][/et_pb_section]"]);
 update_post_meta($portfolios, '_et_pb_use_builder', 'on');
+$built = wp_insert_post(['post_title' => 'Built post', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-06 09:00:00', 'post_date_gmt' => '2026-12-06 09:00:00',
+	'post_content' => "[et_pb_section fb_built=\\"1\\" $v][et_pb_row $v][et_pb_column type=\\"4_4\\" $v][et_pb_text $v]<p>Made with the builder.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]"]);
+update_post_meta($built, '_et_pb_use_builder', 'on');
+foreach ([['Dana', '2026-12-07 08:00:00'], ['Eli', '2026-12-07 09:00:00']] as [$who, $day]) wp_insert_comment(['comment_post_ID' => $built, 'comment_author' => $who,
+	'comment_author_email' => strtolower($who) . '@example.com', 'comment_content' => "A comment from $who.", 'comment_approved' => '1', 'comment_date' => $day, 'comment_date_gmt' => $day]);
 wp_insert_post(['post_title' => 'Split story', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-20 10:00:00', 'post_date_gmt' => '2026-12-20 10:00:00',
 	'post_category' => [get_cat_ID('News')],
 	'post_content' => "<!-- wp:paragraph --><p>The first part.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:more -->\\n<!--more-->\\n<!-- /wp:more -->\\n\\n<!-- wp:paragraph --><p>After the more tag.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:nextpage -->\\n<!--nextpage-->\\n<!-- /wp:nextpage -->\\n\\n<!-- wp:paragraph --><p>The second part.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:nextpage -->\\n<!--nextpage-->\\n<!-- /wp:nextpage -->\\n\\n<!-- wp:paragraph --><p>The third part.</p><!-- /wp:paragraph -->"]);
@@ -85,6 +90,10 @@ test('Long tail: Blank Page, projects, paged posts, post info, meta box order, M
 		const portfolios = permalink('portfolios-by-category', 'page');
 		sameHtml(portfolios);
 		await compare(browser, 'long-tail-portfolio-categories', async (page, base) => { await page.goto(base + portfolios); await page.waitForLoadState('load'); });
+
+		// A post made with the builder, with comments (et_pb_add_non_builder_comment_class).
+		sameHtml(permalink('built-post'));
+		await compare(browser, 'long-tail-builder-post', async (page, base) => { await page.goto(base + permalink('built-post')); await page.waitForLoadState('load'); });
 
 		// A post in three pages, with a more tag on the first: each page and its page links.
 		const split = permalink('split-story');
@@ -168,9 +177,10 @@ $s['sidebar-2'] = ['aboutmewidget-2', 'adsensewidget-2', 'advwidget-2'];
 update_option('sidebars_widgets', $s);
 `;
 
+// (each answer checked, the test failing at the end with every difference)
 function sameRest(path: string, data: unknown) {
 	const out = execFileSync('npx', ['tsx', 'tools/restdiff.ts', path, '--all', '--method=POST', `--data=${JSON.stringify(data)}`], { encoding: 'utf8' });
-	expect(out.startsWith('identical:'), out).toBe(true);
+	expect.soft(out.startsWith('identical:'), out).toBe(true);
 }
 
 test('Long tail: classic widgets in Divi\'s sidebars, their forms and previews', async ({ browser }) => {

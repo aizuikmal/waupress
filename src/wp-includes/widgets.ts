@@ -496,16 +496,6 @@ export const widget_instance_setting = (wp: WP, id: string): string | null => {
 	return m && get_widget_object(wp, m[1]) ? m[1] : null;
 };
 
-// @ports wp-includes/widgets.php is_active_widget 7.2 (by id base: a widget of that type in a sidebar, not the inactive ones)
-export async function is_active_widget(wp: WP, id_base: string): Promise<boolean> {
-	const registered = await registered_widgets(wp);
-	for (const [sidebar, widgets] of Object.entries(await wp_get_sidebars_widgets(wp))) {
-		if (sidebar === 'wp_inactive_widgets' || sidebar.startsWith('orphaned_widgets')) continue;
-		for (const widget of widgets) if (wp_parse_widget_id(widget).id_base === id_base && registered.has(widget)) return true;
-	}
-	return false;
-}
-
 // @ports wp-includes/widgets/class-wp-widget-recent-comments.php WP_Widget_Recent_Comments::__construct 7.2 (its style in wp_head,
 // added at widgets_init, after the theme's functions.php. The constructor runs before _register_widgets fills
 // $wp_registered_widgets (widgets_init at 100), so is_active_widget() is false there: only the Customizer's preview has it)

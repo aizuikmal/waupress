@@ -42,7 +42,7 @@ export const WP_Widget_Custom_HTML: WidgetImpl = {
 	},
 	// @ports wp-includes/widgets/class-wp-widget-custom-html.php WP_Widget_Custom_HTML::update 7.2
 	async update(wp, new_instance, old_instance) {
-		const content = new_instance.content;
+		const content = new_instance.content ?? null; // (missing: null, as PHP reads it)
 		return {
 			...default_instance, ...old_instance, title: sanitize_text_field(String(new_instance.title ?? '')),
 			content: (await current_user_can(wp, 'unfiltered_html')) ? content : wp_kses_post(String(content ?? '')),

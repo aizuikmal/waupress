@@ -138,7 +138,6 @@ async function et_pb_content_main_query(wp: WP, content: string): Promise<string
 	const { is_theme_builder_layout } = await import('./class-et-builder-element'); // (loaded late: this module loads early)
 	const main = is_theme_builder_layout(wp) || (!!q?.is_singular && !q.is_page && !!wp.globals.in_the_loop);
 	if (main && post && await et_pb_is_pagebuilder_used(wp, post.ID)) {
-		if (!is_theme_builder_layout(wp)) throw new Error("BINA's comments on a builder post (et_pb_add_non_builder_comment_class) are not ported yet.");
 		non_builder_comments.add(wp);
 		const main_post = q?.posts[0];
 		if (q?.is_singular && main_post?.post_content.includes('[et_pb_comments')) throw new Error("BINA's Comments module hiding the post's own comments is not ported yet.");
