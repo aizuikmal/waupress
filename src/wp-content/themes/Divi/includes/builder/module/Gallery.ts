@@ -22,6 +22,8 @@ import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_element } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
+import { get_property_values } from './helpers/ResponsiveOptions';
+import * as sticky_options from './helpers/StickyOptions';
 
 // The images' own CSS filters and blend mode (child_*), which render() passes generate_css_filters() for each image, and the
 // settings it prints with generate_styles() (the overlay's icon and background colors, the hover icon's font): any value and
@@ -88,6 +90,10 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const pagination_text_align = get_pagination_alignment(el);
 	const header_level = el.props.title_level;
 	const hover_icon = el.props.hover_icon;
+	const hover_icon_values = get_property_values(el.props, 'hover_icon');
+	const hover_icon_tablet = hover_icon_values.tablet ?? '';
+	const hover_icon_phone = hover_icon_values.phone ?? '';
+	const hover_icon_sticky = sticky_options.get_value('hover_icon', el.props) ?? '';
 	// validate $orientation, it should be either 'landscape' or 'portrait', default to 'landscape'.
 	const orientation = el.props.orientation === 'portrait' ? 'portrait' : 'landscape';
 	// Zoom Icon Color, Hover Overlay Color: no values with default settings.
@@ -116,7 +122,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// selector.
 	const generate_css_filters_item = generate_css_filters(wp, el, render_slug, 'child_', '%%order_class%% .et_pb_gallery_image img');
 	// Overlay output.
-	const overlay_output = fullwidth === 'on' ? '' : render_overlay({ icon: hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
+	const overlay_output = fullwidth === 'on' ? '' : render_overlay({ icon: hover_icon, icon_tablet: hover_icon_tablet, icon_phone: hover_icon_phone, icon_sticky: hover_icon_sticky });
 	if (fullwidth !== 'on') {
 		// Overlay Icon Styles.
 		await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: '%%order_class%% .et_overlay:before', processor: 'process_extended_icon' });

@@ -11,7 +11,7 @@ import { get_post_author, get_the_author } from '../../../../../wp-includes/auth
 import { comments_open, get_comments_number } from '../../../../../wp-includes/comment-template';
 import { add_query_arg, number_format_i18n, wp_json_encode } from '../../../../../wp-includes/functions';
 import { get_the_time } from '../../../../../wp-includes/general-template';
-import { get_terms, get_the_term_list } from '../../../../../wp-includes/taxonomy';
+import { get_object_taxonomies, get_terms, get_the_term_list } from '../../../../../wp-includes/taxonomy';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
 import { esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../../../wp-includes/formatting';
@@ -923,16 +923,29 @@ export async function et_pb_postinfo_meta(wp: WP, post: Post, postinfo: string[]
 	return postinfo_meta.filter(Boolean).join(' | ');
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_category_taxonomy 4.27.6 (posts and pages)
-const et_builder_get_category_taxonomy = (post_type: string): string | false => {
-	if (post_type === 'page') return false;
-	if (post_type === 'post') return 'category';
-	throw new Error(`BINA's category taxonomy of the ${post_type} post type is not ported yet.`);
-};
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_category_taxonomy 4.27.6 (no static cache: the guess
+// is the same every time in a request)
+function et_builder_get_category_taxonomy(wp: WP, post_type: string): string | false {
+	// Address common cases.
+	switch (post_type) {
+		case 'page': return false;
+		case 'post': return 'category';
+		case 'project': return 'project_category';
+		case 'product': return 'product_cat';
+	}
+	// Unknown post_type, guess the taxonomy.
+	const taxonomies = get_object_taxonomies(wp, post_type);
+	for (const pattern of ['category', 'cat']) {
+		const matches = taxonomies.filter(t => new RegExp(`${pattern}$`).test(t));
+		if (matches.length) return matches[0];
+	}
+	// Tough luck.
+	return false;
+}
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_get_the_term_list 4.27.6
 export async function et_builder_get_the_term_list(wp: WP, post: Post, separator = ''): Promise<string> {
-	const taxonomy = et_builder_get_category_taxonomy(post.post_type);
+	const taxonomy = et_builder_get_category_taxonomy(wp, post.post_type);
 	return taxonomy ? get_the_term_list(wp, post.ID, taxonomy, '', separator) : '';
 }
 
