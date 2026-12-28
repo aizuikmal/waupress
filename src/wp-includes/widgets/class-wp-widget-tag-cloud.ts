@@ -12,10 +12,12 @@ import { get_taxonomy, theme_taxonomies } from '../taxonomy';
 const _get_current_taxonomy = (wp: WP, instance: Instance) => (!php_empty(instance.taxonomy) && get_taxonomy(wp, String(instance.taxonomy)) ? String(instance.taxonomy) : 'post_tag');
 
 // get_taxonomies( array( 'show_tagcloud' => true ), 'object' ): WordPress's (category, post_tag, link_category: show_tagcloud
-// follows show_ui) and the active theme's, in registration order: name => label.
+// follows show_ui) and the active theme's, in registration order: name => label. (Divi registers its Library's taxonomies,
+// ET_Core_Post_Object::register_all, before et_pb_register_posttypes' project ones.)
 function tagcloud_taxonomies(wp: WP): [string, string][] {
 	const out: [string, string][] = [['category', 'Categories'], ['post_tag', 'Tags'], ['link_category', 'Link Categories']];
-	for (const t of theme_taxonomies(wp)) {
+	const library_first = (t: { object_type: string[] }) => (t.object_type.includes('et_pb_layout') ? 0 : 1);
+	for (const t of [...theme_taxonomies(wp)].sort((a, b) => library_first(a) - library_first(b))) {
 		const full = get_taxonomy(wp, t.name)!;
 		if ((t as { show_tagcloud?: boolean }).show_tagcloud ?? full.show_ui) out.push([t.name, full.labels.name]);
 	}
