@@ -79,22 +79,28 @@ const metabox_scripts = new WeakSet<WP>();
 const main_editor = new WeakSet<WP>();
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_builder_post_types 4.27.6 (the defaults)
 const BUILDER_POST_TYPES = ['page', 'post', 'project'];
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_enabled_for_post 4.27.6 (a post using the builder, or of a
+// builder post type; a Divi Library layout always uses the builder)
+const et_builder_enabled_for_post = async (wp: WP, post: Post) => (await et_pb_is_pagebuilder_used(wp, post.ID)) || BUILDER_POST_TYPES.includes(post.post_type);
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_before_main_editor 4.27.6 (no Divi Library layout; the
-// backend builder on: no split testing fields, no module field dependencies; the builder settings' hidden inputs print none)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_before_main_editor 4.27.6 (the backend builder on: no split
+// testing fields, no module field dependencies; a Divi Library layout always uses the builder)
 async function et_pb_before_main_editor(wp: WP, post: Post): Promise<string> {
-	if (!BUILDER_POST_TYPES.includes(post.post_type)) return ''; // et_builder_enabled_for_post()
+	if (!(await et_builder_enabled_for_post(wp, post))) return '';
 	const { et_builder_bfb_enabled } = await import('./core');
 	if (!(await et_builder_bfb_enabled(wp))) throw new Error("BINA's classic builder around the editor (the backend builder off) is not ported yet.");
-	const use_builder = strval(await get_post_meta(wp, post.ID, '_et_pb_use_builder'));
-	const used = use_builder === 'on';
+	let use_builder = strval(await get_post_meta(wp, post.ID, '_et_pb_use_builder'));
+	let used = use_builder === 'on';
 	const version = strval(await get_post_meta(wp, post.ID, '_et_builder_version'));
+	// No matter what, in Divi Library we always want the builder (no et_builder_always_enabled filters).
+	const always = post.post_type === 'et_pb_layout';
+	if (always) { used = true; use_builder = 'on'; }
 	if (!(await et_pb_is_allowed(wp, 'divi_builder_control'))) throw new Error("BINA's builder wrapper for a user not allowed to switch the builder is not ported yet.");
-	let buttons = `<a href="#" id="et_pb_toggle_builder" data-builder="${esc_html('Use The Divi Builder')}" data-editor="${esc_html('Return To Standard Editor')}" class="button button-primary button-large${used ? ' et_pb_builder_is_used' : ''}">${used ? esc_html('Return To Standard Editor') : esc_html('Use The Divi Builder')}</a>`;
+	let buttons = `<a href="#" id="et_pb_toggle_builder" data-builder="${esc_html('Use The Divi Builder')}" data-editor="${esc_html('Return To Standard Editor')}" class="button button-primary button-large${used ? ' et_pb_builder_is_used' : ''}${always ? ' et_pb_hidden' : ''}">${used ? esc_html('Return To Standard Editor') : esc_html('Use The Divi Builder')}</a>`;
 	// et_builder_fb_enabled_for_post(), not the blog page; no Extra library layout here
 	if ((await et_pb_is_allowed(wp, 'use_visual_builder')) && String(post.ID) !== (wp.options.get('page_for_posts') ?? '')) {
 		const vb_url = `${get_permalink(wp, post)}${get_permalink(wp, post).includes('?') ? '&' : '?'}et_fb=1&PageSpeed=off`; // et_fb_get_vb_url()
-		buttons += `<a href="${esc_url(vb_url)}" id="et_pb_fb_cta" class="button button-primary button-large${(await et_pb_is_pagebuilder_used(wp, post.ID)) ? ' et_pb_ready' : ''}">${esc_html('Build On The Front End')}</a>`;
+		buttons += `<a href="${esc_url(vb_url)}" id="et_pb_fb_cta" class="button button-primary button-large${always ? ' et-first-child' : ''}${(await et_pb_is_pagebuilder_used(wp, post.ID)) ? ' et_pb_ready' : ''}">${esc_html('Build On The Front End')}</a>`;
 	}
 	const referer = esc_attr(wp.url.pathname + wp.url.search).replaceAll('&amp;', '&#038;');
 	return `<div class="et_pb_toggle_builder_wrapper${used ? ' et_pb_builder_is_used' : ''}" style="opacity: 0;">${buttons}</div><div id="et_pb_main_editor_wrap"${used ? ' class="et_pb_post_body_hidden"' : ''}>	<p class="et_pb_page_settings" style="display: none;">
@@ -105,10 +111,43 @@ async function et_pb_before_main_editor(wp: WP, post: Post): Promise<string> {
 		<input type="hidden" autocomplete="off" id="_et_pb_ab_stats_refresh_interval" name="et_pb_ab_stats_refresh_interval" value="">
 		<input type="hidden" autocomplete="off" id="et_pb_ab_subjects" name="et_pb_ab_subjects" value="">
 		<input type="hidden" autocomplete="off" id="et_pb_ab_goal_module" name="et_pb_ab_goal_module" value="">
-				
+		${await et_pb_builder_settings_hidden_inputs(wp, post.ID)}		${await et_pb_builder_global_library_inputs(wp, post.ID)}
 		<textarea id="et_pb_old_content" name="et_pb_old_content">${esc_attr(strval(await get_post_meta(wp, post.ID, '_et_pb_old_content')))}</textarea>
 	</p>
 	`;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_builder_settings_hidden_inputs 4.27.6 (the page settings
+// fields as the Visual Builder's dump has them; ET_Builder_Settings is there where the builder framework loads)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_builder_settings_configuration_default 4.27.6
+// Each autoloaded field (the four A/B testing fields are not: 'autoload' => false) as a hidden input, its post meta or its default.
+async function et_pb_builder_settings_hidden_inputs(wp: WP, post_id: number): Promise<string> {
+	if (!(await et_builder_should_load_framework(wp))) return '';
+	const not_autoloaded = ['et_pb_enable_ab_testing', 'et_pb_ab_stats_refresh_interval', 'et_pb_ab_current_shortcode', 'et_pb_ab_subjects'];
+	let out = '';
+	for (const [key, setting] of vb_dump().page_settings_fields) {
+		if (not_autoloaded.includes(key)) continue;
+		const id = `_${key}`;
+		const meta_key = setting.meta_key ?? id;
+		let value = await get_post_meta(wp, post_id, meta_key);
+		const def = setting.default ?? false;
+		if ((!value || value === '') && def) value = def as never;
+		out += `<input type="hidden" id="${esc_attr(id)}" name="${esc_attr(id)}" value="${esc_attr(strval(value))}" />`;
+	}
+	return out;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_builder_global_library_inputs 4.27.6
+// A global module of the Divi Library: its unsynced options.
+async function et_pb_builder_global_library_inputs(wp: WP, post_id: number): Promise<string> {
+	const post = await get_post(wp, post_id);
+	if (post?.post_type !== 'et_pb_layout') return ''; // global $typenow
+	const { get_the_terms } = await import('../../../../../wp-includes/taxonomy');
+	const scope = (await get_the_terms(wp, [post_id], 'scope')).get(post_id)?.[0]?.slug ?? 'regular';
+	const type = (await get_the_terms(wp, [post_id], 'layout_type')).get(post_id)?.[0]?.slug ?? '';
+	if (scope !== 'global' || type !== 'module') return '';
+	const excluded = await get_post_meta(wp, post_id, '_et_pb_excluded_global_options');
+	return `<input type="hidden" id="et_pb_unsynced_global_attrs" name="et_pb_unsynced_global_attrs" value="${esc_attr(excluded !== '' && excluded !== undefined && excluded !== null ? strval(excluded) : '[]')}" />`;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_pagebuilder_meta_box 4.27.6 (the backend builder: its frame
@@ -223,7 +262,8 @@ export function et_pb_admin_hooks() {
 		if (wp.globals.use_block_editor !== false) return; // et_core_is_gutenberg_enabled()
 		const { et_builder_bfb_enabled } = await import('./core');
 		if ((await et_builder_bfb_enabled(wp)) && !(await et_pb_is_pagebuilder_used(wp, post.ID))) return;
-		if (!BUILDER_POST_TYPES.includes(post_type)) throw new Error(`"The Divi Builder" box for a ${post_type} is not ported yet.`);
+		// (a builder post type, or a post using the builder: et_builder_enabled_for_post)
+		if (!(await et_builder_enabled_for_post(wp, post))) return;
 		const { add_meta_box } = await import('../../../../../wp-admin/includes/template');
 		add_meta_box(wp, 'et_pb_layout', esc_html('The Divi Builder'), (w, p) => et_pb_pagebuilder_meta_box(w, p as Post), post_type, 'normal', 'high');
 	}, 10, THEME);
@@ -283,7 +323,7 @@ export function et_pb_admin_hooks() {
 		if (page === '/wp-admin/post.php' && id) {
 			const { get_post } = await import('../../../../../wp-includes/post');
 			const post = await get_post(wp, id);
-			if (post && BUILDER_POST_TYPES.includes(post.post_type)) wp.globals.no_emoji_detection = true; // et_builder_enabled_for_post()
+			if (post && (await et_builder_enabled_for_post(wp, post))) wp.globals.no_emoji_detection = true;
 		}
 		const type = wp.url.searchParams.get('post_type');
 		if (page === '/wp-admin/post-new.php' && (type === null || BUILDER_POST_TYPES.includes(type))) wp.globals.no_emoji_detection = true;
@@ -340,7 +380,7 @@ export function et_pb_admin_hooks() {
 	}, 11, THEME);
 	add_action('edit_form_after_title', 'et_pb_before_main_editor', async (wp: WP, post: Post) => (main_editor.has(wp) ? et_pb_before_main_editor(wp, post) : ''), 10, THEME);
 	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_after_main_editor 4.27.6
-	add_action('edit_form_after_editor', 'et_pb_after_main_editor', (wp: WP, post: Post) => (main_editor.has(wp) && BUILDER_POST_TYPES.includes(post.post_type) ? '</div> <!-- #et_pb_main_editor_wrap -->' : ''), 10, THEME);
+	add_action('edit_form_after_editor', 'et_pb_after_main_editor', async (wp: WP, post: Post) => (main_editor.has(wp) && (await et_builder_enabled_for_post(wp, post)) ? '</div> <!-- #et_pb_main_editor_wrap -->' : ''), 10, THEME);
 	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_metabox_scripts 4.27.6 (admin_enqueue_scripts at 99,
 	// once et_pb_add_custom_box has added it; builder.js is not queued: the block editor)
 	add_action('admin_enqueue_scripts', 'et_pb_metabox_scripts', (wp: WP, _hook: string, typenow = '') => {
@@ -373,7 +413,8 @@ export function et_pb_admin_hooks() {
 		// et_bfb_enqueue_scripts, the builder's main assets, Open Sans, the secondary CSS bundles) as the dump has them for a page
 		// using the builder (classic-editor.json, npm run upstream divi-classic), and wp_enqueue_editor()'s default editor scripts.
 		const post = wp.globals.post as unknown as Post | undefined;
-		if (!post || !BUILDER_POST_TYPES.includes(post.post_type)) throw new Error(`The builder's assets on the classic screen for a ${post?.post_type ?? 'missing post'} are not ported yet.`);
+		// (a builder post type, or a post using the builder: a Divi Library layout's assets are the page's)
+		if (!post || !(await et_builder_enabled_for_post(wp, post))) throw new Error(`The builder's assets on the classic screen for a ${post?.post_type ?? 'missing post'} are not ported yet.`);
 		const { et_builder_bfb_enabled } = await import('./core');
 		if (!(await et_builder_bfb_enabled(wp))) throw new Error("BINA's classic builder (et_pb_add_builder_page_js_css, the backend builder off) is not ported yet.");
 		if (!(await et_pb_is_pagebuilder_used(wp, post.ID))) throw new Error("BINA's backend builder on a post that does not use the builder (its activation) is not ported yet.");

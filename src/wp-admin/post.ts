@@ -4,7 +4,7 @@ import { html as h } from '../html';
 import { can_post, current_user_can } from '../wp-includes/capabilities';
 import { current_time_mysql, wp_die, wp_get_referer, wp_nonce_ays } from '../wp-includes/functions';
 import { wp_verify_nonce } from '../wp-includes/pluggable';
-import { get_post, get_post_meta, update_post_meta, wp_set_post_terms, wp_delete_attachment, wp_delete_post, wp_trash_post, wp_untrash_post, wp_save_post_revision, wp_update_post, type PostUpdate } from '../wp-includes/post';
+import { get_post, get_post_meta, get_post_type_object, post_type_supports, update_post_meta, wp_set_post_terms, wp_delete_attachment, wp_delete_post, wp_trash_post, wp_untrash_post, wp_save_post_revision, wp_update_post, type PostUpdate } from '../wp-includes/post';
 import { admin_url, nocache_headers, type WP } from '../wp-settings';
 import { add_query_arg, remove_query_arg } from '../wp-includes/functions';
 import { wp_dashboard_quick_press } from './includes/dashboard';
@@ -15,12 +15,13 @@ import { parse_request } from '../php';
 import { apply_filters } from '../wp-includes/plugin';
 import type { Post } from '../wp-includes/class-wp-query';
 
-// @ports wp-includes/post.php use_block_editor_for_post_type 7.2 (posts and pages: shown in REST, supporting the editor)
+// @ports wp-includes/post.php use_block_editor_for_post_type 7.2 (a type shown in REST, supporting the editor)
 // @ports wp-includes/post.php use_block_editor_for_post 7.2 (the meta box loader, which saves the block editor's meta boxes
 // through the classic form, is not ported yet)
 async function use_block_editor_for_post(wp: WP, post: Post): Promise<boolean> {
 	if (wp.url.searchParams.has('meta-box-loader')) throw new Error("The block editor's meta box loader (saving meta boxes) is not ported yet.");
-	const for_type = await apply_filters(wp, 'use_block_editor_for_post_type', true, post.post_type);
+	const type_object = get_post_type_object(wp, post.post_type);
+	const for_type = await apply_filters(wp, 'use_block_editor_for_post_type', !!type_object?.show_in_rest && post_type_supports(wp, post.post_type, 'editor'), post.post_type);
 	return (wp.globals.use_block_editor = await apply_filters(wp, 'use_block_editor_for_post', for_type, post) as boolean);
 }
 // The classic editor's screen (edit-form-advanced.php for posts and pages; a theme turns it on: Divi's "Enable Classic
@@ -94,7 +95,11 @@ export async function post_php(c: Context, wp: WP): Promise<Response> {
 		case 'edit': {
 			if (!post_id) return wp_redirect(wp, admin_url(wp, 'post.php'));
 			if (!post) return wp_die(h`You attempted to edit an item that does not exist. Perhaps it was deleted?`, '', 404);
-			if (!['post', 'page', 'attachment'].includes(post.post_type)) return wp_die(h`Sorry, you are not allowed to edit posts in this post type.`, '', 403);
+			// (a theme's post type with a screen: the Divi Library's layouts; others are not ported)
+			if (!['post', 'page', 'attachment'].includes(post.post_type)) {
+				if (!get_post_type_object(wp, post.post_type)?.show_ui) return wp_die(h`Sorry, you are not allowed to edit posts in this post type.`, '', 403);
+				if (post.post_type !== 'et_pb_layout') throw new Error(`The editor for a ${post.post_type} is not ported yet.`);
+			}
 			if (!(await can_post(wp, post, 'edit'))) return wp_die(h`Sorry, you are not allowed to edit this item.`, '', 403);
 			if (post.post_type === 'attachment') return edit_form_advanced(wp, post);
 			if (post.post_status === 'trash') return wp_die(h`You cannot edit this item because it is in the Trash. Please restore it and try again.`, '', 409);

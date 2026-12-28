@@ -57,8 +57,16 @@ for (const [name, hierarchical, show_ui, show_admin_column, labels] of LAYOUT_TA
 }
 // @ports wp-content/themes/Divi/includes/builder/post/type/Layout.php ET_Builder_Post_Type_Layout::_get_args 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/post/type/Layout.php ET_Builder_Post_Type_Layout::_get_labels 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/post/type/Layout.php ET_Builder_Post_Type_Layout::is_publicly_queryable 4.27.6 (the
+// Visual Builder's ?et_fb=1 for a user who may use it; its two ajax actions and previews (?et_pb_preview) are not ported: they throw)
 register_post_type(THEME, {
 	name: 'et_pb_layout', public: false, publicly_queryable: false, capability_type: 'post', hierarchical: false, has_archive: false, query_var: false,
+	publicly_queryable_on: async (wp: WP) => {
+		if (wp.url.searchParams.has('et_pb_preview')) throw new Error("Divi's Library item previews (?et_pb_preview) are not ported yet.");
+		if (wp.url.searchParams.get('et_fb') !== '1') return false;
+		const { et_pb_is_allowed } = await import('../core');
+		return et_pb_is_allowed(wp, 'use_visual_builder');
+	},
 	show_in_menu: false, show_ui: true, supports: ['editor', 'excerpt', 'revisions', 'thumbnail', 'title'],
 	taxonomies: ['layout_category', 'layout_tag', 'layout_pack', 'layout_type', 'module_width', 'scope', 'layout_location'],
 	labels: {
@@ -70,6 +78,15 @@ register_post_type(THEME, {
 
 // The Library's hooks exist where Library.php loads: where the builder framework does (et_builder_load_library).
 const library_loaded = (wp: WP) => et_builder_should_load_framework(wp);
+
+// @ports wp-content/themes/Divi/includes/builder/post/type/Layout.php ET_Builder_Post_Type_Layout::wp_hook_add_meta_boxes 4.27.6
+// The excerpt box moves to the side as "Description".
+add_action('add_meta_boxes_et_pb_layout', 'ET_Builder_Post_Type_Layout::wp_hook_add_meta_boxes', async (wp: WP) => {
+	const { add_meta_box, remove_meta_box } = await import('../../../../../../wp-admin/includes/template');
+	const { post_excerpt_meta_box } = await import('../../../../../../wp-admin/includes/meta-boxes');
+	remove_meta_box(wp, 'postexcerpt', 'et_pb_layout', 'normal'); // (null: the current screen)
+	add_meta_box(wp, 'postexcerpt', 'Description', (w, p) => post_excerpt_meta_box(w, p as Post), 'et_pb_layout', 'side', 'default');
+}, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/Library.php ET_Builder_Library::update_old_layouts 4.27.6 (the one-time
 // tasks: layouts without a built-for post type get page, layouts without a type get layout (both throw: not ported yet), the

@@ -4,6 +4,7 @@ import { esc_attr, esc_html } from '../../html';
 import type { Post } from '../../wp-includes/class-wp-query';
 import { current_time_mysql, mysql2date } from '../../wp-includes/functions';
 import { get_preview_post_link } from '../../wp-includes/link-template';
+import { is_post_type_viewable } from '../../wp-includes/post';
 import { wp_create_nonce } from '../../wp-includes/pluggable';
 import { apply_filters } from '../../wp-includes/plugin';
 import { wp_dropdown_pages } from '../../wp-includes/post-template';
@@ -39,7 +40,7 @@ ${([['mm', mm, cur_mm], ['jj', jj, cur_jj], ['aa', aa, cur_aa], ['hh', hh, cur_h
 }
 
 // @ports wp-admin/includes/meta-boxes.php post_submit_meta_box 7.2 (a published page or post with no password, not sticky, by
-// a user who can publish; one revision or none)
+// a user who can publish; one revision or none; no Preview button for a type that is not viewable)
 export async function post_submit_meta_box(wp: WP, post: Post): Promise<string> {
 	if (post.post_status !== 'publish') throw new Error(`The classic editor's Publish box for a ${post.post_status} post is not ported yet.`);
 	if (post.post_password) throw new Error("The classic editor's Publish box for a password-protected post is not ported yet.");
@@ -60,11 +61,11 @@ export async function post_submit_meta_box(wp: WP, post: Post): Promise<string> 
 		<div id="save-action">
 					</div>
 
-					<div id="preview-action">
+					${is_post_type_viewable(wp, post.post_type) ? `<div id="preview-action">
 								<a class="preview button" href="${esc_attr(get_preview_post_link(wp, post))}" target="wp-preview-${id}" id="post-preview">Preview Changes<span class="screen-reader-text"> (opens in a new tab)</span></a>
 				<input type="hidden" name="wp-preview" id="wp-preview" value="" />
 			</div>
-				</div>
+				` : ''}</div>
 
 	<div id="misc-publishing-actions">
 		<div class="misc-pub-section misc-pub-post-status">
@@ -167,6 +168,99 @@ ${templates.map(([file, name]) => `\t<option value='${esc_attr(file)}' ${file ==
 <input name="menu_order" type="text" size="4" id="menu_order" value="${esc_attr(String(post.menu_order ?? 0))}" />
 				<p class="post-attributes-help-text">Need help? Use the Help tab above the screen title.</p>
 			`;
+}
+
+// @ports wp-admin/includes/meta-boxes.php post_tags_meta_box 7.2 (a user who can assign terms)
+// @ports wp-admin/includes/taxonomy.php get_terms_to_edit 7.2
+export async function post_tags_meta_box(wp: WP, post: Post, box: { args?: Record<string, unknown> | null }): Promise<string> {
+	const { get_taxonomy, get_the_terms } = await import('../../wp-includes/taxonomy');
+	const { current_user_can } = await import('../../wp-includes/capabilities');
+	const tax_name = esc_attr(String(box.args?.taxonomy ?? 'post_tag'));
+	const taxonomy = get_taxonomy(wp, String(box.args?.taxonomy ?? 'post_tag'))!;
+	if (!(await current_user_can(wp, taxonomy.cap.assign_terms))) throw new Error("The classic editor's tags box for a user who cannot assign terms is not ported yet.");
+	// get_terms_to_edit(): the post's terms' names, comma-separated (esc_attr)
+	const terms = (await get_the_terms(wp, [post.ID], tax_name)).get(post.ID) ?? [];
+	const terms_to_edit = terms.map(t => t.name).join(',');
+	return `<div class="tagsdiv" id="${tax_name}">
+	<div class="jaxtag">
+	<div class="nojs-tags hide-if-js">
+		<label for="tax-input-${tax_name}">${taxonomy.labels.add_or_remove_items}</label>
+		<p><textarea name="tax_input[${tax_name}]" rows="3" cols="20" class="the-tags" id="tax-input-${tax_name}"  aria-describedby="new-tag-${tax_name}-desc">${esc_attr(terms_to_edit).replaceAll(',', ', ')}</textarea></p>
+	</div>
+		<div class="ajaxtag hide-if-no-js">
+		<label class="screen-reader-text" for="new-tag-${tax_name}">${taxonomy.labels.add_new_item}</label>
+		<input data-wp-taxonomy="${tax_name}" type="text" id="new-tag-${tax_name}" name="newtag[${tax_name}]" class="newtag form-input-tip" size="16" autocomplete="off" aria-describedby="new-tag-${tax_name}-desc" value="" />
+		<input type="button" class="button tagadd" value="Add" />
+	</div>
+	<p class="howto" id="new-tag-${tax_name}-desc">${taxonomy.labels.separate_items_with_commas}</p>
+		</div>
+	<ul class="tagchecklist" role="list"></ul>
+</div>
+	<p class="hide-if-no-js"><button type="button" class="button-link tagcloud-link" id="link-${tax_name}" aria-expanded="false">${taxonomy.labels.choose_from_most_used}</button></p>
+	`;
+}
+
+// @ports wp-admin/includes/meta-boxes.php post_categories_meta_box 7.2 (a user who can edit terms; no
+// post_edit_category_parent_dropdown_args filters)
+// @ports wp-admin/includes/template.php wp_popular_terms_checklist 7.2 (the ten most used, count order)
+// @ports wp-admin/includes/template.php wp_terms_checklist 7.2 (the post's terms checked and on top; no child terms: they throw)
+// @ports wp-admin/includes/class-walker-category-checklist.php Walker_Category_Checklist::start_el 7.2
+export async function post_categories_meta_box(wp: WP, post: Post, box: { args?: Record<string, unknown> | null }): Promise<string> {
+	const { get_taxonomy, get_terms_query, get_the_terms, wp_dropdown_categories_args } = await import('../../wp-includes/taxonomy');
+	const { current_user_can } = await import('../../wp-includes/capabilities');
+	const tax_name = esc_attr(String(box.args?.taxonomy ?? 'category'));
+	const taxonomy = get_taxonomy(wp, tax_name)!;
+	if (!(await current_user_can(wp, taxonomy.cap.edit_terms))) throw new Error("The classic editor's categories box for a user who cannot edit terms is not ported yet.");
+	const disabled = (await current_user_can(wp, taxonomy.cap.assign_terms)) ? '' : " disabled='disabled'";
+	const all = await get_terms_query(wp, { taxonomy: tax_name, orderby: 'name' });
+	if (all.some(t => t.parent)) throw new Error("The classic editor's categories box with child terms is not ported yet.");
+	const checked = new Set(((await get_the_terms(wp, [post.ID], tax_name)).get(post.ID) ?? []).map(t => t.term_id));
+	const name = tax_name === 'category' ? 'post_category' : `tax_input[${tax_name}]`;
+	// The Most Used tab: the ten terms with the highest count (empty ones left out); the walker marks them too.
+	const popular = all.filter(t => t.count > 0).sort((a, b) => b.count - a.count).slice(0, 10);
+	const popular_ids = new Set(popular.map(t => t.term_id));
+	const popular_list = popular.map(t => `
+					<li id="popular-${tax_name}-${t.term_id}" class="popular-category">
+						<label class="selectit">
+							<input id="in-popular-${tax_name}-${t.term_id}" type="checkbox"${checked.has(t.term_id) ? " checked='checked'" : ''} value="${t.term_id}"${disabled} />
+							${esc_html(t.name)}
+						</label>
+					</li>
+
+					`).join('');
+	const li = (t: { term_id: number; name: string }) => `\n<li id='${tax_name}-${t.term_id}'${popular_ids.has(t.term_id) ? " class='popular-category'" : ''}><label class="selectit"><input value="${t.term_id}" type="checkbox" name="${name}[]" id="in-${tax_name}-${t.term_id}"${checked.has(t.term_id) ? " checked='checked'" : ''}${disabled} /> ${esc_html(t.name)}</label></li>`;
+	// checked_ontop: the post's terms first, then the rest
+	const checklist = [...all.filter(t => checked.has(t.term_id)), ...all.filter(t => !checked.has(t.term_id))].map(li).join('\n');
+	const dropdown = await wp_dropdown_categories_args(wp, { taxonomy: tax_name, name: `new${tax_name}_parent`, orderby: 'name', show_option_none: `&mdash; ${taxonomy.labels.parent_item} &mdash;` });
+	return `	<div id="taxonomy-${tax_name}" class="categorydiv">
+		<ul id="${tax_name}-tabs" class="category-tabs" role="tablist">
+			<li class="tabs"><a href="#${tax_name}-all" role="tab" aria-selected="true" aria-controls="${tax_name}-all">${taxonomy.labels.all_items}</a></li>
+			<li class="hide-if-no-js"><a href="#${tax_name}-pop" role="tab" aria-controls="${tax_name}-pop">${esc_html(taxonomy.labels.most_used)}</a></li>
+		</ul>
+
+		<div id="${tax_name}-pop" class="tabs-panel" style="display: none;" role="tabpanel">
+			<ul id="${tax_name}checklist-pop" class="categorychecklist form-no-clear" >
+				${popular_list}			</ul>
+		</div>
+
+		<div id="${tax_name}-all" class="tabs-panel" role="tabpanel">
+			<input type='hidden' name='${name}[]' value='0' />			<ul id="${tax_name}checklist" data-wp-lists="list:${tax_name}" class="categorychecklist form-no-clear">
+				${checklist}			</ul>
+		</div>
+				<div id="${tax_name}-adder" class="wp-hidden-children">
+				<a id="${tax_name}-add-toggle" href="#${tax_name}-add" class="hide-if-no-js taxonomy-add-new">
+					+ ${taxonomy.labels.add_new_item}				</a>
+				<p id="${tax_name}-add" class="category-add wp-hidden-child">
+					<label class="screen-reader-text" for="new${tax_name}">${taxonomy.labels.add_new_item}</label>
+					<input type="text" name="new${tax_name}" id="new${tax_name}" class="form-required form-input-tip" value="${esc_attr(taxonomy.labels.new_item_name)}" aria-required="true" />
+					<label class="screen-reader-text" for="new${tax_name}_parent">
+						${taxonomy.labels.parent_item_colon}					</label>
+					${dropdown}					<input type="button" id="${tax_name}-add-submit" data-wp-lists="add:${tax_name}checklist:${tax_name}-add" class="button category-add-submit" value="${esc_attr(taxonomy.labels.add_new_item)}" />
+					<input type="hidden" id="_ajax_nonce-add-${tax_name}" name="_ajax_nonce-add-${tax_name}" value="${wp_create_nonce(wp, `add-${tax_name}`)}" />					<span id="${tax_name}-ajax-response"></span>
+				</p>
+			</div>
+			</div>
+	`;
 }
 
 // @ports wp-admin/includes/meta-boxes.php post_thumbnail_meta_box 7.2

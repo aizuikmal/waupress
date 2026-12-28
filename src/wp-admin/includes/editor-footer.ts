@@ -169,9 +169,16 @@ const theme_rich_editor = new Map<string, { default_scripts: string; editor_js: 
 export function register_theme_rich_editor(theme: string, dumped: { default_scripts: string; editor_js: string }) {
 	theme_rich_editor.set(theme, dumped);
 }
-export function rich_editor_footer(wp: WP, body_class: string, wpautop: boolean): string {
+// `reply`: the comment reply box's editor is on the screen (a post type with comments); without it, its quicktags settings go.
+export function rich_editor_footer(wp: WP, body_class: string, wpautop: boolean, reply = true): string {
 	const dumped = theme_rich_editor.get(wp.options.get('stylesheet') ?? '');
 	if (!dumped) throw new Error(`WordPress's Visual (TinyMCE) editor with the theme ${wp.options.get('stylesheet')} is not dumped yet.`);
 	const fill = (t: string) => t.replaceAll('{{siteurl_json}}', wp.siteurl.replaceAll('/', '\\/')).replaceAll('{{siteurl}}', wp.siteurl).replace(/\{\{nonce:([^}]+)\}\}/g, (_m, action: string) => wp_create_nonce(wp, action));
-	return fill(dumped.default_scripts) + fill(dumped.editor_js).replace('{{body_class}}', body_class).replace('{{wpautop}}', String(wpautop)).replace('{{indent}}', String(!wpautop));
+	let editor_js = fill(dumped.editor_js).replace('{{body_class}}', body_class).replace('{{wpautop}}', String(wpautop)).replace('{{indent}}', String(!wpautop));
+	if (!reply) {
+		const reply_qt = `,'replycontent':{id:"replycontent",buttons:"strong,em,link,block,del,ins,img,ul,ol,li,code,close"}`;
+		if (!editor_js.includes(reply_qt)) throw new Error("The dumped editors' settings have no comment reply box to leave out.");
+		editor_js = editor_js.replace(reply_qt, '');
+	}
+	return fill(dumped.default_scripts) + editor_js;
 }
