@@ -6,7 +6,7 @@ import { wp_list_categories, get_categories } from '../../../../wp-includes/cate
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
 import { get_option, update_option } from '../../../../wp-includes/option';
-import { maybe_serialize, type PhpValue } from '../../../../php';
+import { is_numeric, maybe_serialize, type PhpValue } from '../../../../php';
 import { add_action, add_filter, apply_filters } from '../../../../wp-includes/plugin';
 import { THEME } from '../theme';
 import { brand_theme } from '../../../../brand';
@@ -229,15 +229,30 @@ export async function get_thumbnail(wp: WP, custom_field = ''): Promise<{ thumb:
 	return out;
 }
 
+// A count setting passed on as it is (a Blog module's excerpt length), as PHP 8 compares an int with it: a number, or a numeric
+// string, as numbers; any other string with the int as a string (strcmp).
+type Amount = number | string;
+const amount_cmp = (n: number, v: Amount): number => {
+	if (typeof v === 'number' || is_numeric(v)) return Math.sign(n - Number(v));
+	return String(n) < v ? -1 : String(n) > v ? 1 : 0;
+};
+// $amount + 1: a string's leading number (PHP warns, out of sight on these sites); a string without one stops with a TypeError.
+function amount_plus_one(v: Amount): number {
+	if (typeof v === 'number') return v + 1;
+	const m = /^[ \t\n\r\v\f]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(v);
+	if (!m) throw new Error(`Divi's truncate_post() of an amount "${v}" (PHP stops: Unsupported operand types) is not ported yet.`);
+	return Number(m[0].trim()) + 1;
+}
+
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_wp_trim_words 4.27.6 (counts characters, as Divi does)
-export function et_wp_trim_words(text: string, num_words = 55, more: string | null = null): string {
+export function et_wp_trim_words(text: string, num_words: Amount = 55, more: string | null = null): string {
 	more ??= esc_html('&hellip;');
 	text = text.replace(/<span class="et-pb-icon .*<\/span>/, '');
 	text = text.replace(/<(script|style)[^>]*?>.*?<\/\1>/gis, '').replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags
 	text = text.replace(/[\n\r\t ]+/g, ' ').replace(/^ +| +$/g, '');
 	// preg_match_all( '/./u' ), array_slice( …, 0, $num_words + 1 ): a fraction's integer part, a negative length from the end
-	const words_array = [...text].slice(0, Math.trunc(num_words + 1));
-	if (words_array.length > num_words) {
+	const words_array = [...text].slice(0, Math.trunc(amount_plus_one(num_words)));
+	if (amount_cmp(words_array.length, num_words) > 0) {
 		words_array.pop();
 		return words_array.join('') + more;
 	}
@@ -246,7 +261,7 @@ export function et_wp_trim_words(text: string, num_words = 55, more: string | nu
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php truncate_post 4.27.6 (the global post; the result returned, whether
 // printed or not; characters, not words; no et_truncate_post_use_custom_content or et_truncate_post filters)
-export async function truncate_post(wp: WP, amount: number, strip_shortcodes = false): Promise<string> {
+export async function truncate_post(wp: WP, amount: Amount, strip_shortcodes = false): Promise<string> {
 	const post = wp.globals.post!;
 	if (post_password_required(wp, post)) return get_the_password_form(wp, post); // the_password_form, Divi's own (et_password_form)
 	const excerpt = post.post_excerpt; // the_excerpt filters
@@ -258,7 +273,7 @@ export async function truncate_post(wp: WP, amount: number, strip_shortcodes = f
 		truncate = et_strip_shortcodes(wp, truncate);
 		truncate = truncate.replace(/@ET-DC@(.*?)@/g, ''); // et_builder_strip_dynamic_content()
 	} else truncate = await apply_the_content(wp, truncate);
-	const ellipsis = new TextEncoder().encode(truncate).length <= amount ? '' : '...'; // strlen(): bytes
+	const ellipsis = amount_cmp(new TextEncoder().encode(truncate).length, amount) <= 0 ? '' : '...'; // strlen(): bytes
 	truncate = et_wp_trim_words(truncate, amount, '').replace(/[ \t\n\r\0\x0B]+$/, '');
 	if (ellipsis) {
 		const words = truncate.split(' ');

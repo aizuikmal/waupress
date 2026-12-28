@@ -6,7 +6,7 @@
 // page, Theme Builder's loop, throw), the first page (the module's own pages, ?et_blog, throw).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
-import { intval, is_numeric } from '../../../../../../php';
+import { intval } from '../../../../../../php';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { empty_wp_query, generate_postdata, have_posts, new_wp_query, the_post, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includes/class-wp-scripts';
@@ -97,10 +97,8 @@ function filter_value(wp: WP, el: Element) {
 			const use_manual_excerpt = el.props.use_manual_excerpt ?? 'off';
 			const excerpt_length = el.props.excerpt_length ?? '270';
 			if (post.post_excerpt !== '' && use_manual_excerpt !== 'off') throw new Error("BINA's Blog module with a manual excerpt (the_excerpt filters) is not ported yet.");
-			// truncate_post() takes the setting as it is: PHP compares a numeric string as its number and adds 1 to it; another value
-			// warns (a leading number) or stops with a TypeError there.
-			if (!is_numeric(excerpt_length)) throw new Error(`BINA's [et_pb_blog] excerpt_length="${excerpt_length}" (not a number, where PHP warns or stops) is not ported yet.`);
-			const amount = Number(excerpt_length.trim());
+			// truncate_post() takes the setting as it is, a string (compared and added to as PHP does).
+			const amount = excerpt_length;
 			return wpautop(await et_delete_post_first_video(wp, await strip_shortcodes(wp, await truncate_post(wp, amount, true))));
 		}
 		if (name === 'show_content' && args.context === 'visibility') return has_value(mv, name, 'on') ? 'on' : raw_value;
