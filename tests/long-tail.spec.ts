@@ -30,7 +30,7 @@ $rivers = wp_insert_term('Rivers', 'project_category')['term_id'];
 wp_set_object_terms(get_page_by_path('river-project', OBJECT, 'project')->ID, [$cat, $rivers], 'project_category');
 $v = '_builder_version="4.27.6" _module_preset="default"';
 $portfolios = wp_insert_post(['post_type' => 'page', 'post_title' => 'Portfolios by category', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-05 09:00:00', 'post_date_gmt' => '2026-12-05 09:00:00',
-	'post_content' => "[et_pb_section fb_built=\"1\" $v][et_pb_row $v][et_pb_column type=\"4_4\" $v][et_pb_portfolio include_categories=\"$rivers\" $v][/et_pb_portfolio][et_pb_filterable_portfolio include_categories=\"$cat,$rivers\" $v][/et_pb_filterable_portfolio][/et_pb_column][/et_pb_row][/et_pb_section][et_pb_section fb_built=\"1\" fullwidth=\"on\" $v][et_pb_fullwidth_portfolio include_categories=\"$rivers\" $v][/et_pb_fullwidth_portfolio][/et_pb_section]"]);
+	'post_content' => "[et_pb_section fb_built=\\"1\\" $v][et_pb_row $v][et_pb_column type=\\"4_4\\" $v][et_pb_portfolio include_categories=\\"$rivers\\" $v][/et_pb_portfolio][et_pb_filterable_portfolio include_categories=\\"$cat,$rivers\\" $v][/et_pb_filterable_portfolio][/et_pb_column][/et_pb_row][/et_pb_section][et_pb_section fb_built=\\"1\\" fullwidth=\\"on\\" $v][et_pb_fullwidth_portfolio include_categories=\\"$rivers\\" $v][/et_pb_fullwidth_portfolio][/et_pb_section]"]);
 update_post_meta($portfolios, '_et_pb_use_builder', 'on');
 wp_insert_post(['post_title' => 'Split story', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-20 10:00:00', 'post_date_gmt' => '2026-12-20 10:00:00',
 	'post_category' => [get_cat_ID('News')],
