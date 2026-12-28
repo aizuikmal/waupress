@@ -376,11 +376,15 @@ test('Divi portability: the Theme Builder', async ({ browser }) => {
 test('Divi portability: options', async ({ browser }) => {
 	const before = new Map(SITES.map(base => [base, snapshot(base)]));
 	const css = new Map(SITES.map(base => [base, rows(base, "SELECT ID, post_content FROM wp_posts WHERE post_type = 'custom_css'")]));
+	const sessions = new Map<string, Session>();
+	// Each site's Customizer settings as they were, exported first: imported back at the end, which also empties et-cache (its
+	// Customizer CSS files, written by the views of the imported settings), as the Additional CSS it writes does.
+	const original = new Map<string, string>();
 	try {
-		const sessions = new Map<string, Session>();
 		for (const base of SITES) sessions.set(base, await session(base));
 		copy_options(['et_divi', 'theme_mods_Divi', 'et_google_api_settings', 'et_pb_role_settings']);
 		align_ids();
+		for (const base of SITES) original.set(base, (await export_context(sessions.get(base)!, 'et_divi_mods')).file);
 		// The imports: the Customizer's, then the Theme Options'.
 		for (const [context, file] of [['et_divi_mods', MODS_FIXTURE], ['epanel', EPANEL_FIXTURE]]) {
 			const answers = new Map<string, string>();
@@ -408,6 +412,7 @@ test('Divi portability: options', async ({ browser }) => {
 			same(`the ${context} export`, answers);
 		}
 	} finally {
+		for (const base of SITES) if (original.has(base)) await import_context(sessions.get(base)!, 'et_divi_mods', original.get(base)!);
 		for (const base of SITES) {
 			put_back(base, before.get(base)!);
 			for (const row of css.get(base)!) sql(base, `UPDATE wp_posts SET post_content = '${row.post_content.replace(/'/g, "''")}' WHERE ID = ${row.ID}`);
