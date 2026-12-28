@@ -921,7 +921,7 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   customizer-css.ts, decided by `et_builder_should_wrap_css_selectors` in core.ts), its resource `et-core-unified-cpt-vb-tb-for-<main>-<id>`
   (PageResource.ts), `style-static-cpt.min.css`, the cpt-modules-wrapper script (framework.ts), builder type "tb" (scroll
   locations, no Maps callback).
-- Dump vs compute: `npm run upstream visual-builder-tb` -> `frontend-builder/visual-builder-tb.json`: the assets_main step (no top
+- Dump vs compute (body and footer layouts too since 13h, below): `npm run upstream visual-builder-tb` -> `frontend-builder/visual-builder-tb.json`: the assets_main step (no top
   window stylesheet) and the enqueue_assets step (bundle.js itself, no boot.js / app frame split; et_ai_data) of a header layout,
   and its ETBuilderBackendDynamic (post type, conditional tags, Theme Builder areas, the Comments module's preview with its fake
   comments, i18n), the layout's values as placeholders (helpers.ts fills them as for a page; `show_page_creation` and `postStatus`
@@ -938,8 +938,39 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   both sites; the home page, a post, the excluded post, a page, the News category, another category and the 404, logged out and
   in, each opened twice: screens, HTML identical (layout ids numbered), the first view's HTML too. Rows put back; `KEEP=1` /
   `CLEANUP=1` as the Visual Builder spec.
-- Not yet: body and footer layouts in the builder (their own dump: other post types' labels and conditional tags), the Visual
-  Builder on a page that has Theme Builder templates (a body layout there: page.php; its unified styles `-tb-<id>`), a layout's
-  styles in the Visual Builder, the Theme Builder's template preview (the post content placeholder), styles printed inline
-  (previews, styles in the footer, static CSS files off, protected posts: the module-design resource), the Theme Builder's library
+- Body and footer layouts in the builder, and the Visual Builder on a page with Theme Builder layouts (13h): below.
+- Not yet: a layout's styles in the Visual Builder, the Theme Builder's template preview (the post content placeholder), styles
+  printed inline (previews, styles in the footer, static CSS files off, protected posts: the module-design resource), the Theme Builder's library
   item editor.
+
+## Body and footer layouts in the Theme Builder's Visual Builder; the Visual Builder on a page with templates (13h)
+
+- Dump: `npm run upstream visual-builder-tb` runs once per layout post type (`/<type>/<slug>/?et_fb=1&PageSpeed=off&et_tb=1`);
+  the header layout's steps and ETBuilderBackendDynamic stay at the top level, the body and footer layouts' are stored as what
+  differs from them (`types`: the leaves that differ, objects walked; post type, request type, permalink and the URLs carrying it,
+  the Comments module's preview links, Theme Builder areas, the page settings modal's labels, `et_ai_data`'s post type).
+  `vb_tb_dump(post_type)` (dump.ts) merges them back. Helpers, assets: the dump of the layout's own post type.
+- A body layout renders through frontend-body-template.php with its content (the app's mount point, `et_fb_app_boot` on
+  `et_builder_render_layout`), a footer layout as the header one (empty content, the app boots there; wp_footer hidden).
+- ETBuilderBackendDynamic, computed now: `themeBuilder.themeBuilderAreas` (`et_theme_builder_get_template_layouts`, its layouts
+  with the A/B subjects `et_pb_ab_get_subjects` adds and, from a template, its `global` flag) and `hasValidBodyLayout`
+  (`et_theme_builder_layout_has_post_content`); `wooCommerce.themeBuilderCheckoutTemplatePageId`
+  (`module/helpers/WoocommerceModules.ts`: a template with the post as its body layout; as in PHP its loop calls the global
+  `the_post()`, so the value is the main query's next post, the layout itself in the builder). On a page with templates (not the
+  Theme Builder's builder): `pageSettingsValues` per active area (`ET_Builder_Settings::get_settings_values`: the dump's page
+  values with the layout's id and title; a layout with settings of its own throws), the page settings modal's titles per area
+  (`get_title`), and the shortcode object of the areas (`et_fb_get_builder_shortcode_object`: header, body with the page's content
+  in its Post Content module (`et_fb_generate_post_content_module_selector`, `et_fb_generate_tb_body_area_with_post_content`:
+  a regular column's; a fullwidth or inner column's throws), or the body and the page's content as `initial_post_content`, or the
+  page alone without a body layout, then footer; each area's top elements carry `theme_builder_area`).
+- The page with a body layout in the Visual Builder: `template_include` keeps page.php (`et_theme_builder_frontend_override_template`).
+  Its Customizer CSS resource is `et-core-unified-vb-tb-<header>-tb-<body>-tb-<footer>-<page>`
+  (`et_theme_builder_decorate_page_resource_slug`, now a function of its own, also used by `setup_advanced_styles_manager`).
+  On the site, a builder page's unified styles with Theme Builder layouts still throw.
+- `tests/divi-theme-builder-vb.spec.ts`, second test: the Default Website Template with a header, a body (Text and Post Content
+  modules) and a footer layout made through the Theme Builder's ajax on both sites; the body and footer layouts: builder URL,
+  HTML identical (normalised as for the header), the screen opened from each one's Edit button, the save (answer and post_content
+  identical); then a builder page under the template (`/<page>/?et_fb=1`, the body's Post Content module put back first): HTML
+  identical, the screen (the three areas and the page in the app), the save. Rows put back; `KEEP=1` / `CLEANUP=1` as before.
+  While porting, a diff that is not identical is written whole to `tests/out/divi-tb-vb-<path>.diff`.
+
