@@ -363,45 +363,60 @@ async function et_theme_builder_request_get_template(wp: WP, request: TBRequest,
 	return default_template?.enabled ? default_template : null;
 }
 
-const template_layouts = new WeakMap<WP, TemplateLayouts | null>();
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/ThemeBuilderRequest.php ET_Theme_Builder_Request::from_post 4.27.6
+export function et_theme_builder_request_from_post(wp: WP, post: Pick<Post, 'ID' | 'post_type'>): TBRequest {
+	if (intval(wp.options.get('page_on_front') ?? 0) === post.ID) return ['front_page', '', post.ID];
+	if (intval(wp.options.get('page_for_posts') ?? 0) === post.ID) return ['archive', 'post', post.ID];
+	return ['singular', post.post_type, post.ID];
+}
+
+// The function's static $store: by request ("type:subtype:id"), per request.
+const template_layouts = new WeakMap<WP, Map<string, TemplateLayouts | null>>();
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_layouts 4.27.6
-// (the current request's, cached for it; null where PHP returns an empty array; no A/B testing subjects)
-export async function et_theme_builder_get_template_layouts(wp: WP): Promise<TemplateLayouts | null> {
-	if (template_layouts.has(wp)) return template_layouts.get(wp)!;
+// (the current request's, or another one's (from_post); cached; null where PHP returns an empty array; no A/B testing subjects)
+export async function et_theme_builder_get_template_layouts(wp: WP, request_?: TBRequest | null): Promise<TemplateLayouts | null> {
+	// Ignore TB templates when editing cloud items.
+	if (wp.url.searchParams.has('cloudItem')) return null;
+	let request: TBRequest | null;
+	if (request_ === undefined) {
+		// Ignore TB templates when displaying posts intended for embedding, previewing.
+		if (wp.globals.wp_query?.is_embed || wp.url.searchParams.has('et_pb_preview')) return null;
+		request = await et_theme_builder_request_from_current(wp);
+	} else request = request_;
+	if (!request) return null;
+	const cache_key = request.join(':');
+	let store = template_layouts.get(wp);
+	if (!store) template_layouts.set(wp, store = new Map());
+	if (store.has(cache_key)) return store.get(cache_key)!;
 	let layouts: TemplateLayouts | null = null;
-	// Ignore TB templates when editing cloud items, displaying posts for embedding, previewing.
-	const ignored = wp.url.searchParams.has('cloudItem') || !!wp.globals.wp_query?.is_embed || wp.url.searchParams.has('et_pb_preview');
-	const request = ignored ? null : await et_theme_builder_request_from_current(wp);
-	if (request) {
-		const [type, subtype, id] = request;
-		const post_type = type === 'singular' ? subtype : '';
-		if (et_theme_builder_is_layout_post_type(post_type)) {
-			// We are currently editing a layout in the VB.
-			const off: Layout = { id: 0, enabled: false, override: true };
-			const edited: TemplateLayouts = {
-				[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: 0,
-				[ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE]: { ...off }, [ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE]: { ...off }, [ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE]: { ...off },
+	const [type, subtype, id] = request;
+	const post_type = type === 'singular' ? subtype : '';
+	if (et_theme_builder_is_layout_post_type(post_type)) {
+		// We are currently editing a layout in the VB.
+		const off: Layout = { id: 0, enabled: false, override: true };
+		const edited: TemplateLayouts = {
+			[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: 0,
+			[ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE]: { ...off }, [ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE]: { ...off }, [ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE]: { ...off },
+		};
+		edited[post_type as typeof ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE] = { id, enabled: true, override: true };
+		layouts = edited;
+	}
+	const found = layouts ? null : await et_theme_builder_get_theme_builder_templates(wp, true, 0);
+	const template = found === null ? null : await et_theme_builder_request_get_template(wp, request, Array.isArray(found) ? found : Object.values(found), et_theme_builder_get_flat_template_settings_options());
+	if (template) {
+		const { header, body, footer } = template.layouts;
+		// The Default Website Template has a special case - it should not take over if it does not override any areas
+		// otherwise it will take over ALL site pages.
+		if (!template.default || header.override || body.override || footer.override) {
+			const pick = (l: Template['layouts']['header']): Layout => ({ id: l.id, enabled: l.enabled, override: l.override });
+			layouts = {
+				[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: wp.globals.wp_query?.is_singular ? template.id : false,
+				[ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE]: pick(header), [ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE]: pick(body), [ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE]: pick(footer),
 			};
-			edited[post_type as typeof ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE] = { id, enabled: true, override: true };
-			layouts = edited;
-		}
-		const found = layouts ? null : await et_theme_builder_get_theme_builder_templates(wp, true, 0);
-		const template = found === null ? null : await et_theme_builder_request_get_template(wp, request, Array.isArray(found) ? found : Object.values(found), et_theme_builder_get_flat_template_settings_options());
-		if (template) {
-			const { header, body, footer } = template.layouts;
-			// The Default Website Template has a special case - it should not take over if it does not override any areas
-			// otherwise it will take over ALL site pages.
-			if (!template.default || header.override || body.override || footer.override) {
-				const pick = (l: Template['layouts']['header']): Layout => ({ id: l.id, enabled: l.enabled, override: l.override });
-				layouts = {
-					[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: wp.globals.wp_query?.is_singular ? template.id : false,
-					[ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE]: pick(header), [ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE]: pick(body), [ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE]: pick(footer),
-				};
-			}
 		}
 	}
 	layouts = await apply_filters(wp, 'et_theme_builder_template_layouts', layouts);
-	template_layouts.set(wp, layouts);
+	store.set(cache_key, layouts);
 	return layouts;
 }
 
