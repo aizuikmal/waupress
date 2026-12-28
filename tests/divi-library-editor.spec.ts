@@ -1,6 +1,7 @@
 // The Divi Library item editor, side by side with the reference: a layout, a section, a row and a module (and a global section
 // and a global module), each made as the Library list's "Add New Layout" makes it (et_pb_add_new_layout) and given a section
-// with a Text module as its content (the module's own item: the Text module), opened from the list's edit link.
+// with a Text module as its content (the module's own item: the Text module), opened from the list's edit link. The section has
+// a category and a tag (its Categories and Tags boxes, then its save's tax_input).
 // (a) post.php: WordPress's classic screen (the Library's post type is not in REST) with "The Divi Builder" box, the builder
 //     always on: its HTML identical (htmldiff --login --brand --all, each site's item id numbered).
 // (b) The box's frame (/et_pb_layout/<slug>/?et_fb=1&et_bfb=1&PageSpeed=off: the Visual Builder of the item, its layout type's
@@ -22,6 +23,8 @@ test.setTimeout(1_800_000);
 test.use({ actionTimeout: 30_000 });
 const mask = ['#wp-admin-bar-wp-logo'];
 const LIBRARY = '/wp-admin/edit.php?post_type=et_pb_layout';
+// Term ids well past what the sites have, the same on both.
+const TERMS = { category: 98131, tag: 98132 };
 
 const TEXT = '[et_pb_text _builder_version="4.27.6" _module_preset="default" global_colors_info="{}"]<p>Library case</p>[/et_pb_text]';
 const ROW = `[et_pb_row _builder_version="4.27.6" _module_preset="default" global_colors_info="{}"][et_pb_column type="4_4" _builder_version="4.27.6" _module_preset="default" global_colors_info="{}"]${TEXT}[/et_pb_column][/et_pb_row]`;
@@ -109,6 +112,14 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 				made[base].push(id);
 				// (the same dates on both: the screens print them)
 				sql(base, `UPDATE wp_posts SET post_content = '${content.replace(/'/g, "''")}', post_date = '2026-12-03 09:05:00', post_date_gmt = '2026-12-03 09:05:00', post_modified = '2026-12-03 09:05:00', post_modified_gmt = '2026-12-03 09:05:00' WHERE ID = ${id}`);
+			}
+		}
+		// The section gets a category and a tag (the same term ids on both sites: their boxes print them), as the Library app gives them.
+		for (const base of [REF, OURS]) {
+			for (const [id, taxonomy, name, slug] of [[TERMS.category, 'layout_category', 'Spec Library Cat', 'spec-library-cat'], [TERMS.tag, 'layout_tag', 'Spec Library Tag', 'spec-library-tag']] as const) {
+				sql(base, `INSERT INTO wp_terms (term_id, name, slug, term_group) VALUES (${id}, '${name}', '${slug}', 0)`);
+				sql(base, `INSERT INTO wp_term_taxonomy (term_taxonomy_id, term_id, taxonomy, description, parent, count) VALUES (${id}, ${id}, '${taxonomy}', '', 0, 1)`);
+				sql(base, `INSERT INTO wp_term_relationships (object_id, term_taxonomy_id, term_order) VALUES (${made[base][1]}, ${id}, 0)`);
 			}
 		}
 		const ids = (i: number) => ({ [REF]: [made[REF][i]], [OURS]: [made[OURS][i]] });
