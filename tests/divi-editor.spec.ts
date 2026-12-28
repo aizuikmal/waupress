@@ -385,7 +385,7 @@ test('Divi: the backend builder turned on for a page from the classic editor', a
 			await page.frameLocator('iframe#et-bfb-app-frame').locator('#et-fb-app .et_pb_section').first().waitFor({ timeout: 90_000 });
 			await page.waitForTimeout(2000);
 			await page.locator('#et_pb_toggle_builder').dispatchEvent('click');
-			const restore = page.locator('.et-core-modal-action-restore').or(page.frameLocator('iframe#et-bfb-app-frame').locator('.et-core-modal-action-restore')).first();
+			const restore = page.locator('.et-core-modal-action-restore').first(); // (the app's modal, in the top window)
 			await restore.waitFor({ timeout: 30_000 });
 			const [editpost] = await Promise.all([
 				page.waitForResponse(r => r.url().endsWith('/wp-admin/post.php') && r.request().method() === 'POST', { timeout: 90_000 }),
