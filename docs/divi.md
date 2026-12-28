@@ -168,13 +168,12 @@ What prints where, and the port that prints it:
 
 ### Not ported yet (each throws "not ported yet" when used)
 
-- Post formats other than standard.
-- The full-content blog style.
+- Post formats: a video post with a video (WordPress's `[video]` shortcode, auto-embeds), a gallery post with a gallery
+  (`[gallery]`, `get_post_gallery`); see 13h.
 - Customizer fonts.
-- ePanel colour schemes and custom colours.
-- AdSense on single posts.
+- ePanel custom colours (`divi_custom_colors`: Divi calls a function it never defines, a fatal error on the reference too).
+- ePanel code boxes (AdSense, Integration) with HTML outside `<script>`s (`et_core_fix_unclosed_html_tags`' DOMDocument).
 - Builder pages: unified styles and modules (10f).
-- `<!--nextpage-->`.
 - Trackbacks and pingbacks.
 - Unlisted: the Visual Builder link points at a builder that comes in 10h.
 
@@ -668,6 +667,46 @@ so the side-by-side proofs keep comparing against the reference's "Divi" until i
   in the footer credits (the CMS brand, not the theme's).
   - The spec loads `themes.php?activated=true` on both sites first (Divi's one-time migrations, which write `et_divi`, run
     there), checks `et_divi` softly, then copies the reference's rows onto ours; on failure it names the keys that differ.
+
+## Theme Options on the public site, the Updates tab with branding (13h)
+
+What the ePanel's settings change on the public site, and the templates that read them (single.php, index.php, page.php):
+
+- **Post formats** (`includes/builder/functions.ts`, as builder/functions.php has them): `et_pb_post_format` (now WordPress's
+  `get_post_format`, `wp-includes/post-formats.ts`, through the `et_pb_post_format` filter: a builder post has none),
+  `et_divi_post_format_content`, `et_pb_get_audio_player` (the first `[audio]` or audio block; `et_delete_post_audio` then takes it
+  out of the content), `et_get_blockquote_in_content` / `et_remove_blockquote_from_content`, `et_get_link_url` (`_format_link_url`,
+  else the content's first link: `get_url_in_content`), `et_divi_get_post_text_color`, `et_divi_get_post_bg_inline_style`,
+  `et_get_first_video`, `et_delete_post_video`, `et_delete_post_first_video`, `et_pb_gallery_images`. Filters Divi adds while a page
+  is made (`et_delete_post_audio`, `et_delete_post_video`) are added once at the end of the_content's priority 10 and switched on
+  for the request. `format-<x>` / `single-format-<x>` classes and the `post_format-post-format-<x>` term class.
+  Still throwing: a video post with a video (a URL on its own line: auto-embeds and `et_video_embed_html`; `[video]` or a video
+  block: `wp_video_shortcode`), a gallery post with a gallery, the slider gallery layout.
+- **`<!--nextpage-->`:** `wp_link_pages` / `_wp_link_page` (post-template.ts) with Divi's `page-links` arguments; Divi's templates
+  pass `generate_postdata()`'s pages to `the_content` (so a single post's `<!--more-->` gives its `more-<id>` span, as WordPress);
+  the canonical link of page 2+ (`wp_get_canonical_url`). A preview of a post in pages throws.
+- **Post info line** (`divi_postinfo1` / `divi_postinfo2`, on once Theme Options is saved): `et_divi_post_meta`, with the categories
+  (`get_the_category_list`, empty for a page).
+- **Full-content blog style** (`divi_blog_style`): `the_content` in the loop, with the more link.
+- **Grab the first post image** (`divi_grab_image`): `et_first_image`.
+- **Ads** (`divi_468_*`): the banner, or the AdSense code through `et_core_fix_unclosed_html_tags` (core/components/data/init.ts:
+  its scripts swapped out and back; what is left must be plain text, else it throws: DOMDocument is not ported).
+- **Integration** (`divi_integration_*` with their switches, not in Safe Mode): `integration_head` (wp_head 12), `integration_body`
+  (wp_footer 12), `integration_single_top` / `_bottom` (et_before_post / et_after_post 12), the same function.
+- **SEO tab:** `elegant_titles_filter` on `pre_get_document_title` (now applied by `wp_get_document_title`; on a fresh install the
+  options are not stored and the title is WordPress's), `elegant_description`, `elegant_keywords`, `elegant_canonical`. A post type
+  archive's title and a category description with markup throw.
+- **Colour scheme and child stylesheet** (`head_addons`): Divi's own `et_remove_additional_stylesheet` always answers "Default",
+  so `divi_color_scheme` adds nothing; the child stylesheet's link. The colour schemes are the Customizer's `color_schemes`
+  (body class, its CSS: 10e).
+- **The Updates tab with branding on:** `brand_theme_epanel_layout` (src/brand.ts), applied by `et_load_core_options`: the tab
+  (the vendor account's Username, API Key, the Divi 5 switch, the rollback) goes from the page and from what a save or a reset
+  walks, so `et_automatic_updates_options` is left as it is. As the Dashboard and Support Center (10i).
+- `tests/divi.spec.ts`, second test: posts of each format, a post and a page in pages (made on the reference, copied with their
+  ids), viewed with the options as they are, then with the settings above, then with the full-content style and the AdSense code:
+  screens and HTML identical; et_divi, posts and terms put back. Each state empties et-cache first (Divi keeps a page's CSS until
+  something clears it, and a row written behind its back clears nothing). `tests/divi-epanel.spec.ts`, third test: the branded list
+  (and, in a run with `BRAND_THEME=1`, the page on both sites).
 
 ## Divi's one-time migrations
 
