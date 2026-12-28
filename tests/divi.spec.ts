@@ -100,14 +100,15 @@ const maxPostId = (base: string) => Number(base === REF ? wpcli('eval', 'global 
 const TERM_TABLES = ['terms', 'term_taxonomy'];
 // The reference's rows: the posts after `after`, their meta and term relationships, and all terms (the post-format terms and
 // the counts); written into ours as they are (its URLs as ours), the terms tables replaced.
-function refRows(after: number): Record<string, Record<string, string | null>[]> {
-	return JSON.parse(wpcli('eval', `global $wpdb; echo json_encode([
+function refRows(after: number, as_ours = true): Record<string, Record<string, string | null>[]> {
+	const json = wpcli('eval', `global $wpdb; echo json_encode([
 		'posts' => $wpdb->get_results("SELECT * FROM $wpdb->posts WHERE ID > ${after}", ARRAY_A),
 		'postmeta' => $wpdb->get_results("SELECT * FROM $wpdb->postmeta WHERE post_id > ${after}", ARRAY_A),
 		'term_relationships' => $wpdb->get_results("SELECT * FROM $wpdb->term_relationships WHERE object_id > ${after}", ARRAY_A),
 		'terms' => $wpdb->get_results("SELECT * FROM $wpdb->terms", ARRAY_A),
 		'term_taxonomy' => $wpdb->get_results("SELECT * FROM $wpdb->term_taxonomy", ARRAY_A),
-	]);`).replaceAll(REF.replaceAll('/', '\\/'), OURS.replaceAll('/', '\\/')));
+	]);`);
+	return JSON.parse(as_ours ? json.replaceAll(REF.replaceAll('/', '\\/'), OURS.replaceAll('/', '\\/')) : json);
 }
 function putOurRows(rows: Record<string, Record<string, string | null>[]>) {
 	const q = (v: string | null) => (v === null ? 'NULL' : `'${v.replace(/'/g, "''")}'`);
@@ -156,11 +157,19 @@ const SITE_PAGES: [string, string][] = [
 
 test('Divi: Theme Options on the public site (post formats, pages, post info, ads, integration, SEO)', async ({ browser }) => {
 	await activate(browser, 'Divi');
-	const before = { et_divi: getRawOption(REF, 'et_divi')!, max: maxPostId(REF), terms: refRows(Number.MAX_SAFE_INTEGER) };
-	expect(maxPostId(OURS), 'both sites start with the same posts').toBe(before.max);
+	// Each site's own rows, put back at the end whatever happens. (In a full run the sites may not hold the same posts by now:
+	// a spec before this one can stop half-way on one side. The reference's next post id is raised above both sites' newest,
+	// so the posts made here get the same ids on both.)
+	const ourTerms = () => Object.fromEntries(TERM_TABLES.map(t => [t, d1(`SELECT * FROM wp_${t}`).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null ? null : String(v)])))])) as Record<string, Record<string, string | null>[]>;
+	const before = {
+		[REF]: { et_divi: getRawOption(REF, 'et_divi')!, max: maxPostId(REF), terms: refRows(Number.MAX_SAFE_INTEGER, false) },
+		[OURS]: { et_divi: getRawOption(OURS, 'et_divi')!, max: maxPostId(OURS), terms: ourTerms() },
+	};
+	const after = Math.max(before[REF].max, before[OURS].max);
 	try {
+		wpcli('eval', `global $wpdb; $wpdb->query("ALTER TABLE $wpdb->posts AUTO_INCREMENT = ${after + 1}");`);
 		wpcli('eval', POSTS);
-		putOurRows(refRows(before.max));
+		putOurRows(refRows(after));
 		// The posts as Divi shows them with the options as they are (no post info line, …).
 		await freshCache(browser, SITE_PAGES.map(([, path]) => path));
 		for (const [name, path] of SITE_PAGES.slice(1, 12)) await compare(browser, `${name}-defaults`, (page, base) => view(page, base + path));
@@ -177,17 +186,16 @@ test('Divi: Theme Options on the public site (post formats, pages, post info, ad
 		await compare(browser, 'divi-epanel-site-picture-adsense', (page, base) => view(page, `${base}/2026/12/22/picture-day/`));
 		for (const path of ['/', '/page/2/', '/2026/12/22/picture-day/']) htmldiff(path);
 	} finally {
-		putRawOption(REF, 'et_divi', before.et_divi);
-		putRawOption(OURS, 'et_divi', before.et_divi);
 		for (const base of [REF, OURS]) {
-			sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${before.max}`);
-			sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before.max}`);
-			sql(base, `DELETE FROM wp_posts WHERE ID > ${before.max}`);
+			putRawOption(base, 'et_divi', before[base].et_divi);
+			sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${before[base].max}`);
+			sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before[base].max}`);
+			sql(base, `DELETE FROM wp_posts WHERE ID > ${before[base].max}`);
 		}
 		// The terms as they were (the post-format terms set_post_format() made go, the counts back).
-		const terms = before.terms;
+		const terms = before[REF].terms;
 		wpcli('eval', `global $wpdb; foreach (json_decode(base64_decode('${Buffer.from(JSON.stringify({ terms: terms.terms, term_taxonomy: terms.term_taxonomy })).toString('base64')}'), true) as $t => $rows) { $wpdb->query("DELETE FROM {$wpdb->prefix}$t"); foreach ($rows as $row) $wpdb->insert($wpdb->prefix . $t, $row); } wp_cache_flush();`);
-		putOurRows({ terms: terms.terms, term_taxonomy: terms.term_taxonomy });
+		putOurRows(before[OURS].terms);
 		await activate(browser, 'ipsum');
 	}
 });
