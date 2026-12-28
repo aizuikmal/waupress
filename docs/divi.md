@@ -832,15 +832,21 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
 - The data blob `et_theme_builder_bundle` is dumped with markers for what is per request: `%templates%` (live and draft, `hasDraft`),
   `%preloaded%`, `%capabilities%` (the role's `et_pb_role_settings`), `%etAccount%`; filled from D1 (`theme-builder/theme-builder.ts`).
   `%preloaded%`: the conditions' child options (`et_theme_builder_get_template_setting_child_options` for the ids the templates
-  use: posts of a post type, terms of a taxonomy; 13h). Throws: layout categories or tags, a domain token, the builder's animations
-  off, the AI app's options set, conditions on specific users or roles, the library item editor (`?tb_template`, `?tb_set`).
+  use: posts of a post type, terms of a taxonomy; 13h). `localLibrary` (13h): the library's categories and tags
+  (`et_theme_builder_get_terms`), the item editor's interim Theme Builder post and title. Throws: a domain token, the builder's
+  animations off, the AI app's options set, conditions on specific users or roles.
 - Ajax (`theme-builder/api.ts`, loaded when an action runs): `et_theme_builder_api_create_layout` (the layout post, its `layout_type`
   term "layout", `_et_pb_use_builder` / `_et_pb_show_page_creation`), `_get_layout_url`, `_save` (the Theme Builder post made on the
   first save, `et_theme_builder_store_template`'s posts and meta, `_et_template` on the Theme Builder post, the backup option made and
   removed, on a live save `et_theme_builder_trash_draft_and_unused_posts`, then `remove_static_resources( 'all', 'all', false,
   'dynamic' )`: the dynamic et-cache files, the Google Fonts and dynamic assets feature caches, the builder's post meta caches),
-  `_drop_autosave`, `_get_terms`. The other 23 actions throw. Answers as `wp_send_json` prints them; a failed
-  `et_builder_security_check` answers `{"success":false,"data":{"error":"Configuration Error"}}`.
+  `_drop_autosave`, `_get_terms`; since 13h `_duplicate_layout` (the copy through `et_theme_builder_insert_layout` with the
+  layout's status, title and content, then its builder meta), `_get_template_settings` (a GET: a page of 30 of a condition's
+  children, searched as WP_Query / WP_Term_Query search; users and roles throw), `_reset` (the live Theme Builder post trashed,
+  every et-cache file removed, the drafts and unused posts trashed) and the library's actions (below). Export and import (the
+  portability) and Divi Cloud's (`_library_get_item`'s exported content, `_library_toggle_cloud_status`, a cloud item's temporary
+  layouts or duplicate) throw. Answers as `wp_send_json` prints them (`php_json`: a Map keeps a PHP array's integer keys in order);
+  a failed `et_builder_security_check` answers `{"success":false,"data":{"error":"Configuration Error"}}`.
 - WordPress on insert, for these post types (not registered here): the layouts take the site's comment status (they support
   comments), the others closed; the guid is `get_post_permalink()`: `/<post type>/<slug>/` when published with pretty permalinks,
   else `?post_type=<type>&p=<id>`; a published post with no slug gets its id. A trashed auto-draft (the draft Theme Builder post) is
@@ -939,9 +945,9 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   in, each opened twice: screens, HTML identical (layout ids numbered), the first view's HTML too. Rows put back; `KEEP=1` /
   `CLEANUP=1` as the Visual Builder spec.
 - Body and footer layouts in the builder, and the Visual Builder on a page with Theme Builder layouts (13h): below.
-- Not yet: a layout's styles in the Visual Builder, the Theme Builder's template preview (the post content placeholder), styles
-  printed inline (previews, styles in the footer, static CSS files off, protected posts: the module-design resource), the Theme Builder's library
-  item editor.
+- Ported since (13h): a layout's styles in the Visual Builder, the Theme Builder's template preview, the library item editor
+  (below). Not yet: builder styles printed inline outside the Theme Builder's preview (WordPress's post previews, styles in the
+  footer, static CSS files off, protected posts: the module-design resource).
 
 ## Body and footer layouts in the Theme Builder's Visual Builder; the Visual Builder on a page with templates (13h)
 
@@ -966,11 +972,71 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
 - The page with a body layout in the Visual Builder: `template_include` keeps page.php (`et_theme_builder_frontend_override_template`).
   Its Customizer CSS resource is `et-core-unified-vb-tb-<header>-tb-<body>-tb-<footer>-<page>`
   (`et_theme_builder_decorate_page_resource_slug`, now a function of its own, also used by `setup_advanced_styles_manager`).
-  On the site, a builder page's unified styles with Theme Builder layouts still throw.
+  On the site (13h), a builder page with Theme Builder layouts: et_divi_add_customizer_css's unified resource is the page's
+  styles manager (`et-core-unified-tb-<header>-tb-<body>-tb-<footer>-<page>`, PageResource.ts `unified_tb_styles_output`): when
+  its file exists it prints as any manager's (the critical file inline, the deferred one preloaded); on the first view the
+  Customizer's CSS prints inline under the resource's id and the footer writes the files with it first (priority 10), then the
+  layouts' styles and the page's (set_advanced_styles, with the page's custom CSS) as for a page without a builder.
+- A layout's own styles in the Visual Builder (13h): its styles manager (`unified-cpt-tb-for-<main>-<layout>`) is made after the
+  head printed its resources and is not moved to the footer: nothing of it is written or printed (frontend.ts).
 - `tests/divi-theme-builder-vb.spec.ts`, second test: the Default Website Template with a header, a body (Text and Post Content
   modules) and a footer layout made through the Theme Builder's ajax on both sites; the body and footer layouts: builder URL,
   HTML identical (normalised as for the header), the screen opened from each one's Edit button, the save (answer and post_content
   identical); then a builder page under the template (`/<page>/?et_fb=1`, the body's Post Content module put back first): HTML
-  identical, the screen (the three areas and the page in the app), the save. Rows put back; `KEEP=1` / `CLEANUP=1` as before.
+  identical, the screen (the three areas and the page in the app), the save. The body layout has custom CSS of its own; the
+  builder page is also viewed on the site logged out (the first view writes its unified files, the next prints them): HTML
+  identical both times, the screen. Rows put back; `KEEP=1` / `CLEANUP=1` as before.
   While porting, a diff that is not identical is written whole to `tests/out/divi-tb-vb-<path>.diff`.
 
+## The Theme Builder's local library, its item editor and the template preview (13h)
+
+- The library's items are `et_tb_item` posts (TBItemLibrary.ts: the post type and its `et_tb_item_type` taxonomy, registered with
+  the Theme Builder's; the Divi Library's `layout_category` / `layout_tag` take the type as an object type, so their counts include
+  published items): a template saved to the library (its layouts' content and builder meta as JSON in post_content, its settings
+  in the template's meta keys, `_et_*_layout_global` for the default template's layouts) or a set (`_et_template_id` for each of its
+  templates, which are items too, marked `_et_set_template`; `_et_default_template_id`, `_et_has_default_template`,
+  `_et_has_global_layouts`).
+- Saving (local-library.ts): `et_theme_builder_save_template_to_library` (the app's formatted template and the Save modal's
+  preferences: picked and new categories and tags, `feature/local-library.ts`), `et_theme_builder_save_preset_to_library`. PHP's
+  slashing kept: where PHP unslashes posted data and then a WordPress function unslashes it again (wp_insert_post, update_post_meta)
+  the port unslashes once (`wp_unslash`, formatting.ts); a layout's saved content and meta are unslashed when made again.
+- The library modal (`theme-builder-library-local/ThemeBuilderLibraryLocal.ts`, `core/item-library-local/ItemLibraryLocal.ts`,
+  theme-builder-library.ts): `_library_get_items_data` (templates or sets, published or trashed, not a set's own templates; by
+  post_name, descending; each item's conditions as its description, the labels from the dumped settings), `_library_get_set_items`,
+  `_get_preset_default_template_id`, `_library_update_terms`, `_library_update_item` (the common updates: rename, favorite,
+  restore, categories and tags; the Theme Builder's own: trash (a set with its templates), delete for good, duplicate (a template,
+  or a set with copies of its templates)), `_library_clear_temp_data`, `_library_get_cloud_token`, the temporary layouts of an
+  export (`_library_save_temp_layout` / `_remove_temp_layout`: a local item's).
+- Using an item (LocalLibraryItem.ts, `_api_use_library_item`): a template's layouts made again (`et_theme_builder_insert_layout`
+  with its content, then its builder meta; a serialized meta value throws: update_post_meta serializes it again) with its settings;
+  a set asks first about its global layouts (the error code `require_incoming_layout_duplicate_decision`), then relinks (the
+  default template's global layouts as `use_global`) or duplicates them.
+- The item editor (`?tb_template=<item>` / `?tb_set=<item>`, LocalLibraryItemEditor.ts): on admin_init a new interim Theme Builder
+  post (`_et_library_theme_builder`, so not the live one) with templates made from the item (`_et_library_item_id`; a set's other
+  templates reuse its default template's global layouts), every time the page opens; the page's data blob then has those
+  templates (live and draft), `hasDraft` false, `localLibrary.themeBuilderId` and `libraryItemTitle` ("Edit Template: …",
+  "Edit Set: …"), the body class `et-library-item-editor`. Its save (`_api_save` with `library_theme_builder_id` /
+  `library_item_id`) stores the templates on the interim post and then into the item (`et_theme_builder_update_library_item`:
+  a set's removed templates trashed); `et_theme_builder_trash_theme_builder` trashes the interim posts when the app leaves.
+- Unused Theme Builder posts marked in one second are marked in ID order (the order MySQL reads them for its sort).
+- The template preview (the app's iframe: `/?et_pb_preview=true&et_pb_preview_nonce=…&item_id=<item>`): `includes/builder/template-preview.ts`
+  (template-preview.php, through `et_pb_register_preview_page` on template_include 10, no toolbar), its nonce checked (a failure,
+  et_core_die's wp_die() page, throws); `et_theme_builder_render_library_template_preview` renders the saved layouts in their
+  wrappers with no layout id (the global post's module group: default order classes, the 'post' styles key), the builder's outer
+  wrapper echoed once and never closed, Post Content modules printing the placeholder content
+  (`et_theme_builder_get_post_content_placeholder`). The preview page turns dynamic assets and Critical CSS off
+  (`et_pb_preview_page_disables_dynamic_assets`, dynamic-assets.ts: the static stylesheet, every module's scripts); its styles go
+  to the module design resource forced inline (`et-builder-module-design-preview-<global post>`, PageResource.ts): each layout's
+  custom CSS (its saved page settings, `et_theme_builder_get_preview_custom_css`) and the styles so far, then the page's again at
+  wp_footer 19, printed in the footer. The Visual Builder's own preview (posted content) throws; without an item the page waits
+  ("Loading preview...").
+- `tests/divi-theme-builder-library.spec.ts`: a header and a body layout (content and a custom CSS row written directly) in two
+  templates saved live, then through the app's ajax with its nonces every library step above (save a template with new terms, a
+  set into a category, the lists, a set's templates and default, each use, rename, favorite, categories, duplicates, trash,
+  restore, delete, terms added / renamed / removed, the temporary data and cloud token), a layout duplicated, conditions' children
+  (pages, a search, a category list, a second page, an invalid parent), the reset: answers, posts, meta (the unused marks in their
+  posts' order), terms and term relationships identical, ids numbered; the Theme Builder page with the library's terms (screen,
+  HTML). Second test: a saved template and set; the item editor of each (screen, HTML with the interim posts the load made
+  numbered), the item saved from its editor and its interim posts trashed (answers and rows), the template preview (HTML and
+  screen). The test's posts get ids from 7700000 on both sites (numbered in pages, smaller ids could be other numbers there);
+  everything put back.

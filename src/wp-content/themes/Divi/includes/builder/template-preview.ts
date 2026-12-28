@@ -44,6 +44,9 @@ async function template_preview_php(wp: WP): Promise<string> {
 	out += await do_action(wp, 'et_head_meta');
 	out += `\n\t\t<link rel="pingback" href="${esc_url(`${wp.siteurl}/xmlrpc.php`)}" />\n\n\t\t<script type="text/javascript">\n\t\t\tdocument.documentElement.className = 'js';\n\t\t</script>\n\n\t\t`;
 	out += await wp_head(wp);
+	// show_admin_bar( false ) (et_pb_register_preview_page): no toolbar and no toolbar body classes; what _wp_admin_bar_init decided
+	// at template_redirect stays (the toolbar's script, style and header styles, printed above and in the footer).
+	wp.globals.admin_bar = false;
 	out += '\n\t\t<style type="text/css">\n\t\t\thtml {margin-top: 0 !important;}\n\t\t\t.entry-content {margin-top: -1.5em !important;}\n\t\t</style>\n\t</head>\n\t<body ';
 	out += `class="${(await get_body_class(wp, wp.globals.wp_query!, wp.globals.admin_bar)).join(' ')}"`;
 	out += `>\n\t\t<div id="page-container">\n\t\t\t<div id="main-content">\n\t\t\t\t<div class="container" style="${esc_attr(container_style)}">\n\t\t\t\t\t<div id="`;
@@ -70,11 +73,7 @@ async function template_preview_php(wp: WP): Promise<string> {
 // What builder/functions.php adds for the preview page: functions.ts calls this where the builder's hooks are added.
 export function et_pb_preview_hooks() {
 	register_theme_templates(THEME, { [TEMPLATE]: template_preview_php });
-	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_register_preview_page 4.27.6
-	// (show_admin_bar( false ): no toolbar from here on)
-	add_filter('template_include', 'et_pb_register_preview_page', (wp: WP, template: string) => {
-		if (!is_et_pb_preview(wp)) return template;
-		wp.globals.admin_bar = false;
-		return TEMPLATE;
-	}, 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_register_preview_page 4.27.6 (its show_admin_bar( false ): in
+	// the template, see there)
+	add_filter('template_include', 'et_pb_register_preview_page', (wp: WP, template: string) => (is_et_pb_preview(wp) ? TEMPLATE : template), 10, THEME);
 }

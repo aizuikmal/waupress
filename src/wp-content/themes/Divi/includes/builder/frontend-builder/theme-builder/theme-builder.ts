@@ -513,9 +513,11 @@ export async function et_theme_builder_get_template_setting_child_options(wp: WP
 			const { wp_query } = await import('../../../../../../../wp-includes/class-wp-query');
 			const { posts } = await wp_query(wp, {
 				post_type: parent.options.value, post_statuses: ['publish', 'future', 'draft', 'pending', 'private', 'inherit'], ...(include.length ? { post__in: include } : {}),
-				...(search !== '' ? { s: search } : {}), orderby: 'date', order: 'DESC', posts_per_page: per_page, paged: page,
+				...(search !== '' ? { s: search } : {}), orderby: 'date', order: 'DESC', posts_per_page: -1,
 			});
-			for (const post of posts) child(parent.id + post.ID, post.post_title, post.post_name);
+			// (newest first; posts of the same date in the order MySQL reads them for its sort: by ID; then the page asked for)
+			const sorted = [...posts].sort((a, b) => (a.post_date < b.post_date ? 1 : a.post_date > b.post_date ? -1 : a.ID - b.ID));
+			for (const post of per_page < 0 ? sorted : sorted.slice((page - 1) * per_page, page * per_page)) child(parent.id + post.ID, post.post_title, post.post_name);
 			break;
 		}
 		case 'taxonomy': {

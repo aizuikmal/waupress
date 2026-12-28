@@ -319,6 +319,21 @@ add_filter('body_class', 'et_divi_customize_preview_class', async (wp, c: string
 add_filter('body_class', 'et_divi_theme_body_class', (_wp, c: string[]) => [...c, 'et_divi_theme'], 10, THEME);
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_body_class 4.27.6
 add_filter('body_class', 'et_builder_add_body_class', (_wp, c: string[]) => [...c, 'et-db'], 10, THEME);
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_body_classes 4.27.6
+// The builder's preview page (et-pb-preview); a Divi Library item in the Visual Builder: its layout type and scope. (framework.php
+// adds it as the builder's framework loads, after the theme's functions.php)
+add_filter('body_class', 'et_builder_body_classes', async (wp: WP, classes: string[]) => {
+	const { is_et_pb_preview } = await import('./includes/builder/core');
+	if (is_et_pb_preview(wp)) classes.push('et-pb-preview');
+	const post = wp.globals.post; // et_core_page_resource_get_the_ID()
+	const { et_core_is_fb_enabled } = await import('./includes/builder/frontend-builder/init');
+	if (post?.post_type === 'et_pb_layout' && (await et_core_is_fb_enabled(wp))) {
+		const { get_the_terms } = await import('../../../wp-includes/taxonomy');
+		const slug = async (taxonomy: string) => (await get_the_terms(wp, [post.ID], taxonomy)).get(post.ID)?.[0]?.slug ?? ''; // et_fb_get_layout_term_slug()
+		classes.push(`et_pb_library_page-${await slug('layout_type')}`, `et_pb_library_page-${await slug('scope')}`);
+	}
+	return classes;
+}, 10, THEME);
 
 const is_page_template_blank = (wp: WP) => wp.globals.classic_template === 'page-template-blank.php';
 
