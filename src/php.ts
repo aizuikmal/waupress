@@ -45,7 +45,10 @@ export function unserialize(s: string): PhpValue {
 			case 'a': {
 				const n = Number(until(':')); i++; // skip {
 				const out: Record<string, PhpValue> = {};
-				for (let k = 0; k < n; k++) out[String(read())] = read();
+				for (let k = 0; k < n; k++) {
+					// An integer key as its digits (a key beyond 2^53, a timestamp in nanoseconds, would not survive a Number).
+					if (bytes[i] === 0x69) { i += 2; const key = until(';'); out[key] = read(); } else out[String(read())] = read();
+				}
 				i++; // skip }
 				// A list (keys 0..n-1) comes back as an array, as json_encode() would print it.
 				const keys = Object.keys(out);
