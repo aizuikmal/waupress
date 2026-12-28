@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/Toggle.php: ET_Builder_Module_Toggle, the Toggle module, whose render
 // also prints an Accordion's items (its additional shortcode et_pb_accordion_item: AccordionItem.php's module has no
-// render of its own). Ported with the default settings and the main attributes (title, open, the content): no toggle
-// colors, icons or icon sizes.
+// render of its own). Ported with the default settings and the main attributes (title, open, the content, an item's
+// toggle_level) and the toggle colors (per device, hover and sticky): no icons or icon sizes.
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
@@ -66,15 +66,20 @@ const COLORS = {
 	open_toggle_icon: '', toggle_icon: '',
 };
 
+// The colors render prints (generate_styles: per device, hover and sticky).
+const COLOR_NAMES = ['open_toggle_background_color', 'closed_toggle_background_color', 'open_toggle_text_color', 'closed_toggle_text_color', 'open_icon_color', 'icon_color'];
+const COLOR_SETTINGS = { allowed: Object.fromEntries(COLOR_NAMES.map(n => [n, null])), responsive: COLOR_NAMES, hover: COLOR_NAMES, sticky: COLOR_NAMES };
+const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+
 // ET_Builder_Element::__construct: the shortcodes, with the attributes BINA renders.
 add_shortcode('et_pb_toggle', (wp, atts, content) => _render(wp, 'et_pb_toggle', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { title: null, open: ['on', 'off'] },
+	...COLOR_SETTINGS, allowed: { title: null, open: ['on', 'off'], ...COLOR_SETTINGS.allowed },
 	defaults: { title: '', open: 'off', title_level: 'h5', text_orientation: '', ...COLORS, module_id: '' },
 }), THEME);
 // The Accordion's items: the toggle's render with the item's defaults merged in (resolve_conditional_defaults()).
 add_shortcode('et_pb_accordion_item', (wp, atts, content) => _render(wp, 'et_pb_accordion_item', atts, content ?? '', render, {
 	is_structure_element: false, slug: 'et_pb_toggle',
-	allowed: { title: null, open: ['on', 'off'] },
+	...COLOR_SETTINGS, allowed: { title: null, open: ['on', 'off'], toggle_level: ['', ...HEADINGS], ...COLOR_SETTINGS.allowed },
 	defaults: { title: '', open: 'off', title_level: 'h5', toggle_level: 'h5', text_orientation: '', ...COLORS, module_id: '' },
 }), THEME);

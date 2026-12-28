@@ -31,6 +31,10 @@ export const et_pb_get_social_net_fa_icons = () => ['amazon', 'bandcamp', 'teleg
 	'foursquare', 'github', 'goodreads', 'google', 'houzz', 'itunes', 'last_fm', 'line', 'medium', 'meetup', 'odnoklassniki', 'patreon', 'periscope', 'quora',
 	'researchgate', 'reddit', 'snapchat', 'soundcloud', 'spotify', 'steam', 'tripadvisor', 'tiktok', 'twitch', 'vk', 'weibo', 'whatsapp', 'xing', 'yelp'];
 
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_social_net_divi_icons 4.27.6
+// (the networks of icons_base_social)
+export const et_pb_get_social_net_divi_icons = () => ['pinterest', 'linkedin', 'tumblr', 'skype', 'flikr', 'myspace', 'dribbble', 'youtube', 'vimeo'];
+
 // @ports wp-content/themes/Divi/includes/builder/module/SocialMediaFollowItem.php ET_Builder_Module_Social_Media_Follow_Item::get_network_name 4.27.6
 const get_network_name = (network: string) => NETWORKS[network] ?? network;
 

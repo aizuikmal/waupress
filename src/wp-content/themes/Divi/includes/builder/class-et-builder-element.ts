@@ -73,6 +73,7 @@ type State = {
 	address_indices: Map<string, Map<string, number>>;        // self::$_indices[ <group> ][ section | row | row_inner | column | … ]: the element addresses
 	theme_builder_layout: { id: number; type: string }[];     // self::$theme_builder_layout
 	modules_used: Set<string>;                                // ET_Builder_Module_Use_Detection's _modules_used (logged as each renders)
+	module_attr_values_used: Record<string, string[]>;        // ET_Builder_Module_Use_Detection's _module_attr_values_used (likewise)
 	all_column_settings: Record<string, ColumnSettings>;      // global $et_pb_all_column_settings
 	column_completion: number;                                // global $et_pb_column_completion
 	styles: Map<string, Map<string, Map<string, Style>>>;     // self::$styles: style key ('post', or a layout's id) -> media query -> selector -> style
@@ -93,7 +94,7 @@ export function builder_state(wp: WP): State {
 				if (!indices.has(group)) indices.set(group, new Map());
 				return indices.get(group)!;
 			},
-			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
+			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), module_attr_values_used: {}, all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
 		});
 	}
 	return s;
@@ -840,11 +841,26 @@ function decode_double_quotes(el: Element) {
 	}
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-module-use-detection.php ET_Builder_Module_Use_Detection::log_slug_used 4.27.6
+// (the et_builder_module_attrs_values_used list, unfiltered; every module that renders here is a valid slug)
+const INTERESTED_ATTRS = ['gutter_width', 'animation_style', 'sticky_position', 'specialty', 'use_custom_gutter', 'font_icon', 'button_icon', 'hover_icon',
+	'scroll_down_icon', 'social_network', 'show_in_lightbox', 'fullwidth', 'scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable',
+	'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable', 'show_content'];
+function log_slug_used(wp: WP, tag: string, attrs: ShortcodeAtts) {
+	const s = builder_state(wp);
+	s.modules_used.add(tag);
+	for (const attr_name of INTERESTED_ATTRS) {
+		if (!attrs.has(attr_name)) continue;
+		const values = s.module_attr_values_used[attr_name] ??= [];
+		if (!values.includes(attrs.get(attr_name)!)) values.push(attrs.get(attr_name)!);
+	}
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_render 4.27.6
 // (front end, default settings: see the top of this file)
 export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts, content: string, render: Render, options: ModuleOptions): Promise<string> {
-	// ET_Builder_Module_Use_Detection::log_slug_used (pre_do_shortcode_tag): the late detection's modules
-	builder_state(wp).modules_used.add(render_slug);
+	// ET_Builder_Module_Use_Detection::log_slug_used (pre_do_shortcode_tag): the late detection's modules and attribute values
+	log_slug_used(wp, render_slug, attrs);
 	set_order_class(wp, render_slug);
 	// The Visual Builder's shortcode object (et_fb_process_shortcode): the element as builder data instead of HTML.
 	const fb = fb_processing(wp);
@@ -924,12 +940,16 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	}
 	el.props.content = el.content;
 	await process_global_colors(wp, el);
-	await process_additional_options(wp, el, render_slug);
+	const other_classname = await process_additional_options(wp, el, render_slug);
 	const definition = element_definition(el, render_slug);
 	if (definition) process_custom_css_fields(wp, el, render_slug, definition);
 	if (el.props.inline_fonts !== undefined && el.props.inline_fonts !== '') throw new Error("BINA's inline fonts (process_inline_fonts_option) are not ported yet.");
-	// Automatically add slug as classname for module that uses other module's shortcode callback.
-	if (el.slug !== render_slug) add_classname(el, el.slug);
+	// Automatically add slug as classname for module that uses other module's shortcode callback; and the classnames
+	// process_additional_options() added to that module.
+	if (el.slug !== render_slug) {
+		add_classname(el, el.slug);
+		add_classname(el, other_classname);
+	}
 	// Automatically add default classnames.
 	add_classname(el, ['et_pb_module', render_slug, get_module_order_class(wp, render_slug)]);
 	await render_classes_and_options(wp, el, render_slug);
@@ -1451,15 +1471,15 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 // ---- The design settings (process_additional_options) ----
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_additional_options 4.27.6
-// (each advanced field group in Divi's order)
-async function process_additional_options(wp: WP, el: Element, function_name: string) {
+// (each advanced field group in Divi's order; the classnames the other module ended with, for _render)
+async function process_additional_options(wp: WP, el: Element, function_name: string): Promise<string[]> {
 	// Another module's callback (et_pb_toggle rendering et_pb_accordion_item): that module ($module) processes most groups, with
 	// its props and classnames copied and its own style priority (a child module's is 11); the rest stay $this's.
 	let module = el;
 	const other = function_name && function_name !== el.slug ? module_definition(function_name) : undefined;
 	if (other) module = { ...el, props: { ...el.props }, classname: [...el.classname], style_priority: DEFAULT_PRIORITY + (other.type === 'child' ? 1 : 0) };
 	const definition = element_definition(el, function_name);
-	if (!definition || definition.advanced_fields === (false as unknown)) return;
+	if (!definition || definition.advanced_fields === (false as unknown)) return other ? module.classname : [];
 	await process_advanced_fonts_options(wp, module, function_name);
 	process_text_shadow(wp, el, function_name, definition);
 	await process_advanced_background_options(wp, module, function_name, definition);
@@ -1477,6 +1497,7 @@ async function process_additional_options(wp: WP, el: Element, function_name: st
 	process_transform(wp, el, function_name, definition);
 	process_margin_padding_advanced_css(wp, el, function_name, definition);
 	process_hover_transitions(wp, el, function_name);
+	return other ? module.classname : [];
 }
 
 // The settings the generic processors above print (any value, any variant): text shadows, borders, filters (not a module's own
