@@ -28,10 +28,11 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const color = (base_attr_name: string, selector: string, css_property: string, extra: Partial<GenerateStylesArgs> = {}) =>
 		generate_styles(wp, el, { base_attr_name, selector, css_property, render_slug, type: 'color', ...extra });
 	const titles = (state: string) => ['h5', 'h1', 'h2', 'h3', 'h4', 'h6'].map(h => `${accordion_item_class}%%order_class%%.et_pb_toggle.et_pb_toggle_${state} ${h}.et_pb_toggle_title`).join(', ');
-	await color('open_toggle_background_color', `${accordion_item_class}%%order_class%%.et_pb_toggle.et_pb_toggle_open`, 'background-color');
-	await color('closed_toggle_background_color', `${accordion_item_class}%%order_class%%.et_pb_toggle.et_pb_toggle_close`, 'background-color');
-	await color('open_toggle_text_color', titles('open'), 'color', { important: true });
-	await color('closed_toggle_text_color', titles('close'), 'color', { important: true });
+	const suffix: Partial<GenerateStylesArgs> = { hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix' };
+	await color('open_toggle_background_color', `${accordion_item_class}%%order_class%%.et_pb_toggle.et_pb_toggle_open`, 'background-color', suffix);
+	await color('closed_toggle_background_color', `${accordion_item_class}%%order_class%%.et_pb_toggle.et_pb_toggle_close`, 'background-color', suffix);
+	await color('open_toggle_text_color', titles('open'), 'color', { ...suffix, important: true });
+	await color('closed_toggle_text_color', titles('close'), 'color', { ...suffix, important: true });
 	// Icon sizes: use_icon_font_size and open_use_icon_font_size are not ported yet (off).
 	await color('open_icon_color', `${accordion_item_class}%%order_class%%.et_pb_toggle_open .et_pb_toggle_title:before`, 'color');
 	await generate_styles(wp, el, { utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'open_toggle_icon', important: true,
@@ -49,8 +50,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	}
 	// Adding "_item" class for toggle module for customizer targetting.
 	if (render_slug === 'et_pb_toggle') add_classname(el, 'et_pb_toggle_item');
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const heading = await render_element(wp, multi_view, { tag: et_pb_process_header_level(header_level, 'h5'), content: '{{title}}', attrs: { class: 'et_pb_toggle_title' }, required: false });
 	const multi_view_content = await render_attrs(wp, multi_view, { content: '{{content}}' });
 	// Module classnames.

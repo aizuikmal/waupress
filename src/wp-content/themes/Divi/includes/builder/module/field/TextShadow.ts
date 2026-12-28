@@ -2,7 +2,7 @@
 // module's font groups, its Text toggle, its fields, buttons and form fields (style preset, lengths, blur, color; per device,
 // hover and sticky). (get_fields() / get_presets() make the fields: those come from the dump, module-fields.json.)
 import type { WP } from '../../../../../../../wp-settings';
-import { get_media_query, set_style, type Element } from '../../class-et-builder-element';
+import { get_media_query, is_inside_sticky_module, set_style, type Element } from '../../class-et-builder-element';
 import type { ModuleDefinition } from '../../module-fields';
 import * as hover_options from '../helpers/HoverOptions';
 import * as sticky_options from '../helpers/StickyOptions';
@@ -63,7 +63,7 @@ function update_styles(wp: WP, el: Element, definition: ModuleDefinition, order_
 		selector = css_get(font, 'text_shadow_hover', css_get(font, 'hover', selector)) as string | string[];
 	}
 	if (is_sticky) {
-		const is_sticky_module_without_wrapper = order_class_wrapper ? false : sticky_options.is_sticky_module(all_values, false);
+		const is_sticky_module_without_wrapper = order_class_wrapper ? false : sticky_options.is_sticky_module(all_values, is_inside_sticky_module(wp));
 		// (add_sticky_to_selectors() returns an array for an array selector)
 		selector = Array.isArray(selector) ? selector.map(s => sticky_options.add_sticky_to_selectors(s, is_sticky_module_without_wrapper)) : sticky_options.add_sticky_to_selectors(selector, is_sticky_module_without_wrapper);
 		selector = css_get(font, 'text_shadow_sticky', css_get(font, 'sticky', selector)) as string | string[];

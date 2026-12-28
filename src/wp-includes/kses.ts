@@ -2,6 +2,7 @@
 // sanitizer (wp_sanitize_html_kses) for the 'strip' and 'post' contexts; protocols and entities for esc_url().
 import { decode_attribute, read_character_reference } from './html-api/class-wp-html-decoder';
 import POST_TAGS_JSON from './kses-allowed-post-tags.json' with { type: 'json' };
+import { WP_HTML_Tag_Processor } from './html-api/class-wp-html-tag-processor';
 
 const ALLOWED = new Set(('background background-color background-image background-position background-repeat background-size background-attachment ' +
 	'background-blend-mode background-clip -webkit-background-clip -webkit-text-fill-color border border-radius border-width border-color border-style ' +
@@ -454,3 +455,26 @@ export function wp_kses_one_attr(attr: string, element: string): string {
 	return lead + attr + trail;
 }
 
+
+// @ports wp-includes/kses.php wp_kses_hair 7.2
+// An attribute string's attributes by name: each with its name, its value (decoded, then its syntax characters encoded),
+// the whole attribute rebuilt (name="value", or the name alone for a boolean one) and vless ('y' for a boolean one).
+export type KsesHairAttr = { name: string; value: string; whole: string; vless: 'y' | 'n' };
+export function wp_kses_hair(attr: string, allowed_protocols: string[]): Record<string, KsesHairAttr> {
+	const attributes: Record<string, KsesHairAttr> = {};
+	const processor = new WP_HTML_Tag_Processor(`<wp ${attr}>`);
+	processor.next_tag();
+	const attribute_names = processor.get_attribute_names_with_prefix('');
+	if (attribute_names === null || attribute_names.length === 0) return attributes;
+	const syntax_characters: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&apos;', '"': '&quot;' };
+	for (const name of attribute_names) {
+		let value = processor.get_attribute(name);
+		const is_bool = value === true;
+		if (typeof value === 'string' && URI_ATTRS.has(name)) value = wp_kses_bad_protocol(value, allowed_protocols);
+		// Reconstruct and normalize the attribute value.
+		const recoded = is_bool ? '' : String(value ?? '').replace(/[&<>'"]/g, c => syntax_characters[c]);
+		const whole = is_bool ? name : `${name}="${recoded}"`;
+		attributes[name] = { name, value: recoded, whole, vless: is_bool ? 'y' : 'n' };
+	}
+	return attributes;
+}

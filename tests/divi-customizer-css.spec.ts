@@ -3,6 +3,9 @@
 // (npm run upstream divi-customizer-css).
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+// The app's own entry first: it loads the modules in the order the Worker does (Divi's PageResource on its own enters an
+// import cycle through the theme functions).
+import '../src/index';
 import { maybe_serialize, type PhpValue } from '../src/php';
 import { customizer_css_resource_data } from '../src/wp-content/themes/Divi/core/components/PageResource';
 import type { WP } from '../src/wp-settings';

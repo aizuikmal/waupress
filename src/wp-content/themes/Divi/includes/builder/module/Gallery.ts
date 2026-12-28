@@ -2,7 +2,7 @@
 // images (gallery_ids) in a grid with Divi's thumbnails (wp_get_attachment_image_src at 400x284, or 400x516 portrait), their
 // titles and captions, the hover overlay and the pagination. Ported with its default settings and its main attributes for the
 // grid and the slider (gallery_ids, fullwidth, auto, auto_speed, posts_number, orientation, show_title_and_caption,
-// show_pagination, title_level): one value for every device. A random order, no images given and a custom hover icon throw.
+// show_pagination, title_level): one value for every device. A random order and a custom hover icon throw.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
@@ -14,7 +14,7 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import { et_image_add_srcset_and_sizes, et_is_responsive_images_enabled } from '../../../core/functions';
 import {
-	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_styles, get_parallax_image_background,
+	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_styles, get_parallax_image_background, port_setting,
 	get_text_orientation_classname, module_classname, module_id, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
@@ -22,21 +22,30 @@ import { get_background_layout_attrs, get_background_layout_class } from './help
 import { et_pb_multi_view_options, has_value, render_element } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
 
+// The images' own CSS filters and blend mode (child_*), which render() passes generate_css_filters() for each image.
+port_setting((name, _field, slug) => slug === 'et_pb_gallery' && /^child_(filter_(hue_rotate|saturate|brightness|contrast|invert|sepia|opacity|blur)|mix_blend_mode)$/.test(name));
+
 type Attachment = Post & { image_alt_text: string; image_src_full: [string, number, number, boolean] | false; image_src_thumb: [string, number, number, boolean] | false };
 
 // @ports wp-includes/functions.php wp_parse_id_list 7.2
 const wp_parse_id_list = (list: string) => [...new Set(list.split(/[\s,]+/).filter(Boolean).map(v => Math.abs(Number.parseInt(v, 10) || 0)))];
 
-// @ports wp-content/themes/Divi/includes/builder/module/Gallery.php ET_Builder_Module_Gallery::get_gallery 4.27.6 (images given, in
-// their order: get_posts( include ); a random order throws)
+// @ports wp-content/themes/Divi/includes/builder/module/Gallery.php ET_Builder_Module_Gallery::get_gallery 4.27.6 (a random order throws)
 // @ports wp-content/themes/Divi/includes/builder/module/Gallery.php ET_Builder_Module_Gallery::get_attachments 4.27.6
 async function get_gallery(wp: WP, args: { gallery_ids: string; gallery_orderby: string; fullwidth: string; orientation: string }): Promise<Attachment[]> {
 	if (args.gallery_orderby === 'rand') throw new Error("BINA's Gallery module in a random order is not ported yet.");
 	const width = Math.trunc(Number(await apply_filters(wp, 'et_pb_gallery_image_width', args.fullwidth === 'on' ? 1080 : 400)));
 	const height = Math.trunc(Number(await apply_filters(wp, 'et_pb_gallery_image_height', args.fullwidth === 'on' ? 9999 : args.orientation === 'landscape' ? 284 : 516)));
-	// get_posts(): include sets post__in and the number of posts; no filters (suppress_filters).
-	const include = wp_parse_id_list(args.gallery_ids);
-	const { posts } = await wp_query(wp, { post_type: 'attachment', post_statuses: ['inherit'], post_mime_type: 'image', post__in: include, orderby: 'post__in', order: 'ASC', posts_per_page: include.length });
+	// get_posts(): a non-empty include sets post__in and the number of posts, else its default number (numberposts: 5) is
+	// queried: no images given shows the first images uploaded, as orderby post__in without post__in falls back to the post
+	// date (in `order`, ASC). No filters (suppress_filters).
+	const has_include = args.gallery_ids !== '' && args.gallery_ids !== '0'; // ! empty( $parsed_args['include'] )
+	const include = has_include ? wp_parse_id_list(args.gallery_ids) : [];
+	// (WP_Query: posts_per_page 0 is 1; an empty post__in is left out)
+	const { posts } = await wp_query(wp, {
+		post_type: 'attachment', post_statuses: ['inherit'], post_mime_type: 'image', post__in: include.length ? include : undefined, orderby: 'post__in', order: 'ASC',
+		posts_per_page: has_include ? include.length || 1 : 5,
+	});
 	const attachments: Attachment[] = [];
 	for (const val of posts) {
 		attachments.push({
@@ -83,8 +92,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Get gallery item data
 	const attachments = await get_gallery(wp, { gallery_ids, gallery_orderby, fullwidth, orientation });
 	if (!attachments.length) return '';
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const per_page = Math.trunc(Number.parseInt(posts_number, 10)) || 0;
 	posts_number = String(per_page === 0 ? 4 : per_page);
 	// Module classnames
@@ -99,8 +108,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const data_background_layout = get_background_layout_attrs(el.props);
 	let output = `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}>${parallax_image_background}${video}${background_pattern(el)}${background_mask(el)}
 				<div class="et_pb_gallery_items et_post_gallery clearfix" data-per_page="${posts_number}">`;
-	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	const generate_css_filters_item = generate_css_filters(wp, el, render_slug);
+	// Images: Add CSS Filters and Mix Blend Mode rules (if set): the image's own (child_) settings, on its advanced_fields['image']
+	// selector.
+	const generate_css_filters_item = generate_css_filters(wp, el, render_slug, 'child_', '%%order_class%% .et_pb_gallery_image img');
 	// Overlay output.
 	const overlay_output = fullwidth === 'on' ? '' : render_overlay({ icon: hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
 	if (fullwidth !== 'on') {
@@ -164,8 +174,5 @@ add_shortcode('et_pb_gallery', (wp, atts, content) => _render(wp, 'et_pb_gallery
 		gallery_ids: '', gallery_orderby: 'off', gallery_captions: '', fullwidth: 'off', auto: 'off', auto_speed: '7000', posts_number: '4', orientation: 'landscape', show_title_and_caption: 'on',
 		show_pagination: 'on', zoom_icon_color: '', hover_overlay_color: '', hover_icon: '', title_level: 'h3', pagination_text_align: '', text_orientation: '',
 		background_layout: 'light', module_id: '',
-	},
-	before_render: (_wp, el) => {
-		if (!wp_parse_id_list(el.props.gallery_ids).some(Boolean)) throw new Error(`BINA's [et_pb_gallery] without images (gallery_ids="${el.props.gallery_ids}": the recent images) is not ported yet.`);
 	},
 }), THEME);

@@ -1,13 +1,15 @@
 // ← wp-content/themes/Divi/includes/builder/module/helpers/Background.php: ET_Builder_Module_Helper_Background, the background
 // styles of a module's advanced background fields: gradient, image (size, repeat, position, blend), color, pattern and mask, per
-// device, hover and sticky. (Parallax and video backgrounds are not ported: their settings throw in _render.)
+// device, hover and sticky. (A parallax image or a video is an element of the module's markup: ET_Builder_Element's
+// get_parallax_image_background() and video_background(), class-et-builder-element.ts; here a parallax image only leaves
+// the background image out.)
 import type { WP } from '../../../../../../../wp-settings';
 import { replace_global_colors } from '../../core';
 import { esc_html } from '../../../../../../../html';
 import { get_post, get_post_meta } from '../../../../../../../wp-includes/post';
 import type { Post } from '../../../../../../../wp-includes/class-wp-query';
 import { wp_get_attachment_image_src } from '../../../../../../../wp-includes/media';
-import { get_media_query, set_style, type Element } from '../../class-et-builder-element';
+import { get_media_query, is_inside_sticky_module, set_style, type Element } from '../../class-et-builder-element';
 import { et_builder_process_range_value } from '../../functions';
 import { global_setting_default, type ModuleDefinition } from '../../module-fields';
 import * as hover_options from './HoverOptions';
@@ -22,10 +24,10 @@ const empty = (v: unknown) => v === undefined || v === null || v === '' || v ===
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Background.php ET_Builder_Module_Helper_Background::get_prop_name_alias 4.27.6
 const get_prop_name_alias = (aliases: Record<string, string>, prop_name: string) => aliases[prop_name] ?? prop_name;
 
-type Gradient = Record<'repeat' | 'type' | 'direction' | 'radial_direction' | 'stops' | 'unit' | 'color_start' | 'color_end' | 'start_position' | 'end_position', string>;
+export type Gradient = Record<'repeat' | 'type' | 'direction' | 'radial_direction' | 'stops' | 'unit' | 'color_start' | 'color_end' | 'start_position' | 'end_position', string>;
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Background.php ET_Builder_Module_Helper_Background::get_gradient_properties 4.27.6
-function get_gradient_properties(props: Props, base: string, suffix: string): Gradient {
+export function get_gradient_properties(props: Props, base: string, suffix: string): Gradient {
 	const v = (name: string) => get_any_value(props, `${base}_color_gradient_${name}${suffix}`, '', true);
 	return { repeat: v('repeat'), type: v('type'), direction: v('direction'), radial_direction: v('direction_radial'), stops: v('stops'), unit: v('unit'),
 		color_start: v('start'), color_end: v('end'), start_position: v('start_position'), end_position: v('end_position') };
@@ -35,7 +37,7 @@ type ModeHelper = { get_raw_value: (setting: string, attrs: Props, default_value
 const mode_helper = (mode: string): ModeHelper => (mode === 'hover' ? hover_options : sticky_options);
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Background.php ET_Builder_Module_Helper_Background::get_gradient_mode_properties 4.27.6
-function get_gradient_mode_properties(mode: string, props: Props, base: string, desktop: Partial<Gradient>): Gradient {
+export function get_gradient_mode_properties(mode: string, props: Props, base: string, desktop: Partial<Gradient>): Gradient {
 	const helper = mode_helper(mode);
 	const repeat_desktop = get_any_value(props, `${base}_color_repeat_image`, '', true);
 	const raw = (name: string, d: string) => helper.get_raw_value(`${base}_color_${name}`, props, d) ?? '';
@@ -57,7 +59,7 @@ function get_gradient_mode_properties(mode: string, props: Props, base: string, 
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Background.php ET_Builder_Module_Helper_Background::get_gradient_style 4.27.6
 // (no et_pb_default_gradient filters)
-function get_gradient_style(wp: WP, args: Partial<Gradient>): string {
+export function get_gradient_style(wp: WP, args: Partial<Gradient>): string {
 	const defaults: Partial<Gradient> = {
 		repeat: global_setting_default('all_background_gradient_repeat'), type: global_setting_default('all_background_gradient_type'),
 		direction: global_setting_default('all_background_gradient_direction'), radial_direction: global_setting_default('all_background_gradient_direction_radial'),
@@ -374,7 +376,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 	for (const mode of ['hover', 'sticky'] as const) {
 		const helper = mode_helper(mode);
 		let selector_mode = (mode === 'hover' ? args.selector_hover : args.selector_sticky) ?? '';
-		const is_sticky_module = sticky_options.is_sticky_module(props, false);
+		const is_sticky_module = sticky_options.is_sticky_module(props, is_inside_sticky_module(wp));
 		if (selector_mode === '') selector_mode = mode === 'hover' ? hover_options.add_hover_to_selectors(selector) : sticky_options.add_sticky_to_order_class(selector, is_sticky_module);
 		const is_enabled_mode = mode === 'hover' ? hover_options.is_enabled(get_prop_name_alias(aliases, base), props) : sticky_options.is_enabled(get_prop_name_alias(aliases, base), props);
 		const selector_pattern_mode = mode === 'hover' ? hover_options.add_hover_to_order_class(selector_pattern) : sticky_options.add_sticky_to_order_class(selector_pattern, is_sticky_module);
@@ -520,7 +522,7 @@ export async function get_background_style(wp: WP, args: BackgroundArgs) {
 }
 
 // The main post's featured image, full size (wp_get_attachment_image_src( get_post_thumbnail_id( self::_get_main_post_id() ), 'full' )).
-async function main_post_featured_image(wp: WP): Promise<string> {
+export async function main_post_featured_image(wp: WP): Promise<string> {
 	const main_query = wp.globals.wp_query;
 	const main_post = main_query?.post_count ? main_query.posts[0] : wp.globals.post; // _get_main_post_id()
 	const thumbnail_id = main_post ? Number(await get_post_meta(wp, main_post.ID, '_thumbnail_id')) || 0 : 0;

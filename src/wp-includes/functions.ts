@@ -194,6 +194,10 @@ export function mysql2date(format: string, mysql: string): string {
 		F: MONTHS[mo - 1], m: pad(mo), M: MONTHS[mo - 1].slice(0, 3), n: String(mo), Y: String(y), y: String(y).slice(2),
 		a: h < 12 ? 'am' : 'pm', A: h < 12 ? 'AM' : 'PM', g: String(g), G: String(h), h: pad(g), H: pad(h), i: pad(mi), s: pad(s),
 		U: String(date.getTime() / 1000), c: `${y}-${pad(mo)}-${pad(d)}T${pad(h)}:${pad(mi)}:${pad(s)}+00:00`,
+		// (the site's UTC offset, +00:00 as c has it: wp_date() prints an offset-only zone's e and T as the offset)
+		t: String(new Date(Date.UTC(y, mo, 0)).getUTCDate()), L: (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? '1' : '0',
+		z: String(Math.round((Date.UTC(y, mo - 1, d) - Date.UTC(y, 0, 1)) / 86_400_000)), x: String(y), X: String(y),
+		e: '+00:00', T: '+00:00', P: '+00:00', p: 'Z', O: '+0000', Z: '0', I: '0', u: '000000', v: '000',
 	};
 	let out = '';
 	for (let i = 0; i < format.length; i++) {

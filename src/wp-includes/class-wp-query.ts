@@ -1,5 +1,5 @@
 // ← wp-includes/class-wp-query.php: the part of WP_Query the admin lists use so far.
-import { do_action } from './plugin';
+import { apply_filters, do_action } from './plugin';
 import type { WP } from '../wp-settings';
 import { can_post, current_user_can } from './capabilities';
 import { get_post_status } from './post';
@@ -537,4 +537,42 @@ export function the_post(wp: WP): Post {
 	wp.globals.loop_index++;
 	wp.globals.post = q.posts[wp.globals.loop_index];
 	return wp.globals.post;
+}
+
+// What setup_postdata() sets up for get_the_content(): the page asked for, $more, the post's pages and whether it has several.
+export type PostData = { page: number; more: boolean; pages: string[]; multipage: boolean };
+// @ports wp-includes/class-wp-query.php WP_Query::generate_postdata 7.2 (the content globals: $page, $more, $pages, $multipage;
+// $authordata, $currentday, $currentmonth and $numpages are not read here)
+export async function generate_postdata(wp: WP, q: WP_Query, post: Post): Promise<PostData> {
+	let page = absint(q.query_vars.page);
+	if (!page) page = 1;
+	// Force full post content when viewing the permalink for the $post,
+	// or when on an RSS feed. Otherwise respect the 'more' tag.
+	// (get_queried_object_id() reads the global $wp_query)
+	const main = wp.globals.wp_query;
+	if (main) await get_queried_object(wp, main);
+	let more = ((main?.queried_object_id ?? 0) === post.ID && (q.is_page || q.is_single)) || q.is_feed;
+	let content = post.post_content;
+	let pages: string[];
+	if (content.includes('<!--nextpage-->')) {
+		content = content.replaceAll('\n<!--nextpage-->\n', '<!--nextpage-->');
+		content = content.replaceAll('\n<!--nextpage-->', '<!--nextpage-->');
+		content = content.replaceAll('<!--nextpage-->\n', '<!--nextpage-->');
+		// Remove the nextpage block delimiters, to avoid invalid block structures in the split content.
+		content = content.replaceAll('<!-- wp:nextpage -->', '');
+		content = content.replaceAll('<!-- /wp:nextpage -->', '');
+		// Ignore nextpage at the beginning of the content.
+		if (content.startsWith('<!--nextpage-->')) content = content.slice(15);
+		pages = content.split('<!--nextpage-->');
+	} else {
+		pages = [post.post_content];
+	}
+	pages = await apply_filters(wp, 'content_pagination', pages, post);
+	const numpages = pages.length;
+	let multipage = false;
+	if (numpages > 1) {
+		if (page > 1) more = true;
+		multipage = true;
+	}
+	return { page, more, pages, multipage };
 }

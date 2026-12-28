@@ -1,9 +1,10 @@
 // ← wp-includes/post-template.php, and the slice of the_content / the_excerpt filters the REST API
 // needs. The full the_content chain (do_blocks, wptexturize, wpautop, shortcodes…) comes with the front end.
 import { wp_is_block_theme } from '../wp-content/themes';
-import type { Post } from './class-wp-query';
+import type { Post, PostData } from './class-wp-query';
 import type { Term } from './taxonomy';
-import { wpautop, wptexturize } from './formatting';
+import { force_balance_tags, wpautop, wptexturize } from './formatting';
+import { wp_kses_no_null } from './kses';
 import { do_shortcode, shortcode_tag_names, shortcode_unautop } from './shortcodes';
 import { add_filter, apply_filters } from './plugin';
 import { is_admin, type WP } from '../wp-settings';
@@ -90,8 +91,80 @@ export async function get_the_password_form(wp: WP, post: Post): Promise<string>
 	return apply_filters(wp, 'the_password_form', output, post);
 }
 
-// @ports wp-includes/post-template.php get_the_content 7.2 (password form; the <!--more--> teaser comes later)
-export const get_the_content = async (wp: WP, post: Post) => (post_password_required(wp, post) ? await get_the_password_form(wp, post) : post.post_content);
+// @ports wp-includes/post-template.php the_title_attribute 7.2 (not echoed: the value)
+export function the_title_attribute(wp: WP, post: Post, before = '', after = ''): string | null {
+	let title = get_the_title(post, wp);
+	if (title.length === 0) return null;
+	title = before + title + after;
+	return esc_attr(title.replace(/<[^>]*>/g, '')); // strip_tags()
+}
+
+// @ports wp-includes/post-template.php get_the_content 7.2
+// `elements`: what setup_postdata() set up for the post (generate_postdata()). A caller that doesn't pass them yet gets the
+// password form or the content whole, without the <!--more--> teaser or the <!--nextpage--> pages, as before.
+export async function get_the_content(wp: WP, post: Post, more_link_text: string | null = null, strip_teaser = false, elements?: PostData): Promise<string> {
+	if (!elements) return post_password_required(wp, post) ? await get_the_password_form(wp, post) : post.post_content;
+	if (more_link_text === null) {
+		more_link_text = `<span aria-label="${`Continue reading ${the_title_attribute(wp, post) ?? ''}`}">${'(more&hellip;)'}</span>`;
+	}
+	let output = '';
+	let has_teaser = false;
+	// If post password required and it doesn't match the cookie.
+	if (post_password_required(wp, post)) return get_the_password_form(wp, post);
+	// If the requested page doesn't exist.
+	let page_no = elements.page;
+	if (page_no > elements.pages.length) {
+		// Give them the highest numbered page that DOES exist.
+		page_no = elements.pages.length;
+	}
+	let content: string | string[] = elements.pages[page_no - 1];
+	const matches = /<!--more(.*?)?-->/.exec(content);
+	if (matches) {
+		if (has_block('more', content)) {
+			// Remove the core/more block delimiters. They will be left over after $content is split up.
+			content = content.replace(/<!-- \/?wp:more(.*?) -->/g, '');
+		}
+		// explode( $matches[0], $content, 2 )
+		const at = content.indexOf(matches[0]);
+		content = at === -1 ? [content] : [content.slice(0, at), content.slice(at + matches[0].length)];
+		if (matches[1] && matches[1] !== '0' && more_link_text !== '' && more_link_text !== '0') {
+			more_link_text = wp_kses_no_null(matches[1].replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '')).replace(/<[^>]*>/g, ''); // strip_tags( wp_kses_no_null( trim() ) )
+		}
+		has_teaser = true;
+	} else {
+		content = [content];
+	}
+	if (post.post_content.includes('<!--noteaser-->') && (!elements.multipage || page_no === 1)) strip_teaser = true;
+	let teaser = content[0];
+	if (elements.more && strip_teaser && has_teaser) teaser = '';
+	output += teaser;
+	if (content.length > 1) {
+		if (elements.more) {
+			output += `<span id="more-${post.ID}"></span>${content[1]}`;
+		} else {
+			if (more_link_text !== '' && more_link_text !== '0') {
+				// Filters the Read More link text.
+				output += await apply_filters(wp, 'the_content_more_link', ` <a href="${get_permalink(wp, post)}#more-${post.ID}" class="more-link">${more_link_text}</a>`, more_link_text);
+			}
+			output = force_balance_tags(output);
+		}
+	}
+	return output;
+}
+
+// @ports wp-includes/blocks.php has_block 7.2 (in a string of content)
+export function has_block(block_name: string, content: string): boolean {
+	if (!has_blocks(content)) return false;
+	if (!block_name.includes('/')) block_name = `core/${block_name}`;
+	// Test for existence of block by its fully qualified name.
+	let found = content.includes(`<!-- wp:${block_name} `);
+	if (!found) {
+		// If the given block name would serialize to a different name, test for the existence by the serialized name.
+		const serialized_block_name = block_name.startsWith('core/') ? block_name.slice(5) : block_name; // strip_core_block_namespace()
+		if (serialized_block_name !== block_name) found = content.includes(`<!-- wp:${serialized_block_name} `);
+	}
+	return found;
+}
 
 // @ports wp-includes/formatting.php capital_P_dangit 7.2
 export const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220;'"])Wordpress\b|\bWordpress(?=[\s.,:;!?)<'"])/g, 'WordPress');

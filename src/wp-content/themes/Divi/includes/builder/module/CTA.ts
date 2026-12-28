@@ -22,8 +22,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const title = await render_element(wp, multi_view, { tag: et_pb_process_header_level(el.props.header_level, 'h2'), content: '{{title}}', attrs: { class: 'et_pb_module_header' } });
 	const button_url = el.props.button_url.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
 	const button_text = _esc_attr(el, 'button_text', 'limited');
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Module classnames
 	add_classname(el, ['et_pb_promo', get_text_orientation_classname(el)]);
 	// Background layout class names.

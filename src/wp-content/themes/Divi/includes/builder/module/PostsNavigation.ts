@@ -43,8 +43,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el);
 	// do not output anything if both prev and next links are disabled
 	if (!has_value(multi_view, 'show_prev', 'on') && !has_value(multi_view, 'show_next', 'on')) return '';
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const posts_navigation = await get_posts_navigation(wp, { prev_text: el.props.prev_text, next_text: el.props.next_text });
 	const background_classname = [...(video !== '' ? ['et_pb_section_video', 'et_pb_preload'] : []), ...(parallax_image_background !== '' ? ['et_pb_section_parallax'] : [])];
 	const background_class_attr = background_classname.length ? ` class="${background_classname.join(' ')}"` : '';

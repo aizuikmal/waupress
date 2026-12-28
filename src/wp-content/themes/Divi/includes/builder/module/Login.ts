@@ -49,8 +49,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const title = await render_element(wp, multi_view, { tag: et_pb_process_header_level(el.props.header_level, 'h2'), content: '{{title}}', attrs: { class: 'et_pb_module_header' } });
 	const redirect_url = current_page_redirect === 'on' ? current_url(wp) : '';
 	// (the "Logged in as" line added to $content here is replaced by the content element below: the filter adds it there)
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	let form = '';
 	if (!wp.user) {
 		const username = esc_html('Username'), password = esc_html('Password');

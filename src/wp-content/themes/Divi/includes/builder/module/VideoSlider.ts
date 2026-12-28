@@ -1,8 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/VideoSlider.php and VideoSliderItem.php: the Video Slider module and its videos
-// (et_pb_video_slider_item). Ported with their default settings and main attributes for video files (src, src_webm, an overlay
-// image_src outside oEmbed; the slider's show_arrows, show_thumbnails, show_image_overlay): the browser's own <video> player,
-// Divi's markup; one value for every device. A YouTube or other oEmbed URL throws (et_builder_get_oembed fetches the embed
-// and its thumbnail), as do custom play icons, their size and the controls' colors.
+// (et_pb_video_slider_item). Ported with their default settings and main attributes for video files (src, src_webm: the
+// browser's own <video> player, Divi's markup) or a YouTube / Vimeo URL (the provider's oEmbed iframe and its thumbnail,
+// et_builder_get_oembed), an overlay image_src, and the slider's show_arrows, show_thumbnails, show_image_overlay; one value
+// for every device. Custom play icons, their size and the controls' colors throw.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -13,7 +13,10 @@ import {
 	_render, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, add_classname, module_classname, module_id,
 	remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
-import { et_builder_get_oembed, et_pb_check_oembed_provider, et_pb_set_video_oembed_thumbnail_resolution, et_pb_validate_youtube_url } from '../functions';
+import {
+	add_et_pb_video_oembed_data_parse, et_builder_get_oembed, et_pb_check_oembed_provider, et_pb_normalize_youtube_url, et_pb_set_video_oembed_thumbnail_resolution, et_pb_validate_youtube_url,
+	remove_et_pb_video_oembed_data_parse,
+} from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, render_attrs, render_element, set_custom_prop } from './helpers/MultiViewOptions';
 
@@ -30,8 +33,8 @@ function before_render(wp: WP, el: Element) {
 // settings and the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const { show_arrows, show_thumbnails, controls_color } = el.props;
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Play Icon color, the play icon's font and size, Thumbnail Overlay Color: no values with default settings.
 	await generate_styles(wp, el, {
 		base_attr_name: 'play_icon_color', selector: '%%order_class%% .et_pb_video_play, %%order_class%% .et_pb_carousel .et_pb_video_play', css_property: 'color', important: true,
@@ -80,24 +83,44 @@ add_shortcode('et_pb_video_slider', (wp, atts, content) => _render(wp, 'et_pb_vi
 	before_render,
 }), THEME);
 
-// @ports wp-content/themes/Divi/includes/builder/module/VideoSliderItem.php ET_Builder_Module_Video_Slider_Item::get_video 4.27.6 (a
-// video file; an oEmbed URL throws)
-function get_video(wp: WP, args: { src: string; src_webm: string }): string {
-	if (et_pb_check_oembed_provider(wp, esc_url(args.src)) !== false) et_builder_get_oembed(args.src);
-	if (et_pb_validate_youtube_url(esc_url(args.src))) et_builder_get_oembed(args.src); // (et_pb_normalize_youtube_url first)
-	const video_src = `
+// @ports wp-content/themes/Divi/includes/builder/module/VideoSliderItem.php ET_Builder_Module_Video_Slider_Item::get_video 4.27.6
+// The video: an oEmbed provider's embed for its URL (false: none), or the browser's player for video files.
+async function get_video(wp: WP, args: { src: string; src_webm: string }): Promise<string | false> {
+	let video_src: string | false = '';
+	if (et_pb_check_oembed_provider(wp, esc_url(args.src)) !== false) {
+		video_src = await et_builder_get_oembed(wp, esc_url(args.src));
+	} else if (et_pb_validate_youtube_url(esc_url(args.src)) !== false) {
+		args.src = et_pb_normalize_youtube_url(esc_url(args.src));
+		video_src = await et_builder_get_oembed(wp, esc_url(args.src));
+	} else {
+		video_src = `
 				 <video controls>
 					 ${args.src !== '' ? `<source type="video/mp4" src="${esc_url(args.src)}" />` : ''}
 					 ${args.src_webm !== '' ? `<source type="video/webm" src="${esc_url(args.src_webm)}" />` : ''}
 				 </video>`;
+		wp_enqueue_style(wp, 'wp-mediaelement');
+		wp_enqueue_script(wp, 'wp-mediaelement');
+	}
 	return video_src;
 }
 
+// The oEmbed thumbnail of a URL: et_builder_get_oembed( $src, 'image' ) with et_pb_video_oembed_data_parse on.
+async function oembed_image(wp: WP, src: string): Promise<string | false> {
+	add_et_pb_video_oembed_data_parse(wp);
+	// Save thumbnail.
+	const thumbnail_track_output = await et_builder_get_oembed(wp, esc_url(src), 'image', true);
+	// Set back to normal.
+	remove_et_pb_video_oembed_data_parse(wp);
+	return thumbnail_track_output;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/module/VideoSliderItem.php ET_Builder_Module_Video_Slider_Item::get_oembed_thumbnail 4.27.6
-// (no dynamic content; an oEmbed URL throws)
-function get_oembed_thumbnail(wp: WP, args: { src: string; image_src: string }): string {
-	if (args.image_src !== '') return et_pb_set_video_oembed_thumbnail_resolution(args.image_src, 'high');
-	if (et_pb_check_oembed_provider(wp, esc_url(args.src)) !== false || et_pb_validate_youtube_url(esc_url(args.src))) et_builder_get_oembed(args.src);
+// (no dynamic content: resolve_oembed_thumbnail gives image_src)
+// The thumbnail: image_src (in YouTube's high resolution when there is one), or the oEmbed provider's for the URL.
+async function get_oembed_thumbnail(wp: WP, args: { src: string; image_src: string }): Promise<string | false> {
+	if (args.image_src !== '') return et_pb_set_video_oembed_thumbnail_resolution(wp, args.image_src, 'high');
+	if (et_pb_check_oembed_provider(wp, esc_url(args.src)) !== false) return oembed_image(wp, args.src);
+	if (et_pb_validate_youtube_url(esc_url(args.src)) !== false) return oembed_image(wp, et_pb_normalize_youtube_url(esc_url(args.src)));
 	return '';
 }
 
@@ -106,7 +129,6 @@ function get_oembed_thumbnail(wp: WP, args: { src: string; image_src: string }):
 async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el);
 	set_custom_prop(multi_view, 'show_image_overlay', video_slider_globals(wp).et_pb_slider_image_overlay ?? '');
-	const { src, src_webm, image_src } = el.props;
 	// Play Icon color, the play icon's font and size: no values with default settings (use_icon_font_size is off).
 	await generate_styles(wp, el, { base_attr_name: 'play_icon_color', selector: '%%order_class%%.et_pb_slide .et_pb_video_play', css_property: 'color', important: true, render_slug, type: 'color' });
 	await generate_styles(wp, el, {
@@ -114,22 +136,30 @@ async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content:
 		processor: 'process_extended_icon',
 	});
 	// Every mode has the desktop values.
-	if (src || src_webm) {
-		const video_srcs = get_video(wp, { src, src_webm });
-		set_custom_prop(multi_view, 'video_srcs', video_srcs);
-		// (get_video() enqueues the player for each mode in PHP: the same handles)
-		wp_enqueue_style(wp, 'wp-mediaelement');
-		wp_enqueue_script(wp, 'wp-mediaelement');
+	let { src } = el.props;
+	const { src_webm, image_src } = el.props;
+	// (false: the provider gave none; the multi view's value is then false, which prints as '' but is not '')
+	let image_srcs: string | false | undefined;
+	if (src || src_webm) set_custom_prop(multi_view, 'video_srcs', (await get_video(wp, { src, src_webm })) || '');
+	if (src || image_src) {
+		image_srcs = await get_oembed_thumbnail(wp, { src, image_src });
+		set_custom_prop(multi_view, 'image_srcs', image_srcs || '');
 	}
-	if (src || image_src) set_custom_prop(multi_view, 'image_srcs', get_oembed_thumbnail(wp, { src, image_src }));
 	const video_src = await render_element(wp, multi_view, { tag: 'div', content: '{{video_srcs}}', attrs: { class: 'et_pb_video_box' } });
 	const video_overlay = await render_element(wp, multi_view, {
 		tag: 'div', content: '<div class="et_pb_video_overlay_hover"><a href="#" class="et_pb_video_play"></a></div>', attrs: { class: 'et_pb_video_overlay' },
 		styles: { 'background-image': 'url({{image_srcs}})' }, visibility: { show_image_overlay: 'on' },
 	});
 	const video_output = await render_element(wp, multi_view, { tag: 'div', content: `${video_src}${video_overlay}`, attrs: { class: 'et_pb_video_wrap' }, required: 'video_srcs' });
-	// The thumbnail track's image: image_src, or an oEmbed thumbnail (thrown above).
-	if (image_src === '') get_oembed_thumbnail(wp, { src, image_src });
+	// (the thumbnail track's and the overlay's image, which the output does not use: the same calls, answered from the caches)
+	if (image_src !== '') {
+		await et_pb_set_video_oembed_thumbnail_resolution(wp, image_src, 'high');
+	} else if (et_pb_check_oembed_provider(wp, esc_url(src)) !== false) {
+		await oembed_image(wp, src);
+	} else if (et_pb_validate_youtube_url(esc_url(src)) !== false) {
+		src = et_pb_normalize_youtube_url(esc_url(src));
+		await oembed_image(wp, src);
+	}
 	// Module classnames
 	add_classname(el, ['et_pb_slide']);
 	// Background layout class names.
@@ -138,8 +168,8 @@ async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content:
 	remove_classname(el, ['et_pb_module', render_slug]);
 	const data_background_layout = get_background_layout_attrs(el.props);
 	const multi_view_image_srcs_data_attr = await render_attrs(wp, multi_view, { attrs: { 'data-image': '{{image_srcs}}' } });
-	const image_srcs = get_value(multi_view, 'image_srcs');
-	return `<div class="${module_classname(el)}"${image_srcs !== '' ? ` data-image="${esc_attr(image_srcs)}"` : ''}${data_background_layout}${multi_view_image_srcs_data_attr}>
+	const image_srcs_value = image_srcs === false ? false : get_value(multi_view, 'image_srcs');
+	return `<div class="${module_classname(el)}"${image_srcs_value !== '' ? ` data-image="${esc_attr(image_srcs_value || '')}"` : ''}${data_background_layout}${multi_view_image_srcs_data_attr}>
 				${video_output !== '' ? video_output : ''}
 			</div>
 			`;

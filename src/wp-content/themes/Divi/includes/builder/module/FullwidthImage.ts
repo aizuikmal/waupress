@@ -1,25 +1,24 @@
 // ← wp-content/themes/Divi/includes/builder/module/FullwidthImage.php: ET_Builder_Module_Fullwidth_Image, an image across a
 // fullwidth section. Ported with its default settings and its main attributes (src, alt, title_text, url, url_new_window):
-// no lightbox, overlay or animation (a media library image gets its wp-image class and srcset), no featured image as dynamic
-// content.
+// no lightbox, overlay or animation (a media library image gets its wp-image class and srcset).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import { _render, add_classname, background_mask, background_pattern, get_parallax_image_background, module_classname, module_id, video_background, type Element } from '../class-et-builder-element';
-import { get_image_attachment_class } from './Image';
+import { featured_image_alt_and_title, get_image_attachment_class } from './Image';
 import { et_pb_multi_view_options, render_element } from './helpers/MultiViewOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthImage.php ET_Builder_Module_Fullwidth_Image::render 4.27.6 (default
 // settings and the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, _render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el);
-	const { alt, title_text, url, url_new_window, show_in_lightbox, use_overlay } = el.props;
+	const { url, url_new_window, show_in_lightbox, use_overlay } = el.props;
 	const animation_style = el.props.animation_style ?? '';
-	const video = video_background(el);
-	const parallax_image_background = get_parallax_image_background(el);
-	// (the featured image's alt and title come from dynamic content, which throws before the render)
+	const video = await video_background(wp, el);
+	const parallax_image_background = await get_parallax_image_background(wp, el);
+	const [alt, title_text] = await featured_image_alt_and_title(wp, el, el.props.alt, el.props.title_text);
 	// overlay can be applied only if image has link or if lightbox enabled
 	const is_overlay_applied = use_overlay === 'on' && (show_in_lightbox === 'on' || (show_in_lightbox === 'off' && url !== '')) ? 'on' : 'off';
 	const image_attrs: Record<string, string> = { src: '{{src}}', alt: esc_attr(alt), title: esc_attr(title_text) };

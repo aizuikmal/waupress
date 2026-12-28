@@ -116,6 +116,9 @@ const CASES: Record<string, string> = {
 	'bina-case-video-1': wrap(`[et_pb_video src="/wp-content/uploads/bina-sample.mp4" ${V}][/et_pb_video]`),
 	'bina-case-video-2': FILLER + wrap(`[et_pb_video src="/wp-content/uploads/bina-sample.mp4" src_webm="/wp-content/uploads/bina-sample.webm" image_src="${LOGO}" ${V}][/et_pb_video]`),
 	'bina-case-video-slider-1': FILLER + wrap(`[et_pb_video_slider ${V}][et_pb_video_slider_item src="/wp-content/uploads/bina-one.mp4" ${V}][/et_pb_video_slider_item][et_pb_video_slider_item src="/wp-content/uploads/bina-two.mp4" image_src="${LOGO}" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
+	'bina-case-video-3': wrap(`[et_pb_video src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" ${V}][/et_pb_video]`),
+	'bina-case-video-4': wrap(`[et_pb_video src="https://vimeo.com/76979871" image_src="${LOGO}" ${V}][/et_pb_video]`),
+	'bina-case-video-slider-3': wrap(`[et_pb_video_slider ${V}][et_pb_video_slider_item src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" ${V}][/et_pb_video_slider_item][et_pb_video_slider_item src="https://vimeo.com/76979871" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
 	'bina-case-video-slider-2': wrap(`[et_pb_video_slider show_arrows="off" show_thumbnails="off" show_image_overlay="on" ${V}][et_pb_video_slider_item src="/wp-content/uploads/bina-one.mp4" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
 	// The fixture's media (tests/global-setup.ts MEDIA): 32 is "Harbour at dusk" (alt text and caption), 36 the site logo.
 	'bina-case-gallery-1': wrap(`[et_pb_gallery gallery_ids="32,36" ${V}][/et_pb_gallery]`),
@@ -146,6 +149,10 @@ const CASES: Record<string, string> = {
 	'bina-case-specialty-1': `[et_pb_section fb_built="1" specialty="on" ${V}][et_pb_column type="1_2" specialty_columns="2" ${V}][et_pb_row_inner ${V}][et_pb_column_inner saved_specialty_column_type="1_2" ${V}][et_pb_text ${V}]<p>Inside the specialty column.</p>[/et_pb_text][/et_pb_column_inner][/et_pb_row_inner][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>The plain column beside it.</p>[/et_pb_text][/et_pb_column][/et_pb_section]`,
 	'bina-case-specialty-2': `[et_pb_section fb_built="1" specialty="on" ${V}][et_pb_column type="1_4" ${V}][et_pb_text ${V}]<p>A narrow column first.</p>[/et_pb_text][/et_pb_column][et_pb_column type="3_4" specialty_columns="3" ${V}][et_pb_row_inner column_structure="1_2,1_2" ${V}][et_pb_column_inner type="1_2" saved_specialty_column_type="3_4" ${V}][et_pb_text ${V}]<p>Inner one.</p>[/et_pb_text][/et_pb_column_inner][et_pb_column_inner type="1_2" saved_specialty_column_type="3_4" ${V}][et_pb_text ${V}]<p>Inner two.</p>[/et_pb_text][/et_pb_column_inner][/et_pb_row_inner][/et_pb_column][/et_pb_section]` + wrap(`[et_pb_text ${V}]<p>A regular section after.</p>[/et_pb_text]`),
 	'bina-case-responsive-hover-1': wrap(`[et_pb_icon font_icon="&#xe08e;||divi||400" icon_color="#0b1f3a" icon_color__hover="#e02b20" icon_color__hover_enabled="on|hover" icon_width="64px" icon_width_tablet="48px" icon_width_phone="32px" icon_width_last_edited="on|phone" ${V}][/et_pb_icon]`),
+	// Dynamic content (@ET-DC@: base64 JSON): the page's title and date, the site's title and tagline, the post link, author, current date, a custom field.
+	'bina-case-dynamic-1': wrap(`[et_pb_text ${V}]@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF90aXRsZSIsInNldHRpbmdzIjp7ImJlZm9yZSI6IlRpdGxlOiAiLCJhZnRlciI6IiJ9fQ==@[/et_pb_text][et_pb_heading title="@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50Ijoic2l0ZV90aXRsZSIsInNldHRpbmdzIjp7fX0=@" _dynamic_attributes="title" ${V}][/et_pb_heading]`),
+	'bina-case-dynamic-2': wrap(`[et_pb_blurb title="@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9kYXRlIiwic2V0dGluZ3MiOnsiZGF0ZV9mb3JtYXQiOiJjdXN0b20iLCJjdXN0b21fZGF0ZV9mb3JtYXQiOiJZLW0tZCJ9fQ==@" _dynamic_attributes="title" ${V}]@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50Ijoic2l0ZV90YWdsaW5lIiwic2V0dGluZ3MiOnt9fQ==@[/et_pb_blurb][et_pb_button button_text="Read" button_url="@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9saW5rX3VybCIsInNldHRpbmdzIjp7fX0=@" _dynamic_attributes="button_url" ${V}][/et_pb_button]`),
+	'bina-case-dynamic-3': wrap(`[et_pb_text ${V}]@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9hdXRob3IiLCJzZXR0aW5ncyI6eyJuYW1lX2Zvcm1hdCI6ImRpc3BsYXlfbmFtZSIsImxpbmsiOiJvbiIsImxpbmtfZGVzdGluYXRpb24iOiJhdXRob3JfYXJjaGl2ZSJ9fQ==@ @ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoiY3VycmVudF9kYXRlIiwic2V0dGluZ3MiOnsiZGF0ZV9mb3JtYXQiOiJjdXN0b20iLCJjdXN0b21fZGF0ZV9mb3JtYXQiOiJZIn19@ @ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9tZXRhX2tleSIsInNldHRpbmdzIjp7Im1ldGFfa2V5IjoiX3dwX3BhZ2VfdGVtcGxhdGUifX0=@[/et_pb_text]`),
 	'bina-case-preset-1': wrap(`[et_pb_button button_url="https://example.com/" button_text="From a preset" _builder_version="4.27.6" _module_preset="bina-preset-1"][/et_pb_button][et_pb_button button_url="https://example.com/" button_text="Default preset" ${V}][/et_pb_button]`),
 };
 
@@ -250,9 +257,10 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 					for (let i = 0; i < 2; i++) { await page.goto(`${base}/${slug}/`); await page.waitForLoadState('load'); }
 					await page.evaluate('document.fonts.ready');
 					await page.waitForTimeout(600);
-				}, { mask: ['#wp-admin-bar-wp-logo', '.et_pb_map'] });
+				}, { mask: ['#wp-admin-bar-wp-logo', '.et_pb_map', '.fluid-width-video-wrapper iframe', '.et_pb_video_box iframe'] });
 				// (logged in, the toolbar carries WauPress's own brand: the screenshots mask it, the HTML is checked logged out; a Map's
-				// canvas is Google's live tiles, loaded from the network at their own pace: masked, its markup is in the HTML check)
+				// canvas is Google's live tiles, loaded from the network at their own pace: masked, its markup is in the HTML check; a
+				// YouTube / Vimeo player likewise)
 				if (!login) html_identical(`/${slug}/`, false, made);
 			}
 		}

@@ -611,3 +611,17 @@ et_divi_theme_builder_hooks();
 // before it). Imported, not statically: its modules would load earlier and move other callbacks (a theme's callbacks run
 // in the order they were added; these go last). Each one checks ET_FB_ENABLED for the request.
 void import('./includes/builder/frontend-builder/init').then(m => m.et_builder_load_frontend_builder());
+
+// @ports wp-content/themes/Divi/functions.php et_divi_oembed_dataparse_remove_yt_frameborder 4.27.6
+// Removes the deprecated frameborder attribute from a YouTube oEmbed iframe (str_replace() on false gives '').
+function et_divi_oembed_dataparse_remove_yt_frameborder(_wp: WP, html: string | false, _data: unknown, url: string): string | false {
+	// Array of possible matches for known YouTube domain names.
+	const matches = ['youtube.com', 'youtu.be', 'youtube-nocookie.com', '.youtube.'];
+	for (const match of matches) {
+		// If we find a matching domain, strip out any frameborder attr before returning.
+		if (url.includes(match)) return String(html === false ? '' : html).replaceAll('frameborder="0"', '');
+	}
+	// If there's no URL match, return the HTML string without modification.
+	return html;
+}
+add_filter('oembed_dataparse', 'et_divi_oembed_dataparse_remove_yt_frameborder', et_divi_oembed_dataparse_remove_yt_frameborder, 10, THEME);

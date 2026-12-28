@@ -7,7 +7,7 @@ import { Walker, type Out } from './class-wp-walker';
 import { esc_url } from './formatting';
 import { get_permalink } from './link-template';
 import { get_post } from './post';
-import { get_term_link, get_the_terms, type FullTerm } from './taxonomy';
+import { get_term, get_term_link, get_the_terms, term_description_display, type FullTerm, type Term } from './taxonomy';
 
 export type ListCategoriesArgs = {
 	child_of: number; current_category: number; depth: number; exclude: number[]; exclude_tree: number[]; hide_empty: boolean;
@@ -151,4 +151,16 @@ export async function get_the_category_list(wp: WP, post_id: number, separator: 
 	const links: string[] = [];
 	for (const category of categories) links.push(`<a href="${esc_url(await get_term_link(wp, category))}" ${rel}>${category.name}</a>`);
 	return links.join(separator);
+}
+
+// @ports wp-includes/category-template.php term_description 7.2 (the queried term's on a category, tag or taxonomy archive;
+// get_term_field( 'description' ) with its display filters; no term: '')
+export async function term_description(wp: WP, term = 0): Promise<string> {
+	const q = wp.globals.wp_query;
+	if (!term && q && (q.is_tax || q.is_tag || q.is_category)) {
+		const queried = await get_queried_object(wp, q);
+		if (queried) term = (queried as Term).term_id ?? 0;
+	}
+	const found = await get_term(wp, term);
+	return found ? term_description_display(found.description ?? '') : '';
 }

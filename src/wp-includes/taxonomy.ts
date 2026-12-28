@@ -5,6 +5,7 @@ import { do_action } from './plugin';
 import { current_user_can } from './capabilities';
 import { sanitize_text_field, sanitize_title, wpautop, wptexturize } from './formatting';
 import { _get_custom_object_labels, update_post_term_count } from './post';
+import { maybe_unserialize, type PhpValue } from '../php';
 import { term_base } from './class-wp-rewrite';
 
 export type Term = { term_id: number; name: string; slug: string; term_taxonomy_id: number; taxonomy: string; parent: number; count: number };
@@ -417,4 +418,10 @@ export async function wp_delete_term(wp: WP, term_id: number, taxonomy: string):
 	if (touched.size) await update_post_term_count(wp, [...touched]);
 	await do_action(wp, 'delete_term', term_id, term.term_taxonomy_id, taxonomy, term);
 	return true;
+}
+
+// @ports wp-includes/taxonomy.php get_term_meta 7.2 (single value)
+export async function get_term_meta(wp: WP, term_id: number, key: string): Promise<PhpValue> {
+	const row = await wp.db.prepare('SELECT meta_value FROM wp_termmeta WHERE term_id = ? AND meta_key = ? ORDER BY meta_id LIMIT 1').bind(term_id, key).first<{ meta_value: string }>();
+	return row ? maybe_unserialize(row.meta_value) : '';
 }

@@ -5,7 +5,6 @@
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
-import { get_post_meta } from '../../../../../../wp-includes/post';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import { _render, add_classname, background_mask, background_pattern, generate_styles, module_classname, module_id, type Element } from '../class-et-builder-element';
@@ -13,6 +12,7 @@ import { et_builder_accent_color, et_pb_get_alignment } from '../functions';
 import { et_pb_get_extended_font_icon_value, et_pb_maybe_fa_font_icon } from '../feature/icon-manager/ExtendedFontIcons';
 import { et_pb_multi_view_options, render_element, type FilterArgs } from './helpers/MultiViewOptions';
 import { generate_responsive_css } from './helpers/ResponsiveOptions';
+import { et_builder_resolve_dynamic_content, get_the_ID } from '../feature/dynamic-content';
 
 const icon_element_selector = '%%order_class%% .et_pb_icon_wrap .et-pb-icon';
 const icon_element_classname = 'et-pb-icon';
@@ -24,16 +24,6 @@ const get_alignment = (el: Element, device = 'desktop') => et_pb_get_alignment(d
 // @ports wp-content/themes/Divi/includes/builder/module/Icon.php ET_Builder_Module_Icon::multi_view_filter_value 4.27.6 (the
 // icon's glyph is looked up in the icon list: done before the render, which cannot wait)
 const filter_value = (icon_glyph: string) => (raw_value: string, args: FilterArgs) => (raw_value && raw_value !== '0' && args.name === 'font_icon' ? icon_glyph : raw_value);
-
-// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-content.php et_builder_filter_resolve_default_dynamic_content 4.27.6
-// (post_featured_image_title_text, for a singular post: its featured image's title)
-async function post_featured_image_title_text(wp: WP): Promise<string> {
-	const post = wp.globals.post;
-	if (!post) return '';
-	const thumbnail_id = Number.parseInt(String(await get_post_meta(wp, post.ID, '_thumbnail_id') || '0'), 10) || 0;
-	if (thumbnail_id) throw new Error("BINA's Icon title from the page's featured image (post_featured_image_title_text) is not ported yet.");
-	return '';
-}
 
 // @ports wp-content/themes/Divi/includes/builder/module/Icon.php ET_Builder_Module_Icon::render 4.27.6 (default settings and the
 // main attributes: see the top of this file)
@@ -59,7 +49,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		},
 	};
 	generate_responsive_css(wp, align_values, '%%order_class%%', '', render_slug, '', 'alignment');
-	if (!title_text || title_text === '0') title_text = await post_featured_image_title_text(wp);
+	if (!title_text || title_text === '0') title_text = await et_builder_resolve_dynamic_content(wp, 'post_featured_image_title_text', {}, get_the_ID(wp), 'display');
 	const icon_hover_selector = icon_element_selector.replace(icon_element_classname, `${icon_element_classname}:hover`);
 	// Font Icon Style.
 	await generate_styles(wp, el, { utility_arg: 'icon_font_family', render_slug, base_attr_name: 'font_icon', important: true, selector: icon_element_selector, hover_selector: icon_hover_selector, processor: 'process_extended_icon' });

@@ -19,9 +19,11 @@ import { get_option } from '../../../../../wp-includes/option';
 import { get_post_meta } from '../../../../../wp-includes/post';
 import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { esc_url, sanitize_url } from '../../../../../wp-includes/formatting';
-import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit } from './functions';
+import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit,
+	et_set_parallax_bg_wrap_border_radius } from './functions';
 import { generate_responsive_css, get_any_value, get_checked_property_value, get_default_value, get_property_values, get_responsive_status, is_any_responsive_enabled, is_enabled as responsive_is_enabled, is_responsive_enabled,
-	get_value as responsive_get_value, get_inheritance_background_value, get_property_value, get_field_name, type DeviceValues } from './module/helpers/ResponsiveOptions';
+	get_value as responsive_get_value, get_inheritance_background_value, get_inheritance_background_video_value, get_property_value, get_field_name, type DeviceValues, type VideoStatus,
+	type VideoValues } from './module/helpers/ResponsiveOptions';
 import * as text_shadow from './module/field/TextShadow';
 import * as border_field from './module/field/Border';
 import * as box_shadow from './module/field/BoxShadow';
@@ -31,7 +33,8 @@ import * as motion from './module/helpers/motion/Motions';
 import * as margin_padding from './module/field/MarginPadding';
 import * as transition_options from './module/helpers/TransitionOptions';
 import * as sticky_options from './module/helpers/StickyOptions';
-import { get_background_style, process_advanced_background_options } from './module/helpers/Background';
+import { get_background_style, get_gradient_mode_properties, get_gradient_properties, get_gradient_style, main_post_featured_image, process_advanced_background_options, type Gradient } from './module/helpers/Background';
+import { wp_enqueue_script, wp_enqueue_style } from '../../../../../wp-includes/class-wp-scripts';
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
 import { process_extended_icon } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
@@ -41,6 +44,7 @@ import { global_colors, load_global_colors, replace_global_colors } from './core
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
 import { _should_handle_render, get_migrations, maybe_override_content, maybe_override_shortcode_attributes, version_compare as migration_version_compare } from './module/settings/Migration';
+import { _encode_legacy_dynamic_content_value, _get_enabled_dynamic_attributes, _is_dynamic_value, _resolve_value, get_the_ID, resolve_dynamic_attrs } from './feature/dynamic-content';
 
 // A module instance while it renders ($this): its slug (the module class's: et_pb_toggle renders et_pb_accordion_item),
 // its unprocessed attributes, props, classes, processed content, and its styles' priority (a child module's is 11).
@@ -56,7 +60,11 @@ export type Render = (wp: WP, el: Element, attrs: ShortcodeAtts, content: string
 export const DEFAULT_PRIORITY = 10;
 
 // What a row tells its columns ($et_pb_all_column_settings[ regular_row | internal_row ]).
-type ColumnSettings = { keep_column_padding_mobile: string; et_pb_columns_counter: number };
+// (a specialty section's: its columns' background videos and parallax, from its own column settings)
+type ColumnSettings = {
+	keep_column_padding_mobile: string; et_pb_columns_counter: number;
+	et_pb_column_backgrounds_video?: Record<string, string>[]; et_pb_column_parallax?: [string, string][];
+};
 // A style as self::$styles keeps it (per media query, per selector).
 type Style = { declaration: string; priority?: number; critical?: boolean };
 type State = {
@@ -224,10 +232,255 @@ export function module_id(el: Element, include_attribute = true): string {
 // (no {$slug}_data_attributes filters on the front end)
 export const get_module_data_attributes = (_el: Element) => '';
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::video_background 4.27.6 (no video)
-export const video_background = (_el: Element) => '';
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_parallax_image_background 4.27.6 (no image)
-export const get_parallax_image_background = (_el: Element) => '';
+// What get_video_background() reads: a mode's video settings ({$base_name}_video_mp4{$suffix}, …) and which mode they are.
+export type VideoBackgroundArgs = Record<string, unknown> & { computed_variables?: { base_name?: string; device?: string } };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_video_background 4.27.6
+// (the conditional tags and current page, for the Visual Builder's computed field, are not used)
+export async function get_video_background(wp: WP, args: VideoBackgroundArgs = {}): Promise<string | false> {
+	const base_name = args.computed_variables?.base_name ?? 'background';
+	const device = args.computed_variables?.device ?? 'desktop';
+	const suffix = device !== '' && device !== 'desktop' ? `_${device}` : '';
+	// wp_parse_args() with the defaults: each setting, '' when unset.
+	const arg = (name: string) => { const v = args[`${base_name}_${name}${suffix}`]; return v === undefined || v === null ? '' : String(v); };
+	const mp4 = arg('video_mp4'), webm = arg('video_webm'), width = arg('video_width'), height = arg('video_height');
+	if (mp4 === '' && webm === '') return false;
+	return do_shortcode(wp, `
+			<video loop="loop" autoplay playsinline muted ${width !== '' ? ` width="${esc_attr(String(php_intval(width)))}"` : ''}${height !== '' ? ` height="${esc_attr(String(php_intval(height)))}"` : ''}>
+				${mp4 !== '' ? `<source type="video/mp4" src="${esc_url(mp4)}" />` : ''}
+				${webm !== '' ? `<source type="video/webm" src="${esc_url(webm)}" />` : ''}
+			</video>`);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::video_background 4.27.6
+// The background video's element per mode (desktop, hover, tablet, phone), each only where it differs from the wider mode's;
+// with `args` (a module item's or a specialty column's own video settings), the desktop video of those.
+export async function video_background(wp: WP, el: Element, args: Record<string, string> = {}, base_name = 'background'): Promise<string> {
+	const attr_prefix = `${base_name}_`;
+	const custom_prefix = base_name === 'background' ? '' : `${base_name}_`;
+	const props = el.props;
+	// Default background class for each devices.
+	let background_video_class = '';
+	let background_video_class_tablet = 'et_pb_section_video_bg_tablet';
+	const background_video_class_phone = 'et_pb_section_video_bg_phone';
+	const background_video_class_hover = 'et_pb_section_video_bg_hover';
+	// Hover and Responsive Status.
+	const is_background_hover = hover_options.is_enabled(base_name, props);
+	const is_background_mobile = is_responsive_enabled(props, base_name);
+	let background_video: string | false, background_video_tablet: string | false = '', background_video_phone: string | false = '', background_video_hover: string | false = '';
+	if (Object.keys(args).length) {
+		background_video = await get_video_background(wp, args);
+		// (the video's pause settings read from `args` here are read again from the props below)
+	} else {
+		const background_videos: VideoValues = {};
+		const any = (name: string, force_return = false) => get_any_value(props, name, '', force_return);
+		const status_value = (status: VideoStatus | '', key: keyof VideoStatus) => (status === '' ? '' : status[key]);
+		// Desktop.
+		background_videos.desktop = await get_video_background(wp, {
+			[`${attr_prefix}video_mp4`]: any(`${attr_prefix}video_mp4`), [`${attr_prefix}video_webm`]: any(`${attr_prefix}video_webm`),
+			[`${attr_prefix}video_width`]: any(`${attr_prefix}video_width`, true), [`${attr_prefix}video_height`]: any(`${attr_prefix}video_height`, true),
+			computed_variables: { base_name },
+		});
+		// Get video and display status.
+		const background_video_status = get_inheritance_background_video_value(props, background_videos, 'desktop', base_name);
+		background_video = status_value(background_video_status, 'video');
+		// Hover.
+		let background_display_hover = '';
+		if (is_background_hover) {
+			background_videos.hover = await get_video_background(wp, {
+				[`${attr_prefix}video_mp4__hover`]: any(`${attr_prefix}video_mp4__hover`), [`${attr_prefix}video_webm__hover`]: any(`${attr_prefix}video_webm__hover`),
+				[`${attr_prefix}video_width__hover`]: any(`${attr_prefix}video_width__hover`, true), [`${attr_prefix}video_height__hover`]: any(`${attr_prefix}video_height__hover`, true),
+				computed_variables: { base_name, device: '_hover' },
+			});
+			const background_video_status_hover = get_inheritance_background_video_value(props, background_videos, 'hover', base_name);
+			background_video_hover = status_value(background_video_status_hover, 'video');
+			background_display_hover = status_value(background_video_status_hover, 'display');
+		}
+		// Tablet and Phone.
+		let background_display_tablet = '', background_display_phone = '';
+		if (is_background_mobile) {
+			for (const device of ['tablet', 'phone'] as const) {
+				background_videos[device] = await get_video_background(wp, {
+					[`${attr_prefix}video_mp4_${device}`]: any(`${attr_prefix}video_mp4_${device}`), [`${attr_prefix}video_webm_${device}`]: any(`${attr_prefix}video_webm_${device}`),
+					[`${attr_prefix}video_width_${device}`]: any(`${attr_prefix}video_width_${device}`, true), [`${attr_prefix}video_height_${device}`]: any(`${attr_prefix}video_height_${device}`, true),
+					computed_variables: { base_name, device },
+				});
+			}
+			const background_video_status_tablet = get_inheritance_background_video_value(props, background_videos, 'tablet', base_name);
+			background_video_tablet = status_value(background_video_status_tablet, 'video');
+			background_display_tablet = status_value(background_video_status_tablet, 'display');
+			const background_video_status_phone = get_inheritance_background_video_value(props, background_videos, 'phone', base_name);
+			background_video_phone = status_value(background_video_status_phone, 'video');
+			background_display_phone = status_value(background_video_status_phone, 'display');
+		}
+		// Set background video and class. Inherit is used to avoid rendering the same video.
+		if (background_display_phone !== '') {
+			if (background_display_phone === 'hide') {
+				background_video_class = 'et_pb_section_video_bg_desktop_tablet';
+				background_video_class_tablet = 'et_pb_section_video_bg_tablet_only';
+			} else if (background_display_phone === 'inherit') {
+				background_video_phone = '';
+			}
+		}
+		if (background_display_tablet !== '') {
+			if (background_display_tablet === 'hide') background_video_class = 'et_pb_section_video_bg_desktop_only';
+			else if (background_display_tablet === 'inherit') background_video_tablet = '';
+		}
+		if (background_display_hover !== '' && background_display_hover === 'inherit') {
+			background_video_class += ' et_pb_section_video_bg_hover_inherit';
+			background_video_hover = '';
+		}
+	}
+	const truthy = (v: string | false) => !!v && v !== '0';
+	// A mode's element, its pause settings from the props.
+	const element = (video: string | false, classname: string, view: string, indent: string) => {
+		const pause_outside_viewport = props[`${attr_prefix}video_pause_outside_viewport${view}`] ?? '';
+		const allow_player_pause = props[`${custom_prefix}allow_player_pause${view}`] ?? 'off';
+		return `<span class="et_pb_section_video_bg ${classname} ${allow_player_pause === 'on' ? ' et_pb_allow_player_pause' : ''}${pause_outside_viewport === 'off' ? ' et_pb_video_play_outside_viewport' : ''}">
+${indent}\t${video}
+${indent}</span>`;
+	};
+	let video_background = '';
+	// Desktop.
+	if (truthy(background_video)) video_background += element(background_video, background_video_class, '', '\t\t\t\t');
+	// Hover.
+	if (is_background_hover) {
+		if (truthy(background_video_hover)) video_background += element(background_video_hover, background_video_class_hover, '__hover', '\t\t\t\t\t');
+		add_classname(el, 'et_pb_section_video_on_hover');
+	}
+	// Tablet.
+	if (truthy(background_video_tablet) && is_background_mobile) video_background += element(background_video_tablet, background_video_class_tablet, '_tablet', '\t\t\t\t');
+	// Phone.
+	if (truthy(background_video_phone) && is_background_mobile) video_background += element(background_video_phone, background_video_class_phone, '_phone', '\t\t\t\t');
+	// Added classname for module wrapper.
+	if (video_background !== '') {
+		wp_enqueue_style(wp, 'wp-mediaelement');
+		wp_enqueue_script(wp, 'wp-mediaelement');
+		add_classname(el, ['et_pb_section_video', 'et_pb_preload']);
+	}
+	return video_background;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_parallax_image_background 4.27.6
+// The parallax image's element per mode (hover, sticky, phone, tablet, desktop) whose background image has parallax on, each
+// telling the modes processed before it, with the gradient over it when the gradient overlays the image. (`main_css_element`:
+// the module's, which the wrapper's border radius styles; a section passes its order class: ET_Builder_Section's own copy of
+// this method, main-structure-elements.ts)
+export async function get_parallax_image_background(wp: WP, el: Element, base_name = 'background', props: Record<string, string> = {}, main_css_element?: string): Promise<string> {
+	props = Object.keys(props).length ? props : el.props;
+	const definition = module_definition(el.slug);
+	const fields_unprocessed = definition?.fields ?? {};
+	const attr_prefix = `${base_name}_`;
+	const custom_prefix = base_name === 'background' ? '' : `${base_name}_`;
+	const parallax_processed: string[] = [];
+	let parallax_background = '';
+	const hover_suffix = '__hover'; // et_pb_hover_options()->get_suffix()
+	const sticky_suffix = '__sticky'; // et_pb_sticky_options()->get_suffix()
+	const preview_modes = [hover_suffix, sticky_suffix, '_phone', '_tablet', ''];
+	// Featured Image as Background.
+	let featured_image = '', featured_placement = '', featured_image_src = '';
+	if (definition?.featured_image_background) {
+		featured_image = props.featured_image ?? '';
+		featured_placement = props.featured_placement ?? '';
+		featured_image_src = await main_post_featured_image(wp);
+	}
+	// Parallax Gradient.
+	let is_gradient_on = false;
+	for (const suffix of preview_modes) {
+		const is_hover = hover_suffix === suffix;
+		const is_sticky = sticky_suffix === suffix;
+		// A. Bail early if hover or responsive settings disabled on mobile/hover.
+		if (suffix !== '') {
+			// Ensure responsive settings is enabled on mobile.
+			if (!is_hover && !is_sticky && !is_responsive_enabled(props, base_name)) continue;
+			// Ensure hover settings is enabled.
+			if (is_hover && !hover_options.is_enabled(base_name, props)) continue;
+			// Ensure sticky setting is enabled.
+			if (is_sticky && !sticky_options.is_enabled(base_name, props)) continue;
+		}
+		// Prepare preview mode.
+		let mode = suffix !== '' ? suffix.replaceAll('_', '') : 'desktop';
+		mode = is_hover ? 'hover' : mode;
+		mode = is_sticky ? 'sticky' : mode;
+		// B.1. Get inherited background value.
+		const use_gradient_options = get_inheritance_background_value(props, `use_${base_name}_color_gradient`, mode, base_name, fields_unprocessed);
+		let background_image = get_inheritance_background_value(props, `${attr_prefix}image`, mode, base_name, fields_unprocessed);
+		let parallax = get_any_value(props, `parallax${suffix}`, '', true);
+		let parallax_method = get_any_value(props, `parallax_method${suffix}`, '', true);
+		let gradient_overlays_image = get_any_value(props, `${base_name}_color_gradient_overlays_image${suffix}`, '', true);
+		let background_gradient_blend = get_any_value(props, `${base_name}_blend${suffix}`, 'normal', true);
+		// B.2. Set default value for parallax and parallax method on hover when they are empty.
+		let gradient_properties: Partial<Gradient>;
+		if (is_hover || is_sticky) {
+			parallax = hover_options.get_raw_value(`${custom_prefix}parallax`, props, parallax) ?? '';
+			parallax_method = hover_options.get_raw_value(`${custom_prefix}parallax_method`, props, parallax_method) ?? '';
+			gradient_overlays_image = hover_options.get_raw_value(`${base_name}_color_gradient_overlays_image`, props, gradient_overlays_image) ?? '';
+			background_gradient_blend = hover_options.get_raw_value(`${base_name}_blend`, props, background_gradient_blend) ?? '';
+			const gradient_properties_desktop = get_gradient_properties(props, base_name, '');
+			gradient_properties = get_gradient_mode_properties(mode, props, base_name, gradient_properties_desktop);
+		} else {
+			gradient_properties = get_gradient_properties(props, base_name, suffix);
+		}
+		const background_gradient_style = get_gradient_style(wp, gradient_properties);
+		if (use_gradient_options === 'on' && gradient_overlays_image === 'on' && parallax === 'on') is_gradient_on = background_gradient_style !== '';
+		// B.3. Override background image with featured image if needed.
+		if (featured_image === 'on' && featured_placement === 'background' && featured_image_src !== '') background_image = featured_image_src;
+		// C.1. Parallax BG Class to inform if other modes exist.
+		const parallax_classname: string[] = [];
+		const parallax_gradient_classname: string[] = [];
+		if ((suffix === '_tablet' || suffix === '') && parallax_processed.includes('_phone')) {
+			parallax_classname.push('et_parallax_bg_phone_exist');
+			parallax_gradient_classname.push('et_parallax_gradient_phone_exist');
+		}
+		if (suffix === '' && parallax_processed.includes('_tablet')) {
+			parallax_classname.push('et_parallax_bg_tablet_exist');
+			parallax_gradient_classname.push('et_parallax_gradient_tablet_exist');
+		}
+		if (parallax_processed.includes(hover_suffix)) {
+			parallax_classname.push('et_parallax_bg_hover_exist');
+			parallax_gradient_classname.push('et_parallax_gradient_hover_exist');
+		}
+		if (parallax_processed.includes(sticky_suffix)) {
+			parallax_classname.push('et_parallax_bg_sticky_exist');
+			parallax_gradient_classname.push('et_parallax_gradient_sticky_exist');
+		}
+		// C.2. Set up parallax class and wrapper.
+		if (background_image !== '' && parallax === 'on') {
+			parallax_classname.push('et_parallax_bg');
+			parallax_gradient_classname.push('et_parallax_gradient');
+			if (parallax_method === 'off') {
+				parallax_classname.push('et_pb_parallax_css');
+				parallax_gradient_classname.push('et_pb_parallax_css');
+				if (props.inner_shadow !== undefined && props.inner_shadow !== 'off') parallax_classname.push('et_pb_inner_shadow');
+			}
+			// Parallax BG Class with suffix.
+			if (suffix !== '') {
+				parallax_classname.push(`et_parallax_bg${suffix}`);
+				parallax_gradient_classname.push(`et_parallax_gradient${suffix}`);
+			}
+			const background_gradient_image = `background-image: ${esc_html(background_gradient_style)};`;
+			const background_gradient_blend_style = background_gradient_blend !== 'normal' ? `mix-blend-mode: ${esc_html(background_gradient_blend)};` : '';
+			const parallax_gradient = `<span
+						class="${esc_attr(parallax_gradient_classname.join(' '))}"
+						style="${background_gradient_image}${background_gradient_blend_style}"
+					></span>`;
+			parallax_background += `<span class="et_parallax_bg_wrap"><span
+						class="${esc_attr(parallax_classname.join(' '))}"
+						style="background-image: url(${esc_url(background_image)});"
+					></span>${is_gradient_on ? parallax_gradient : ''}</span>`;
+			// set `.et_parallax_bg_wrap` border-radius.
+			et_set_parallax_bg_wrap_border_radius(wp, props, el.slug, main_css_element ?? definition?.main_css_element ?? '%%order_class%%');
+		}
+		// C.3. Hover parallax class.
+		if (background_image !== '' && is_hover) add_classname(el, 'et_pb_section_parallax_hover');
+		// C.4. Sticky parallax class.
+		if (background_image !== '' && is_sticky) add_classname(el, 'et_pb_section_parallax_sticky');
+		parallax_processed.push(suffix);
+	}
+	// Added classname for module wrapper.
+	if (parallax_background !== '') add_classname(el, 'et_pb_section_parallax');
+	return parallax_background;
+}
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::background_pattern 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::background_mask 4.27.6
 // The pattern's or mask's element, when a mode (desktop, hover, sticky, tablet, phone) has a style for it.
@@ -258,6 +511,10 @@ function version_compare(a: string, b: string): number {
 	return 0;
 }
 
+// et_pb_sticky_options()->is_inside_sticky_module(): global $is_inside_sticky_module as it is now: set by the last module whose _render began, so a parent module's processing
+// (after its children rendered) reads its last child's.
+export const is_inside_sticky_module = (wp: WP) => !!(builder_state(wp).globals as { is_inside_sticky_module?: boolean }).is_inside_sticky_module;
+
 // The last settings migration (ET_Builder_Module_Settings_Migration::$max_version, SocialMediaFollowNetworkTwitterToX): the
 // Visual Builder's data of content saved by an older builder is not migrated here yet.
 const LAST_MIGRATION = '4.22.2';
@@ -267,6 +524,7 @@ const COMMON_DEFAULTS: Record<string, string[] | null> = {
 	_builder_version: null,     // an older one: the settings are migrated first
 	_module_preset: null,       // a global preset's id (its settings are merged first), or "default"
 	global_colors_info: null, // which settings hold global colors (process_global_colors replaces them in any color setting)
+	_dynamic_attributes: null, // which settings hold dynamic content (resolved in _render: feature/dynamic-content.ts)
 	hover_enabled: ['0', '1'],
 	sticky_enabled: ['0'],
 };
@@ -335,7 +593,10 @@ const multi_view_fields = (slug: string, kind: 'responsive' | 'hover'): string[]
 // else is a feature not ported yet, named.
 async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts, allowed: Record<string, string[] | null>, options: Pick<ModuleOptions, 'responsive' | 'hover'> = {}) {
 	const definition = module_definition(slug);
+	const enabled_dynamic_attributes = _get_enabled_dynamic_attributes(attrs);
 	for (const [name, value] of attrs) {
+		// A dynamic content value ("@ET-DC@…@", in the Visual Builder: the public site checks the resolved value).
+		if (_is_dynamic_value(name, value, enabled_dynamic_attributes)) continue;
 		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover)$/.exec(name);
 		if (variant && (variant[2].startsWith('__') ? options.hover : options.responsive)?.includes(variant[1])) continue;
 		if (variant && multi_view_fields(slug, variant[2].startsWith('__') ? 'hover' : 'responsive').includes(variant[1])) continue;
@@ -586,6 +847,10 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	// The Visual Builder's shortcode object (et_fb_process_shortcode): the element as builder data instead of HTML.
 	const fb = fb_processing(wp);
 	if (fb) {
+		// Dynamic content stays serialized in the Visual Builder (process_dynamic_attrs, _resolve_value( …, true )).
+		const dynamic = await resolve_dynamic_attrs(wp, attrs, true);
+		attrs = dynamic.attrs;
+		content = await _resolve_value(wp, get_the_ID(wp), 'content', _encode_legacy_dynamic_content_value('content', content, dynamic.enabled_dynamic_attributes), dynamic.enabled_dynamic_attributes, true);
 		// (no presets merged in the Visual Builder: render_as_builder_data leaves out the values that are the preset's)
 		await check_default_settings(wp, render_slug, new Map([...attrs].filter(([k]) => k !== '_i' && k !== '_address')), options.allowed, options);
 		const version = attrs.get('_builder_version') ?? '';
@@ -595,6 +860,9 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug) as unknown as string;
 	}
 	attrs = await maybe_add_global_presets_settings(wp, render_slug, attrs);
+	// Dynamic content (feature/dynamic-content.ts): the values resolved; the element keeps them unresolved ($this->attrs_unprocessed).
+	const dynamic = await resolve_dynamic_attrs(wp, attrs);
+	attrs = dynamic.attrs;
 	// The settings migrations this element's version needs (none for the current version: then the attributes are checked as
 	// they are, here; else once migrated, below).
 	const migrates = _should_handle_render(render_slug) && get_migrations(attrs.get('_builder_version') || '3.0.47').length > 0;
@@ -605,15 +873,15 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	// $this->props = shortcode_atts( resolve_conditional_defaults(), $attrs ): the defaults the render reads (the module's own
 	// `defaults` over the dumped ones: those that are computed per request, as the accent color).
 	const el: Element = {
-		slug: options.slug ?? render_slug, attrs, props: { ...resolve_conditional_defaults(options.slug ?? render_slug, render_slug, attrs), ...options.defaults, ...Object.fromEntries(attrs) },
+		slug: options.slug ?? render_slug, attrs: dynamic.attrs_unprocessed, props: { ...resolve_conditional_defaults(options.slug ?? render_slug, render_slug, attrs), ...options.defaults, ...Object.fromEntries(attrs) },
 		classname: [], content: '', content_unprocessed: content,
 		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false, inside_sticky_module: false,
 	};
 	// Sticky: whether this module sticks ($is_inside_sticky_module from $is_parent_sticky_module); a sticky module makes the modules
-	// rendered after it "inside" one (Divi's global is set, never reset, for the rest of the page). Not for a global module's parent.
-	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean };
+	// rendered in its content "inside" one ($is_parent_sticky_module is reset once it has rendered, below). Not for a global module's parent.
+	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean; is_inside_sticky_module?: boolean };
 	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) {
-		el.inside_sticky_module = !!sticky_state.is_parent_sticky_module;
+		el.inside_sticky_module = sticky_state.is_inside_sticky_module = !!sticky_state.is_parent_sticky_module;
 		el.is_sticky_module = sticky_options.is_sticky_module(el.props, el.inside_sticky_module);
 		if (el.is_sticky_module) sticky_state.is_parent_sticky_module = true;
 	}
@@ -634,7 +902,8 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	}
 	await options.before_render?.(wp, el);
 	// _resolve_value( 'content' ): dynamic content.
-	if (content.includes('@ET-DC@')) throw new Error("BINA's dynamic content is not ported yet.");
+	el.content_unprocessed = _encode_legacy_dynamic_content_value('content', content, dynamic.enabled_dynamic_attributes);
+	content = await _resolve_value(wp, get_the_ID(wp), 'content', el.content_unprocessed, dynamic.enabled_dynamic_attributes, false);
 	// Process sticky elements earlier to preserve the modules hierarchy during processing.
 	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) process_sticky(wp, el, render_slug);
 	// Process scroll effects earlier to preserve the modules hierarchy during processing.
@@ -662,7 +931,10 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	// Automatically add default classnames.
 	add_classname(el, ['et_pb_module', render_slug, get_module_order_class(wp, render_slug)]);
 	await render_classes_and_options(wp, el, render_slug);
-	return render(wp, el, attrs, content, render_slug);
+	const output = await render(wp, el, attrs, content, render_slug);
+	// Reset is_parent_sticky_module global once content of current module is done rendered.
+	if (el.is_sticky_module) sticky_state.is_parent_sticky_module = false;
+	return output;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_global_colors 4.27.6
@@ -1123,15 +1395,14 @@ export type GenerateStylesArgs = {
 	render_slug: string; base_attr_name: string; css_property?: string | string[]; selector?: string; important?: boolean; additional_css?: string;
 	type?: string; priority?: number | string; responsive?: boolean; hover?: boolean; sticky?: boolean; utility_arg?: string;
 	processor?: 'process_extended_icon';
-	hover_selector?: string; hover_pseudo_selector_location?: string; sticky_pseudo_selector_location?: string;
+	hover_selector?: string; hover_pseudo_selector_location?: string; sticky_pseudo_selector_location?: string; is_sticky_module?: boolean | null;
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_styles 4.27.6
-// (the desktop value: hover and sticky values come from attributes not ported yet, so they set no styles; the one
-// processor of the ported modules, process_extended_icon)
+// (the one processor of the ported modules, process_extended_icon, for the responsive values)
 export async function generate_styles(wp: WP, el: Element, args: GenerateStylesArgs): Promise<void> {
 	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, hover: true, css_property: '',
-		hover_selector: '', hover_pseudo_selector_location: 'order_class', ...args };
+		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null, ...args };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
@@ -1151,7 +1422,17 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		if (a.processor && hover_value) throw new Error(`BINA's hover values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
 		if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
 	}
-	// Sticky Option: sticky values are refused by _render's check.
+	// Sticky Option.
+	if (a.sticky) {
+		const sticky_value = sticky_options.get_value(a.base_attr_name, el.props) ?? '';
+		// If generate_styles() is called multiple times, check for it once then pass it down as param to skip sticky module check on
+		// this method level.
+		const is_sticky_module = a.is_sticky_module === null || a.is_sticky_module === undefined ? sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp)) : a.is_sticky_module;
+		// Generate sticky selector.
+		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
+		if (a.processor && sticky_value) throw new Error(`BINA's sticky values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
+		if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
+	}
 }
 
 // ---- The design settings (process_additional_options) ----
@@ -1159,20 +1440,25 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_additional_options 4.27.6
 // (each advanced field group in Divi's order)
 async function process_additional_options(wp: WP, el: Element, function_name: string) {
+	// Another module's callback (et_pb_toggle rendering et_pb_accordion_item): that module ($module) processes most groups, with
+	// its props and classnames copied and its own style priority (a child module's is 11); the rest stay $this's.
+	let module = el;
+	const other = function_name && function_name !== el.slug ? module_definition(function_name) : undefined;
+	if (other) module = { ...el, props: { ...el.props }, classname: [...el.classname], style_priority: DEFAULT_PRIORITY + (other.type === 'child' ? 1 : 0) };
 	const definition = element_definition(el, function_name);
 	if (!definition || definition.advanced_fields === (false as unknown)) return;
-	await process_advanced_fonts_options(wp, el, function_name);
+	await process_advanced_fonts_options(wp, module, function_name);
 	process_text_shadow(wp, el, function_name, definition);
-	await process_advanced_background_options(wp, el, function_name, definition);
-	process_advanced_text_options(wp, el, function_name, definition);
-	process_advanced_borders_options(wp, el, function_name, definition);
-	process_advanced_filter_options(wp, el, function_name, definition);
-	process_height_options(wp, el, function_name, definition);
-	process_overflow_options(wp, el, function_name, definition);
-	process_advanced_custom_margin_options(wp, el, function_name, definition);
-	process_max_width_options(wp, el, function_name, definition);
-	await process_advanced_button_options(wp, el, function_name, definition);
-	process_advanced_form_field_options(wp, el, function_name, definition);
+	await process_advanced_background_options(wp, module, function_name, definition);
+	process_advanced_text_options(wp, module, function_name, definition);
+	process_advanced_borders_options(wp, module, function_name, definition);
+	process_advanced_filter_options(wp, module, function_name, definition);
+	process_height_options(wp, module, function_name, definition);
+	process_overflow_options(wp, module, function_name, definition);
+	process_advanced_custom_margin_options(wp, module, function_name, definition);
+	process_max_width_options(wp, module, function_name, definition);
+	await process_advanced_button_options(wp, module, function_name, definition);
+	process_advanced_form_field_options(wp, module, function_name, definition);
 	process_box_shadow(wp, el, function_name, definition);
 	process_position(wp, el, function_name, definition);
 	process_transform(wp, el, function_name, definition);
@@ -1193,14 +1479,17 @@ port_setting(name => /_?text_shadow_(style|horizontal_length|vertical_length|blu
 	|| /^transform_(scale|translate|rotate|skew|origin|styles)$/.test(name)
 	|| /^hover_transition_(duration|delay|speed_curve)$/.test(name));
 
-// The background settings get_background_style() prints: color, gradient, image (not parallax), pattern, mask, their tabs'
-// toggles and the background's own responsive / hover / sticky toggles. Video backgrounds and parallax are not ported.
+// The background settings get_background_style() prints: color, gradient, image, pattern, mask, their tabs' toggles and the
+// background's own responsive / hover / sticky toggles; and the parallax image and video elements get_parallax_image_background()
+// and video_background() print (their tabs' toggles, the video's size, pause and player settings).
 port_setting(name => name === 'background' || name === 'use_background_color' || name === 'use_background_color_gradient'
 	|| /^background_(color|image|size|image_width|image_height|position|horizontal_offset|vertical_offset|repeat|blend)$/.test(name)
 	|| /^background_enable_(color|image|pattern_style|mask_style)$/.test(name)
 	|| /^background_color_gradient_(repeat|type|direction|direction_radial|stops|unit|overlays_image|start|end|start_position|end_position)$/.test(name)
 	|| /^background_pattern_(style|color|transform|size|width|height|repeat_origin|horizontal_offset|vertical_offset|repeat|blend_mode)$/.test(name)
-	|| /^background_mask_(style|color|transform|aspect_ratio|size|width|height|position|horizontal_offset|vertical_offset|blend_mode)$/.test(name));
+	|| /^background_mask_(style|color|transform|aspect_ratio|size|width|height|position|horizontal_offset|vertical_offset|blend_mode)$/.test(name)
+	|| name === 'parallax' || name === 'parallax_method' || name === 'allow_player_pause'
+	|| /^background_(enable_video_mp4|enable_video_webm|video_mp4|video_webm|video_width|video_height|video_pause_outside_viewport)$/.test(name));
 
 // The button settings process_advanced_button_options() and render_button() print: per button of the module (its advanced
 // fields' button groups), the custom styles toggle, text, border, font, icon and alignment settings, the background (no
@@ -2116,6 +2405,8 @@ function process_scroll_effects(wp: WP, el: Element, function_name: string) {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_sticky_id 4.27.6
+export const get_sticky_id = (wp: WP, render_slug = '') => get_module_order_class(wp, render_slug);
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_sticky 4.27.6
 // What a sticky module passes Divi's sticky script (et_pb_sticky_elements): its selector, position, offsets, limits and transition.
 function process_sticky(wp: WP, el: Element, render_slug: string) {
@@ -2125,7 +2416,7 @@ function process_sticky(wp: WP, el: Element, render_slug: string) {
 	if (sticky !== undefined && (sticky === null || typeof sticky !== 'object')) return;
 	const prefix = 'sticky'; // ET_Builder_Module_Field_Sticky's default prefix
 	// Bail if sticky option is not used OR there are incompatible attrs being used.
-	if (!sticky_options.is_sticky_module(el.props, el.inside_sticky_module)) return;
+	if (!sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp))) return;
 	const checked = (name: string) => get_checked_property_value(el.props, `${prefix}_${name}`, '', true);
 	const order_class = get_module_order_class(wp, render_slug) || '';
 	// Some modules (eg. button module) have their order class wrapper wrapped by additional wrapper for alignment purpose.
@@ -2219,7 +2510,7 @@ function process_max_width_options(wp: WP, el: Element, function_name: string, d
 				const additional_css = get_max_width_additional_css(el, definition);
 				if (width_hover !== '') set_style(wp, function_name, { selector: hover_options.add_hover_to_order_class(selector), declaration: esc_html(`${css_prop}: ${width_hover}${additional_css};`) });
 				// Sticky style is printed for a module inside a sticky module; a sticky module passes it to its script.
-				if (el.inside_sticky_module && width_sticky !== '') set_style(wp, function_name, { selector: sticky_options.add_sticky_to_selectors(selector, false), declaration: esc_html(`${css_prop}: ${width_sticky}${additional_css};`) });
+				if (is_inside_sticky_module(wp) && width_sticky !== '') set_style(wp, function_name, { selector: sticky_options.add_sticky_to_selectors(selector, false), declaration: esc_html(`${css_prop}: ${width_sticky}${additional_css};`) });
 				if (el.is_sticky_module && width_sticky !== '') {
 					sticky_element_set(wp, order_class, 'stickyStyles', css_prop, width_sticky);
 					if (css_prop === 'max-width') {
@@ -2715,7 +3006,7 @@ function process_box_shadow(wp: WP, el: Element, function_name: string, definiti
 		set_style(wp, function_name, (inset_hover && overlay === 'inset') || overlay === 'always'
 			? box_shadow.get_overlay_style(wp, function_name, hover_selector, props, hover_args) : box_shadow.get_style(hover_selector, props, hover_args));
 		// Sticky style.
-		if (el.is_sticky_module || el.inside_sticky_module) {
+		if (el.is_sticky_module || is_inside_sticky_module(wp)) {
 			const sticky_args = { ...declaration_args, sticky: true };
 			const inset_sticky = box_shadow.is_inset(box_shadow.get_value(props, sticky_args));
 			let sticky_selector = option_name === 'default' ? sticky_options.add_sticky_to_order_class(selector, is_sticky_module_without_wrapper) : sticky_options.add_sticky_to_selectors(selector, is_sticky_module_without_wrapper);
@@ -2850,13 +3141,19 @@ function process_hover_transitions(wp: WP, el: Element, function_name: string) {
 
 // ---- Shared parts of the modules' renders ----
 
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_esc_attr 4.27.6 (not
-// dynamic content: that throws in _render)
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_esc_attr 4.27.6 (a dynamic
+// value with limited HTML, wp_kses() keeping strong, em and i, throws)
 export function _esc_attr(el: Element, attribute: string, html: 'none' | 'limited' | 'full' = 'none', predefined_value?: string): string {
+	let raw = el.attrs.get(attribute) ?? '';
 	let formatted = el.props[attribute] ?? '';
-	if (attribute === 'content' && !el.attrs.has('content')) formatted = el.content;
+	const dynamic_attributes = _get_enabled_dynamic_attributes(el.props);
+	// More often than not content is not an attribute so we need to handle that special case.
+	if (attribute === 'content' && !el.attrs.has('content')) { raw = el.content_unprocessed; formatted = el.content; }
 	if (predefined_value !== undefined) formatted = predefined_value;
-	return html === 'full' ? formatted : esc_html(formatted);
+	if (!_is_dynamic_value(attribute, raw, dynamic_attributes)) return html === 'full' ? formatted : esc_html(formatted);
+	if (html === 'limited') throw new Error(`BINA's dynamic content in [${el.slug}] ${attribute} (limited HTML: wp_kses() with strong, em and i) is not ported yet.`);
+	// Dynamic content values are escaped when they are resolved so we do not want to double-escape them.
+	return formatted;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::convert_smart_quotes_and_amp 4.27.6
