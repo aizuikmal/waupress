@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/BarCountersItem.php: ET_Builder_Module_Bar_Counters_Item, a Bar Counters
-// module's bar (et_pb_counter). Ported with its default settings (the Bar Counters' bar color and background) and its main
-// attributes (percent, the content: its title): no bar or background colors of its own, one value for every device. Its
-// parallax image, video, pattern and mask are its own background's, else the Bar Counters'.
+// module's bar (et_pb_counter). Ported with its main attributes (percent, the content: its title), its bar and background
+// colors (inherited from the Bar Counters, per device and hover) and its background pattern and mask (its own, or the Bar
+// Counters' when it has no background of its own); its parallax image and video likewise.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { sanitize_text_field } from '../../../../../../wp-includes/formatting';
@@ -14,26 +14,27 @@ import {
 import { et_builder_accent_color } from '../functions';
 import { counters_globals, type CountersSettings } from './BarCounters';
 import { et_pb_multi_view_options, get_value, has_value, render_attrs, set_custom_prop, type FilterArgs, type Mode } from './helpers/MultiViewOptions';
-import { generate_responsive_css } from './helpers/ResponsiveOptions';
+import * as hover_options from './helpers/HoverOptions';
+import { generate_responsive_css, get_any_value, get_inheritance_background_value, is_responsive_enabled } from './helpers/ResponsiveOptions';
 
 const settings = (wp: WP): CountersSettings => counters_globals(wp).et_pb_counters_settings ?? {};
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
+
+const empty = (value: unknown) => value === undefined || value === null || value === '' || value === '0' || value === false;
 
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::_has_background 4.27.6
 function _has_background(wp: WP, el: Element): boolean {
 	const parent = settings(wp);
 	const props = el.props;
-	const not_empty = (v: string | undefined) => !!v && v !== '0';
 	// Since background color might inherit from parent, checking for different value in child.
-	const has_background_color = not_empty(props.background_color) && parent.background_color !== undefined && props.background_color !== parent.background_color;
-	const has_background_gradient = props.use_background_color_gradient === 'on';
-	const has_background_image = not_empty(props.background_image);
-	const has_background_video_mp4 = not_empty(props.background_video_mp4);
-	const has_background_video_webm = not_empty(props.background_video_webm);
-	const has_background_pattern = props.background_enable_pattern_style === 'on' && not_empty(props.background_pattern_style);
-	const has_background_mask = props.background_enable_mask_style === 'on' && not_empty(props.background_mask_style);
-	return has_background_color || has_background_gradient || has_background_image || has_background_video_mp4 || has_background_video_webm
-		|| has_background_pattern || has_background_mask;
+	const has_background_color = !empty(props.background_color) && (parent.background_color !== undefined && parent.background_color !== null && props.background_color !== parent.background_color);
+	const has_background_gradient = props.use_background_color_gradient !== undefined && props.use_background_color_gradient === 'on';
+	const has_background_image = !empty(props.background_image);
+	const has_background_video_mp4 = !empty(props.background_video_mp4);
+	const has_background_video_webm = !empty(props.background_video_webm);
+	const has_background_pattern = props.background_enable_pattern_style !== undefined && props.background_enable_pattern_style === 'on' && !empty(props.background_pattern_style);
+	const has_background_mask = props.background_enable_mask_style !== undefined && props.background_enable_mask_style === 'on' && !empty(props.background_mask_style);
+	return has_background_color || has_background_gradient || has_background_image || has_background_video_mp4 || has_background_video_webm || has_background_pattern || has_background_mask;
 }
 
 // The background settings a bar renders: its own when it has a background, else the Bar Counters' (empty outside them: then
@@ -53,14 +54,34 @@ const get_background_pattern = (wp: WP, el: Element) => { const props = backgrou
 const get_background_mask = (wp: WP, el: Element) => { const props = background_props(wp, el); return background_mask(el, Object.keys(props).length ? props : undefined); };
 
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::maybe_inherit_values 4.27.6
-// (on the front end; no hover or responsive backgrounds)
+// (on the front end)
 function maybe_inherit_values(wp: WP, el: Element) {
 	const parent = settings(wp);
 	if (!Object.keys(parent).length) return;
-	// Background color and background color enable status: simple inherit parent value if current item value is empty.
+	const parent_props = parent as Record<string, string>;
+	// Get parent and item background hover & responsive status.
+	const is_background_hover = hover_options.is_enabled('background', el.props);
+	const is_background_parent_hover = hover_options.is_enabled('background', parent_props);
+	const is_background_responsive = is_responsive_enabled(el.props, 'background');
+	const is_background_parent_responsive = is_responsive_enabled(parent_props, 'background');
+	const is_inherit_parent_hover = !is_background_hover && is_background_parent_hover;
+	const is_inherit_parent_responsive = !is_background_responsive && is_background_parent_responsive;
+	// Background hover status.
+	if (is_inherit_parent_hover) el.props.background__hover_enabled = str(parent.background__hover_enabled);
+	// Background responsive status.
+	if (is_inherit_parent_responsive) el.props.background_last_edited = str(parent.background_last_edited);
+	// Background color and background color enable status.
 	for (const field of ['background_color', 'background_enable_color']) {
+		// Desktop. Simple inherit parent value if current item value is empty.
 		const value = el.props[field] ?? '';
-		el.props[field] = value === '' || value === '0' ? str(parent[field]) : value;
+		el.props[field] = empty(value) ? str(parent[field]) : value;
+		// Hover. Inherit parent value only if current item hover is disabled.
+		if (is_inherit_parent_hover) el.props[`${field}__hover`] = str(parent[`${field}__hover`]);
+		// Responsive. Inherit parent value only if current item responsive is disabled.
+		if (is_inherit_parent_responsive) {
+			el.props[`${field}_tablet`] = str(parent[`${field}_tablet`]);
+			el.props[`${field}_phone`] = str(parent[`${field}_phone`]);
+		}
 	}
 }
 
@@ -70,14 +91,6 @@ function filter_value(raw_value: string, args: FilterArgs): string {
 	return raw_value;
 }
 
-// @ports wp-content/themes/Divi/helpers/ResponsiveOptions.php ET_Builder_Module_Helper_ResponsiveOptions::get_inheritance_background_value 4.27.6
-// (a background color: the device's value, or the larger device's; not responsive, so tablet and phone have the desktop
-// one)
-function get_inheritance_background_color(props: Record<string, string>): string {
-	const enable_value = props.background_enable_color || '';
-	const setting_value = props.background_color || '';
-	return setting_value !== '' && setting_value !== '0' && enable_value !== 'off' ? setting_value : '';
-}
 
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::render 4.27.6 (default
 // settings and the main attributes: see the top of this file)
@@ -88,23 +101,34 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	let percent = get_value(multi_view, 'percent');
 	let bar_background_color = el.props.bar_background_color ?? '';
 	bar_background_color = bar_background_color === '' || bar_background_color === '0' ? str(parent.bar_bg_color) : bar_background_color;
-	// Background Color: every device has the desktop value (the tablet and phone ones inherit it).
-	const background_color = get_inheritance_background_color(el.props);
-	// Bar background color responsive: not responsive, so the Bar Counters' tablet and phone values.
-	const bar_background_color_tablet = str(parent.bar_bg_color_tablet), bar_background_color_phone = str(parent.bar_bg_color_phone);
+	// Background Color.
+	const background_color = get_inheritance_background_value(el.props, 'background_color', 'desktop');
+	const background_color_tablet = get_inheritance_background_value(el.props, 'background_color', 'tablet');
+	const background_color_phone = get_inheritance_background_value(el.props, 'background_color', 'phone');
+	// Bar background color responsive. First of all, check if value from bar counters item is exist and responsive enabled,
+	// otherwise, fallback to the bar counters' value.
+	const is_bar_background_color_responsive = is_responsive_enabled(el.props, 'bar_background_color');
+	let bar_background_color_tablet = is_bar_background_color_responsive ? get_any_value(el.props, 'bar_background_color_tablet') : '';
+	bar_background_color_tablet = bar_background_color_tablet === '' ? str(parent.bar_bg_color_tablet) : bar_background_color_tablet;
+	let bar_background_color_phone = is_bar_background_color_responsive ? get_any_value(el.props, 'bar_background_color_phone') : '';
+	bar_background_color_phone = bar_background_color_phone === '' ? str(parent.bar_bg_color_phone) : bar_background_color_phone;
 	// Add % only if it hasn't been added to the attribute
 	if (!percent.trim().endsWith('%')) percent += '%';
 	const background_color_style = '', bar_bg_color_style = '';
+	const background_image = el.props.background_image ?? '';
+	const use_background_color_gradient = el.props.use_background_color_gradient ?? '';
 	const parent_bg_image = str(parent.background_image);
 	const parent_use_bg_gradient = parent.use_background_color_gradient !== undefined ? str(parent.use_background_color_gradient) : 'off';
 	const parent_enable_bg_image = (parent_bg_image !== '' && parent_bg_image !== '0') || parent_use_bg_gradient === 'on';
 	// In frontend, background color might inherit from parent.
 	if (_has_background(wp, el) && el.props.background_color !== '' && parent_enable_bg_image) {
 		// Need to override parent image that could be set, so inherited bg color can show up.
-		set_style(wp, render_slug, { selector: '.et_pb_counters %%order_class%% .et_pb_counter_container', declaration: 'background-image: none !important;' });
+		if (empty(background_image) && use_background_color_gradient !== 'on') {
+			set_style(wp, render_slug, { selector: '.et_pb_counters %%order_class%% .et_pb_counter_container', declaration: 'background-image: none !important;' });
+		}
 	}
 	// Background color.
-	generate_responsive_css(wp, { desktop: esc_html(background_color), tablet: esc_html(background_color), phone: esc_html(background_color) },
+	generate_responsive_css(wp, { desktop: esc_html(background_color), tablet: esc_html(background_color_tablet), phone: esc_html(background_color_phone) },
 		'.et_pb_counters %%order_class%% .et_pb_counter_container', 'background-color', render_slug, ' !important; ', 'color');
 	// Bar background color.
 	const accent = (await et_builder_accent_color(wp)).toLowerCase();
@@ -117,10 +141,13 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	}
 	generate_responsive_css(wp, bar_background_color_values, '%%order_class%% .et_pb_counter_amount', 'background-color', render_slug, '', 'color');
 	generate_responsive_css(wp, bar_background_color_values, '%%order_class%% .et_pb_counter_amount.overlay', 'color', render_slug, '', 'color');
-	// Extended (hover & sticky) style of bar and its background color: none (generate_styles( responsive: false )).
-	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'background_color', css_property: 'background-color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_container' });
-	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'bar_background_color', css_property: 'background-color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_amount' });
-	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'bar_background_color', css_property: 'color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_amount.overlay' });
+	// Extended (hover & sticky) style of bar and its background color (sticky values are refused by _render's check).
+	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'background_color', css_property: 'background-color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_container',
+		hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix', is_sticky_module: !!parent.is_sticky_module });
+	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'bar_background_color', css_property: 'background-color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_amount',
+		hover_pseudo_selector_location: 'order_class', sticky_pseudo_selector_location: 'prefix', is_sticky_module: !!parent.is_sticky_module });
+	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'bar_background_color', css_property: 'color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_amount.overlay',
+		hover_pseudo_selector_location: 'order_class', sticky_pseudo_selector_location: 'prefix', is_sticky_module: !!parent.is_sticky_module });
 	const video = await get_background_video(wp, el), parallax_image_background = await get_background_parallax(wp, el);
 	const pattern_background = get_background_pattern(wp, el), mask_background = get_background_mask(wp, el);
 	// Module classname

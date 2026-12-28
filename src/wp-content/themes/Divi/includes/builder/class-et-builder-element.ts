@@ -444,6 +444,10 @@ function version_compare(a: string, b: string): number {
 	return 0;
 }
 
+// et_pb_sticky_options()->is_inside_sticky_module(): global $is_inside_sticky_module as it is now: set by the last module whose _render began, so a parent module's processing
+// (after its children rendered) reads its last child's.
+export const is_inside_sticky_module = (wp: WP) => !!(builder_state(wp).globals as { is_inside_sticky_module?: boolean }).is_inside_sticky_module;
+
 // The last settings migration (ET_Builder_Module_Settings_Migration, SocialMediaFollowNetworkTwitterToX): content saved by
 // an older builder is migrated on the 'et_pb_module_shortcode_attributes' filter, which is not ported.
 const LAST_MIGRATION = '4.22.2';
@@ -752,10 +756,10 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false, inside_sticky_module: false,
 	};
 	// Sticky: whether this module sticks ($is_inside_sticky_module from $is_parent_sticky_module); a sticky module makes the modules
-	// rendered after it "inside" one (Divi's global is set, never reset, for the rest of the page). Not for a global module's parent.
-	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean };
+	// rendered in its content "inside" one ($is_parent_sticky_module is reset once it has rendered, below). Not for a global module's parent.
+	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean; is_inside_sticky_module?: boolean };
 	if (!['et_pb_section', 'et_pb_row', 'et_pb_row_inner'].includes(render_slug) || !el.props.global_module) {
-		el.inside_sticky_module = !!sticky_state.is_parent_sticky_module;
+		el.inside_sticky_module = sticky_state.is_inside_sticky_module = !!sticky_state.is_parent_sticky_module;
 		el.is_sticky_module = sticky_options.is_sticky_module(el.props, el.inside_sticky_module);
 		if (el.is_sticky_module) sticky_state.is_parent_sticky_module = true;
 	}
@@ -790,7 +794,10 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	// Automatically add default classnames.
 	add_classname(el, ['et_pb_module', render_slug, get_module_order_class(wp, render_slug)]);
 	await render_classes_and_options(wp, el, render_slug);
-	return render(wp, el, attrs, content, render_slug);
+	const output = await render(wp, el, attrs, content, render_slug);
+	// Reset is_parent_sticky_module global once content of current module is done rendered.
+	if (el.is_sticky_module) sticky_state.is_parent_sticky_module = false;
+	return output;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_global_colors 4.27.6
@@ -1251,15 +1258,14 @@ export type GenerateStylesArgs = {
 	render_slug: string; base_attr_name: string; css_property?: string | string[]; selector?: string; important?: boolean; additional_css?: string;
 	type?: string; priority?: number | string; responsive?: boolean; hover?: boolean; sticky?: boolean; utility_arg?: string;
 	processor?: 'process_extended_icon';
-	hover_selector?: string; hover_pseudo_selector_location?: string; sticky_pseudo_selector_location?: string;
+	hover_selector?: string; hover_pseudo_selector_location?: string; sticky_pseudo_selector_location?: string; is_sticky_module?: boolean | null;
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_styles 4.27.6
-// (the desktop value: hover and sticky values come from attributes not ported yet, so they set no styles; the one
-// processor of the ported modules, process_extended_icon)
+// (the one processor of the ported modules, process_extended_icon, for the responsive values)
 export async function generate_styles(wp: WP, el: Element, args: GenerateStylesArgs): Promise<void> {
 	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, hover: true, css_property: '',
-		hover_selector: '', hover_pseudo_selector_location: 'order_class', ...args };
+		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null, ...args };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
@@ -1279,7 +1285,17 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		if (a.processor && hover_value) throw new Error(`BINA's hover values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
 		if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
 	}
-	// Sticky Option: sticky values are refused by _render's check.
+	// Sticky Option.
+	if (a.sticky) {
+		const sticky_value = sticky_options.get_value(a.base_attr_name, el.props) ?? '';
+		// If generate_styles() is called multiple times, check for it once then pass it down as param to skip sticky module check on
+		// this method level.
+		const is_sticky_module = a.is_sticky_module === null || a.is_sticky_module === undefined ? sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp)) : a.is_sticky_module;
+		// Generate sticky selector.
+		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
+		if (a.processor && sticky_value) throw new Error(`BINA's sticky values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
+		if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
+	}
 }
 
 // ---- The design settings (process_additional_options) ----
@@ -1287,20 +1303,25 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_additional_options 4.27.6
 // (each advanced field group in Divi's order)
 async function process_additional_options(wp: WP, el: Element, function_name: string) {
+	// Another module's callback (et_pb_toggle rendering et_pb_accordion_item): that module ($module) processes most groups, with
+	// its props and classnames copied and its own style priority (a child module's is 11); the rest stay $this's.
+	let module = el;
+	const other = function_name && function_name !== el.slug ? module_definition(function_name) : undefined;
+	if (other) module = { ...el, props: { ...el.props }, classname: [...el.classname], style_priority: DEFAULT_PRIORITY + (other.type === 'child' ? 1 : 0) };
 	const definition = element_definition(el, function_name);
 	if (!definition || definition.advanced_fields === (false as unknown)) return;
-	await process_advanced_fonts_options(wp, el, function_name);
+	await process_advanced_fonts_options(wp, module, function_name);
 	process_text_shadow(wp, el, function_name, definition);
-	await process_advanced_background_options(wp, el, function_name, definition);
-	process_advanced_text_options(wp, el, function_name, definition);
-	process_advanced_borders_options(wp, el, function_name, definition);
-	process_advanced_filter_options(wp, el, function_name, definition);
-	process_height_options(wp, el, function_name, definition);
-	process_overflow_options(wp, el, function_name, definition);
-	process_advanced_custom_margin_options(wp, el, function_name, definition);
-	process_max_width_options(wp, el, function_name, definition);
-	await process_advanced_button_options(wp, el, function_name, definition);
-	process_advanced_form_field_options(wp, el, function_name, definition);
+	await process_advanced_background_options(wp, module, function_name, definition);
+	process_advanced_text_options(wp, module, function_name, definition);
+	process_advanced_borders_options(wp, module, function_name, definition);
+	process_advanced_filter_options(wp, module, function_name, definition);
+	process_height_options(wp, module, function_name, definition);
+	process_overflow_options(wp, module, function_name, definition);
+	process_advanced_custom_margin_options(wp, module, function_name, definition);
+	process_max_width_options(wp, module, function_name, definition);
+	await process_advanced_button_options(wp, module, function_name, definition);
+	process_advanced_form_field_options(wp, module, function_name, definition);
 	process_box_shadow(wp, el, function_name, definition);
 	process_position(wp, el, function_name, definition);
 	process_transform(wp, el, function_name, definition);
@@ -2258,7 +2279,7 @@ function process_sticky(wp: WP, el: Element, render_slug: string) {
 	if (sticky !== undefined && (sticky === null || typeof sticky !== 'object')) return;
 	const prefix = 'sticky'; // ET_Builder_Module_Field_Sticky's default prefix
 	// Bail if sticky option is not used OR there are incompatible attrs being used.
-	if (!sticky_options.is_sticky_module(el.props, el.inside_sticky_module)) return;
+	if (!sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp))) return;
 	const checked = (name: string) => get_checked_property_value(el.props, `${prefix}_${name}`, '', true);
 	const order_class = get_module_order_class(wp, render_slug) || '';
 	// Some modules (eg. button module) have their order class wrapper wrapped by additional wrapper for alignment purpose.
@@ -2352,7 +2373,7 @@ function process_max_width_options(wp: WP, el: Element, function_name: string, d
 				const additional_css = get_max_width_additional_css(el, definition);
 				if (width_hover !== '') set_style(wp, function_name, { selector: hover_options.add_hover_to_order_class(selector), declaration: esc_html(`${css_prop}: ${width_hover}${additional_css};`) });
 				// Sticky style is printed for a module inside a sticky module; a sticky module passes it to its script.
-				if (el.inside_sticky_module && width_sticky !== '') set_style(wp, function_name, { selector: sticky_options.add_sticky_to_selectors(selector, false), declaration: esc_html(`${css_prop}: ${width_sticky}${additional_css};`) });
+				if (is_inside_sticky_module(wp) && width_sticky !== '') set_style(wp, function_name, { selector: sticky_options.add_sticky_to_selectors(selector, false), declaration: esc_html(`${css_prop}: ${width_sticky}${additional_css};`) });
 				if (el.is_sticky_module && width_sticky !== '') {
 					sticky_element_set(wp, order_class, 'stickyStyles', css_prop, width_sticky);
 					if (css_prop === 'max-width') {
@@ -2848,7 +2869,7 @@ function process_box_shadow(wp: WP, el: Element, function_name: string, definiti
 		set_style(wp, function_name, (inset_hover && overlay === 'inset') || overlay === 'always'
 			? box_shadow.get_overlay_style(wp, function_name, hover_selector, props, hover_args) : box_shadow.get_style(hover_selector, props, hover_args));
 		// Sticky style.
-		if (el.is_sticky_module || el.inside_sticky_module) {
+		if (el.is_sticky_module || is_inside_sticky_module(wp)) {
 			const sticky_args = { ...declaration_args, sticky: true };
 			const inset_sticky = box_shadow.is_inset(box_shadow.get_value(props, sticky_args));
 			let sticky_selector = option_name === 'default' ? sticky_options.add_sticky_to_order_class(selector, is_sticky_module_without_wrapper) : sticky_options.add_sticky_to_selectors(selector, is_sticky_module_without_wrapper);
