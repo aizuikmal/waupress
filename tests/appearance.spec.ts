@@ -87,7 +87,10 @@ test('Twenty Twenty-Five on the public site, then back to Ipsum', async ({ brows
 async function site_editor(page: Page, base: string, p: string) {
 	await login(page, base);
 	await page.goto(`${base}/wp-admin/site-editor.php?p=${encodeURIComponent(p)}`);
-	await page.locator('.edit-site-layout').waitFor({ timeout: 60_000 });
+	// (now and then, in full runs only, the editor has not rendered after 60s; not reproduced: where the page was goes in the error)
+	await page.locator('.edit-site-layout').waitFor({ timeout: 60_000 }).catch(async (e: Error) => {
+		throw new Error(`${base}: the Site Editor did not render in 60s, at ${page.url()} ("${await page.title().catch(() => '?')}"): ${e.message.split('\n')[0]}`);
+	});
 	await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {}); // the editor keeps polling: as quiet as it gets
 	// The canvas renders in an iframe: wait for its blocks too.
 	const canvas = page.frameLocator('iframe[name="editor-canvas"]');
@@ -100,6 +103,21 @@ test('Site Editor: its screens', async ({ browser }) => {
 		await compare(browser, name, (page, base) => site_editor(page, base, p), { mask });
 	}
 });
+
+// A test's clean-up in the Site Editor on both sites, each in a fresh window, once more when it fails: a clean-up that stops
+// half-way leaves one site edited, and every comparison after it fails too (a styles reset that timed out failed the menu
+// test and both Customizer tests after it).
+async function on_both_sites(browser: import('@playwright/test').Browser, steps: (page: Page, base: string) => Promise<void>) {
+	for (const base of [REF, OURS]) {
+		for (let attempt = 1; ; attempt++) {
+			const context = await browser.newContext();
+			try { await steps(await context.newPage(), base); break; } catch (e) {
+				if (attempt === 2) throw e;
+				console.log(`${base}: clean-up failed, once more: ${(e as Error).message.split('\n')[0]}`);
+			} finally { await context.close(); }
+		}
+	}
+}
 
 // An edit made the way the Site Editor makes it: its data store edits the record and saves it (its REST calls).
 async function save_in_editor(page: Page, script: string) {
@@ -129,13 +147,10 @@ test('Site Editor: edit the footer, then reset it', async ({ browser }) => {
 		await compare(browser, 'site-editor-footer-front', (page, base) => front(page, base), { mask });
 	} finally {
 		// Reset: back to the theme's file (the template's "Reset" action).
-		for (const base of [REF, OURS]) {
-			const context = await browser.newContext();
-			const page = await context.newPage();
+		await on_both_sites(browser, async (page, base) => {
 			await site_editor(page, base, '/pattern');
 			await save_in_editor(page, `await wp.apiFetch({ path: '/wp/v2/template-parts/ipsum//footer?source=theme', method: 'POST', data: {} });`);
-			await context.close();
-		}
+		});
 	}
 	await compare(browser, 'site-editor-footer-reset', (page, base) => front(page, base), { mask });
 });
@@ -154,13 +169,10 @@ test('Site Editor: change the styles, then put them back', async ({ browser }) =
 		}, { mask });
 		await compare(browser, 'site-editor-styles-front', (page, base) => front(page, base, '/2026/10/04/a-walk-in-the-park/'), { mask });
 	} finally {
-		for (const base of [REF, OURS]) {
-			const context = await browser.newContext();
-			const page = await context.newPage();
+		await on_both_sites(browser, async (page, base) => {
 			await site_editor(page, base, '/styles');
 			await save_in_editor(page, set({}));
-			await context.close();
-		}
+		});
 	}
 });
 
@@ -179,13 +191,10 @@ test('Site Editor: a menu with a new link and name, then as before', async ({ br
 		}, { mask });
 		await compare(browser, 'site-editor-menu-front', (page, base) => front(page, base), { mask });
 	} finally {
-		for (const base of [REF, OURS]) {
-			const context = await browser.newContext();
-			const page = await context.newPage();
+		await on_both_sites(browser, async (page, base) => {
 			await site_editor(page, base, '/navigation');
 			await save_in_editor(page, edit('Main', '<!-- wp:page-list /-->'));
-			await context.close();
-		}
+		});
 	}
 });
 
