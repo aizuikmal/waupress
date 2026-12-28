@@ -1798,6 +1798,158 @@ function visual_builder_tb() {
 	console.log(`visual-builder-tb.json: steps ${Object.keys(o.steps).join(', ')}; dynamic ${Object.keys(o.dynamic).length} keys`);
 }
 
+// Divi's Visual Builder on a Divi Library item (a section layout opened at /et_pb_layout/<slug>/?et_fb=1&PageSpeed=off, the URL
+// its editor's "Build On The Front End" and the backend builder's frame use) -> src/wp-content/themes/Divi/includes/builder/
+// frontend-builder/visual-builder-library.json (read by dump.ts: what differs from the page's dump in visual-builder.json). Run as
+// visual_builder_tb() runs its layout: the run makes its own library section (title, slug and dates no other value shares; the
+// layout_type, scope and module_width terms an "Add New Layout" gives it), opens it as a request does (wp() with ?et_fb=1: the
+// Library's post type is publicly queryable then), runs wp_enqueue_scripts without Divi's two Visual Builder callbacks, then
+// those two and et_fb_enqueue_assets step by step. Recorded: the two steps that differ from a page's (assets_main, enqueue_assets),
+// ETBuilderBackendDynamic (the item's values as placeholders, as for the page; its layout type, scope and built-for post type
+// as {{layout:type}}, {{layout:scope}}, {{layout:built_for}}), the et-cache files of the et_pb_layout post type and its font icon
+// fields. Everything the run writes is put back (the item, the terms it made, et_divi, the files).
+const VB_LIB_ITEM = { ...VB_PAGE, title: 'WauvbLibDumpTitle', name: 'wauvb-lib-dump-item' };
+const VB_LIB_URI = `/et_pb_layout/${VB_LIB_ITEM.name}/?et_fb=1&PageSpeed=off`;
+const VB_LIB_PRE = VB_PRE.replace(`$_SERVER['REQUEST_URI'] = '${VB_URI}';`, `$_SERVER['REQUEST_URI'] = '${VB_LIB_URI}';`);
+const VB_LIB_PHP = `
+global $wpdb, $content_width;
+if (empty($content_width)) $content_width = 1080;
+$page = json_decode(base64_decode('${Buffer.from(JSON.stringify(VB_LIB_ITEM)).toString('base64')}'), true);
+$et_divi = get_option('et_divi');
+$cache_dir = ET_Core_PageResource::get_cache_directory();
+$cache_before = glob("$cache_dir/*/*.js") ?: [];
+$terms_before = $wpdb->get_col("SELECT term_taxonomy_id FROM $wpdb->term_taxonomy");
+$id = wp_insert_post(['post_type' => 'et_pb_layout', 'post_status' => 'publish', 'post_title' => $page['title'], 'post_name' => $page['name'], 'post_content' => $page['content'], 'post_date' => $page['date'], 'post_date_gmt' => $page['date']]);
+if (!$id || is_wp_error($id)) { fwrite(STDERR, "could not make the dump item\\n"); exit(1); }
+$out = ['nonces' => []];
+try {
+	add_post_meta($id, '_et_pb_built_for_post_type', 'page');
+	wp_set_post_terms($id, 'not_global', 'scope');
+	wp_set_post_terms($id, 'section', 'layout_type');
+	wp_set_post_terms($id, 'regular', 'module_width');
+	wp_set_post_terms($id, 'local', 'layout_location');
+	$wpdb->update($wpdb->posts, ['post_modified' => $page['modified'], 'post_modified_gmt' => $page['modified']], ['ID' => $id]);
+	clean_post_cache($id);
+	$tour = et_get_option('product_tour_status', []);
+	$tour = is_array($tour) ? $tour : [];
+	$tour[get_current_user_id()] = 'off';
+	et_update_option('product_tour_status', $tour);
+	$_SERVER['REQUEST_URI'] = '${VB_LIB_URI}';
+	wp(['post_type' => 'et_pb_layout', 'name' => $page['name']]);
+	if (!defined('ET_FB_ENABLED') || !ET_FB_ENABLED) { fwrite(STDERR, "the Visual Builder is not enabled on the dump item\\n"); exit(1); }
+	if (get_queried_object_id() !== $id) { fwrite(STDERR, "the main query did not find the dump item\\n"); exit(1); }
+	$out['page'] = ['id' => $id, 'date_u' => (int) get_post_time('U', false, $id)];
+	$snap = function () {
+		$o = [];
+		foreach (['scripts' => wp_scripts(), 'styles' => wp_styles()] as $k => $d) foreach ($d->registered as $h => $r) $o[$k][$h] = [$r->src, $r->deps, $r->ver, $r->args, $r->extra];
+		return $o;
+	};
+	$queue = fn() => ['scripts' => wp_scripts()->queue, 'styles' => wp_styles()->queue];
+	$step = function (callable $fn) use ($snap, $queue) {
+		$before = $snap(); $q0 = $queue();
+		$fn();
+		$extra = []; $registered = ['scripts' => (object) [], 'styles' => (object) []];
+		foreach ($snap() as $k => $hs) foreach ($hs as $h => [$src, $deps, $ver, $args, $e]) {
+			$was = $before[$k][$h] ?? null;
+			if (!$was) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) []]; $was = [null, null, null, null, []]; }
+			elseif ([$src, $deps, $ver, $args] !== array_slice($was, 0, 4)) { $registered[$k]->$h = [$src, $deps, $ver, $args, (object) $e]; continue; }
+			foreach ($e as $f => $v) if (($was[4][$f] ?? null) !== $v) $extra[$k][$h][$f] = $v;
+		}
+		$q = $queue();
+		return ['registered' => $registered, 'extra' => $extra, 'queue' => ['scripts' => array_values(array_diff($q['scripts'], $q0['scripts'])), 'styles' => array_values(array_diff($q['styles'], $q0['styles']))]];
+	};
+	remove_action('wp_enqueue_scripts', 'et_builder_enqueue_assets_head', 99999999);
+	remove_action('wp_enqueue_scripts', 'et_builder_enqueue_assets_main', 99999999);
+	remove_action('wp_enqueue_scripts', 'et_code_snippets_vb_enqueue_scripts');
+	do_action('wp_enqueue_scripts');
+	$step('et_code_snippets_vb_enqueue_scripts');
+	wp_enqueue_media();
+	$step('et_builder_enqueue_assets_head');
+	$out['steps']['assets_main'] = $step('et_builder_enqueue_assets_main');
+	$dynamic = null;
+	add_filter('et_fb_backend_helpers', function ($h) use (&$dynamic) { $dynamic = $h; return $h; }, PHP_INT_MAX);
+	$out['steps']['enqueue_assets'] = $step('et_fb_enqueue_assets');
+	if ($dynamic === null) { fwrite(STDERR, "et_fb_backend_helpers did not run\\n"); exit(1); }
+	unset($out['steps']['enqueue_assets']['extra']['scripts']['et-dynamic-asset-helpers']['data']);
+	foreach (['helpers', 'definitions'] as $prefix) {
+		$key = "et-dynamic-asset-$prefix";
+		if (!isset($out['steps']['enqueue_assets']['registered']['scripts']->{$key})) { fwrite(STDERR, "$key was not registered (no cached $prefix)\\n"); exit(1); }
+		$src = $out['steps']['enqueue_assets']['registered']['scripts']->{$key}[0];
+		$file = $cache_dir . '/' . get_user_locale() . '/' . basename(parse_url($src, PHP_URL_PATH));
+		if (!is_file($file)) { fwrite(STDERR, "no $prefix file at $file\\n"); exit(1); }
+		$out['files']['et_pb_layout'][$prefix] = file_get_contents($file);
+		$out['steps']['enqueue_assets']['registered']['scripts']->{$key}[0] = "{{et_cache:$prefix}}";
+	}
+	$dynamic['shortcode_object'] = '{{shortcode_object}}';
+	$dynamic['postMeta'] = '{{postMeta}}';
+	$out['dynamic'] = wp_json_encode($dynamic);
+	$out['font_icon_fields']['et_pb_layout'] = (object) ET_Builder_Element::get_font_icon_fields('et_pb_layout');
+} finally {
+	wp_delete_post($id, true);
+	update_option('et_divi', $et_divi);
+	foreach (array_diff(glob("$cache_dir/*/*.js") ?: [], $cache_before) as $f) @unlink($f);
+	foreach (array_diff($wpdb->get_col("SELECT term_taxonomy_id FROM $wpdb->term_taxonomy"), $terms_before) as $tt) {
+		$t = $wpdb->get_row($wpdb->prepare("SELECT term_id, taxonomy FROM $wpdb->term_taxonomy WHERE term_taxonomy_id = %d", $tt));
+		if ($t) wp_delete_term((int) $t->term_id, $t->taxonomy);
+	}
+}
+$out['nonces'] = $GLOBALS['wau_nonces'] ?? [];
+echo wp_json_encode($out);`;
+function visual_builder_library() {
+	const site = REF_SITE, host = REF_SITE.replace(/^https?:\/\//, '');
+	const raw = refPhpTheme('Divi', VB_LIB_PHP, 'frontend', 'admin', VB_LIB_PRE);
+	const { nonces, page } = JSON.parse(raw) as { nonces: Record<string, string>; page: { id: number; date_u: number } };
+	const o = JSON.parse(raw) as Record<string, any>;
+	for (const [pt, files] of Object.entries(o.files as Record<string, Record<string, string>>)) for (const [prefix, text] of Object.entries(files)) {
+		const token = Object.keys(nonces).find(t => text.includes(t));
+		if (token) throw new Error(`a nonce (${nonces[token]}) in the cached ${prefix} file for ${pt}`);
+		files[prefix] = text.replaceAll(`http:${'\\/\\/'}${host}`, '{{siteurl_noproto}}').replaceAll(`${'\\/\\/'}${host}`, '{{siteurl_noproto}}');
+		if (files[prefix].includes(host)) throw new Error(`the site's host left in the cached ${prefix} file for ${pt}`);
+	}
+	const url = `${site}${VB_LIB_URI}`;
+	let dyn = String(o.dynamic);
+	const json = (s: string) => JSON.stringify(s).slice(1, -1).replaceAll('/', '\\/');
+	dyn = dyn.replaceAll(json(url), '{{current_url}}').replaceAll(json(url.replaceAll('&', '&#038;')), '{{current_url_esc}}')
+		.replaceAll(json(encodeURIComponent(url)), '{{current_url_enc}}');
+	// The item's own layout values (an "Add New Layout" section, made for page).
+	const layout = '"layoutType":"section","layoutScope":"not_global","layoutLocation":"local","layoutBuiltFor":"page"';
+	if (!dyn.includes(layout)) throw new Error("the dump item's layout values are not where expected");
+	dyn = dyn.replace(layout, '"layoutType":"{{layout:type}}","layoutScope":"{{layout:scope}}","layoutLocation":"local","layoutBuiltFor":"{{layout:built_for}}"');
+	dyn = dyn.replaceAll(VB_LIB_ITEM.title, '{{page:title}}').replaceAll(VB_LIB_ITEM.name, '{{page:name}}')
+		.replaceAll(VB_LIB_ITEM.modified, '{{page:modified}}').replaceAll(VB_LIB_ITEM.date, '{{page:date}}')
+		.replace(new RegExp(`"(postId|id|ID|post_id|postID|thumbnailId)":${page.id}(?=[,}])`, 'g'), '"$1":"{{page:id:int}}"')
+		.replace(new RegExp(`"(postId|id|ID|post_id|postID)":"${page.id}"`, 'g'), '"$1":"{{page:id}}"')
+		.replace(new RegExp(`([?&](?:#038;)?(?:post|p|page_id)=)${page.id}(?![0-9])`, 'g'), '$1{{page:id}}')
+		.replace(new RegExp(`"date":${page.date_u}(?=[,}])`, 'g'), '"date":"{{page:date_u:int}}"')
+		.replace(new RegExp(`(et_pb_split_track id=\\\\")${page.id}(\\\\")`, 'g'), '$1{{page:id}}$2')
+		.replace(new RegExp(`"test_id":${page.id}(?=[,}])`, 'g'), '"test_id":"{{page:id:int}}"');
+	for (const [token, action] of Object.entries(nonces)) dyn = dyn.replaceAll(token, `{{nonce:${action.replace(new RegExp(`_${page.id}$`), '_{{page:id}}')}}}`);
+	dyn = dyn.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(encodeURIComponent(site), '{{siteurl_enc}}');
+	for (const m of dyn.matchAll(new RegExp(`.{0,60}(?<![0-9])${page.id}(?![0-9]).{0,30}`, 'g'))) console.log(`dump item id ${page.id} left in the helpers? ${m[0]}`);
+	if (dyn.includes(host) || dyn.includes('WauvbLibDump') || dyn.includes('wauvb-lib-dump')) throw new Error(`the dump host or item left in the dynamic helpers: ${dyn.slice(Math.max(0, dyn.search(new RegExp(`${host.replace('.', '\\.')}|WauvbLibDump|wauvb-lib-dump`)) - 100)).slice(0, 300)}`);
+	o.dynamic = JSON.parse(dyn);
+	let steps = JSON.stringify(o.steps);
+	for (const [token, action] of Object.entries(nonces)) steps = steps.replaceAll(token, `{{nonce:${action}}}`);
+	steps = steps.replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}')
+		.replaceAll(VB_LIB_ITEM.title, '{{page:title}}').replaceAll(VB_LIB_ITEM.name, '{{page:name}}');
+	if (steps.includes(host)) throw new Error("the site's host left in the steps");
+	o.steps = JSON.parse(steps);
+	o.font_icon_fields = JSON.parse(JSON.stringify(o.font_icon_fields).replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}'));
+	// What is the page's (visual-builder.json, npm run upstream visual-builder) is not kept: the cached files, the font icon fields
+	// and the steps, but for the AI app's data (no site name for a post type other than a page, the item's post type), which the
+	// port makes.
+	const vb = JSON.parse(readFileSync(join(ROOT, 'src/wp-content/themes/Divi/includes/builder/frontend-builder/visual-builder.json'), 'utf8')) as Record<string, any>;
+	if (JSON.stringify(o.files.et_pb_layout) !== JSON.stringify(vb.files.page)) throw new Error("the Library item's cached files are not the page's");
+	if (JSON.stringify(o.font_icon_fields.et_pb_layout) !== JSON.stringify(vb.font_icon_fields.page)) throw new Error("the Library item's font icon fields are not the page's");
+	if (JSON.stringify(o.steps.assets_main) !== JSON.stringify(vb.steps.assets_main)) throw new Error("the Library item's assets_main step is not the page's");
+	const ai = (step: unknown, name: string, type: string) => JSON.stringify(step).replace(`\\"site_name\\":\\"${name}\\",\\"site_description\\":\\"\\",\\"page_name\\":\\"{{page:title}}\\",\\"post_type\\":\\"${type}\\"`, 'AI');
+	if (ai(o.steps.enqueue_assets, '', 'et_pb_layout') !== ai(vb.steps.enqueue_assets, refPhp('admin', "echo get_bloginfo('name');").trim(), 'page')) throw new Error("the Library item's enqueue_assets step is not the page's (but for the AI app's data)");
+	delete o.nonces; delete o.page; delete o.files; delete o.font_icon_fields; delete o.steps;
+	const file = join(ROOT, 'src/wp-content/themes/Divi/includes/builder/frontend-builder/visual-builder-library.json');
+	writeFileSync(file, JSON.stringify({ version: '4.27.6', dumped: true, ...o }) + '\n');
+	console.log(`visual-builder-library.json: dynamic ${Object.keys(o.dynamic).length} keys (the files, font icon fields and steps are the page's)`);
+}
+
 // Divi's Dashboard (admin.php?page=et_onboarding, the onboarding app) -> src/wp-content/themes/Divi/onboarding/dashboard.json,
 // for a site with no Elegant Themes account (the reference has none, and no network for Divi's API):
 // - `i18n`: the onboarding app's strings (ET_Onboarding::get_onboarding_helpers()['i18n']); the rest of its data is ported.
@@ -2273,6 +2425,7 @@ else if (cmd === 'divi-library') divi_library();
 else if (cmd === 'theme-builder') theme_builder();
 else if (cmd === 'visual-builder') visual_builder();
 else if (cmd === 'visual-builder-tb') visual_builder_tb();
+else if (cmd === 'visual-builder-library') visual_builder_library();
 else if (cmd === 'bina-fields') bina_fields();
 else if (cmd === 'bina-backgrounds') bina_backgrounds();
 else if (cmd === 'divi-dashboard') divi_dashboard();

@@ -9,13 +9,13 @@
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import type { Post } from '../../../../../../wp-includes/class-wp-query';
-import { get_terms_query } from '../../../../../../wp-includes/taxonomy';
+import { get_terms_query, get_the_terms } from '../../../../../../wp-includes/taxonomy';
 import { et_get_option, strval } from '../../../epanel/custom_functions';
 import { get_post_meta } from '../../../../../../wp-includes/post';
 import { fill_dumped } from '../../../core/dumped-assets';
 import { wp_localize_script } from '../../../../../../wp-includes/class-wp-scripts';
 import { et_fb_disable_product_tour, et_fb_get_builder_shortcode_object } from '../functions';
-import { vb_dump, vb_tb_dump } from './dump';
+import { vb_dump, vb_library_dump, vb_tb_dump } from './dump';
 import { et_builder_tb_enabled } from './init';
 import { et_builder_bfb_enabled } from '../core';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -98,13 +98,18 @@ async function et_fb_get_taxonomy_terms(wp: WP, taxonomies: string[]): Promise<R
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_dynamic_backend_helpers 4.27.6 (the dump's
-// helpers, the page's and user's values filled in; a page opened in the Visual Builder, or a header layout in the Theme
-// Builder's (its own dump); not a post, a body or footer layout, a 404, an archive or the blog page)
+// helpers, the page's and user's values filled in; a page or a Divi Library item (its own dump) opened in the Visual Builder,
+// or a header layout in the Theme Builder's (its own dump); not a post, a body or footer layout, a 404, an archive or the blog
+// page; no Divi Cloud item)
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_layout_type 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_layout_term_slug 4.27.6
 async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Record<string, unknown>> {
 	const q = wp.globals.wp_query!;
 	if (!q.is_singular) throw new Error("BINA's Visual Builder outside a single post or page is not ported yet.");
 	const tb = await et_builder_tb_enabled(wp);
-	if (post.post_type !== (tb ? 'et_header_layout' : 'page')) throw new Error(`BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'a header layout' : 'a page'}'s).`);
+	const library = !tb && post.post_type === 'et_pb_layout';
+	if (!library && post.post_type !== (tb ? 'et_header_layout' : 'page')) throw new Error(`BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'a header layout' : 'a page'}'s).`);
+	if (library && wp.url.searchParams.get('cloudItem')) throw new Error("BINA's Visual Builder on a Divi Cloud item is not ported yet.");
 	for (const v of [post.post_title, post.post_name]) if (NEEDS_ESCAPING.test(v)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
 	const current_url = wp.url.href;
 	// helpers.php's own $current_url: esc_url( HTTP_HOST ) is '' for a host with a port, so 'http://' and the escaped request
@@ -116,7 +121,12 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	if (tour_enabled) await et_fb_disable_product_tour(wp);
 	const json_inner = (s: string) => JSON.stringify(s).slice(1, -1);
 	// The dump's page as this page: its values in the JSON text (as strings and numbers, the URL it was opened at in its forms).
-	const text = JSON.stringify(tb ? vb_tb_dump().dynamic : vb_dump().dynamic)
+	// A Divi Library item: its layout type, scope and built-for post type (the first term of each; the meta as stored)
+	const layout_term = async (taxonomy: string) => (await get_the_terms(wp, [post.ID], taxonomy)).get(post.ID)?.[0]?.slug ?? '';
+	const layout = library ? { type: await layout_term('layout_type'), scope: await layout_term('scope'), built_for: strval(await get_post_meta(wp, post.ID, '_et_pb_built_for_post_type')) } : null;
+	if (layout && Object.values(layout).some(v => NEEDS_ESCAPING.test(v))) throw new Error("BINA's Visual Builder data for a Library item's terms that need escaping is not ported yet.");
+	const text = JSON.stringify(tb ? vb_tb_dump().dynamic : library ? vb_library_dump().dynamic : vb_dump().dynamic)
+		.replaceAll('{{layout:type}}', layout?.type ?? '').replaceAll('{{layout:scope}}', layout?.scope ?? '').replaceAll('{{layout:built_for}}', layout?.built_for ?? '')
 		// (first: the dump's own request URI, encoded, as this request's: the Visual Builder's dump)
 		.replaceAll('http%3A%2F%2F%2F{{page:name}}%2F%3Fet_fb%3D1%26%23038%3BPageSpeed%3Doff', json_inner(encodeURIComponent(php_current_url)))
 		.replaceAll('"{{page:id:int}}"', String(post.ID)).replaceAll('{{page:id}}', String(post.ID))
