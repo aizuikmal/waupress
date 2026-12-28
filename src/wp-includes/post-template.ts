@@ -6,7 +6,7 @@ import type { Term } from './taxonomy';
 import { force_balance_tags, wpautop, wptexturize } from './formatting';
 import { wp_kses_no_null } from './kses';
 import { do_shortcode, shortcode_tag_names, shortcode_unautop } from './shortcodes';
-import { add_filter, apply_filters } from './plugin';
+import { add_filter, add_late_action, apply_filters } from './plugin';
 import { is_admin, type WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { do_blocks, render_block } from './blocks';
@@ -203,8 +203,11 @@ export const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220
 // do_blocks 9, wptexturize 10, wpautop 10 (not for block content), shortcode_unautop 10, prepend_attachment 10,
 // capital_P_dangit 11, do_shortcode 11, wp_filter_content_tags 12.
 // do_blocks() takes wpautop off for block content until _restore_wpautop_hook (11) puts it back, as WordPress does
-// (a the_content run nested in a shortcode at 11 goes without it too).
+// (a the_content run nested in a shortcode at 11 goes without it too). Put back with add_filter( …, 10 ), it then runs at the
+// end of priority 10, after shortcode_unautop and the theme's callbacks: on the rest of the request (`wpautop_restored`) the
+// late entry below is the one that runs, so a later post's [gallery] keeps the <p> wpautop gives it, as in WordPress.
 const wpautop_removed = new WeakSet<WP>();
+const wpautop_restored = new WeakSet<WP>();
 // @ports wp-includes/blocks.php do_blocks 7.2 (the wpautop switch)
 add_filter('the_content', 'do_blocks', async (wp: WP, content: string) => {
 	if (!wpautop_removed.has(wp) && has_blocks(content)) wpautop_removed.add(wp);
@@ -212,14 +215,16 @@ add_filter('the_content', 'do_blocks', async (wp: WP, content: string) => {
 }, 9);
 add_filter('the_content', 'wptexturize', async (wp: WP, content: string) =>
 	wptexturize(content, shortcode_tag_names(wp), await apply_filters(wp, 'no_texturize_shortcodes', ['code'])), 10);
-add_filter('the_content', 'wpautop', (wp: WP, content: string) => (wpautop_removed.has(wp) ? content : wpautop(content)), 10);
+add_filter('the_content', 'wpautop', (wp: WP, content: string) => (wpautop_removed.has(wp) || wpautop_restored.has(wp) ? content : wpautop(content)), 10);
 add_filter('the_content', 'shortcode_unautop', (wp: WP, content: string) => shortcode_unautop(wp, content), 10);
 add_filter('the_content', 'prepend_attachment', async (wp: WP, content: string) =>
 	(wp.globals.post?.post_type === 'attachment' ? prepend_attachment(wp, wp.globals.post, content) : content), 10);
 add_filter('the_content', 'capital_P_dangit', (_wp: WP, content: string) => capital_P_dangit(content), 11);
 add_filter('the_content', 'do_shortcode', (wp: WP, content: string) => do_shortcode(wp, content), 11);
 // @ports wp-includes/blocks.php _restore_wpautop_hook 7.2
-add_filter('the_content', '_restore_wpautop_hook', (wp: WP, content: string) => { wpautop_removed.delete(wp); return content; }, 11);
+add_filter('the_content', '_restore_wpautop_hook', (wp: WP, content: string) => { wpautop_removed.delete(wp); wpautop_restored.add(wp); return content; }, 11);
+// wpautop as _restore_wpautop_hook adds it back: last at priority 10.
+add_late_action('the_content', 'wpautop (put back)', (wp: WP, content: string) => (wpautop_restored.has(wp) && !wpautop_removed.has(wp) ? wpautop(content) : content), 10);
 add_filter('the_content', 'wp_filter_content_tags', async (wp: WP, content: string) => (await import('./media')).wp_filter_content_tags(wp, content, 'the_content'), 12);
 
 // apply_filters( 'the_content', … )
