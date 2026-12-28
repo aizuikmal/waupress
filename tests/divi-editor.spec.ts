@@ -366,7 +366,8 @@ test('Divi: the backend builder turned on for a page from the classic editor', a
 			await page.waitForTimeout(2000);
 			const [editpost] = await Promise.all([
 				page.waitForResponse(r => r.url().endsWith('/wp-admin/post.php') && r.request().method() === 'POST', { timeout: 90_000 }),
-				page.click('#et_pb_fb_cta'),
+				// (the page creation choice the activated page opens with covers the screen: the button's click itself)
+				page.locator('#et_pb_fb_cta').dispatchEvent('click'),
 			]);
 			expect(editpost.status(), `${base}: post.php's editpost`).toBe(302);
 			builder_locations[base] = (editpost.headers().location ?? '').replace(base, '');
