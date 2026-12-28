@@ -6,12 +6,9 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
-	video_background, DEFAULT_PRIORITY, port_setting, type Element,
+	video_background, DEFAULT_PRIORITY, type Element,
 } from '../class-et-builder-element';
 import { accordion_globals } from './Toggle';
-
-// The toggle icon's size, which render() passes process_toggle_title_icon_font_size().
-port_setting((name, _field, slug) => slug === 'et_pb_accordion' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // @ports wp-content/themes/Divi/includes/builder/module/Accordion.php ET_Builder_Module_Accordion::before_render 4.27.6
 function before_render(wp: WP, el: Element) {

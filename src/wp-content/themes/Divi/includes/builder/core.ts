@@ -17,7 +17,6 @@ import { ajax_die, et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et
 import { esc_html } from '../../../../../html';
 import { get_edit_post_link } from '../../../../../wp-includes/link-template';
 import { THEME } from '../../theme';
-import { php_float_string } from './functions';
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_is_pagebuilder_used 4.27.6
 export async function et_pb_is_pagebuilder_used(wp: WP, page_id: number): Promise<boolean> {
@@ -831,6 +830,8 @@ add_action('wp', 'et_builder_on_wp', async (wp: WP) => {
 // A value with its unit multiplied ("24px" x 0.5: "12px"); min_value false: any number, else the min_value when the number is not above it.
 export function et_builder_multiply_value_has_unit(value: string, multiplier: number, min_value: number | false = false): string {
 	const number = Number(/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(value)?.[0] ?? 0); // (float) $value
+	// (a float as PHP prints it: precision 14)
+	const php_float_string = (n: number) => (!Number.isFinite(n) ? '0' : Number.isInteger(n) ? String(n) : String(Number(n.toPrecision(14))));
 	const unit = value.replaceAll(php_float_string(number), '');
 	const should_calculate = min_value === false || min_value < number;
 	const product = should_calculate ? number * multiplier : min_value;

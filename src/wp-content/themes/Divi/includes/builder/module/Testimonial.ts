@@ -9,13 +9,10 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname,
-	module_classname, module_id, set_style, video_background, port_setting, type Element,
+	module_classname, module_id, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
-
-// The quote icon's size, which render() passes process_overlay_icon_font_size().
-port_setting((name, _field, slug) => slug === 'et_pb_testimonial' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // @ports wp-content/themes/Divi/includes/builder/module/Testimonial.php ET_Builder_Module_Testimonial::multi_view_filter_value 4.27.6
 function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): string {

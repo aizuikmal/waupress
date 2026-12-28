@@ -9,13 +9,10 @@ import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includ
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
-	_render, background_mask, background_pattern, generate_styles, get_parallax_image_background, module_classname, module_id, video_background, port_setting, type Element,
+	_render, background_mask, background_pattern, generate_styles, get_parallax_image_background, module_classname, module_id, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_get_oembed, et_pb_check_oembed_provider, et_pb_normalize_youtube_url, et_pb_set_video_oembed_thumbnail_resolution, et_pb_validate_youtube_url } from '../functions';
 import { et_pb_multi_view_options, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
-
-// The play icon's size, which render() passes process_overlay_icon_font_size().
-port_setting((name, _field, slug) => slug === 'et_pb_video' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // @ports wp-content/themes/Divi/includes/builder/module/Video.php ET_Builder_Module_Video::get_video 4.27.6
 // The video: an oEmbed provider's embed for its URL (false: none), or the browser's player for video files.

@@ -9,13 +9,10 @@ import { esc_url, sanitize_text_field, wp_strip_all_tags } from '../../../../../
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
-	_render, add_classname, generate_styles, get_parallax_image_background, module_classname, remove_classname, set_style, video_background, port_setting, type Element,
+	_render, add_classname, generate_styles, get_parallax_image_background, module_classname, remove_classname, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_pb_multi_view_options, has_value, render_attrs, set_custom_prop } from './helpers/MultiViewOptions';
 import { social_media_follow_globals } from './SocialMediaFollow';
-
-// The network icon's size, which render() passes process_social_media_icon_font_size().
-port_setting((name, _field, slug) => slug === 'et_pb_social_media_follow_network' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // The social_network field's options: each network's name (and its color, which the Visual Builder saves as the
 // network's background_color).

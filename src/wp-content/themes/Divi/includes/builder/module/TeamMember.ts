@@ -9,15 +9,12 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname,
-	module_classname, module_id, video_background, port_setting, type Element,
+	module_classname, module_id, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
-
-// The social icons' size (icon_font_size), which render() prints.
-port_setting((name, _field, slug) => slug === 'et_pb_team_member' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // @ports wp-content/themes/Divi/includes/builder/module/TeamMember.php ET_Builder_Module_Team_Member::is_svg 4.27.6
 function is_svg(image_url: string): boolean {

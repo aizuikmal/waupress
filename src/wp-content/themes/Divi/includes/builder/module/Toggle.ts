@@ -7,14 +7,11 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, get_text_orientation_classname,
-	module_classname, module_id, video_background, port_setting, type Element, type GenerateStylesArgs,
+	module_classname, module_id, video_background, type Element, type GenerateStylesArgs,
 } from '../class-et-builder-element';
 import { php_empty } from '../../../epanel/custom_functions';
 import { et_pb_process_header_level } from '../functions';
 import { et_pb_multi_view_options, render_attrs, render_element, type MultiView } from './helpers/MultiViewOptions';
-
-// The open and closed toggle icons' sizes, which render() passes process_toggle_title_icon_font_size().
-port_setting((name, _field, slug) => (slug === 'et_pb_toggle' || slug === 'et_pb_accordion_item') && ['use_icon_font_size', 'icon_font_size', 'open_use_icon_font_size', 'open_icon_font_size'].includes(name));
 
 // global $et_pb_accordion_item_number, $et_pb_accordion_header_level (set by the Accordion's before_render).
 export const accordion_globals = (wp: WP) => builder_state(wp).globals as { et_pb_accordion_item_number?: number; et_pb_accordion_header_level?: string };

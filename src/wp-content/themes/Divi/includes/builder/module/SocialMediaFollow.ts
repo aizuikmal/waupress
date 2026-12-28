@@ -7,14 +7,11 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, get_text_orientation_classname,
-	is_inside_sticky_module, module_classname, module_id, video_background, port_setting, type Element,
+	is_inside_sticky_module, module_classname, module_id, video_background, type Element,
 } from '../class-et-builder-element';
 import * as sticky_options from './helpers/StickyOptions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_values, has_value, render_attrs, type Mode } from './helpers/MultiViewOptions';
-
-// The icons' size, which render() passes process_social_media_icon_font_size().
-port_setting((name, _field, slug) => slug === 'et_pb_social_media_follow' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // global $et_pb_social_media_follow_link, $et_pb_social_media_follow_sticky (set by the module's before_render, read by its networks).
 export const social_media_follow_globals = (wp: WP) => builder_state(wp).globals as {

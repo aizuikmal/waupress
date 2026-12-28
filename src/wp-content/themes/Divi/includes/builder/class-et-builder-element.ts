@@ -1498,6 +1498,13 @@ port_setting(name => /_?text_shadow_(style|horizontal_length|vertical_length|blu
 // device, on hover and sticky (module/helpers/BackgroundLayout.ts).
 port_setting(name => name === 'text_orientation' || name === 'background_layout');
 
+// The icon sizes the modules' render() passes generate_styles() with an icon size processor (StyleProcessor.ts): the toggles'
+// (process_toggle_title_icon_font_size), the quote and play icons' (process_overlay_icon_font_size), the social media icons'
+// (process_social_media_icon_font_size); the Person's social icons print theirs as one CSS property.
+const ICON_FONT_SIZE_MODULES = ['et_pb_accordion', 'et_pb_toggle', 'et_pb_accordion_item', 'et_pb_testimonial', 'et_pb_video', 'et_pb_video_slider', 'et_pb_video_slider_item',
+	'et_pb_social_media_follow', 'et_pb_social_media_follow_network', 'et_pb_team_member'];
+port_setting((name, _field, slug) => ICON_FONT_SIZE_MODULES.includes(slug) && /^(open_)?(use_icon_font_size|icon_font_size)$/.test(name) && (slug === 'et_pb_toggle' || !name.startsWith('open_')));
+
 // The background settings get_background_style() prints: color, gradient, image, pattern, mask, their tabs' toggles and the
 // background's own responsive / hover / sticky toggles; and the parallax image and video elements get_parallax_image_background()
 // and video_background() print (their tabs' toggles, the video's size, pause and player settings).
