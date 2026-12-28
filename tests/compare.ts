@@ -1,6 +1,6 @@
 // Side-by-side check: run the same steps on the reference PHP site and on ours,
 // screenshot both, and count differing pixels. Diff images go to tests/out/<name>/.
-import { type Browser, type Page, expect } from '@playwright/test';
+import { type Browser, type Page, type Route, expect } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
@@ -27,6 +27,41 @@ export const BRAND_THEME_MASK = [
 // A 1×1 grey PNG.
 const GREY = PNG.sync.write(Object.assign(new PNG({ width: 1, height: 1 }), { data: Buffer.from([0xc3, 0xc4, 0xc7, 0xff]) }));
 
+// Google Fonts are on the internet too, and pages ask for them in <link>s that block rendering and the scripts after them:
+// Divi's Open Sans in wp-admin (et-core-main-fonts: the Customizer, the Dashboard), its theme fonts on the site and in the
+// Customizer's preview. While Google does not answer, the Customizer's scripts never run (no panels: divi-customizer timed
+// out waiting for Divi's panel), its preview never reports back (customize-widgets: "this particular page does not display
+// them"), and a side that got no font is in the fallback face (divi-dashboard 4.78% off), all three in the same five minutes
+// of one run. So each URL is fetched once (two tries, 15s each) and both sites get that same answer; when Google cannot be
+// reached, both get an empty stylesheet (no font file), and the URL is tried again two minutes later.
+type Answer = { status: number; headers: Record<string, string>; body: Buffer };
+const FONTS = new Map<string, { at: number; answer: Promise<Answer> }>();
+async function fetch_font(route: Route): Promise<Answer> {
+	for (let i = 0; i < 2; i++) {
+		try {
+			const res = await route.fetch({ timeout: 15_000 });
+			if (res.status() < 500) {
+				// (the body comes decoded: without the encoding and length it was sent with)
+				const headers = Object.fromEntries(Object.entries(res.headers()).filter(([k]) => !['content-encoding', 'content-length', 'transfer-encoding'].includes(k)));
+				return { status: res.status(), headers, body: await res.body() };
+			}
+		} catch { /* once more */ }
+		await new Promise(r => setTimeout(r, 1000));
+	}
+	const css = route.request().url().includes('fonts.googleapis.com');
+	return { status: css ? 200 : 404, headers: { 'content-type': css ? 'text/css' : 'text/plain', 'access-control-allow-origin': '*', 'x-test': 'google-unreachable' }, body: Buffer.from(css ? '/* Google Fonts did not answer */' : '') };
+}
+export async function google_fonts(route: Route) {
+	const url = route.request().url();
+	const cached = FONTS.get(url);
+	let entry = cached;
+	if (!cached || ((await cached.answer).headers['x-test'] === 'google-unreachable' && Date.now() - cached.at > 120_000)) {
+		entry = { at: Date.now(), answer: fetch_font(route) };
+		FONTS.set(url, entry);
+	}
+	await route.fulfill(await entry!.answer).catch(() => {}); // (the page may have gone on meanwhile)
+}
+
 type Steps = (page: Page, base: string) => Promise<void>;
 type Options = {
 	mask?: string[];      // selectors to black out on both sides (logo, dates, …)
@@ -40,6 +75,7 @@ export async function compare(browser: Browser, name: string, steps: Steps, opts
 		const context = await browser.newContext({ viewport: { width: opts.width ?? 1280, height: 800 } });
 		// Gravatar is on the internet and sometimes slow: both sites get the same local grey image instead.
 		await context.route('https://secure.gravatar.com/**', route => route.fulfill({ contentType: 'image/png', body: GREY }));
+		await context.route(/^https?:\/\/fonts\.(googleapis|gstatic)\.com\//, google_fonts);
 		const page = await context.newPage();
 		await steps(page, base);
 		await page.addStyleTag({ content: '*{animation:none!important;transition:none!important;caret-color:transparent!important}' });
