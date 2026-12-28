@@ -920,7 +920,9 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   (`edit-form-advanced.ts`, now for a page or a theme's post type: its labels, no help tabs, no permalink box for a type that is
   not viewable, the messages after a save, a post's for a type without its own) with `register_and_do_post_meta_boxes` as WordPress
   has it (each show_ui taxonomy's box: `post_categories_meta_box` / `post_tags_meta_box` in includes/meta-boxes.ts, the Publish box's
-  Preview only for a viewable type, comments boxes only where the type has comments), and Divi's: `wp_hook_add_meta_boxes` (the
+  Preview only for a viewable type, comments boxes only where the type has comments, the Revisions box and the Publish box's
+  revisions row past one revision: `post_revisions_meta_box`), `WP_Embed::maybe_run_ajax_cache` after a save (and
+  `wp_ajax_oembed_cache`, content without embeds), and Divi's: `wp_hook_add_meta_boxes` (the
   excerpt as the side's "Description"), "The Divi Builder" box (`et_builder_enabled_for_post`: a Library item always uses the
   builder), `et_pb_before_main_editor`'s always-on builder (the toggle hidden, `et-first-child`), `et_pb_builder_settings_hidden_inputs`
   (the framework loads there: the page settings fields of the Visual Builder's dump, the four A/B testing fields not autoloaded) and
