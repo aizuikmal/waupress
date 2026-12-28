@@ -387,7 +387,7 @@ export function et_pb_admin_hooks() {
 		if (!metabox_scripts.has(wp)) return;
 		wp_register_script(wp, 'et_page_settings_metabox_js', `${wp.siteurl}/wp-content/themes/Divi/includes/builder/scripts/page-settings-metabox.js`, ['jquery'], ET_CORE_VERSION, true); // ET_BUILDER_URI, ET_BUILDER_PRODUCT_VERSION
 		wp_enqueue_script(wp, 'et_page_settings_metabox_js');
-		wp_localize_script(wp, 'et_page_settings_metabox_js', 'et_pb_options', { post_type: typenow, is_third_party_post_type: ['post', 'page', 'project'].includes(typenow) ? 'no' : 'yes' });
+		wp_localize_script(wp, 'et_page_settings_metabox_js', 'et_pb_options', { post_type: typenow, is_third_party_post_type: ['post', 'page', 'project', 'et_pb_layout'].includes(typenow) ? 'no' : 'yes' }); // et_builder_is_post_type_custom(): not one of the default post types
 	}, 99, THEME);
 	add_action('admin_enqueue_scripts', 'et_pb_admin_scripts_styles', async (wp: WP, hook: string) => {
 		wp_register_style(wp, 'library-menu-styles', `${wp.siteurl}/wp-content/themes/Divi/includes/builder/styles/library_menu.css`, [], ET_CORE_VERSION); // ET_BUILDER_VERSION
