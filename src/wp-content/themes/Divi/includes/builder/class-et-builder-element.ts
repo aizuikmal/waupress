@@ -20,7 +20,7 @@ import { get_post_meta } from '../../../../../wp-includes/post';
 import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { esc_url, sanitize_url } from '../../../../../wp-includes/formatting';
 import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit,
-	et_set_parallax_bg_wrap_border_radius } from './functions';
+	et_set_parallax_bg_wrap_border_radius, et_pb_get_font_icon_symbols } from './functions';
 import { generate_responsive_css, get_any_value, get_checked_property_value, get_default_value, get_property_values, get_responsive_status, is_any_responsive_enabled, is_enabled as responsive_is_enabled, is_responsive_enabled,
 	get_value as responsive_get_value, get_inheritance_background_value, get_inheritance_background_video_value, get_property_value, get_field_name, type DeviceValues, type VideoStatus,
 	type VideoValues } from './module/helpers/ResponsiveOptions';
@@ -550,7 +550,7 @@ type MultiViewFields = string[] | { responsive: string[]; hover: string[] };
 const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_audio: ['album_name', 'artist_name', 'image_url', 'title'],
 	et_pb_blog: ['show_content', 'show_excerpt', 'show_more', 'show_pagination', 'show_thumbnail'],
-	et_pb_blurb: ['content', 'image', 'title'],
+	et_pb_blurb: ['content', 'font_icon', 'image', 'title'],
 	et_pb_button: ['button_text'],
 	et_pb_circle_counter: ['number', 'percent_sign', 'title'],
 	et_pb_code: ['raw_content'],
@@ -1497,6 +1497,15 @@ port_setting(name => /_?text_shadow_(style|horizontal_length|vertical_length|blu
 // print, per device; and the background layout get_background_layout_class() and get_background_layout_attrs() print, per
 // device, on hover and sticky (module/helpers/BackgroundLayout.ts).
 port_setting(name => name === 'text_orientation' || name === 'background_layout');
+
+// The icons the modules' render() prints (any value, any variant: generate_styles() and its icon processor, an overlay's
+// data-icon attributes): the toggles' open and closed icons, the quote and play icons, the overlays' hover icons; and the
+// overlay's icon color and background color of the modules that print it themselves.
+port_setting((name, _field, slug) => (slug === 'et_pb_accordion' && name === 'toggle_icon')
+	|| ((slug === 'et_pb_toggle' || slug === 'et_pb_accordion_item') && ['toggle_icon', 'open_toggle_icon'].includes(name))
+	|| (['et_pb_testimonial', 'et_pb_video', 'et_pb_video_slider', 'et_pb_video_slider_item'].includes(slug) && name === 'font_icon')
+	|| (['et_pb_gallery', 'et_pb_portfolio', 'et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio'].includes(slug) && name === 'hover_icon')
+	|| (['et_pb_image', 'et_pb_fullwidth_image', 'et_pb_blog'].includes(slug) && ['overlay_icon_color', 'hover_overlay_color', 'hover_icon'].includes(name)));
 
 // The menu modules' icon sizes (apply_icon_styles: one CSS property).
 port_setting((name, _field, slug) => (slug === 'et_pb_menu' || slug === 'et_pb_fullwidth_menu') && /^(menu|search|cart)_icon_font_size$/.test(name));
@@ -2611,11 +2620,16 @@ function is_field_default(el: Element, definition: ModuleDefinition, name: strin
 	return d === value;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (an icon saved by index, %%n%%, throws)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (the default symbols function only)
 export async function et_pb_process_font_icon(wp: WP, font_icon: string): Promise<string> {
+	// Do it if $font_icon is an extended icon.
 	if (et_pb_maybe_extended_icon(font_icon)) return et_pb_get_extended_font_icon_value(wp, font_icon);
+	// the exact font icon value is saved.
 	if (!/^%%/.test(font_icon.trim())) return font_icon;
-	throw new Error("BINA's font icons saved by index (%%n%%: content from older builders) are not ported yet.");
+	// the font icon value is saved in the following format: %%index_number%%.
+	const icon_index = php_intval(font_icon.replaceAll('%', ''));
+	const icon_symbols = et_pb_get_font_icon_symbols();
+	return icon_symbols[icon_index] ?? '';
 }
 
 // The icon's code as the button CSS reads it: str_replace( ';', '', str_replace( '&#x', '', html_entity_decode( … ) ) ).

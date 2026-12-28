@@ -1,6 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/module/Accordion.php: ET_Builder_Module_Accordion, the Accordion module: its
 // items (et_pb_accordion_item) render with the Toggle's render (Toggle.ts), the first one open. Ported with its default
-// settings and the icon sizes.
+// settings, the toggle icon and the icon sizes.
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
@@ -9,6 +9,7 @@ import {
 	video_background, DEFAULT_PRIORITY, type Element,
 } from '../class-et-builder-element';
 import { accordion_globals } from './Toggle';
+
 
 // @ports wp-content/themes/Divi/includes/builder/module/Accordion.php ET_Builder_Module_Accordion::before_render 4.27.6
 function before_render(wp: WP, el: Element) {

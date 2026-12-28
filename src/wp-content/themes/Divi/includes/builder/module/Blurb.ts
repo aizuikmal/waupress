@@ -16,9 +16,8 @@ import { et_pb_multi_view_options, get_value, render_element, type MultiView } f
 import { get_image_attachment_class } from './Image';
 
 // @ports wp-content/themes/Divi/includes/builder/module/Blurb.php ET_Builder_Module_Blurb::multi_view_filter_value 4.27.6
-// (the font icon's glyph is looked up in the icon list: done before the render, which cannot wait)
-const filter_value = (icon_glyph: string) => (raw_value: string, args: { name?: string }, mv: MultiView) => {
-	if (raw_value && args.name === 'font_icon') return icon_glyph;
+const filter_value = (wp: WP) => async (raw_value: string, args: { name?: string }, mv: MultiView) => {
+	if (raw_value && args.name === 'font_icon') return et_pb_get_extended_font_icon_value(wp, raw_value, true);
 	if (raw_value && args.name === 'button_text') return _esc_attr(mv.el, 'button_text', 'none', raw_value);
 	return raw_value;
 };
@@ -28,8 +27,7 @@ const filter_value = (icon_glyph: string) => (raw_value: string, args: { name?: 
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const { url, image, url_new_window, use_icon, icon_placement } = el.props;
 	if (use_icon === 'on' && et_pb_maybe_fa_font_icon(el.props.font_icon)) throw new Error("BINA's Font Awesome icons (et_pb_blurb) are not ported yet.");
-	const glyph = use_icon === 'on' && el.props.font_icon ? await et_pb_get_extended_font_icon_value(wp, el.props.font_icon, true) : '';
-	const multi_view = et_pb_multi_view_options(el, filter_value(glyph));
+	const multi_view = et_pb_multi_view_options(el, filter_value(wp));
 	const alt = _esc_attr(el, 'alt');
 	const header_level = el.props.header_level;
 	// pathinfo( $image )'s extension.

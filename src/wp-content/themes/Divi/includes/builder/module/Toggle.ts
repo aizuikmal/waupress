@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/Toggle.php: ET_Builder_Module_Toggle, the Toggle module, whose render
 // also prints an Accordion's items (its additional shortcode et_pb_accordion_item: AccordionItem.php's module has no
-// render of its own). Ported with the default settings, the main attributes (title, open, the content) and the icon
-// sizes.
+// render of its own). Ported with the default settings, the main attributes (title, open, the content), the toggle
+// icons and the icon sizes.
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
@@ -12,6 +12,7 @@ import {
 import { php_empty } from '../../../epanel/custom_functions';
 import { et_pb_process_header_level } from '../functions';
 import { et_pb_multi_view_options, render_attrs, render_element, type MultiView } from './helpers/MultiViewOptions';
+
 
 // global $et_pb_accordion_item_number, $et_pb_accordion_header_level (set by the Accordion's before_render).
 export const accordion_globals = (wp: WP) => builder_state(wp).globals as { et_pb_accordion_item_number?: number; et_pb_accordion_header_level?: string };
