@@ -236,11 +236,19 @@ test('Divi: the Visual Builder on a page of several modules', async ({ browser }
 // sidebar, the audio and video players, a slide's video, a video slider item's oEmbed, a specialty section's and a row's column
 // videos), posted as the app posts them (jQuery's form encoding: the page's conditional tags and current page, the module's
 // settings the field depends on), the answers identical. The page they are asked from is a builder page of this test's own
-// (its nonce and current page); projects and a menu are made for the portfolios and the menus (removed after).
+// (its nonce and current page; its builder data, with module items that inherit from their module, compared first); projects
+// and a menu are made for the portfolios and the menus (removed after).
 
 const COMPUTED_SLUG = 'bina-vb-computed-1';
 const COMPUTED_PATH = `/${COMPUTED_SLUG}/?et_fb=1&PageSpeed=off`;
 const COMPUTED_PROJECTS = ['Harbour Lights', 'Paper Garden', 'Night Market'];
+// The page: a Text module, a Slider and Pricing Tables (their items take values from their module in the builder data too:
+// maybe_inherit_values()), its builder data compared first.
+const COMPUTED_CONTENT = [
+	wrap(`[et_pb_text ${V}]<p>The computed settings' page.</p>[/et_pb_text]`),
+	wrap(`[et_pb_slider ${V}][et_pb_slide heading="First slide" button_text="Read more" button_link="https://example.com/" ${V}]<p>One.</p>[/et_pb_slide][et_pb_slide heading="Second slide" ${V}]<p>Two.</p>[/et_pb_slide][/et_pb_slider]`),
+	wrap(`[et_pb_pricing_tables ${V}][et_pb_pricing_table title="Basic" currency="$" per="mo" sum="9" ${V}]+ One site[/et_pb_pricing_table][et_pb_pricing_table title="Pro" currency="$" per="mo" sum="19" featured="on" ${V}]+ Ten sites[/et_pb_pricing_table][/et_pb_pricing_tables]`),
+].join('');
 // (a path no site has: the players are there, with nothing to play; a host that never resolves: no oEmbed provider is found
 // in its page, the same on both sites)
 const COMPUTED_VIDEO = '/wp-content/uploads/bina-vb-computed.mp4';
@@ -322,9 +330,15 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 			const item = await rest(base, 'POST', '/wp/v2/menu-items', { menus: menus[base], title: 'A link', url: 'https://example.com/', status: 'publish', menu_order: 1 });
 			made[base].push({ type: 'menu-items', id: item });
 			made[base].push({ type: 'menu-items', id: await rest(base, 'POST', '/wp/v2/menu-items', { menus: menus[base], title: 'A sub link', url: 'https://example.com/sub', parent: item, status: 'publish', menu_order: 2 }) });
-			ids[base] = await rest(base, 'POST', '/wp/v2/pages', { title: COMPUTED_SLUG, slug: COMPUTED_SLUG, content: CONTENT, status: 'publish', date_gmt: '2026-12-01T10:00:00' });
+			// (made empty, its content written after: REST would render it for its answer before it is a builder page)
+			ids[base] = await rest(base, 'POST', '/wp/v2/pages', { title: COMPUTED_SLUG, slug: COMPUTED_SLUG, content: '', status: 'publish', date_gmt: '2026-12-01T10:00:00' });
+			sql(base, `UPDATE wp_posts SET post_content = '${COMPUTED_CONTENT.replace(/'/g, "''")}' WHERE ID = ${ids[base]}`);
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
+			const first = await fetch_retry(base + COMPUTED_PATH, { headers: { cookie: sessions[base].cookie } });
+			expect(first.status, `${base}: the first view`).toBe(200);
 		}
+		// The page in the Visual Builder: its HTML (the builder data in ETBuilderBackendDynamic) identical.
+		html_identical(ids, COMPUTED_PATH);
 		const answers: Record<string, string[]> = { [REF]: [], [OURS]: [] };
 		for (const base of [REF, OURS]) {
 			const html = await (await fetch_retry(base + COMPUTED_PATH, { headers: { cookie: sessions[base].cookie } })).text();

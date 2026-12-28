@@ -2,7 +2,8 @@
 // module's bar (et_pb_counter). Ported with its main attributes (percent, the content: its title), its bar and background
 // colors (inherited from the Bar Counters, per device and hover) and its background pattern and mask (its own, or the Bar
 // Counters' when it has no background of its own); its parallax image and video likewise.
-import type { WP } from '../../../../../../wp-settings';
+import { is_admin, type WP } from '../../../../../../wp-settings';
+import { et_fb_is_enabled } from '../frontend-builder/init';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { sanitize_text_field } from '../../../../../../wp-includes/formatting';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -54,10 +55,11 @@ const get_background_pattern = (wp: WP, el: Element) => { const props = backgrou
 const get_background_mask = (wp: WP, el: Element) => { const props = background_props(wp, el); return background_mask(el, Object.keys(props).length ? props : undefined); };
 
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::maybe_inherit_values 4.27.6
-// (on the front end)
-function maybe_inherit_values(wp: WP, el: Element) {
+// all inheritance process done here.
+async function maybe_inherit_values(wp: WP, el: Element) {
 	const parent = settings(wp);
-	if (!Object.keys(parent).length) return;
+	// To avoid unnecessary inheritance process, ensure to run this action on FE only.
+	if (!Object.keys(parent).length || is_admin(wp) || await et_fb_is_enabled(wp)) return;
 	const parent_props = parent as Record<string, string>;
 	// Get parent and item background hover & responsive status.
 	const is_background_hover = hover_options.is_enabled('background', el.props);

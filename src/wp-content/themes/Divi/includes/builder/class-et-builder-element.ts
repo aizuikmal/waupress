@@ -881,7 +881,7 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		if (!/^\d+(\.\d+)*$/.test(version) || version_compare(version, LAST_MIGRATION) < 0) {
 			throw new Error(`BINA's settings migrations in the Visual Builder ([${render_slug}] saved by builder version "${version}") are not ported yet.`);
 		}
-		return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug) as unknown as string;
+		return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug, options) as unknown as string;
 	}
 	attrs = await maybe_add_global_presets_settings(wp, render_slug, attrs);
 	// Dynamic content (feature/dynamic-content.ts): the values resolved; the element keeps them unresolved ($this->attrs_unprocessed).
@@ -1151,8 +1151,8 @@ export function php_html_entity_decode(s: string, quotes: 'quotes' | 'compat' = 
 	});
 }
 
-// The parents' props their items read in the Visual Builder (see render_as_builder_data), per request.
-const vb_parent_props = new WeakMap<WP, Map<string, string>>();
+// The modules whose before_render() render_as_builder_data() runs: those whose items' maybe_inherit_values() read what it keeps.
+const VB_BEFORE_RENDER = ['et_pb_slider', 'et_pb_pricing_tables'];
 const php_str_value = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : String(v));
 
 // get_default_props()'s values every element has besides its fields (in its order).
@@ -1172,7 +1172,7 @@ const FB_TAG_ALIASES: Record<string, string> = { et_pb_accordion_item: 'et_pb_to
 // (the module class's properties and fields from the dump, frontend-builder/dump.ts; no global modules (their attributes are
 // refused by _render's check), presets or Theme Builder areas. In PHP _render also runs the module's option processing first,
 // whose styles are not output in the Visual Builder: left out here.)
-async function render_as_builder_data(wp: WP, render_slug: string, atts: ShortcodeAtts, content: string, fb: FbContext, this_slug: string): Promise<BuilderData> {
+async function render_as_builder_data(wp: WP, render_slug: string, atts: ShortcodeAtts, content: string, fb: FbContext, this_slug: string, options: ModuleOptions): Promise<BuilderData> {
 	const dump = vb_dump();
 	const module = dump.modules[this_slug]; // $this
 	if (!module) throw new Error(`BINA's [${this_slug}] in the Visual Builder is not ported yet (not in the dump).`);
@@ -1209,14 +1209,17 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	}
 	for (const [key, value] of atts) if (/(__hover|__hover_enabled|__sticky|__sticky_enabled|_last_edited|_tablet|_phone)$/.test(key)) props.set(key, value);
 	for (const key of props.keys()) if (atts.has(key)) props.set(key, atts.get(key)!);
-	// What the modules' before_render() writes into the props that the builder data shows: the Pricing Tables' and the Slider's
-	// sticky_transition handed to their items (PricingTables::before_render / PricingTablesItem::before_render, Slider's
-	// $et_pb_slider / SliderItem::before_render).
-	const parents = vb_parent_props.get(wp) ?? new Map<string, string>();
-	vb_parent_props.set(wp, parents);
-	if (render_slug === 'et_pb_pricing_tables' || render_slug === 'et_pb_slider') parents.set(render_slug, php_str_value(props.get('sticky_transition') ?? 'on'));
-	if (render_slug === 'et_pb_pricing_table') props.set('sticky_transition', parents.get('et_pb_pricing_tables') ?? 'on');
-	if (render_slug === 'et_pb_slide' && parents.get('et_pb_slider')) props.set('sticky_transition', parents.get('et_pb_slider'));
+	// _render() runs before this in the Visual Builder too: a module item's maybe_inherit_values() (what it takes from its module,
+	// from what the module's before_render() kept: the Pricing Tables' sticky transition, the Slider's colors and sticky
+	// transition), then every element's before_render(). Their props show in the builder data. Run here: the items'
+	// maybe_inherit_values(), and the before_render() of the modules whose items inherit (VB_BEFORE_RENDER: theirs only keep
+	// what their items read).
+	if (options.maybe_inherit_values || VB_BEFORE_RENDER.includes(render_slug)) {
+		const el = { slug: this_slug, props: Object.fromEntries([...props].map(([k, v]) => [k, php_str_value(v)])) } as Element;
+		await options.maybe_inherit_values?.(wp, el);
+		if (VB_BEFORE_RENDER.includes(render_slug)) await options.before_render?.(wp, el);
+		for (const [key, value] of Object.entries(el.props)) if (php_str_value(props.get(key)) !== value) props.set(key, value);
+	}
 	const php_str = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : typeof v === 'object' ? v : String(v));
 	// Each value left out when it is its default (or the preset's).
 	const attrs: Record<string, string> = {};

@@ -20,6 +20,7 @@ import { generate_responsive_css, get_property_values } from './helpers/Responsi
 export type PricingTablesGlobals = {
 	et_pb_pricing_tables_num?: number; et_pb_pricing_tables_icon?: string; et_pb_pricing_tables_icon_tablet?: string; et_pb_pricing_tables_icon_phone?: string;
 	et_pb_pricing_tables_button_rel?: string; et_pb_pricing_tables_header_level?: string; et_pb_pricing_tables_sticky?: boolean;
+	et_pb_pricing_tables_sticky_transition?: string;
 };
 export const pricing_tables_globals = (wp: WP) => builder_state(wp).globals as PricingTablesGlobals;
 
@@ -36,6 +37,8 @@ function before_render(wp: WP, el: Element) {
 	g.et_pb_pricing_tables_button_rel = el.props.button_rel;
 	g.et_pb_pricing_tables_header_level = el.props.header_level === 'h2' ? '' : el.props.header_level;
 	g.et_pb_pricing_tables_sticky = false;
+	// Module item has no sticky options hence this needs to be inherited to setup transition.
+	g.et_pb_pricing_tables_sticky_transition = el.props.sticky_transition ?? 'on';
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/PricingTables.php ET_Builder_Module_Pricing_Tables::get_featured_table 4.27.6

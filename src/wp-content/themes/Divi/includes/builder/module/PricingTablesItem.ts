@@ -28,7 +28,11 @@ const filter_value = (items: string) => (raw_value: string, args: FilterArgs, mv
 };
 
 // @ports wp-content/themes/Divi/includes/builder/module/PricingTablesItem.php ET_Builder_Module_Pricing_Tables_Item::maybe_inherit_values 4.27.6
-// (the module item has no sticky option: the Pricing Tables' sticky transition, unused with default settings)
+// Inherit value from pricing tables (parent) module: the module item has no sticky option, so it takes the Pricing Tables'
+// sticky transition (global $et_pb_pricing_tables_sticky_transition, its before_render()'s; null before any: '').
+function maybe_inherit_values(wp: WP, el: Element) {
+	el.props.sticky_transition = pricing_tables_globals(wp).et_pb_pricing_tables_sticky_transition ?? '';
+}
 
 // @ports wp-content/themes/Divi/includes/builder/module/PricingTablesItem.php ET_Builder_Module_Pricing_Tables_Item::render 4.27.6
 // (default settings and the main attributes: see the top of this file)
@@ -118,4 +122,5 @@ add_shortcode('et_pb_pricing_table', (wp, atts, content) => _render(wp, 'et_pb_p
 		featured: 'off', title: '', subtitle: '', currency: '', per: '', sum: '', button_url: '', url_new_window: 'off', button_text: '', button_rel: '', custom_button: '',
 		button_icon: '', header_level: '', body_text_align: '', bullet_color: '', price_background_color: '', header_background_color: '', module_id: '',
 	},
+	maybe_inherit_values,
 }), THEME);
