@@ -441,7 +441,10 @@ async function wp_editor_content(wp: WP, content: string): Promise<{ html: strin
 	const tabs = rich ? `<button type="button" id="content-tmce" aria-pressed="true" class="wp-switch-editor switch-tmce" data-wp-editor-id="content">Visual</button>
 <button type="button" id="content-html" class="wp-switch-editor switch-html" data-wp-editor-id="content">Code</button>
 ` : '';
-	return { rich, html: `	<div id="wp-content-wrap" class="wp-core-ui wp-editor-wrap ${rich ? 'tmce' : 'html'}-active has-dfw"><div id="wp-content-editor-tools" class="wp-editor-tools hide-if-no-js"><div id="wp-content-media-buttons" class="wp-media-buttons"><button type="button" id="insert-media-button" class="button insert-media add_media" data-editor="content" aria-haspopup="dialog" aria-controls="wp-media-modal"><span class="wp-media-buttons-icon" aria-hidden="true"></span> Add Media</button></div>
+	// wp_print_styles( 'editor-buttons' ) in the first editor, where nothing printed it in the head (wp_enqueue_editor() does)
+	const buttons_css = wp.assets.styles.done.has('editor-buttons') ? '' : `<link rel='stylesheet' id='editor-buttons-css' href='${wp.siteurl}/wp-includes/css/editor.min.css?ver=7.2' media='all' />\n`;
+	wp.assets.styles.done.add('editor-buttons');
+	return { rich, html: `	<div id="wp-content-wrap" class="wp-core-ui wp-editor-wrap ${rich ? 'tmce' : 'html'}-active has-dfw">${buttons_css}<div id="wp-content-editor-tools" class="wp-editor-tools hide-if-no-js"><div id="wp-content-media-buttons" class="wp-media-buttons"><button type="button" id="insert-media-button" class="button insert-media add_media" data-editor="content" aria-haspopup="dialog" aria-controls="wp-media-modal"><span class="wp-media-buttons-icon" aria-hidden="true"></span> Add Media</button></div>
 <div class="wp-editor-tabs">${tabs}</div>
 </div>
 <div id="wp-content-editor-container" class="wp-editor-container"><div id="ed_toolbar" class="quicktags-toolbar hide-if-no-js"></div><textarea class="wp-editor-area" style="height: 300px"${rich ? ' autocomplete="off"' : ''} cols="40" name="content" id="content">${text}</textarea></div>
@@ -644,7 +647,7 @@ ${comments ? await wp_comment_reply(wp, 'single') : ''}
 	return admin_page(wp, {
 		title: title ? `${edit_item} &#8220;${title}&#8221;` : edit_item, hook_suffix: 'post.php', screen_id: type, parent_file: `edit.php?post_type=${type}`, submenu_file: `edit.php?post_type=${type}`, typenow: type,
 		// (_WP_Editors::enqueue_scripts: the editors' scripts; the post's editor has media buttons: media-upload, wp-embed)
-		scripts: [], late_scripts: ['quicktags', 'wplink', 'jquery-ui-autocomplete', 'media-upload', 'wp-embed'],
+		scripts: [], late_scripts: ['quicktags', 'wplink', 'jquery-ui-autocomplete', 'media-upload', 'wp-embed'], late_first: () => (rich_editing ? ['editor'] : []),
 		// (the help tabs: a page's; a theme's post type has none)
 		screen: page ? { help_tabs: PAGE_HELP_TABS, help_sidebar: PAGE_HELP_SIDEBAR, options, nonce: wp_create_nonce(wp, 'screen-options-nonce') } : { help_tabs: [], help_sidebar: '', options, nonce: wp_create_nonce(wp, 'screen-options-nonce') },
 		body,
