@@ -1,6 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/module/FullwidthImage.php: ET_Builder_Module_Fullwidth_Image, an image across a
-// fullwidth section. Ported with its default settings and its main attributes (src, alt, title_text, url, url_new_window):
-// no lightbox, overlay or animation (a media library image gets its wp-image class and srcset).
+// fullwidth section. Ported with its default settings, its main attributes (src, alt, title_text, url, url_new_window) and
+// the lightbox: no overlay or animation (a media library image gets its wp-image class and srcset).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -14,7 +14,7 @@ import { et_pb_multi_view_options, render_element } from './helpers/MultiViewOpt
 // settings and the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, _render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el);
-	const { url, url_new_window, show_in_lightbox, use_overlay } = el.props;
+	const { src, url, url_new_window, show_in_lightbox, use_overlay } = el.props;
 	const animation_style = el.props.animation_style ?? '';
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
@@ -26,7 +26,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (image_attachment_class) image_attrs.class = esc_attr(image_attachment_class);
 	const image_html = await render_element(wp, multi_view, { tag: 'img', attrs: image_attrs, required: 'src' });
 	let output = `${image_html}\n\t\t\t${''}`;
-	if (url !== '') output = `<a href="${esc_url(url)}"${url_new_window === 'on' ? ' target="_blank"' : ''}>${output}</a>`;
+	if (show_in_lightbox === 'on') output = `<a href="${esc_attr(src)}" class="et_pb_lightbox_image" title="${esc_attr(title_text)}">${output}</a>`;
+	else if (url !== '') output = `<a href="${esc_url(url)}"${url_new_window === 'on' ? ' target="_blank"' : ''}>${output}</a>`;
 	// Module classnames
 	if (!['', 'none'].includes(animation_style)) add_classname(el, 'et-waypoint');
 	if (is_overlay_applied === 'on') add_classname(el, 'et_pb_has_overlay');
@@ -36,6 +37,6 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_fullwidth_image', (wp, atts, content) => _render(wp, 'et_pb_fullwidth_image', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { src: null, alt: null, title_text: null, url: null, url_new_window: ['on', 'off'], show_in_lightbox: ['off'], use_overlay: ['off'] },
+	allowed: { src: null, alt: null, title_text: null, url: null, url_new_window: ['on', 'off'], show_in_lightbox: ['on', 'off'], use_overlay: ['off'] },
 	defaults: { src: '', alt: '', title_text: '', show_in_lightbox: 'off', url: '', url_new_window: 'off', use_overlay: 'off', hover_icon: '', module_id: '' },
 }), THEME);

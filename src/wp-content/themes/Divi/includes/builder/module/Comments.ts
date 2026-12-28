@@ -28,7 +28,7 @@ async function get_comments_content(wp: WP, el: Element): Promise<string> {
 	const header_level_processed = et_pb_process_header_level(el.props.header_level ?? '', 'h1');
 	const form_title_level_processed = et_pb_process_header_level(el.props.title_level ?? '', 'h3');
 	// comments_template( '', true ) with the builder's template.
-	return comments_template(wp, wp.globals.post!, true, w => builder_comments_template(w, header_level_processed, form_title_level_processed));
+	return comments_template(wp, wp.globals.post ?? null, true, w => builder_comments_template(w, header_level_processed, form_title_level_processed));
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::render 4.27.6 (default settings and
@@ -38,7 +38,6 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const show_rating = el.props.show_rating ?? '';
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
-	if (!wp.globals.post) throw new Error("BINA's Comments module without a post is not ported yet.");
 	const comments_content = await get_comments_content(wp, el);
 	const data_background_layout = get_background_layout_attrs(el.props);
 	// Module classname
