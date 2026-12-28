@@ -280,9 +280,9 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	const { et_theme_builder_get_template_layouts } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
 	const layouts = await et_theme_builder_get_template_layouts(wp);
 	const tb_layouts = layouts ? (['et_header_layout', 'et_body_layout', 'et_footer_layout'] as const).filter(type => layouts[type].override).map(type => layouts[type].id) : [];
-	const { et_theme_builder_is_layout_post_type } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
-	const editing_layout = !!post && et_theme_builder_is_layout_post_type(post.post_type); // the Visual Builder of the Theme Builder
-	if (unified_styles && tb_layouts.length && !(in_vb && editing_layout)) throw new Error("BINA's unified styles of a builder page with Theme Builder layouts are not ported yet.");
+	// (in the Visual Builder the resource is the Customizer's CSS alone, its slug decorated: unified_vb_styles_output; on the site
+	// the page's unified file would also take the layouts' styles: not ported)
+	if (unified_styles && tb_layouts.length && !in_vb) throw new Error("BINA's unified styles of a builder page with Theme Builder layouts are not ported yet.");
 	if (unified_styles && in_vb) return unified_vb_styles_output(wp, post!);
 	if (unified_styles) return unified_styles_output(wp, post!);
 	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}${in_vb ? '-vb' : ''}-global`; // et-{owner}-{slug}-{post_id}
