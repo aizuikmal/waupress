@@ -505,6 +505,7 @@ export async function is_active_widget(wp: WP, id_base: string): Promise<boolean
 }
 
 // @ports wp-includes/widgets/class-wp-widget-recent-comments.php WP_Widget_Recent_Comments::__construct 7.2 (its style in wp_head,
-// added at widgets_init: after the theme's functions.php)
-add_late_action('wp_head', 'WP_Widget_Recent_Comments::recent_comments_style', async (wp: WP) =>
-	((await is_active_widget(wp, 'recent-comments')) || is_customize_preview(wp)) && current_theme_supports(wp, 'widgets') ? recent_comments_style : '');
+// added at widgets_init, after the theme's functions.php. The constructor runs before _register_widgets fills
+// $wp_registered_widgets (widgets_init at 100), so is_active_widget() is false there: only the Customizer's preview has it)
+add_late_action('wp_head', 'WP_Widget_Recent_Comments::recent_comments_style', (wp: WP) =>
+	(is_customize_preview(wp) && current_theme_supports(wp, 'widgets') ? recent_comments_style : ''));
