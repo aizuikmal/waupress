@@ -188,7 +188,7 @@ export async function et_theme_builder_get_theme_builder_templates(wp: WP, live:
 
 // ---- The template for the current request (the front end) ----
 
-export type Layout = { id: number; enabled: boolean; override: boolean; et_pb_ab_subjects?: string[] };
+export type Layout = { id: number; enabled: boolean; override: boolean; global?: boolean; et_pb_ab_subjects?: string[] };
 // et_theme_builder_get_template_layouts()'s array: the template's id (false off a singular page) and its three layouts.
 export type TemplateLayouts = {
 	[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: number | false;
@@ -408,7 +408,7 @@ export async function et_theme_builder_get_template_layouts(wp: WP, request_?: T
 		// The Default Website Template has a special case - it should not take over if it does not override any areas
 		// otherwise it will take over ALL site pages.
 		if (!template.default || header.override || body.override || footer.override) {
-			const pick = (l: Template['layouts']['header']): Layout => ({ id: l.id, enabled: l.enabled, override: l.override });
+			const pick = (l: Template['layouts']['header']): Layout => ({ ...l }); // (the template's own array, copied)
 			layouts = {
 				[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: wp.globals.wp_query?.is_singular ? template.id : false,
 				[ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE]: pick(header), [ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE]: pick(body), [ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE]: pick(footer),

@@ -1097,7 +1097,7 @@ export const module_slugs: string[] = [];
 
 // global $et_fb_processing_shortcode_object, with what et_fb_process_shortcode() passes the shortcode's callback beyond the
 // shortcode API's arguments ($parent_address and $parent_type; no global modules or Theme Builder areas here).
-export type FbContext = { parent_address: string; parent_type: string };
+export type FbContext = { parent_address: string; parent_type: string; theme_builder_area?: string };
 const fb_contexts = new WeakMap<WP, FbContext | null>();
 export const fb_processing = (wp: WP): FbContext | null => fb_contexts.get(wp) ?? null;
 export const set_fb_processing = (wp: WP, context: FbContext | null) => { fb_contexts.set(wp, context); };
@@ -1224,6 +1224,8 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 		attrs[key] = field?.[0] === 'select_icon' && et_pb_maybe_extended_icon(value) ? await et_pb_check_and_convert_icon_raw_value(wp, value) : php_html_entity_decode(value);
 	}
 	if (attrs.global_colors_info) attrs.global_colors_info = attrs.global_colors_info.replaceAll('%91', '[').replaceAll('%93', ']').replaceAll('%22', '"');
+	// add theme_builder_area parameter to attributes, so we know to strip this section when saving the post.
+	if (fb.theme_builder_area) attrs.theme_builder_area = fb.theme_builder_area;
 	const component_path = function_name_processed.replace('et_pb_', '').replaceAll('_', '-');
 	const _i = Number(atts.get('_i') ?? 0);
 	const address = atts.get('_address') ?? '0';

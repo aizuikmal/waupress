@@ -304,7 +304,11 @@ test('Divi: body and footer layouts in the Visual Builder of the Theme Builder, 
 			await compare(browser, `divi-tb-vb-${area}`, (page, base) => open(page, base, i + 1), {});
 			await save(paths, post_ids, cookies);
 		}
-		// The page under the template, in the Visual Builder.
+		// The page under the template, in the Visual Builder (the body layout's Post Content module back: the save above took it out).
+		for (const base of [REF, OURS]) {
+			sql(base, `UPDATE wp_posts SET post_content = '${BODY.replace(/'/g, "''")}', post_modified = '${DATE}', post_modified_gmt = '${DATE}' WHERE ID = ${Number(layouts[base].body.id)}`);
+			if (base === REF) wpcli('cache', 'flush');
+		}
 		const paths = Object.fromEntries([REF, OURS].map(base => [base, `/${PAGE_SLUG}/?et_fb=1&PageSpeed=off`]));
 		for (const base of [REF, OURS]) expect((await fetch_retry(base + paths[base], { headers: { cookie: cookies[base] } })).status, `${base}: the page's first view`).toBe(200);
 		await builder_page(paths, ids);
