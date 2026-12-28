@@ -90,7 +90,7 @@ async function get_blog_posts(wp: WP, args: BlogPostsArgs, fullwidth: boolean) {
 				// (the Fullwidth Post Slider asks with et_pb_is_pagebuilder_used( get_the_ID() || has_block( … ) ): the post ID 1)
 				const builder = fullwidth ? await et_pb_is_pagebuilder_used(wp, 1) : await et_pb_is_pagebuilder_used(wp, post.ID) || has_block('divi/layout', post.post_content);
 				if (builder) {
-					if (!fullwidth || args.content_source === 'both') wp.globals.more = true; // $more = 1
+					if (!fullwidth) wp.globals.more = true; // $more = 1 (the Fullwidth Post Slider leaves it)
 					content = await post_content();
 				} else {
 					wp.globals.more = false; // $more = null
