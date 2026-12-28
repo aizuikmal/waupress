@@ -72,18 +72,17 @@ export function safecss_filter_attr(css: string): string {
 	return out.join(';');
 }
 
-// The post context's tags and their attributes ($allowedposttags, kses-allowed-post-tags.json from kses.php 7.2), each with the
-// attributes every element takes (_wp_add_global_attributes). A spec is true, or constraints (wp_kses_check_attr_val).
+// The post context's tags and their attributes: wp_kses_allowed_html( 'post' ) of 7.2 ($allowedposttags with MathML, each with
+// _wp_add_global_attributes'; kses-allowed-post-tags.json, dumped from the reference). A spec is true, or constraints
+// (wp_kses_check_attr_val).
 type AttrSpec = true | Record<string, unknown>;
 const POST_TAG_ATTRS = POST_TAGS_JSON as Record<string, Record<string, AttrSpec>>;
 const POST_TAGS = new Set(Object.keys(POST_TAG_ATTRS));
-const GLOBAL_ATTRS = new Set(['aria-controls', 'aria-current', 'aria-describedby', 'aria-details', 'aria-expanded', 'aria-hidden', 'aria-label', 'aria-labelledby', 'aria-live', 'class', 'dir', 'hidden', 'id', 'lang', 'style', 'tabindex', 'title', 'role', 'xml:lang']);
-// @ports wp-includes/kses.php _wp_add_global_attributes 7.2 (the element's own attributes, then the global ones; data-* apart)
+// An attribute's spec on an element of the post context (data-* for the data- attributes).
 const element_attribute_spec = (tag: string, name: string): AttrSpec | null => {
 	const own = POST_TAG_ATTRS[tag]?.[name];
 	if (own !== undefined) return own;
-	if (GLOBAL_ATTRS.has(name)) return true;
-	return /^data-[a-z0-9_-]+$/.test(name) ? true : null; // 'data-*' => true
+	return /^data-[a-z0-9_-]+$/.test(name) ? POST_TAG_ATTRS[tag]?.['data-*'] ?? null : null;
 };
 
 // wp_kses_uri_attributes(): attributes whose values are URIs.
@@ -605,8 +604,8 @@ function filter_block_kses_value(value: PhpJson, allowed_html: AllowedHtmlArg, b
 // What wp_kses is given: a context name, or the allowed elements with their attributes' specifications.
 export type AllowedHtml = Record<string, Record<string, AttrSpec>>;
 type AllowedHtmlArg = 'strip' | 'post' | AllowedHtml;
-// wp_kses_allowed_html(): the allowed elements, each with its attributes (the post context's with the global ones and data-*).
-const POST_RESOLVED = new Map(Object.entries(POST_TAG_ATTRS).map(([tag, attrs]) => [tag, { ...Object.fromEntries([...GLOBAL_ATTRS].map(a => [a, true as AttrSpec])), 'data-*': true as AttrSpec, ...attrs }]));
+// wp_kses_allowed_html(): the allowed elements, each with its attributes.
+const POST_RESOLVED = new Map(Object.entries(POST_TAG_ATTRS));
 const resolve_allowed_html = (a: AllowedHtmlArg): Map<string, Record<string, AttrSpec>> => (a === 'post' ? POST_RESOLVED : a === 'strip' ? new Map() : new Map(Object.entries(a)));
 
 // @ports wp-includes/kses.php _wp_kses_restricts_attribute_values 7.2
