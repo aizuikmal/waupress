@@ -254,15 +254,15 @@ export async function post_categories_meta_box(wp: WP, post: Post, box: { args?:
 	const popular_list = popular.map(t => `
 					<li id="popular-${tax_name}-${t.term_id}" class="popular-category">
 						<label class="selectit">
-							<input id="in-popular-${tax_name}-${t.term_id}" type="checkbox"${checked.has(t.term_id) ? " checked='checked'" : ''} value="${t.term_id}"${disabled} />
+							<input id="in-popular-${tax_name}-${t.term_id}" type="checkbox" ${checked.has(t.term_id) ? 'checked="checked"' : ''} value="${t.term_id}" ${disabled} />
 							${esc_html(t.name)}
 						</label>
 					</li>
 
 					`).join('');
-	const li = (t: { term_id: number; name: string }) => `\n<li id='${tax_name}-${t.term_id}'${popular_ids.has(t.term_id) ? " class='popular-category'" : ''}><label class="selectit"><input value="${t.term_id}" type="checkbox" name="${name}[]" id="in-${tax_name}-${t.term_id}"${checked.has(t.term_id) ? " checked='checked'" : ''}${disabled} /> ${esc_html(t.name)}</label></li>`;
+	const li = (t: { term_id: number; name: string }) => `\n<li id='${tax_name}-${t.term_id}'${popular_ids.has(t.term_id) ? ' class="popular-category"' : ''}><label class="selectit"><input value="${t.term_id}" type="checkbox" name="${name}[]" id="in-${tax_name}-${t.term_id}"${checked.has(t.term_id) ? " checked='checked'" : ''}${disabled} /> ${esc_html(t.name)}</label></li>\n`;
 	// checked_ontop: the post's terms first, then the rest
-	const checklist = [...all.filter(t => checked.has(t.term_id)), ...all.filter(t => !checked.has(t.term_id))].map(li).join('\n');
+	const checklist = [...all.filter(t => checked.has(t.term_id)), ...all.filter(t => !checked.has(t.term_id))].map(li).join('');
 	const dropdown = await wp_dropdown_categories_args(wp, { taxonomy: tax_name, name: `new${tax_name}_parent`, orderby: 'name', show_option_none: `&mdash; ${taxonomy.labels.parent_item} &mdash;` });
 	return `	<div id="taxonomy-${tax_name}" class="categorydiv">
 		<ul id="${tax_name}-tabs" class="category-tabs" role="tablist">
