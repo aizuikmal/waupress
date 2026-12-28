@@ -7,6 +7,7 @@
 // the page's post_content and the page (logged out, second view: screen and HTML) identical on both sites.
 // Feature 10h3: the Visual Builder on a page of several module types (cases from tests/bina-modules.spec.ts: child modules, icons,
 // a fullwidth section): its HTML (the shortcode object in ETBuilderBackendDynamic) and the screen once the app has mounted.
+// Feature 13: the Visual Builder on a page of many settings, its modules rendered and the page saved (see the last test).
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
