@@ -21,11 +21,11 @@ export function sql(base: string, query: string): void {
 
 // A test's posts numbered in pages (htmldiff --ids) are better given ids no other number there has (a size, a colour's
 // channel): the next post id moved to `first` on a site, and put back afterwards (once the test's posts after `max` are gone).
-// Returns what restore_post_ids needs: the next id as it was (the reference's AUTO_INCREMENT, read past MySQL's stats cache;
-// ours' sequence).
+// Returns what restore_post_ids needs: the next id as it was (the reference's AUTO_INCREMENT, MariaDB's information_schema;
+// ours' sequence), so both sites keep giving the same ids afterwards.
 export function bump_post_ids(base: string, first: number): number {
 	const seq = base === REF
-		? Number(wpcli('eval', `global $wpdb; $wpdb->query('SET SESSION information_schema_stats_expiry = 0'); echo (int) $wpdb->get_var("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$wpdb->posts}'");`))
+		? Number(wpcli('eval', `global $wpdb; echo (int) $wpdb->get_var("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$wpdb->posts}'");`))
 		: Number(d1("SELECT seq FROM sqlite_sequence WHERE name = 'wp_posts'")[0]?.seq ?? 0);
 	sql(base, base === REF ? `ALTER TABLE wp_posts AUTO_INCREMENT = ${first}` : `UPDATE sqlite_sequence SET seq = ${first - 1} WHERE name = 'wp_posts'`);
 	return seq;
