@@ -275,17 +275,18 @@ const LIBRARY_FIXTURE = JSON.stringify({
 	thumbnails: { 777: { [`${EXAMPLE}/mountain.jpg`]: { encoded: b64('mountain.jpg'), url: `${EXAMPLE}/mountain.jpg`, id: 777 } } },
 });
 
-// The rows the imports make: posts past `after` (their dates when they are not attachments, which are dated now), their meta
+// The rows the imports make: posts past `after` (their dates when they are not attachments, which are dated now; `dated`
+// false: none, all made now), their meta
 // (not the attachments' metadata: image libraries write their sizes' file sizes differently), their terms.
 const POST_COLUMNS = 'ID, post_title, post_name, post_content, post_excerpt, post_status, comment_status, ping_status, post_password, post_parent, menu_order, post_type, post_mime_type, guid';
-function same_posts(label: string, after: number) {
-	same_rows(`${label}: posts`, `SELECT ${POST_COLUMNS}, CASE WHEN post_type = 'attachment' THEN '' ELSE post_date END AS d, CASE WHEN post_type = 'attachment' THEN '' ELSE post_date_gmt END AS dg FROM wp_posts WHERE ID > ${after} ORDER BY ID`);
+function same_posts(label: string, after: number, dated = true) {
+	const date = (column: string) => (dated ? `CASE WHEN post_type = 'attachment' THEN '' ELSE ${column} END` : "''");
+	same_rows(`${label}: posts`, `SELECT ${POST_COLUMNS}, ${date('post_date')} AS d, ${date('post_date_gmt')} AS dg FROM wp_posts WHERE ID > ${after} ORDER BY ID`);
 	same_rows(`${label}: meta`, `SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id > ${after} AND meta_key NOT IN ('_wp_attachment_metadata', '_edit_lock') ORDER BY post_id, meta_key, meta_value`);
 	same_rows(`${label}: terms`, `SELECT r.object_id, tt.term_taxonomy_id, t.term_id, t.name, t.slug, tt.taxonomy, tt.description, tt.parent, tt.count FROM wp_term_relationships r
 		JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id JOIN wp_terms t ON t.term_id = tt.term_id WHERE r.object_id > ${after} ORDER BY r.object_id, tt.term_taxonomy_id`);
 }
 
-test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	// The request after an activation finishes the switch and goes on to Divi's Dashboard (et_onboarding_trigger_redirect):
@@ -330,7 +331,7 @@ test('Divi portability: the Theme Builder', async ({ browser }) => {
 		}
 		same('the Theme Builder import', answers);
 		const after = before.get(REF)!.posts;
-		same_posts('the Theme Builder import', Math.max(after, before.get(OURS)!.posts));
+		same_posts('the Theme Builder import', Math.max(after, before.get(OURS)!.posts), false);
 		// The home page with the imported header and footer.
 		await compare(browser, 'divi-portability-tb-home', async (page, base) => {
 			for (let i = 0; i < 2; i++) { await page.goto(`${base}/`); await page.waitForLoadState('load'); }
