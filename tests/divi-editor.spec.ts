@@ -294,3 +294,68 @@ test('Divi: the backend builder frame in the classic editor, booted, and a save 
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
 	}
 });
+
+// (e) A page not using the builder in that classic screen, the backend builder on: no "The Divi Builder" box, the "Use The Divi
+// Builder" button (et_bfb_enqueue_scripts' bfb_admin_script.js); its HTML and screen identical. Then the button: the script puts
+// the page's content in a Text module, sets the builder on, keeps the old content and clicks Update (post.php's editpost: Divi's
+// et_pb_metabox_settings_save_details); the redirect, the post's row and meta identical; then its frame, the builder on.
+const ACTIVATION_SLUG = 'divi-bfb-activation-case';
+test('Divi: the backend builder turned on for a page from the classic editor', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
+	const et_divi = { [REF]: getRawOption(REF, 'et_divi'), [OURS]: getRawOption(OURS, 'et_divi') };
+	const made: Record<string, number> = {};
+	try {
+		for (const base of [REF, OURS]) {
+			const s = sessions[base];
+			const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
+				method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
+				body: JSON.stringify({ title: ACTIVATION_SLUG, slug: ACTIVATION_SLUG, content: '<p>Activation case</p>', status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
+			});
+			made[base] = ((await res.json()) as { id: number }).id;
+		}
+		const classic_path = (base: string) => `/wp-admin/post.php?post=${made[base]}&action=edit&et_classic_editor=1`;
+		html_identical({ [REF]: classic_path(REF), [OURS]: classic_path(OURS) }, made);
+		const open = async (page: Page, base: string) => {
+			await login(page, base);
+			await page.goto(base + classic_path(base));
+			await page.waitForSelector('#et_pb_toggle_builder.et_pb_ready', { timeout: 30_000 }); // (bfb_admin_script.js on load)
+			await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
+			await page.mouse.move(0, 790);
+			await page.waitForTimeout(1200);
+		};
+		await compare(browser, 'divi-editor-classic-bfb-unused', open, { mask });
+		// "Use The Divi Builder": the script's save.
+		const locations: Record<string, string> = {};
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+			const page = await context.newPage();
+			await open(page, base);
+			const [editpost] = await Promise.all([
+				page.waitForResponse(r => r.url().endsWith('/wp-admin/post.php') && r.request().method() === 'POST', { timeout: 60_000 }),
+				page.click('#et_pb_toggle_builder'),
+			]);
+			expect(editpost.status(), `${base}: post.php's editpost`).toBe(302);
+			locations[base] = (editpost.headers().location ?? '').replace(base, '').replace(String(made[base]), '#ID');
+			await context.close();
+		}
+		expect(locations[OURS], 'the redirect').toBe(locations[REF]);
+		expect(post_row(OURS, made[OURS]), 'the post\'s row (reference first)').toEqual(post_row(REF, made[REF]));
+		expect(meta_numbered(OURS, made[OURS]), 'the post\'s meta (reference first)').toEqual(meta_numbered(REF, made[REF]));
+		// Its backend builder's frame now (its first view: the product tour off for the user, the cached files written).
+		const frame = `/${ACTIVATION_SLUG}/?et_fb=1&et_bfb=1&PageSpeed=off`;
+		for (const base of [REF, OURS]) expect((await fetch(base + frame, { headers: { cookie: sessions[base].cookie } })).status, `${base}: the frame`).toBe(200);
+		const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', frame, '--login', '--brand', '--all'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+		if (!out.startsWith('identical:')) {
+			const lines = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => normalise_vb(l.slice(1), Object.values(made)));
+			expect(lines('+'), out.slice(0, 20_000)).toEqual(lines('-'));
+		}
+	} finally {
+		for (const base of [REF, OURS]) {
+			if (made[base]) await fetch(`${base}/wp-json/wp/v2/pages/${made[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
+		}
+		sql(REF, "DELETE FROM wp_options WHERE option_name IN ('_site_transient_available_translations', '_site_transient_timeout_available_translations')");
+		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+	}
+});
