@@ -316,7 +316,16 @@ function same(name: string, ours: unknown, ref: unknown, ids: number[]) {
 	expect(n(ours), name).toBe(n(ref));
 }
 
+// This test's pages, removed in the database (a REST delete renders the page first, for its `previous`): a page a run stopped
+// part-way left behind too, before the test (its slug would be taken).
+const remove_settings_pages = (base: string) => {
+	const pages = `SELECT ID FROM (SELECT ID FROM wp_posts WHERE post_name LIKE '${SETTINGS_SLUG.slice(0, -1)}%' AND post_type = 'page') AS pages`;
+	const posts = `SELECT ID FROM (SELECT ID FROM wp_posts WHERE ID IN (${pages}) OR post_parent IN (${pages})) AS posts`; // (its revisions too)
+	for (const q of [`DELETE FROM wp_postmeta WHERE post_id IN (${posts})`, `DELETE FROM wp_posts WHERE post_parent IN (${pages})`, `DELETE FROM wp_posts WHERE ID IN (${pages})`]) sql(base, q);
+};
+
 test('Divi: the Visual Builder on a page of many settings (open, render, save)', async ({ browser }) => {
+	for (const base of [REF, OURS]) remove_settings_pages(base);
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 	const et_divi = { [REF]: getRawOption(REF, 'et_divi'), [OURS]: getRawOption(OURS, 'et_divi') };
@@ -393,7 +402,7 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 		}
 	} finally {
 		for (const base of [REF, OURS]) {
-			if (ids[base]) await fetch_retry(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			remove_settings_pages(base);
 			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
 			set_option_row(base, PRESET_OPTION, presets[base]);
 		}
