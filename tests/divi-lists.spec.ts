@@ -73,12 +73,19 @@ function cleanUp(base: string) {
 }
 
 async function open(page: Page, base: string, path: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
+	// The first request after an activation finishes the switch and goes on to Divi's Dashboard (et_onboarding) instead. On the
+	// reference the wp-cli calls (getRows) have finished it already, without that redirect (WP_CLI): on ours the first login lands
+	// there, so it logs in again and lands on the Dashboard too, which makes its Quick Draft auto-draft (post ids stay in step).
+	for (let attempt = 1; ; attempt++) {
+		await page.goto(`${base}/wp-login.php`);
+		await page.waitForLoadState('load');
+		await page.fill('#user_login', 'admin');
+		await page.fill('#user_pass', 'admin');
+		await page.click('#wp-submit');
+		await page.waitForURL(/\/wp-admin\//);
+		await page.waitForLoadState('load');
+		if (!page.url().includes('page=et_onboarding') || attempt >= 2) break;
+	}
 	await page.goto(base + path);
 	await page.waitForLoadState('networkidle');
 	await page.mouse.move(0, 790);

@@ -154,5 +154,5 @@ add_shortcode('et_pb_slide', async (wp, atts, content) => _render(wp, 'et_pb_sli
 		custom_button: 'off', use_bg_overlay: '', use_text_overlay: '', header_level: 'h2', text_border_radius: '', background_color: await et_builder_accent_color(wp),
 		use_background_color: 'on', background_enable_color: 'on', background_layout: 'dark', module_id: '',
 	},
-	before_render: maybe_inherit_values,
+	maybe_inherit_values,
 }), THEME);

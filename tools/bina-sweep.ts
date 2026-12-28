@@ -1,6 +1,6 @@
 // BINA's settings sweep: every setting of every builder module, set to values other than its default, rendered on the
 // reference and on ours, the HTML and the builder's CSS compared.
-//   npx tsx tools/bina-sweep.ts [--module=<regex>] [--field=<regex>] [--group=12] [--variants] [--keep]
+//   [BINA_VERSION=4.10] npx tsx tools/bina-sweep.ts [--module=<regex>] [--field=<regex>] [--group=12] [--variants] [--keep]
 // For each module (module-fields.json, `npm run upstream bina-fields`) and each of its settings, a few sample values (each
 // select option, a bigger number, colours, text, an image); --variants adds the tablet / phone / hover / sticky values.
 //   1. One page on ours with every sample: ours lists the settings it does not render yet (X-Wau-Not-Ported: list, src/index.ts)
@@ -32,7 +32,8 @@ const MODULES = (JSON.parse(readFileSync(join(ROOT, 'src/wp-content/themes/Divi/
 
 // ---- The pages each module is tried on ----
 
-const V = '_builder_version="4.27.6" _module_preset="default"';
+// BINA_VERSION: the builder version the pages say they were saved by (an older one tries the settings migrations).
+const V = `_builder_version="${process.env.BINA_VERSION ?? '4.27.6'}" _module_preset="default"`;
 const LOGO = '/wp-content/themes/Divi/images/logo.png';
 const wrap = (m: string) => `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}]${m}[/et_pb_column][/et_pb_row][/et_pb_section]`;
 const wrap_fullwidth = (m: string) => `[et_pb_section fb_built="1" fullwidth="on" ${V}]${m}[/et_pb_section]`;
