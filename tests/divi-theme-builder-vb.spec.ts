@@ -232,9 +232,10 @@ async function open_page(page: Page, base: string, path: string) {
 }
 
 // One builder page on both sites: HTML identical (normalised, the test's post ids numbered), then the save as the app posts it.
-async function builder_page(paths: Record<string, string>, ids: string[], post_ids: Record<string, string>, cookies: Record<string, string>) {
+async function builder_page(paths: Record<string, string>, ids: string[]) {
 	const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', paths[REF], '--login', '--brand', '--all'], { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, OURS_PATH: paths[OURS] } });
 	if (!out.startsWith('identical:')) {
+		writeFileSync(`tests/out/divi-tb-vb-${paths[REF].split('/')[1]}.diff`, out); // (the whole diff, while porting)
 		const lines = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => normalise(l.slice(1), ids));
 		expect(lines('+'), `${paths[REF]}\n${out.slice(0, 20_000)}`).toEqual(lines('-'));
 	}
@@ -299,14 +300,14 @@ test('Divi: body and footer layouts in the Visual Builder of the Theme Builder, 
 			// The first view writes the cached files (and turns the product tour off for the user).
 			for (const base of [REF, OURS]) expect((await fetch_retry(base + paths[base], { headers: { cookie: cookies[base] } })).status, `${base}: the ${area} layout's first view`).toBe(200);
 			const post_ids = Object.fromEntries([REF, OURS].map(base => [base, layouts[base][area].id]));
-			await builder_page(paths, ids, post_ids, cookies);
+			await builder_page(paths, ids);
 			await compare(browser, `divi-tb-vb-${area}`, (page, base) => open(page, base, i + 1), {});
 			await save(paths, post_ids, cookies);
 		}
 		// The page under the template, in the Visual Builder.
 		const paths = Object.fromEntries([REF, OURS].map(base => [base, `/${PAGE_SLUG}/?et_fb=1&PageSpeed=off`]));
 		for (const base of [REF, OURS]) expect((await fetch_retry(base + paths[base], { headers: { cookie: cookies[base] } })).status, `${base}: the page's first view`).toBe(200);
-		await builder_page(paths, ids, pages, cookies);
+		await builder_page(paths, ids);
 		await compare(browser, 'divi-tb-vb-page', (page, base) => open_page(page, base, paths[base]), { mask: ['#wp-admin-bar-wp-logo'] });
 		await save(paths, pages, cookies);
 	} finally {

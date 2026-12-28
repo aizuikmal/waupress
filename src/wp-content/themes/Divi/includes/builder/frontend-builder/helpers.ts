@@ -146,6 +146,8 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	const is_bfb = !!wp.url.searchParams.get('et_fb') && !!wp.url.searchParams.get('et_bfb') && wp.url.searchParams.get('et_bfb') !== '0' && wp.url.searchParams.get('et_fb') !== '0'; // ! empty( $_GET[…] )
 	const has_valid_body_layout = !theme_builder_layouts || et_theme_builder_is_layout_post_type(post.post_type) || tb_body_has_post_content || is_bfb;
 	Object.assign(helpers.themeBuilder as Record<string, unknown>, { hasValidBodyLayout: has_valid_body_layout, themeBuilderAreas: theme_builder_layouts ?? [] });
+	const { get_tb_template_id_by_current_page_id } = await import('../module/helpers/WoocommerceModules');
+	(helpers.wooCommerce as Record<string, unknown>).themeBuilderCheckoutTemplatePageId = await get_tb_template_id_by_current_page_id(wp, post.ID);
 	Object.assign(helpers.conditionalTags as Record<string, unknown>, { is_limited_mode: et_builder_is_limited_mode(wp), is_bfb: bfb });
 	helpers.appPreferences = await et_fb_app_preferences(wp, helpers.appPreferences as Record<string, Record<string, unknown>>);
 	helpers.currentUserDisplayName = wp.user?.display_name ?? '';
