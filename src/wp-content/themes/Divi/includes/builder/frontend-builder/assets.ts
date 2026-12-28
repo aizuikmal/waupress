@@ -81,7 +81,7 @@ export async function et_fb_enqueue_assets(wp: WP) {
 	if (/[&<>"'\\/\u0080-\uffff]/.test(post.post_title + post.post_name)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
 	// The Theme Builder's Visual Builder (its own dump) boots in one window: the bundle itself, not boot.js and the app window's scripts.
 	const tb = await et_builder_tb_enabled(wp);
-	const step = JSON.parse(JSON.stringify((tb ? vb_tb_dump() : vb_dump()).steps.enqueue_assets).replaceAll('{{et_cache:helpers}}', urls.helpers).replaceAll('{{et_cache:definitions}}', urls.definitions)
+	const step = JSON.parse(JSON.stringify((tb ? vb_tb_dump(post.post_type) : vb_dump()).steps.enqueue_assets).replaceAll('{{et_cache:helpers}}', urls.helpers).replaceAll('{{et_cache:definitions}}', urls.definitions)
 		.replaceAll('{{page:title}}', post.post_title).replaceAll('{{page:name}}', post.post_name)) as DumpedAssets;
 	const bfb = await et_builder_bfb_enabled(wp);
 	// et_fb_enqueue_bundle( 'et-frontend-builder', 'bundle.js', … ) in the backend builder's frame (the dump's is boot.js)
@@ -125,7 +125,7 @@ export function register_assets_hooks() {
 	add_action('wp_enqueue_scripts', 'et_builder_enqueue_assets_main', async (wp: WP) => {
 		if (!(await ET_FB_ENABLED(wp))) return;
 		// (the Theme Builder's: the top window's stylesheet is no dependency there; nor in the backend builder's frame)
-		const step = structuredClone((await et_builder_tb_enabled(wp)) ? vb_tb_dump().steps.assets_main : vb_dump().steps.assets_main);
+		const step = structuredClone((await et_builder_tb_enabled(wp)) ? vb_tb_dump(wp.globals.post?.post_type).steps.assets_main : vb_dump().steps.assets_main);
 		if (await et_builder_bfb_enabled(wp)) {
 			const entry = step.registered.styles['et-frontend-builder'];
 			entry[1] = (entry[1] as string[]).filter(dep => dep !== 'et-fb-top-window');

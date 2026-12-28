@@ -218,16 +218,17 @@ export async function show_categories_menu(wp: WP, custom_class = 'nav clearfix'
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_grab_image_setting 4.27.6 (no BuddyPress)
 const et_grab_image_setting = async (wp: WP) => apply_filters(wp, 'et_grab_image_setting', (await et_get_option(wp, 'divi_grab_image')) === 'on');
 
-// @ports wp-content/themes/Divi/epanel/custom_functions.php get_thumbnail 4.27.6 (thumb and use_timthumb; no "grab the first image" yet)
-export async function get_thumbnail(wp: WP, custom_field = ''): Promise<{ thumb: string; use_timthumb: boolean }> {
+// @ports wp-content/themes/Divi/epanel/custom_functions.php get_thumbnail 4.27.6 (thumb and use_timthumb, and the featured image's
+// fullpath when there is one ($fullpath false); no "grab the first image" yet)
+export async function get_thumbnail(wp: WP, custom_field = ''): Promise<{ thumb: string; use_timthumb: boolean; fullpath?: string }> {
 	const post = wp.globals.post!;
-	const out = { thumb: '', use_timthumb: true };
+	const out: { thumb: string; use_timthumb: boolean; fullpath?: string } = { thumb: '', use_timthumb: true };
 	const thumbnail_id = Number(await get_post_meta(wp, post.ID, '_thumbnail_id')) || 0;
 	if (thumbnail_id || post.post_type === 'attachment') {
 		out.use_timthumb = false;
 		const attachment = post.post_type === 'attachment' ? post : await get_post(wp, thumbnail_id);
 		const full = attachment ? await wp_get_attachment_image_src(wp, attachment, 'full') : false;
-		if (full) out.thumb = full[0];
+		if (full) { out.fullpath = full[0]; out.thumb = out.fullpath; }
 	}
 	if (!out.thumb) {
 		const meta = async (key: string) => esc_attr(strval(await get_post_meta(wp, post.ID, key)));
@@ -395,8 +396,8 @@ async function et_resize_image(wp: WP, thumb: string, new_width: number, new_hei
 }
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php print_thumbnail 4.27.6 (the featured image, or a local image resized
-// by et_resize_image; not multisite: et_multisite_thumbnail() gives the thumbnail back)
-export async function print_thumbnail(wp: WP, thumbnail: string, alttext: string, width: number, height: number): Promise<string> {
+// by et_resize_image; not multisite: et_multisite_thumbnail() gives the thumbnail back; $forstyle: the image's URL alone)
+export async function print_thumbnail(wp: WP, thumbnail: string, alttext: string, width: number, height: number, forstyle = false): Promise<string> {
 	const post = wp.globals.post!;
 	const thumbnail_id = Number(await get_post_meta(wp, post.ID, '_thumbnail_id')) || 0;
 	let thumb = '';
@@ -415,6 +416,8 @@ export async function print_thumbnail(wp: WP, thumbnail: string, alttext: string
 			thumb = (await et_resize_image(wp, et_path_reltoabs(wp, thumbnail), width, height, et_crop)) ?? ''; // (a WP_Error: '')
 		}
 	}
+	// ($forstyle: the URL; not $resize, which no caller sets)
+	if (forstyle) return thumb;
 	const dims = ` width="${esc_attr(String(width))}" height="${esc_attr(String(height))}"`;
 	const alt = esc_attr(alttext.replace(/<[^>]*>/g, ''));
 	// A box narrower than 480px: the original image for phones (et_is_responsive_images_enabled).

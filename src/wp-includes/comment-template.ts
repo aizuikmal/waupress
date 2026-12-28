@@ -135,10 +135,12 @@ const REQUIRED_MESSAGE = `<span class="required-field-message">Required fields a
 
 export type CommentFormArgs = {
 	label_submit?: string; title_reply?: string; title_reply_to?: string; class_submit?: string; submit_field?: string; class_container?: string;
+	title_reply_before?: string; title_reply_after?: string; comment_notes_after?: string; id_submit?: string; name_submit?: string; submit_button?: string;
 };
 
 // @ports wp-includes/comment-template.php comment_form 7.2 (the fields WordPress makes; html5 when the theme supports it,
-// as block themes do; the arguments themes pass for titles and the submit button)
+// as block themes do; the arguments themes pass for titles, the notes after the comment field and the submit button, and the
+// comment_form_submit_button filter)
 export async function comment_form(wp: WP, post: Post, args: CommentFormArgs = {}): Promise<string> {
 	if (!comments_open(wp, post)) return '';
 	const commenter = wp_get_current_commenter(wp);
@@ -155,17 +157,21 @@ export async function comment_form(wp: WP, post: Post, args: CommentFormArgs = {
 	if (wp.options.get('show_comments_cookies_opt_in') === '1') {
 		fields.cookies = `<p class="comment-form-cookies-consent"><input id="wp-comment-cookies-consent" name="wp-comment-cookies-consent" type="checkbox" value="yes"${commenter.comment_author_email ? checked : ''} /> <label for="wp-comment-cookies-consent">Save my name, email, and website in this browser for the next time I comment.</label></p>`;
 	}
-	const a = { label_submit: 'Post Comment', title_reply: 'Leave a Reply', title_reply_to: 'Leave a Reply to %s', class_submit: 'submit', submit_field: '<p class="form-submit">%1$s %2$s</p>', class_container: 'comment-respond', ...args };
+	const a = {
+		label_submit: 'Post Comment', title_reply: 'Leave a Reply', title_reply_to: 'Leave a Reply to %s', class_submit: 'submit', submit_field: '<p class="form-submit">%1$s %2$s</p>', class_container: 'comment-respond',
+		title_reply_before: '<h3 id="reply-title" class="comment-reply-title">', title_reply_after: '</h3>', comment_notes_after: '', id_submit: 'submit', name_submit: 'submit',
+		submit_button: '<input name="%1$s" type="submit" id="%2$s" class="%3$s" value="%4$s" />', ...args,
+	};
 	// comment_form_title()
 	const reply_to = await _get_comment_reply_id(wp, post);
 	let title = a.title_reply;
 	if (reply_to) { const c = await get_comment(wp, reply_to); title = a.title_reply_to.replace('%s', `<a href="#comment-${reply_to}">${c ? await get_comment_author(wp, c) : ''}</a>`); }
-	let out = `\t<div id="respond" class="${esc_attr(a.class_container)}">\n\t\t<h3 id="reply-title" class="comment-reply-title">${title}`;
+	let out = `\t<div id="respond" class="${esc_attr(a.class_container)}">\n\t\t${a.title_reply_before}${title}`;
 	if (wp.options.get('thread_comments') === '1') {
 		const url = esc_url(remove_query_arg(['replytocom', 'unapproved', 'moderation-hash'], wp.url.pathname + wp.url.search)) + '#respond';
 		out += ` <small><a rel="nofollow" id="cancel-comment-reply-link" href="${url}"${reply_to ? '' : ' style="display:none;"'}>Cancel reply</a></small>`;
 	}
-	out += '</h3>';
+	out += a.title_reply_after;
 	if (wp.options.get('comment_registration') === '1' && !wp.user) {
 		out += `<p class="must-log-in">You must be <a href="${wp.siteurl}/wp-login.php?redirect_to=${encodeURIComponent(get_permalink(wp, post))}">logged in</a> to post a comment.</p>`;
 	} else {
@@ -176,11 +182,11 @@ export async function comment_form(wp: WP, post: Post, args: CommentFormArgs = {
 			out += `<p class="logged-in-as">Logged in as ${identity}. <a href="${wp.siteurl}/wp-admin/profile.php">Edit your profile</a>. <a href="${logout}">Log out?</a> ${REQUIRED_MESSAGE}</p>`;
 		}
 		else out += `<p class="comment-notes"><span id="email-notes">Your email address will not be published.</span> ${REQUIRED_MESSAGE}</p>`;
-		out += `<p class="comment-form-comment"><label for="comment">Comment ${REQUIRED}</label> <textarea id="comment" name="comment" cols="45" rows="8" maxlength="65525"${required}></textarea></p>`;
+		out += `<p class="comment-form-comment"><label for="comment">Comment ${REQUIRED}</label> <textarea id="comment" name="comment" cols="45" rows="8" maxlength="65525"${required}></textarea></p>${a.comment_notes_after}`;
 		if (!wp.user) for (const f of Object.values(fields)) out += f + '\n';
 		// get_comment_id_fields()
 		const ids = `<input type='hidden' name='comment_post_ID' value='${post.ID}' id='comment_post_ID' />\n<input type='hidden' name='comment_parent' id='comment_parent' value='${reply_to}' />\n`;
-		const button = `<input name="submit" type="submit" id="submit" class="${esc_attr(a.class_submit)}" value="${esc_attr(a.label_submit)}" />`;
+		const button = await apply_filters(wp, 'comment_form_submit_button', a.submit_button.replace(/%([1-4])\$s/g, (_m, n: string) => esc_attr([a.name_submit, a.id_submit, a.class_submit, a.label_submit][Number(n) - 1])), a);
 		out += a.submit_field.replace('%1$s', button).replace('%2$s', ids);
 		// @ports wp-includes/comment-template.php wp_comment_form_unfiltered_html_nonce 7.2 (the comment_form action)
 		if (await current_user_can(wp, 'unfiltered_html')) {

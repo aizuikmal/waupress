@@ -5362,6 +5362,395 @@
       "Allow": "GET"
      }
     },
+    "/wp/v2/types/project?context=view": {
+     "body": {
+      "description": "",
+      "hierarchical": false,
+      "has_archive": true,
+      "name": "Projects",
+      "slug": "project",
+      "icon": null,
+      "taxonomies": [
+       "project_category",
+       "project_tag"
+      ],
+      "rest_base": "project",
+      "rest_namespace": "wp/v2",
+      "template": [],
+      "template_lock": false,
+      "_links": {
+       "collection": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/types"
+        }
+       ],
+       "wp:items": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/project"
+        }
+       ],
+       "curies": [
+        {
+         "name": "wp",
+         "href": "https://api.w.org/{rel}",
+         "templated": true
+        }
+       ]
+      }
+     },
+     "headers": {
+      "Allow": "GET"
+     }
+    },
+    "/wp/v2/types/project?context=edit": {
+     "body": {
+      "capabilities": {
+       "edit_post": "edit_post",
+       "read_post": "read_post",
+       "delete_post": "delete_post",
+       "edit_posts": "edit_posts",
+       "edit_others_posts": "edit_others_posts",
+       "delete_posts": "delete_posts",
+       "publish_posts": "publish_posts",
+       "read_private_posts": "read_private_posts",
+       "read": "read",
+       "delete_private_posts": "delete_private_posts",
+       "delete_published_posts": "delete_published_posts",
+       "delete_others_posts": "delete_others_posts",
+       "edit_private_posts": "edit_private_posts",
+       "edit_published_posts": "edit_published_posts",
+       "create_posts": "edit_posts"
+      },
+      "description": "",
+      "hierarchical": false,
+      "has_archive": true,
+      "visibility": {
+       "show_in_nav_menus": true,
+       "show_ui": true
+      },
+      "viewable": true,
+      "labels": {
+       "name": "Projects",
+       "singular_name": "Project",
+       "add_new": "Add New",
+       "add_new_item": "Add New Project",
+       "edit_item": "Edit Project",
+       "new_item": "New Project",
+       "view_item": "View Project",
+       "view_items": "View Posts",
+       "search_items": "Search Projects",
+       "not_found": "Nothing found",
+       "not_found_in_trash": "Nothing found in Trash",
+       "parent_item_colon": "",
+       "all_items": "All Projects",
+       "archives": "All Projects",
+       "attributes": "Post Attributes",
+       "insert_into_item": "Insert into post",
+       "uploaded_to_this_item": "Uploaded to this post",
+       "featured_image": "Featured image",
+       "set_featured_image": "Set featured image",
+       "remove_featured_image": "Remove featured image",
+       "use_featured_image": "Use as featured image",
+       "filter_items_list": "Filter posts list",
+       "filter_by_date": "Filter by date",
+       "items_list_navigation": "Posts list navigation",
+       "items_list": "Posts list",
+       "item_published": "Post published.",
+       "item_published_privately": "Post published privately.",
+       "item_reverted_to_draft": "Post reverted to draft.",
+       "item_trashed": "Post trashed.",
+       "item_scheduled": "Post scheduled.",
+       "item_updated": "Post updated.",
+       "item_link": "Post Link",
+       "item_link_description": "A link to a post.",
+       "menu_name": "Projects",
+       "name_admin_bar": "Project",
+       "template_name": "Single item: Project"
+      },
+      "name": "Projects",
+      "slug": "project",
+      "icon": null,
+      "supports": {
+       "title": true,
+       "author": true,
+       "editor": true,
+       "thumbnail": true,
+       "excerpt": true,
+       "comments": true,
+       "revisions": true,
+       "custom-fields": true,
+       "autosave": true
+      },
+      "taxonomies": [
+       "project_category",
+       "project_tag"
+      ],
+      "rest_base": "project",
+      "rest_namespace": "wp/v2",
+      "template": [],
+      "template_lock": false,
+      "_links": {
+       "collection": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/types"
+        }
+       ],
+       "wp:items": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/project"
+        }
+       ],
+       "curies": [
+        {
+         "name": "wp",
+         "href": "https://api.w.org/{rel}",
+         "templated": true
+        }
+       ]
+      }
+     },
+     "headers": {
+      "Allow": "GET"
+     }
+    },
+    "/wp/v2/taxonomies/project_category?context=view": {
+     "body": {
+      "name": "Project Categories",
+      "slug": "project_category",
+      "description": "",
+      "types": [
+       "project"
+      ],
+      "hierarchical": true,
+      "rest_base": "project_category",
+      "rest_namespace": "wp/v2",
+      "_links": {
+       "collection": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/taxonomies"
+        }
+       ],
+       "wp:items": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/project_category"
+        }
+       ],
+       "curies": [
+        {
+         "name": "wp",
+         "href": "https://api.w.org/{rel}",
+         "templated": true
+        }
+       ]
+      }
+     },
+     "headers": {
+      "Allow": "GET"
+     }
+    },
+    "/wp/v2/taxonomies/project_category?context=edit": {
+     "body": {
+      "name": "Project Categories",
+      "slug": "project_category",
+      "capabilities": {
+       "manage_terms": "manage_categories",
+       "edit_terms": "manage_categories",
+       "delete_terms": "manage_categories",
+       "assign_terms": "edit_posts"
+      },
+      "description": "",
+      "labels": {
+       "name": "Project Categories",
+       "singular_name": "Project Category",
+       "search_items": "Search Categories",
+       "popular_items": null,
+       "all_items": "All Categories",
+       "parent_item": "Parent Category",
+       "parent_item_colon": "Parent Category:",
+       "name_field_description": "The name is how it appears on your site.",
+       "slug_field_description": "The &#8220;slug&#8221; is the URL-friendly version of the name. It is usually all lowercase and contains only letters, numbers, and hyphens.",
+       "parent_field_description": "Assign a parent term to create a hierarchy. The term Jazz, for example, would be the parent of Bebop and Big Band.",
+       "desc_field_description": "The description is not prominent by default; however, some themes may show it.",
+       "edit_item": "Edit Category",
+       "view_item": "View Category",
+       "update_item": "Update Category",
+       "add_new_item": "Add New Category",
+       "new_item_name": "New Category Name",
+       "separate_items_with_commas": null,
+       "add_or_remove_items": null,
+       "choose_from_most_used": null,
+       "not_found": "You currently don&#039;t have any project categories.",
+       "no_terms": "No categories",
+       "filter_by_item": "Filter by category",
+       "items_list_navigation": "Categories list navigation",
+       "items_list": "Categories list",
+       "most_used": "Most Used",
+       "back_to_items": "&larr; Go to Categories",
+       "item_link": "Category Link",
+       "item_link_description": "A link to a category.",
+       "menu_name": "Categories",
+       "name_admin_bar": "Project Category",
+       "archives": "All Categories",
+       "template_name": "Project Category Archives"
+      },
+      "types": [
+       "project"
+      ],
+      "show_cloud": true,
+      "hierarchical": true,
+      "rest_base": "project_category",
+      "rest_namespace": "wp/v2",
+      "visibility": {
+       "public": true,
+       "publicly_queryable": true,
+       "show_admin_column": true,
+       "show_in_nav_menus": true,
+       "show_in_quick_edit": true,
+       "show_ui": true
+      },
+      "_links": {
+       "collection": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/taxonomies"
+        }
+       ],
+       "wp:items": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/project_category"
+        }
+       ],
+       "curies": [
+        {
+         "name": "wp",
+         "href": "https://api.w.org/{rel}",
+         "templated": true
+        }
+       ]
+      }
+     },
+     "headers": {
+      "Allow": "GET"
+     }
+    },
+    "/wp/v2/taxonomies/project_tag?context=view": {
+     "body": {
+      "name": "Project Tags",
+      "slug": "project_tag",
+      "description": "",
+      "types": [
+       "project"
+      ],
+      "hierarchical": false,
+      "rest_base": "project_tag",
+      "rest_namespace": "wp/v2",
+      "_links": {
+       "collection": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/taxonomies"
+        }
+       ],
+       "wp:items": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/project_tag"
+        }
+       ],
+       "curies": [
+        {
+         "name": "wp",
+         "href": "https://api.w.org/{rel}",
+         "templated": true
+        }
+       ]
+      }
+     },
+     "headers": {
+      "Allow": "GET"
+     }
+    },
+    "/wp/v2/taxonomies/project_tag?context=edit": {
+     "body": {
+      "name": "Project Tags",
+      "slug": "project_tag",
+      "capabilities": {
+       "manage_terms": "manage_categories",
+       "edit_terms": "manage_categories",
+       "delete_terms": "manage_categories",
+       "assign_terms": "edit_posts"
+      },
+      "description": "",
+      "labels": {
+       "name": "Project Tags",
+       "singular_name": "Project Tag",
+       "search_items": "Search Tags",
+       "popular_items": "Popular Tags",
+       "all_items": "All Tags",
+       "parent_item": "Parent Tag",
+       "parent_item_colon": "Parent Tag:",
+       "name_field_description": "The name is how it appears on your site.",
+       "slug_field_description": "The &#8220;slug&#8221; is the URL-friendly version of the name. It is usually all lowercase and contains only letters, numbers, and hyphens.",
+       "parent_field_description": null,
+       "desc_field_description": "The description is not prominent by default; however, some themes may show it.",
+       "edit_item": "Edit Tag",
+       "view_item": "View Tag",
+       "update_item": "Update Tag",
+       "add_new_item": "Add New Tag",
+       "new_item_name": "New Tag Name",
+       "separate_items_with_commas": "Separate tags with commas",
+       "add_or_remove_items": "Add or remove tags",
+       "choose_from_most_used": "Choose from the most used tags",
+       "not_found": "No tags found.",
+       "no_terms": "No tags",
+       "filter_by_item": null,
+       "items_list_navigation": "Tags list navigation",
+       "items_list": "Tags list",
+       "most_used": "Most Used",
+       "back_to_items": "&larr; Go to Tags",
+       "item_link": "Tag Link",
+       "item_link_description": "A link to a tag.",
+       "menu_name": "Tags",
+       "name_admin_bar": "Project Tag",
+       "archives": "All Tags",
+       "template_name": "Project Tag Archives"
+      },
+      "types": [
+       "project"
+      ],
+      "show_cloud": true,
+      "hierarchical": false,
+      "rest_base": "project_tag",
+      "rest_namespace": "wp/v2",
+      "visibility": {
+       "public": true,
+       "publicly_queryable": true,
+       "show_admin_column": true,
+       "show_in_nav_menus": true,
+       "show_in_quick_edit": true,
+       "show_ui": true
+      },
+      "_links": {
+       "collection": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/taxonomies"
+        }
+       ],
+       "wp:items": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/project_tag"
+        }
+       ],
+       "curies": [
+        {
+         "name": "wp",
+         "href": "https://api.w.org/{rel}",
+         "templated": true
+        }
+       ]
+      }
+     },
+     "headers": {
+      "Allow": "GET"
+     }
+    },
     "OPTIONS /wp/v2/media": {
      "body": {
       "namespace": "wp/v2",
@@ -10144,6 +10533,1631 @@
        "self": [
         {
          "href": "{{siteurl}}/wp-json/wp/v2/blocks"
+        }
+       ]
+      }
+     },
+     "headers": {
+      "Allow": "GET, POST"
+     }
+    },
+    "OPTIONS /wp/v2/project": {
+     "body": {
+      "namespace": "wp/v2",
+      "methods": [
+       "GET",
+       "POST"
+      ],
+      "endpoints": [
+       {
+        "methods": [
+         "GET"
+        ],
+        "allow_batch": {
+         "v1": true
+        },
+        "args": {
+         "context": {
+          "description": "Scope under which the request is made; determines fields present in response.",
+          "type": "string",
+          "enum": [
+           "view",
+           "embed",
+           "edit"
+          ],
+          "default": "view",
+          "required": false
+         },
+         "page": {
+          "description": "Current page of the collection.",
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "required": false
+         },
+         "per_page": {
+          "description": "Maximum number of items to be returned in result set.",
+          "type": "integer",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100,
+          "required": false
+         },
+         "search": {
+          "description": "Limit results to those matching a string.",
+          "type": "string",
+          "required": false
+         },
+         "after": {
+          "description": "Limit response to posts published after a given ISO8601 compliant date.",
+          "type": "string",
+          "format": "date-time",
+          "required": false
+         },
+         "modified_after": {
+          "description": "Limit response to posts modified after a given ISO8601 compliant date.",
+          "type": "string",
+          "format": "date-time",
+          "required": false
+         },
+         "author": {
+          "description": "Limit result set to posts assigned to specific authors.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "default": [],
+          "required": false
+         },
+         "author_exclude": {
+          "description": "Ensure result set excludes posts assigned to specific authors.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "default": [],
+          "required": false
+         },
+         "before": {
+          "description": "Limit response to posts published before a given ISO8601 compliant date.",
+          "type": "string",
+          "format": "date-time",
+          "required": false
+         },
+         "modified_before": {
+          "description": "Limit response to posts modified before a given ISO8601 compliant date.",
+          "type": "string",
+          "format": "date-time",
+          "required": false
+         },
+         "exclude": {
+          "description": "Ensure result set excludes specific IDs.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "default": [],
+          "required": false
+         },
+         "include": {
+          "description": "Limit result set to specific IDs.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "default": [],
+          "required": false
+         },
+         "search_semantics": {
+          "description": "How to interpret the search input.",
+          "type": "string",
+          "enum": [
+           "exact"
+          ],
+          "required": false
+         },
+         "offset": {
+          "description": "Offset the result set by a specific number of items.",
+          "type": "integer",
+          "required": false
+         },
+         "order": {
+          "description": "Order sort attribute ascending or descending.",
+          "type": "string",
+          "default": "desc",
+          "enum": [
+           "asc",
+           "desc"
+          ],
+          "required": false
+         },
+         "orderby": {
+          "description": "Sort collection by post attribute.",
+          "type": "string",
+          "default": "date",
+          "enum": [
+           "author",
+           "date",
+           "id",
+           "include",
+           "modified",
+           "parent",
+           "relevance",
+           "slug",
+           "include_slugs",
+           "title"
+          ],
+          "required": false
+         },
+         "search_columns": {
+          "default": [],
+          "description": "Array of column names to be searched.",
+          "type": "array",
+          "items": {
+           "enum": [
+            "post_title",
+            "post_content",
+            "post_excerpt"
+           ],
+           "type": "string"
+          },
+          "required": false
+         },
+         "slug": {
+          "description": "Limit result set to posts with one or more specific slugs.",
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "required": false
+         },
+         "status": {
+          "default": "publish",
+          "description": "Limit result set to posts assigned one or more statuses.",
+          "type": "array",
+          "items": {
+           "enum": [
+            "publish",
+            "future",
+            "draft",
+            "pending",
+            "private",
+            "trash",
+            "auto-draft",
+            "inherit",
+            "request-pending",
+            "request-confirmed",
+            "request-failed",
+            "request-completed",
+            "any"
+           ],
+           "type": "string"
+          },
+          "required": false
+         },
+         "tax_relation": {
+          "description": "Limit result set based on relationship between multiple taxonomies.",
+          "type": "string",
+          "enum": [
+           "AND",
+           "OR"
+          ],
+          "required": false
+         },
+         "project_category": {
+          "description": "Limit result set to items with specific terms assigned in the project_category taxonomy.",
+          "type": [
+           "object",
+           "array"
+          ],
+          "oneOf": [
+           {
+            "title": "Term ID List",
+            "description": "Match terms with the listed IDs.",
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           },
+           {
+            "title": "Term ID Taxonomy Query",
+            "description": "Perform an advanced term query.",
+            "type": "object",
+            "properties": {
+             "terms": {
+              "description": "Term IDs.",
+              "type": "array",
+              "items": {
+               "type": "integer"
+              },
+              "default": []
+             },
+             "include_children": {
+              "description": "Whether to include child terms in the terms limiting the result set.",
+              "type": "boolean",
+              "default": false
+             },
+             "operator": {
+              "description": "Whether items must be assigned all or any of the specified terms.",
+              "type": "string",
+              "enum": [
+               "AND",
+               "OR"
+              ],
+              "default": "OR"
+             }
+            },
+            "additionalProperties": false
+           }
+          ],
+          "required": false
+         },
+         "project_category_exclude": {
+          "description": "Limit result set to items except those with specific terms assigned in the project_category taxonomy.",
+          "type": [
+           "object",
+           "array"
+          ],
+          "oneOf": [
+           {
+            "title": "Term ID List",
+            "description": "Match terms with the listed IDs.",
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           },
+           {
+            "title": "Term ID Taxonomy Query",
+            "description": "Perform an advanced term query.",
+            "type": "object",
+            "properties": {
+             "terms": {
+              "description": "Term IDs.",
+              "type": "array",
+              "items": {
+               "type": "integer"
+              },
+              "default": []
+             },
+             "include_children": {
+              "description": "Whether to include child terms in the terms limiting the result set.",
+              "type": "boolean",
+              "default": false
+             }
+            },
+            "additionalProperties": false
+           }
+          ],
+          "required": false
+         },
+         "project_tag": {
+          "description": "Limit result set to items with specific terms assigned in the project_tag taxonomy.",
+          "type": [
+           "object",
+           "array"
+          ],
+          "oneOf": [
+           {
+            "title": "Term ID List",
+            "description": "Match terms with the listed IDs.",
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           },
+           {
+            "title": "Term ID Taxonomy Query",
+            "description": "Perform an advanced term query.",
+            "type": "object",
+            "properties": {
+             "terms": {
+              "description": "Term IDs.",
+              "type": "array",
+              "items": {
+               "type": "integer"
+              },
+              "default": []
+             },
+             "operator": {
+              "description": "Whether items must be assigned all or any of the specified terms.",
+              "type": "string",
+              "enum": [
+               "AND",
+               "OR"
+              ],
+              "default": "OR"
+             }
+            },
+            "additionalProperties": false
+           }
+          ],
+          "required": false
+         },
+         "project_tag_exclude": {
+          "description": "Limit result set to items except those with specific terms assigned in the project_tag taxonomy.",
+          "type": [
+           "object",
+           "array"
+          ],
+          "oneOf": [
+           {
+            "title": "Term ID List",
+            "description": "Match terms with the listed IDs.",
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           },
+           {
+            "title": "Term ID Taxonomy Query",
+            "description": "Perform an advanced term query.",
+            "type": "object",
+            "properties": {
+             "terms": {
+              "description": "Term IDs.",
+              "type": "array",
+              "items": {
+               "type": "integer"
+              },
+              "default": []
+             }
+            },
+            "additionalProperties": false
+           }
+          ],
+          "required": false
+         }
+        }
+       },
+       {
+        "methods": [
+         "POST"
+        ],
+        "allow_batch": {
+         "v1": true
+        },
+        "args": {
+         "date": {
+          "description": "The date the post was published, in the site's timezone.",
+          "type": [
+           "string",
+           "null"
+          ],
+          "format": "date-time",
+          "required": false
+         },
+         "date_gmt": {
+          "description": "The date the post was published, as GMT.",
+          "type": [
+           "string",
+           "null"
+          ],
+          "format": "date-time",
+          "required": false
+         },
+         "slug": {
+          "description": "An alphanumeric identifier for the post unique to its type.",
+          "type": "string",
+          "required": false
+         },
+         "status": {
+          "description": "A named status for the post.",
+          "type": "string",
+          "enum": [
+           "publish",
+           "future",
+           "draft",
+           "pending",
+           "private"
+          ],
+          "required": false
+         },
+         "password": {
+          "description": "A password to protect access to the content and excerpt.",
+          "type": "string",
+          "required": false
+         },
+         "title": {
+          "description": "The title for the post.",
+          "type": "object",
+          "properties": {
+           "raw": {
+            "description": "Title for the post, as it exists in the database.",
+            "type": "string",
+            "context": [
+             "edit"
+            ]
+           },
+           "rendered": {
+            "description": "HTML title for the post, transformed for display.",
+            "type": "string",
+            "context": [
+             "view",
+             "edit",
+             "embed"
+            ],
+            "readonly": true
+           }
+          },
+          "required": false
+         },
+         "content": {
+          "description": "The content for the post.",
+          "type": "object",
+          "properties": {
+           "raw": {
+            "description": "Content for the post, as it exists in the database.",
+            "type": "string",
+            "context": [
+             "edit"
+            ]
+           },
+           "rendered": {
+            "description": "HTML content for the post, transformed for display.",
+            "type": "string",
+            "context": [
+             "view",
+             "edit"
+            ],
+            "readonly": true
+           },
+           "block_version": {
+            "description": "Version of the content block format used by the post.",
+            "type": "integer",
+            "context": [
+             "edit"
+            ],
+            "readonly": true
+           },
+           "protected": {
+            "description": "Whether the content is protected with a password.",
+            "type": "boolean",
+            "context": [
+             "view",
+             "edit",
+             "embed"
+            ],
+            "readonly": true
+           }
+          },
+          "required": false
+         },
+         "author": {
+          "description": "The ID for the author of the post.",
+          "type": "integer",
+          "required": false
+         },
+         "excerpt": {
+          "description": "The excerpt for the post.",
+          "type": "object",
+          "properties": {
+           "raw": {
+            "description": "Excerpt for the post, as it exists in the database.",
+            "type": "string",
+            "context": [
+             "edit"
+            ]
+           },
+           "rendered": {
+            "description": "HTML excerpt for the post, transformed for display.",
+            "type": "string",
+            "context": [
+             "view",
+             "edit",
+             "embed"
+            ],
+            "readonly": true
+           },
+           "protected": {
+            "description": "Whether the excerpt is protected with a password.",
+            "type": "boolean",
+            "context": [
+             "view",
+             "edit",
+             "embed"
+            ],
+            "readonly": true
+           }
+          },
+          "required": false
+         },
+         "featured_media": {
+          "description": "The ID of the featured media for the post.",
+          "type": "integer",
+          "required": false
+         },
+         "comment_status": {
+          "description": "Whether or not comments are open on the post.",
+          "type": "string",
+          "enum": [
+           "open",
+           "closed"
+          ],
+          "required": false
+         },
+         "ping_status": {
+          "description": "Whether or not the post can be pinged.",
+          "type": "string",
+          "enum": [
+           "open",
+           "closed"
+          ],
+          "required": false
+         },
+         "meta": {
+          "description": "Meta fields.",
+          "type": "object",
+          "properties": {
+           "_et_pb_use_builder": {
+            "type": "string",
+            "title": "",
+            "description": "",
+            "default": ""
+           },
+           "_et_pb_old_content": {
+            "type": "string",
+            "title": "",
+            "description": "",
+            "default": ""
+           },
+           "_et_gb_content_width": {
+            "type": "string",
+            "title": "",
+            "description": "",
+            "default": ""
+           },
+           "footnotes": {
+            "type": "string",
+            "title": "",
+            "description": "",
+            "default": ""
+           }
+          },
+          "required": false
+         },
+         "template": {
+          "description": "The theme file to use to display the post.",
+          "type": "string",
+          "required": false
+         },
+         "project_category": {
+          "description": "The terms assigned to the post in the project_category taxonomy.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "required": false
+         },
+         "project_tag": {
+          "description": "The terms assigned to the post in the project_tag taxonomy.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "required": false
+         }
+        }
+       }
+      ],
+      "schema": {
+       "$schema": "http://json-schema.org/draft-04/schema#",
+       "title": "project",
+       "type": "object",
+       "properties": {
+        "date": {
+         "description": "The date the post was published, in the site's timezone.",
+         "type": [
+          "string",
+          "null"
+         ],
+         "format": "date-time",
+         "context": [
+          "view",
+          "edit",
+          "embed"
+         ]
+        },
+        "date_gmt": {
+         "description": "The date the post was published, as GMT.",
+         "type": [
+          "string",
+          "null"
+         ],
+         "format": "date-time",
+         "context": [
+          "view",
+          "edit"
+         ]
+        },
+        "guid": {
+         "description": "The globally unique identifier for the post.",
+         "type": "object",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "readonly": true,
+         "properties": {
+          "raw": {
+           "description": "GUID for the post, as it exists in the database.",
+           "type": "string",
+           "context": [
+            "edit"
+           ],
+           "readonly": true
+          },
+          "rendered": {
+           "description": "GUID for the post, transformed for display.",
+           "type": "string",
+           "context": [
+            "view",
+            "edit"
+           ],
+           "readonly": true
+          }
+         }
+        },
+        "id": {
+         "description": "Unique identifier for the post.",
+         "type": "integer",
+         "context": [
+          "view",
+          "edit",
+          "embed"
+         ],
+         "readonly": true
+        },
+        "link": {
+         "description": "URL to the post.",
+         "type": "string",
+         "format": "uri",
+         "context": [
+          "view",
+          "edit",
+          "embed"
+         ],
+         "readonly": true
+        },
+        "modified": {
+         "description": "The date the post was last modified, in the site's timezone.",
+         "type": "string",
+         "format": "date-time",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "modified_gmt": {
+         "description": "The date the post was last modified, as GMT.",
+         "type": "string",
+         "format": "date-time",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "slug": {
+         "description": "An alphanumeric identifier for the post unique to its type.",
+         "type": "string",
+         "context": [
+          "view",
+          "edit",
+          "embed"
+         ]
+        },
+        "status": {
+         "description": "A named status for the post.",
+         "type": "string",
+         "enum": [
+          "publish",
+          "future",
+          "draft",
+          "pending",
+          "private"
+         ],
+         "context": [
+          "view",
+          "edit"
+         ]
+        },
+        "type": {
+         "description": "Type of post.",
+         "type": "string",
+         "context": [
+          "view",
+          "edit",
+          "embed"
+         ],
+         "readonly": true
+        },
+        "password": {
+         "description": "A password to protect access to the content and excerpt.",
+         "type": "string",
+         "context": [
+          "edit"
+         ]
+        },
+        "permalink_template": {
+         "description": "Permalink template for the post.",
+         "type": "string",
+         "context": [
+          "edit"
+         ],
+         "readonly": true
+        },
+        "generated_slug": {
+         "description": "Slug automatically generated from the post title.",
+         "type": "string",
+         "context": [
+          "edit"
+         ],
+         "readonly": true
+        },
+        "class_list": {
+         "description": "An array of the class names for the post container element.",
+         "type": "array",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "readonly": true,
+         "items": {
+          "type": "string"
+         }
+        },
+        "title": {
+         "description": "The title for the post.",
+         "type": "object",
+         "context": [
+          "view",
+          "edit",
+          "embed"
+         ],
+         "properties": {
+          "raw": {
+           "description": "Title for the post, as it exists in the database.",
+           "type": "string",
+           "context": [
+            "edit"
+           ]
+          },
+          "rendered": {
+           "description": "HTML title for the post, transformed for display.",
+           "type": "string",
+           "context": [
+            "view",
+            "edit",
+            "embed"
+           ],
+           "readonly": true
+          }
+         }
+        },
+        "content": {
+         "description": "The content for the post.",
+         "type": "object",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "properties": {
+          "raw": {
+           "description": "Content for the post, as it exists in the database.",
+           "type": "string",
+           "context": [
+            "edit"
+           ]
+          },
+          "rendered": {
+           "description": "HTML content for the post, transformed for display.",
+           "type": "string",
+           "context": [
+            "view",
+            "edit"
+           ],
+           "readonly": true
+          },
+          "block_version": {
+           "description": "Version of the content block format used by the post.",
+           "type": "integer",
+           "context": [
+            "edit"
+           ],
+           "readonly": true
+          },
+          "protected": {
+           "description": "Whether the content is protected with a password.",
+           "type": "boolean",
+           "context": [
+            "view",
+            "edit",
+            "embed"
+           ],
+           "readonly": true
+          }
+         }
+        },
+        "author": {
+         "description": "The ID for the author of the post.",
+         "type": "integer",
+         "context": [
+          "view",
+          "edit",
+          "embed"
+         ]
+        },
+        "excerpt": {
+         "description": "The excerpt for the post.",
+         "type": "object",
+         "context": [
+          "view",
+          "edit",
+          "embed"
+         ],
+         "properties": {
+          "raw": {
+           "description": "Excerpt for the post, as it exists in the database.",
+           "type": "string",
+           "context": [
+            "edit"
+           ]
+          },
+          "rendered": {
+           "description": "HTML excerpt for the post, transformed for display.",
+           "type": "string",
+           "context": [
+            "view",
+            "edit",
+            "embed"
+           ],
+           "readonly": true
+          },
+          "protected": {
+           "description": "Whether the excerpt is protected with a password.",
+           "type": "boolean",
+           "context": [
+            "view",
+            "edit",
+            "embed"
+           ],
+           "readonly": true
+          }
+         }
+        },
+        "featured_media": {
+         "description": "The ID of the featured media for the post.",
+         "type": "integer",
+         "context": [
+          "view",
+          "edit",
+          "embed"
+         ]
+        },
+        "comment_status": {
+         "description": "Whether or not comments are open on the post.",
+         "type": "string",
+         "enum": [
+          "open",
+          "closed"
+         ],
+         "context": [
+          "view",
+          "edit"
+         ]
+        },
+        "ping_status": {
+         "description": "Whether or not the post can be pinged.",
+         "type": "string",
+         "enum": [
+          "open",
+          "closed"
+         ],
+         "context": [
+          "view",
+          "edit"
+         ]
+        },
+        "meta": {
+         "description": "Meta fields.",
+         "type": "object",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "properties": {
+          "_et_pb_use_builder": {
+           "type": "string",
+           "title": "",
+           "description": "",
+           "default": ""
+          },
+          "_et_pb_old_content": {
+           "type": "string",
+           "title": "",
+           "description": "",
+           "default": ""
+          },
+          "_et_gb_content_width": {
+           "type": "string",
+           "title": "",
+           "description": "",
+           "default": ""
+          },
+          "footnotes": {
+           "type": "string",
+           "title": "",
+           "description": "",
+           "default": ""
+          }
+         }
+        },
+        "template": {
+         "description": "The theme file to use to display the post.",
+         "type": "string",
+         "context": [
+          "view",
+          "edit"
+         ]
+        },
+        "project_category": {
+         "description": "The terms assigned to the post in the project_category taxonomy.",
+         "type": "array",
+         "items": {
+          "type": "integer"
+         },
+         "context": [
+          "view",
+          "edit"
+         ]
+        },
+        "project_tag": {
+         "description": "The terms assigned to the post in the project_tag taxonomy.",
+         "type": "array",
+         "items": {
+          "type": "integer"
+         },
+         "context": [
+          "view",
+          "edit"
+         ]
+        }
+       },
+       "links": [
+        {
+         "rel": "https://api.w.org/action-publish",
+         "title": "The current user can publish this post.",
+         "href": "{{siteurl}}/wp-json/wp/v2/project/{id}",
+         "targetSchema": {
+          "type": "object",
+          "properties": {
+           "status": {
+            "type": "string",
+            "enum": [
+             "publish",
+             "future"
+            ]
+           }
+          }
+         }
+        },
+        {
+         "rel": "https://api.w.org/action-unfiltered-html",
+         "title": "The current user can post unfiltered HTML markup and JavaScript.",
+         "href": "{{siteurl}}/wp-json/wp/v2/project/{id}",
+         "targetSchema": {
+          "type": "object",
+          "properties": {
+           "content": {
+            "type": "object",
+            "properties": {
+             "raw": {
+              "type": "string"
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "rel": "https://api.w.org/action-assign-author",
+         "title": "The current user can change the author on this post.",
+         "href": "{{siteurl}}/wp-json/wp/v2/project/{id}",
+         "targetSchema": {
+          "type": "object",
+          "properties": {
+           "author": {
+            "type": "integer"
+           }
+          }
+         }
+        },
+        {
+         "rel": "https://api.w.org/action-trash",
+         "title": "The current user can move this post to the trash.",
+         "href": "{{siteurl}}/wp-json/wp/v2/project/{id}"
+        },
+        {
+         "rel": "https://api.w.org/action-assign-project_category",
+         "title": "The current user can assign terms in the project_category taxonomy.",
+         "href": "{{siteurl}}/wp-json/wp/v2/project/{id}",
+         "targetSchema": {
+          "type": "object",
+          "properties": {
+           "project_category": {
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           }
+          }
+         }
+        },
+        {
+         "rel": "https://api.w.org/action-create-project_category",
+         "title": "The current user can create terms in the project_category taxonomy.",
+         "href": "{{siteurl}}/wp-json/wp/v2/project/{id}",
+         "targetSchema": {
+          "type": "object",
+          "properties": {
+           "project_category": {
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           }
+          }
+         }
+        },
+        {
+         "rel": "https://api.w.org/action-assign-project_tag",
+         "title": "The current user can assign terms in the project_tag taxonomy.",
+         "href": "{{siteurl}}/wp-json/wp/v2/project/{id}",
+         "targetSchema": {
+          "type": "object",
+          "properties": {
+           "project_tag": {
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           }
+          }
+         }
+        },
+        {
+         "rel": "https://api.w.org/action-create-project_tag",
+         "title": "The current user can create terms in the project_tag taxonomy.",
+         "href": "{{siteurl}}/wp-json/wp/v2/project/{id}",
+         "targetSchema": {
+          "type": "object",
+          "properties": {
+           "project_tag": {
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           }
+          }
+         }
+        }
+       ]
+      },
+      "_links": {
+       "self": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/project"
+        }
+       ]
+      }
+     },
+     "headers": {
+      "Allow": "GET, POST"
+     }
+    },
+    "OPTIONS /wp/v2/project_category": {
+     "body": {
+      "namespace": "wp/v2",
+      "methods": [
+       "GET",
+       "POST"
+      ],
+      "endpoints": [
+       {
+        "methods": [
+         "GET"
+        ],
+        "allow_batch": {
+         "v1": true
+        },
+        "args": {
+         "context": {
+          "description": "Scope under which the request is made; determines fields present in response.",
+          "type": "string",
+          "enum": [
+           "view",
+           "embed",
+           "edit"
+          ],
+          "default": "view",
+          "required": false
+         },
+         "page": {
+          "description": "Current page of the collection.",
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "required": false
+         },
+         "per_page": {
+          "description": "Maximum number of items to be returned in result set.",
+          "type": "integer",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100,
+          "required": false
+         },
+         "search": {
+          "description": "Limit results to those matching a string.",
+          "type": "string",
+          "required": false
+         },
+         "exclude": {
+          "description": "Ensure result set excludes specific IDs.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "default": [],
+          "required": false
+         },
+         "include": {
+          "description": "Limit result set to specific IDs.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "default": [],
+          "required": false
+         },
+         "order": {
+          "description": "Order sort attribute ascending or descending.",
+          "type": "string",
+          "default": "asc",
+          "enum": [
+           "asc",
+           "desc"
+          ],
+          "required": false
+         },
+         "orderby": {
+          "description": "Sort collection by term attribute.",
+          "type": "string",
+          "default": "name",
+          "enum": [
+           "id",
+           "include",
+           "name",
+           "slug",
+           "include_slugs",
+           "term_group",
+           "description",
+           "count"
+          ],
+          "required": false
+         },
+         "hide_empty": {
+          "description": "Whether to hide terms not assigned to any posts.",
+          "type": "boolean",
+          "default": false,
+          "required": false
+         },
+         "parent": {
+          "description": "Limit result set to terms assigned to a specific parent.",
+          "type": "integer",
+          "required": false
+         },
+         "post": {
+          "description": "Limit result set to terms assigned to a specific post.",
+          "type": "integer",
+          "default": null,
+          "required": false
+         },
+         "slug": {
+          "description": "Limit result set to terms with one or more specific slugs.",
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "required": false
+         }
+        }
+       },
+       {
+        "methods": [
+         "POST"
+        ],
+        "allow_batch": {
+         "v1": true
+        },
+        "args": {
+         "description": {
+          "description": "HTML description of the term.",
+          "type": "string",
+          "required": false
+         },
+         "name": {
+          "description": "HTML title for the term.",
+          "type": "string",
+          "required": true
+         },
+         "slug": {
+          "description": "An alphanumeric identifier for the term unique to its type.",
+          "type": "string",
+          "required": false
+         },
+         "parent": {
+          "description": "The parent term ID.",
+          "type": "integer",
+          "required": false
+         },
+         "meta": {
+          "description": "Meta fields.",
+          "type": "object",
+          "properties": [],
+          "required": false
+         }
+        }
+       }
+      ],
+      "schema": {
+       "$schema": "http://json-schema.org/draft-04/schema#",
+       "title": "project_category",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Unique identifier for the term.",
+         "type": "integer",
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "count": {
+         "description": "Number of published posts for the term.",
+         "type": "integer",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "description": {
+         "description": "HTML description of the term.",
+         "type": "string",
+         "context": [
+          "view",
+          "edit"
+         ]
+        },
+        "link": {
+         "description": "URL of the term.",
+         "type": "string",
+         "format": "uri",
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "name": {
+         "description": "HTML title for the term.",
+         "type": "string",
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ],
+         "required": true
+        },
+        "slug": {
+         "description": "An alphanumeric identifier for the term unique to its type.",
+         "type": "string",
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ]
+        },
+        "taxonomy": {
+         "description": "Type attribution for the term.",
+         "type": "string",
+         "enum": [
+          "project_category"
+         ],
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "parent": {
+         "description": "The parent term ID.",
+         "type": "integer",
+         "context": [
+          "view",
+          "edit"
+         ]
+        },
+        "meta": {
+         "description": "Meta fields.",
+         "type": "object",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "properties": []
+        }
+       }
+      },
+      "_links": {
+       "self": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/project_category"
+        }
+       ]
+      }
+     },
+     "headers": {
+      "Allow": "GET, POST"
+     }
+    },
+    "OPTIONS /wp/v2/project_tag": {
+     "body": {
+      "namespace": "wp/v2",
+      "methods": [
+       "GET",
+       "POST"
+      ],
+      "endpoints": [
+       {
+        "methods": [
+         "GET"
+        ],
+        "allow_batch": {
+         "v1": true
+        },
+        "args": {
+         "context": {
+          "description": "Scope under which the request is made; determines fields present in response.",
+          "type": "string",
+          "enum": [
+           "view",
+           "embed",
+           "edit"
+          ],
+          "default": "view",
+          "required": false
+         },
+         "page": {
+          "description": "Current page of the collection.",
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "required": false
+         },
+         "per_page": {
+          "description": "Maximum number of items to be returned in result set.",
+          "type": "integer",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100,
+          "required": false
+         },
+         "search": {
+          "description": "Limit results to those matching a string.",
+          "type": "string",
+          "required": false
+         },
+         "exclude": {
+          "description": "Ensure result set excludes specific IDs.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "default": [],
+          "required": false
+         },
+         "include": {
+          "description": "Limit result set to specific IDs.",
+          "type": "array",
+          "items": {
+           "type": "integer"
+          },
+          "default": [],
+          "required": false
+         },
+         "offset": {
+          "description": "Offset the result set by a specific number of items.",
+          "type": "integer",
+          "required": false
+         },
+         "order": {
+          "description": "Order sort attribute ascending or descending.",
+          "type": "string",
+          "default": "asc",
+          "enum": [
+           "asc",
+           "desc"
+          ],
+          "required": false
+         },
+         "orderby": {
+          "description": "Sort collection by term attribute.",
+          "type": "string",
+          "default": "name",
+          "enum": [
+           "id",
+           "include",
+           "name",
+           "slug",
+           "include_slugs",
+           "term_group",
+           "description",
+           "count"
+          ],
+          "required": false
+         },
+         "hide_empty": {
+          "description": "Whether to hide terms not assigned to any posts.",
+          "type": "boolean",
+          "default": false,
+          "required": false
+         },
+         "post": {
+          "description": "Limit result set to terms assigned to a specific post.",
+          "type": "integer",
+          "default": null,
+          "required": false
+         },
+         "slug": {
+          "description": "Limit result set to terms with one or more specific slugs.",
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "required": false
+         }
+        }
+       },
+       {
+        "methods": [
+         "POST"
+        ],
+        "allow_batch": {
+         "v1": true
+        },
+        "args": {
+         "description": {
+          "description": "HTML description of the term.",
+          "type": "string",
+          "required": false
+         },
+         "name": {
+          "description": "HTML title for the term.",
+          "type": "string",
+          "required": true
+         },
+         "slug": {
+          "description": "An alphanumeric identifier for the term unique to its type.",
+          "type": "string",
+          "required": false
+         },
+         "meta": {
+          "description": "Meta fields.",
+          "type": "object",
+          "properties": [],
+          "required": false
+         }
+        }
+       }
+      ],
+      "schema": {
+       "$schema": "http://json-schema.org/draft-04/schema#",
+       "title": "project_tag",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Unique identifier for the term.",
+         "type": "integer",
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "count": {
+         "description": "Number of published posts for the term.",
+         "type": "integer",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "description": {
+         "description": "HTML description of the term.",
+         "type": "string",
+         "context": [
+          "view",
+          "edit"
+         ]
+        },
+        "link": {
+         "description": "URL of the term.",
+         "type": "string",
+         "format": "uri",
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "name": {
+         "description": "HTML title for the term.",
+         "type": "string",
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ],
+         "required": true
+        },
+        "slug": {
+         "description": "An alphanumeric identifier for the term unique to its type.",
+         "type": "string",
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ]
+        },
+        "taxonomy": {
+         "description": "Type attribution for the term.",
+         "type": "string",
+         "enum": [
+          "project_tag"
+         ],
+         "context": [
+          "view",
+          "embed",
+          "edit"
+         ],
+         "readonly": true
+        },
+        "meta": {
+         "description": "Meta fields.",
+         "type": "object",
+         "context": [
+          "view",
+          "edit"
+         ],
+         "properties": []
+        }
+       }
+      },
+      "_links": {
+       "self": [
+        {
+         "href": "{{siteurl}}/wp-json/wp/v2/project_tag"
         }
        ]
       }

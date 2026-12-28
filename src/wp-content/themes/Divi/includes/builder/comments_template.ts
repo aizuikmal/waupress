@@ -1,9 +1,9 @@
 // ← wp-content/themes/Divi/includes/builder/comments_template.php: the comments section the builder's Comments module prints
-// (its 'comments_template' filter): the count heading at the module's level, the comments, Divi's comment form. Ported
-// for a post whose comments are closed (the form, with the module's submit button and title levels, is not ported yet).
+// (its 'comments_template' filter): the count heading at the module's level, the comments, Divi's comment form (its title
+// at the module's form title level, the module's submit button).
 import type { WP } from '../../../../../wp-settings';
-import { esc_html } from '../../../../../html';
-import { comments_number, get_next_comments_link, get_previous_comments_link } from '../../../../../wp-includes/comment-template';
+import { esc_attr, esc_html } from '../../../../../html';
+import { comment_form, comments_number, get_next_comments_link, get_previous_comments_link } from '../../../../../wp-includes/comment-template';
 import { get_comment_pages_count, have_comments, separate_comments, wp_list_comments } from '../../../../../wp-includes/class-walker-comment';
 import { post_password_required } from '../../../../../wp-includes/post-template';
 import { et_get_safe_localization } from '../../core/functions';
@@ -11,7 +11,7 @@ import { et_custom_comments_display } from '../../comments';
 import { et_pb_process_header_level } from './functions';
 
 // @ports wp-content/themes/Divi/includes/builder/comments_template.php 4.27.6 (no trackbacks or pingbacks are listed here: they are
-// never received; comments closed)
+// never received)
 // The globals $et_comments_header_level and $et_comments_form_title_level are the module's.
 export async function builder_comments_template(wp: WP, header_level: string, form_title_level: string): Promise<string> {
 	const post = wp.globals.post!;
@@ -40,9 +40,22 @@ export async function builder_comments_template(wp: WP, header_level: string, fo
 	}
 	out += '\t';
 	if (post.comment_status === 'open') {
-		void form_title_level;
-		throw new Error("BINA's Comments module with comments open (Divi's comment form: its title levels and submit button) is not ported yet.");
-	}
-	out += '\n\t</section>\n';
+		// Comment submit content title level.
+		const et_comments_form_title_level_processed = form_title_level !== '' ? et_pb_process_header_level(form_title_level, 'h3') : 'h3';
+		const et_comments_form_title_level_escaped = et_comments_form_title_level_processed;
+		out += '\t\t';
+		out += await comment_form(wp, post, {
+			label_submit: esc_attr('Submit Comment'),
+			title_reply: `<span>${esc_attr('Submit a Comment')}</span>`,
+			title_reply_to: esc_attr('Leave a Reply to %s'),
+			title_reply_before: `<${et_comments_form_title_level_escaped} id="reply-title" class="comment-reply-title">`,
+			title_reply_after: `</${et_comments_form_title_level_escaped}>`,
+			class_submit: 'submit et_pb_button',
+			comment_notes_after: '',
+			id_submit: 'et_pb_submit',
+		});
+		out += '\t';
+	} else out += '\n\t';
+	out += '</section>\n';
 	return out;
 }

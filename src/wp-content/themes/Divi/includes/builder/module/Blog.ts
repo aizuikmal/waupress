@@ -26,7 +26,7 @@ import { et_divi_post_format_content } from '../../../functions';
 import { navigation_php, no_results_php } from '../../navigation';
 import { post_class } from '../../../post-class';
 import {
-	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_styles, get_parallax_image_background,
+	_render, add_classname, background_mask, background_pattern, builder_state, generate_image_css_filters, generate_styles, get_parallax_image_background,
 	get_text_orientation_classname, module_classname, module_id, port_setting, remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_get_the_term_list, et_delete_post_first_video, et_pb_get_the_author_posts_link, et_pb_post_format, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
@@ -39,7 +39,7 @@ import * as sticky_options from './helpers/StickyOptions';
 
 // The settings render() prints with generate_styles() (the masonry tiles' background, the overlay's icon and background colors,
 // the hover icon's font: only with the overlay) and the images' own CSS filters and blend mode (child_*), which render() passes
-// generate_css_filters() for the module's image selector: any value and any variant.
+// generate_image_css_filters() (the module's image selector): any value and any variant.
 port_setting((name, _field, slug) => slug === 'et_pb_blog' && (/^(masonry_tile_background_color|overlay_icon_color|hover_overlay_color|hover_icon)$/.test(name)
 	|| /^child_(filter_(hue_rotate|saturate|brightness|contrast|invert|sepia|opacity|blur)|mix_blend_mode)$/.test(name)));
 
@@ -246,7 +246,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const main_query_post = main_query.post_count ? main_query.posts[0] : null; // ET_Post_Stack::get_main_post()
 	if (main_query_post && main_query.is_singular) args.post__not_in = [main_query_post.ID];
 	// Images: Add CSS Filters and Mix Blend Mode rules (if set)
-	add_classname(el, generate_css_filters(wp, el, render_slug, 'child_', '%%order_class%% img, %%order_class%% .et_pb_slides, %%order_class%% .et_pb_video_overlay'));
+	add_classname(el, generate_image_css_filters(wp, el, render_slug));
 	s.globals.blog_rendering = true;
 	// $post_meta_removes: per view mode, the meta that are not shown ('none' first).
 	const post_meta_remove_keys = ['show_author', 'show_date', 'show_categories', 'show_comments'];
