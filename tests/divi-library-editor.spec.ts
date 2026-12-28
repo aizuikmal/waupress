@@ -130,7 +130,7 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 		const open = async (page: Page, base: string, i: number) => {
 			await login(page, base);
 			await page.goto(base + edit_path(i)[base]);
-			await page.frameLocator('iframe#et-bfb-app-frame').locator('#et-fb-app .et_pb_text').first().waitFor({ timeout: 90_000 }); // (the item's Text module: a row's or a module's builder shows no section)
+			await page.frameLocator('iframe#et-bfb-app-frame').locator('#et-fb-app').getByText('Text', { exact: true }).first().waitFor({ timeout: 90_000 }); // (the item's Text module in the wireframe view: a row's or a module's builder shows no section)
 			await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
 			await page.mouse.move(0, 790);
 			await page.waitForTimeout(2000);
