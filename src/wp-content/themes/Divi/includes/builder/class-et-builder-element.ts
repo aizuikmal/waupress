@@ -74,6 +74,7 @@ type State = {
 	address_indices: Map<string, Map<string, number>>;        // self::$_indices[ <group> ][ section | row | row_inner | column | … ]: the element addresses
 	theme_builder_layout: { id: number; type: string }[];     // self::$theme_builder_layout
 	modules_used: Set<string>;                                // ET_Builder_Module_Use_Detection's _modules_used (logged as each renders)
+	module_attr_values_used: Map<string, string[]>;           // ET_Builder_Module_Use_Detection's _module_attr_values_used
 	all_column_settings: Record<string, ColumnSettings>;      // global $et_pb_all_column_settings
 	column_completion: number;                                // global $et_pb_column_completion
 	styles: Map<string, Map<string, Map<string, Style>>>;     // self::$styles: style key ('post', or a layout's id) -> media query -> selector -> style
@@ -94,7 +95,7 @@ export function builder_state(wp: WP): State {
 				if (!indices.has(group)) indices.set(group, new Map());
 				return indices.get(group)!;
 			},
-			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
+			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), module_attr_values_used: new Map(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
 		});
 	}
 	return s;
@@ -913,6 +914,20 @@ function decode_double_quotes(el: Element, fb_enabled_dynamic_attributes: string
 	}
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-module-use-detection.php ET_Builder_Module_Use_Detection::log_slug_used 4.27.6
+// (the attribute values; no et_builder_module_attrs_values_used filters)
+const INTERESTED_ATTRS = ['gutter_width', 'animation_style', 'sticky_position', 'specialty', 'use_custom_gutter', 'font_icon', 'button_icon', 'hover_icon', 'scroll_down_icon',
+	'social_network', 'show_in_lightbox', 'fullwidth', 'scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable', 'scroll_scaling_enable',
+	'scroll_rotating_enable', 'scroll_blur_enable', 'show_content'];
+function log_attr_values_used(wp: WP, attrs: ShortcodeAtts) {
+	const used = builder_state(wp).module_attr_values_used;
+	for (const attr_name of [...attrs.keys()].filter(k => INTERESTED_ATTRS.includes(k))) {
+		const values = used.get(attr_name) ?? [];
+		if (!values.includes(attrs.get(attr_name)!)) values.push(attrs.get(attr_name)!);
+		used.set(attr_name, values);
+	}
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_render 4.27.6
 // (front end, default settings: see the top of this file)
 export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts, content: string, render: Render, options: ModuleOptions): Promise<string> {
@@ -921,6 +936,8 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	set_order_class(wp, render_slug);
 	// The Visual Builder's shortcode object (et_fb_process_shortcode): the element as builder data instead of HTML.
 	const fb = fb_processing(wp);
+	// (and the attribute values the late detection reads: the shortcode object calls the callbacks itself, no pre_do_shortcode_tag)
+	if (!fb) log_attr_values_used(wp, attrs);
 	if (fb) {
 		// Dynamic content stays serialized in the Visual Builder (process_dynamic_attrs, _resolve_value( …, true )).
 		// (no presets merged in the Visual Builder: render_as_builder_data leaves out the values that are the preset's)

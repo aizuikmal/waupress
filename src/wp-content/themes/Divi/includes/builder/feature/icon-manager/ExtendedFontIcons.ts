@@ -71,6 +71,14 @@ export const et_pb_maybe_old_single_utf_divi_icon = async (wp: WP, icon_value: s
 export const et_pb_maybe_old_divi_font_icon = async (wp: WP, icon_value: string, check_single_utf_value = true) =>
 	/^%%[0-9]{1,3}%%$/.test(icon_value.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '')) || (check_single_utf_value && await et_pb_maybe_old_single_utf_divi_icon(wp, icon_value));
 
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_social_net_divi_icons 4.27.6
+export const et_pb_get_social_net_divi_icons = () => ['pinterest', 'linkedin', 'tumblr', 'skype', 'flikr', 'myspace', 'dribbble', 'youtube', 'vimeo'];
+
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_maybe_divi_font_icon 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_extended_font_icon_type 4.27.6
+export const et_pb_maybe_divi_font_icon = async (wp: WP, icon_data: string) =>
+	(et_pb_maybe_extended_icon(icon_data) && et_pb_get_extended_icon_data(icon_data, 'icon_type') === 'divi') || et_pb_maybe_old_divi_font_icon(wp, icon_data);
+
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_normal_font_weight_value 4.27.6
 const et_pb_get_normal_font_weight_value = () => 400;
 
