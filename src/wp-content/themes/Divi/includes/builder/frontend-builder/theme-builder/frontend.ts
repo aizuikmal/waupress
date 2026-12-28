@@ -1,10 +1,11 @@
 // ← wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php: the Theme Builder's templates on the site.
 // A template's header and footer layouts replace the theme's header.php and footer.php: those still run (their output
 // discarded, wp_head / wp_footer skipped), then frontend-header-template.php / frontend-footer-template.php print the page's
-// head and the layouts, rendered through the builder in et-l--header / et-l--footer wrappers inside one #et-boc. Ported: the
-// header and footer layouts (10h7a); the Visual Builder inside the Theme Builder (?et_tb=1) on a header layout, through
-// frontend-body-template.php with no body layout (10h7b). A body layout that renders, template conditions and a layout's own
-// module styles are not ported yet and throw.
+// head and the layouts, rendered through the builder in et-l--header / et-l--footer wrappers inside one #et-boc. A body layout
+// replaces the theme's template (frontend-body-template.php), its Post Content module printing the post. Ported: the header and
+// footer layouts (10h7a); the Visual Builder inside the Theme Builder (?et_tb=1) on a header layout, through
+// frontend-body-template.php with no body layout (10h7b); body layouts, the layouts' module styles and custom CSS, body and
+// footer layouts in the Theme Builder's Visual Builder, the Visual Builder on a page with Theme Builder layouts (13h).
 // No hooks when the module loads: et_theme_builder_frontend_hooks() adds them where theme-builder.php loads (functions.ts).
 import type { WP } from '../../../../../../../wp-settings';
 import type { Post } from '../../../../../../../wp-includes/class-wp-query';
@@ -40,7 +41,7 @@ const overridden = new WeakSet<WP>();
 const BODY_TEMPLATE = 'includes/builder/frontend-builder/theme-builder/frontend-body-template.php';
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_override_template 4.27.6
-// (Divi is the theme; a body layout on the site, outside the Visual Builder of the Theme Builder, throws in render_body)
+// (Divi is the theme)
 async function et_theme_builder_frontend_override_template(wp: WP, template: string): Promise<string> {
 	const layouts = await et_theme_builder_get_template_layouts(wp);
 	const override_header = await et_theme_builder_overrides_layout(wp, ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE);
@@ -63,11 +64,14 @@ async function et_theme_builder_frontend_override_template(wp: WP, template: str
 		remove_action(wp, 'wp_body_open', 'wp_admin_bar_render', 0);
 		overridden.add(wp); // add_action( 'get_header' / 'get_footer', … ): et_theme_builder_frontend_hooks() checks this
 	}
-	et_theme_builder_frontend_enqueue_styles(wp, layouts);
+	await et_theme_builder_frontend_enqueue_styles(wp, layouts);
 	if (override_body) {
 		const { et_pb_is_allowed } = await import('../../core');
 		if (is_theme_builder || !is_visual_builder || !layouts![ET_THEME_BUILDER_TEMPLATE_POST_TYPE] || !(await et_pb_is_allowed(wp, 'theme_builder'))) return BODY_TEMPLATE;
-		if (!wp.globals.wp_query?.is_home) throw new Error("BINA's Visual Builder on a page with a Theme Builder body layout (page.php) is not ported yet.");
+		if (!wp.globals.wp_query?.is_home) {
+			const { locate_template } = await import('../../../../../index');
+			return locate_template(wp, ['page.php']); // $page_template
+		}
 	}
 	return template;
 }
@@ -85,18 +89,57 @@ async function frontend_body_template(wp: WP): Promise<string> {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_render_body 4.27.6
-// (a body layout that renders throws: its post content module, et_theme_builder_frontend_render_post_content, is not ported)
 async function et_theme_builder_frontend_render_body(wp: WP, layout_id: number, layout_enabled: boolean, template_id: number | false): Promise<string> {
 	let out = await do_action(wp, 'et_theme_builder_template_before_body', layout_id, layout_enabled, template_id);
-	if (layout_enabled) throw new Error("BINA's Theme Builder body layouts are not ported yet.");
+	if (layout_enabled) out += await et_theme_builder_frontend_render_layout(wp, ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, layout_id);
 	out += await do_action(wp, 'et_theme_builder_template_after_body', layout_id, layout_enabled, template_id);
 	return out;
 }
 
+// The post the main query is on, while a layout replaces it as the global post (ET_Post_Stack::get_main_post()).
+const main_posts = new WeakMap<WP, Post | null>();
+const prevent_recursion = new WeakSet<WP>(); // the function's static $__prevent_recursion
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_render_post_content 4.27.6
+// (the Theme Builder's template preview, is_et_theme_builder_template_preview(), is not ported: it throws)
+export async function et_theme_builder_frontend_render_post_content(wp: WP): Promise<string> {
+	const { get_theme_builder_layout_type, begin_theme_builder_layout, end_theme_builder_layout } = await import('../../class-et-builder-element');
+	const q = new URLSearchParams(wp.url.search);
+	if (q.get('et_pb_preview') === 'true' && q.has('et_pb_preview_nonce') && q.has('item_id')) throw new Error("BINA's Theme Builder template preview (the post content placeholder) is not ported yet.");
+	// Prevent usage on non-body layouts.
+	if (get_theme_builder_layout_type(wp) !== ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE) return '';
+	// Do not output anything on non-singular pages.
+	if (!wp.globals.wp_query?.is_singular) return '';
+	// Bail if there is no current post.
+	const main_query_post = main_posts.get(wp) ?? null;
+	if (!main_query_post) return '';
+	// Failsafe just in case.
+	if (prevent_recursion.has(wp)) return '';
+	prevent_recursion.add(wp);
+	const layout = wp.globals.post;
+	wp.globals.post = main_query_post; // ET_Post_Stack::replace()
+	begin_theme_builder_layout(wp, main_query_post.ID, main_query_post.post_type);
+	let html: string;
+	try {
+		const { the_content } = await import('../../../../../../../wp-includes/post-template');
+		html = await do_action(wp, 'loop_start', wp.globals.wp_query);
+		html += await the_content(wp, main_query_post);
+		html += await do_action(wp, 'loop_end', wp.globals.wp_query);
+	} finally {
+		end_theme_builder_layout(wp);
+		wp.globals.post = layout; // ET_Post_Stack::restore()
+		prevent_recursion.delete(wp);
+	}
+	return html;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_enqueue_styles 4.27.6
-// (off a singular page each overriding layout's styles manager is made here, early: see layout_styles_managers)
-function et_theme_builder_frontend_enqueue_styles(wp: WP, layouts: TemplateLayouts | null) {
-	if (!layouts || wp.globals.wp_query?.is_singular) return;
+// (off a singular page each overriding layout's styles manager is made here, early: PageResource.ts makes them, in the head, from
+// layout_styles_managers)
+async function et_theme_builder_frontend_enqueue_styles(wp: WP, layouts: TemplateLayouts | null) {
+	if (!layouts) return;
+	const { et_core_is_fb_enabled } = await import('../init');
+	if (wp.globals.wp_query?.is_singular || await et_core_is_fb_enabled(wp)) return;
 	const ids = ([ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE, ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE] as LayoutType[])
 		.filter(type => layouts[type].override).map(type => layouts[type].id);
 	layout_styles_managers.set(wp, ids);
@@ -164,29 +207,57 @@ async function et_theme_builder_frontend_filter_add_outer_content_wrap(wp: WP, w
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_render_layout 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/post/PostStack.php ET_Post_Stack::replace 4.27.6 (the global post)
 // @ports wp-content/themes/Divi/includes/builder/post/PostStack.php ET_Post_Stack::restore 4.27.6
-// (not the Visual Builder; a layout whose modules set styles throws in set_style)
+// The layout's styles (its modules' and its custom CSS) go to the page's styles manager on a singular page, else to the layout's
+// own (PageResource.ts), when its file is not there yet: the critical ones with the custom CSS, the others deferred.
 async function et_theme_builder_frontend_render_layout(wp: WP, layout_type: LayoutType, layout_id: number): Promise<string> {
 	if (layout_id <= 0) return '';
 	const layout = await get_post(wp, layout_id);
 	if (!layout || layout.post_type !== layout_type) return '';
 	let out = et_theme_builder_frontend_render_common_wrappers(wp, layout_type, true);
 	out += await do_action(wp, 'et_theme_builder_after_layout_opening_wrappers', layout_type, layout_id);
-	const { begin_theme_builder_layout, end_theme_builder_layout } = await import('../../class-et-builder-element');
-	const { et_builder_render_layout } = await import('../../core');
+	const { begin_theme_builder_layout, end_theme_builder_layout, get_style } = await import('../../class-et-builder-element');
+	const { et_builder_render_layout, et_pb_is_allowed } = await import('../../core');
+	const { et_core_is_fb_enabled } = await import('../init');
+	const { et_pb_get_page_custom_css, setup_advanced_styles_manager, styles_manager_set_data } = await import('../../../../core/components/PageResource');
 	begin_theme_builder_layout(wp, layout.ID, layout.post_type);
 	const main_post = wp.globals.post;
+	if (!main_posts.has(wp)) main_posts.set(wp, main_post ?? null);
 	wp.globals.post = layout as Post;
 	try {
 		// Do not pass header and footer content here if visual builder is loaded, they will be loaded inside the builder itself.
-		const { et_pb_is_allowed } = await import('../../core');
 		const is_visual_builder = wp.url.searchParams.has('et_fb');
 		const in_builder = is_visual_builder && (layout_type === ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE || layout_type === ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE) && await et_pb_is_allowed(wp, 'theme_builder');
 		const post_content = in_builder ? '' : layout.post_content; // get_the_content()
 		out += await et_builder_render_layout(wp, post_content);
 		// Get dynamic content: on a taxonomy archive, a layout with some has its styles kept for post 0 (not ported yet).
-		if (post_content.includes('@ET-DC@') && wp.globals.wp_query?.is_tax) throw new Error("BINA's dynamic content in a Theme Builder layout on a taxonomy archive is not ported yet.");
-		// Handle style output: the layout's styles go to the styles manager (none here: set_style throws for a layout's modules).
-		if (String(await get_post_meta(wp, layout.ID, '_et_pb_custom_css')) !== '') throw new Error("BINA's custom CSS of a Theme Builder layout is not ported yet.");
+		const has_dynamic_content = layout.post_content.includes('@ET-DC@');
+		// Handle style output.
+		const custom = async () => et_pb_get_page_custom_css(wp, layout.ID);
+		if (await et_core_is_fb_enabled(wp)) {
+			// (the Visual Builder: the layout's own styles manager, made in the builder's page, is not ported; nothing to print)
+			if (get_style(wp, false, layout.ID) || get_style(wp, true, layout.ID) || await custom()) throw new Error("BINA's styles of a Theme Builder layout in the Visual Builder are not ported yet.");
+		} else {
+			let manager;
+			if (wp.globals.wp_query?.is_singular) manager = await setup_advanced_styles_manager(wp, main_posts.get(wp)?.ID ?? 0);
+			else if (wp.globals.wp_query?.is_tax && has_dynamic_content) throw new Error("BINA's dynamic content in a Theme Builder layout on a taxonomy archive is not ported yet.");
+			else manager = await setup_advanced_styles_manager(wp, layout.ID);
+			// Pass styles to page resource which will handle their output (Critical CSS on: the managers need it).
+			if (!manager.exists[0]) {
+				// (get_style( false, $id, true ) . get_style( true, $id, true ): no internal styles here)
+				const critical = get_style(wp, true, layout.ID);
+				const styles = get_style(wp, false, layout.ID);
+				if (!critical) {
+					// No critical styles defined, just enqueue everything as usual.
+					const all = await custom() + styles;
+					if (all) styles_manager_set_data(manager, true, all);
+				} else {
+					// Add page css to the critical section.
+					styles_manager_set_data(manager, false, await custom() + critical);
+					// Defer everything else.
+					if (styles) styles_manager_set_data(manager, true, styles);
+				}
+			}
+		}
 	} finally {
 		wp.globals.post = main_post;
 		end_theme_builder_layout(wp);

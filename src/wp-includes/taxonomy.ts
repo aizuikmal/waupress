@@ -429,3 +429,25 @@ export async function get_term_meta(wp: WP, term_id: number, key: string): Promi
 	const row = await wp.db.prepare('SELECT meta_value FROM wp_termmeta WHERE term_id = ? AND meta_key = ? ORDER BY meta_id LIMIT 1').bind(term_id, key).first<{ meta_value: string }>();
 	return row ? maybe_unserialize(row.meta_value) : '';
 }
+
+// @ports wp-includes/taxonomy.php term_is_ancestor_of 7.2 (by term ids; the parents walked up from the child)
+export async function term_is_ancestor_of(wp: WP, term1: number, term2: number, taxonomy: string): Promise<boolean> {
+	if (!term1 || !term2) return false;
+	let parent = (await get_term(wp, term2, taxonomy))?.parent ?? 0;
+	const seen = new Set<number>();
+	while (parent && !seen.has(parent)) {
+		if (parent === term1) return true;
+		seen.add(parent);
+		parent = (await get_term(wp, parent, taxonomy))?.parent ?? 0;
+	}
+	return false;
+}
+
+// @ports wp-includes/category-template.php has_term 7.2 (one term, by id)
+// @ports wp-includes/taxonomy.php is_object_in_term 7.2
+export async function has_term(wp: WP, term_id: number, taxonomy: string, post_id: number): Promise<boolean> {
+	if (!post_id) return false;
+	const row = await wp.db.prepare(`SELECT 1 FROM wp_term_relationships tr JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+		WHERE tr.object_id = ? AND tt.taxonomy = ? AND tt.term_id = ?`).bind(post_id, taxonomy, term_id).first();
+	return !!row;
+}
