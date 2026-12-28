@@ -73,6 +73,7 @@ type State = {
 	address_indices: Map<string, Map<string, number>>;        // self::$_indices[ <group> ][ section | row | row_inner | column | … ]: the element addresses
 	theme_builder_layout: { id: number; type: string }[];     // self::$theme_builder_layout
 	modules_used: Set<string>;                                // ET_Builder_Module_Use_Detection's _modules_used (logged as each renders)
+	module_attr_values_used: Map<string, Set<string>>;        // ET_Builder_Module_Use_Detection's _module_attr_values_used (the same)
 	all_column_settings: Record<string, ColumnSettings>;      // global $et_pb_all_column_settings
 	column_completion: number;                                // global $et_pb_column_completion
 	styles: Map<string, Map<string, Map<string, Style>>>;     // self::$styles: style key ('post', or a layout's id) -> media query -> selector -> style
@@ -93,7 +94,7 @@ export function builder_state(wp: WP): State {
 				if (!indices.has(group)) indices.set(group, new Map());
 				return indices.get(group)!;
 			},
-			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
+			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), module_attr_values_used: new Map(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
 		});
 	}
 	return s;
@@ -838,11 +839,24 @@ function decode_double_quotes(el: Element) {
 	}
 }
 
+// ET_Builder_Module_Use_Detection::log_slug_used's $interested_attrs_and_values.
+const MODULE_ATTRS_VALUES_USED = ['gutter_width', 'animation_style', 'sticky_position', 'specialty', 'use_custom_gutter', 'font_icon', 'button_icon', 'hover_icon',
+	'scroll_down_icon', 'social_network', 'show_in_lightbox', 'fullwidth', 'scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable',
+	'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable', 'show_content'];
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_render 4.27.6
 // (front end, default settings: see the top of this file)
 export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts, content: string, render: Render, options: ModuleOptions): Promise<string> {
-	// ET_Builder_Module_Use_Detection::log_slug_used (pre_do_shortcode_tag): the late detection's modules
+	// ET_Builder_Module_Use_Detection::log_slug_used (pre_do_shortcode_tag): the late detection's modules, and the values of
+	// the attributes it is interested in (no et_builder_module_attrs_values_used filters)
 	builder_state(wp).modules_used.add(render_slug);
+	for (const attr_name of MODULE_ATTRS_VALUES_USED) {
+		const value = attrs.get(attr_name);
+		if (value === undefined) continue;
+		const used = builder_state(wp).module_attr_values_used;
+		if (!used.has(attr_name)) used.set(attr_name, new Set());
+		used.get(attr_name)!.add(value);
+	}
 	set_order_class(wp, render_slug);
 	// The Visual Builder's shortcode object (et_fb_process_shortcode): the element as builder data instead of HTML.
 	const fb = fb_processing(wp);
@@ -1368,8 +1382,12 @@ export function get_style(wp: WP, critical = false, key: number | string = 0): s
 	let output = '';
 	for (const media_query of media_queries) {
 		const wrap_into_media_query = media_query !== 'general';
-		// sort styles by priority (a stable sort, as PHP 8's).
-		const styles = [...styles_array.get(media_query)!].sort((a, b) => (a[1].priority || DEFAULT_PRIORITY) - (b[1].priority || DEFAULT_PRIORITY));
+		// sort styles by priority (et_()->uasort(): equally weighted styles keep their order, an order _user_sort_callback() finds
+		// with array_search(), the first style of the same value: styles alike are kept together where the first one stands).
+		const entries = [...styles_array.get(media_query)!];
+		const same = (a: Style, b: Style) => a.declaration === b.declaration && a.priority === b.priority && a.critical === b.critical;
+		const order_of = new Map(entries.map(([selector, settings]) => [selector, entries.findIndex(([, other]) => same(other, settings))]));
+		const styles = entries.sort((a, b) => ((a[1].priority || DEFAULT_PRIORITY) - (b[1].priority || DEFAULT_PRIORITY)) || order_of.get(a[0])! - order_of.get(b[0])!);
 		// merge styles with identical declarations.
 		const merged = new Map<string, { selector: string; declaration: string }>();
 		let unique = 0;
