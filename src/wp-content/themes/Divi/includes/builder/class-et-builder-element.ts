@@ -1160,12 +1160,12 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	const is_child_module = dump.modules[render_slug]?.type === 'child' && !render_slug.includes('_column');
 	// The module's preset (global_presets_manager->get_module_presets_settings): a value that is the preset's is left out.
 	const module_preset_settings = await get_module_presets_settings(wp, maybe_convert_module_type(wp, this_slug, atts), atts);
-	// $this->props as _render makes them: get_default_props() (each field's default_on_front, else default, then the extras every
-	// element has), resolve_conditional_defaults() (a default that depends on another setting; the suffixed attributes added),
+	// $this->props as _render makes them: get_default_props() (module-fields.json's: each field's default_on_front, else default, a
+	// composite field's controls flattened, then the extras every element has), resolve_conditional_defaults() (a default that depends on another setting; the suffixed attributes added),
 	// shortcode_atts() with the element's attributes, and every value a string (_decode_double_quotes runs str_replace on each).
-	const props = new Map<string, unknown>();
-	for (const [key, [, def, default_on_front]] of Object.entries(fields)) props.set(key, default_on_front !== null ? default_on_front : def !== null ? def : '');
-	for (const [key, value] of Object.entries(DEFAULT_PROPS_EXTRAS)) props.set(key, value);
+	const props = new Map<string, unknown>(Object.entries(module_definition(this_slug)?.default_props ?? {}));
+	if (render_slug !== this_slug) for (const [key, value] of Object.entries(module_definition(render_slug)?.default_props ?? {})) props.set(key, value);
+	for (const [key, value] of Object.entries(DEFAULT_PROPS_EXTRAS)) if (!props.has(key)) props.set(key, value);
 	for (const [key, value] of props) {
 		if (Array.isArray(value) && value.length === 2 && value[0]) {
 			if (value[1] && typeof value[1] === 'object') {
