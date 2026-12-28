@@ -557,7 +557,7 @@ const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_fullwidth_header: ['button_one_text', 'button_two_text', 'content', 'header_image_url', 'logo_image_url', 'subhead', 'title'],
 	et_pb_fullwidth_image: ['src'],
 	et_pb_fullwidth_portfolio: ['show_date', 'show_title', 'title'],
-	et_pb_fullwidth_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_meta', 'show_more_button', 'show_pagination'],
+	et_pb_fullwidth_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_image', 'show_meta', 'show_more_button', 'show_pagination'],
 	et_pb_fullwidth_post_title: { responsive: ['featured_image', 'meta', 'title'], hover: ['featured_image', 'meta', 'text_color', 'title'] },
 	et_pb_fullwidth_slider: ['show_arrows', 'show_pagination'],
 	et_pb_gallery: ['show_pagination', 'show_title_and_caption'],
@@ -568,7 +568,7 @@ const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_number_counter: ['number', 'percent_sign', 'title'],
 	et_pb_portfolio: ['show_categories', 'show_pagination', 'show_title'],
 	et_pb_post_nav: ['next_text', 'prev_text', 'show_next', 'show_prev'],
-	et_pb_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_meta', 'show_more_button', 'show_pagination'],
+	et_pb_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_image', 'show_meta', 'show_more_button', 'show_pagination'],
 	et_pb_post_title: { responsive: ['featured_image', 'meta', 'title'], hover: ['featured_image', 'meta', 'text_color', 'title'] },
 	et_pb_pricing_table: ['button_text', 'content', 'currency', 'per', 'subtitle', 'sum', 'title'],
 	et_pb_pricing_tables: ['show_bullet'],
@@ -1435,6 +1435,14 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 	}
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_responsive_hover_style 4.27.6
+export function generate_responsive_hover_style(wp: WP, el: Element, option: string, selector: string, css_prop: string) {
+	const values = get_property_values(el.props, option);
+	const hover_value = hover_options.get_value(option, el.props);
+	generate_responsive_css(wp, values, selector, css_prop, el.slug, '', 'color');
+	if (hover_value) set_style(wp, el.slug, { selector: hover_options.add_hover_to_selectors(selector), declaration: `${css_prop}: ${hover_value};` });
+}
+
 // ---- The design settings (process_additional_options) ----
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_additional_options 4.27.6
@@ -1523,6 +1531,19 @@ port_setting(name => /^sticky_(position|offset_top|offset_bottom|limit_top|limit
 // grid motion.
 port_setting(name => /^scroll_(vertical_motion|horizontal_motion|fade|scaling|rotating|blur)(_enable)?$/.test(name)
 	|| ['motion_trigger_start', 'motion_trigger_end', 'enable_grid_motion'].includes(name));
+
+// The widths of a module's extra sizing groups (advanced_fields['max_width']['extra']: the Slider's content width and max width),
+// process_max_width_options() prints them as the module's own.
+port_setting((name, _field, slug) => {
+	const extra = (module_definition(slug)?.advanced_fields.max_width as { extra?: Record<string, unknown> } | undefined)?.extra;
+	if (!extra || typeof extra !== 'object') return false;
+	return Object.keys(extra).some(prefix => name === `${prefix}_width` || name === `${prefix}_max_width`);
+});
+
+// The slider modules' overlay, text overlay radius and navigation colors (the Sliders pass their own to their slides, which
+// print them; the Post Sliders print their own).
+const SLIDER_OVERLAY_SETTINGS = ['bg_overlay_color', 'text_overlay_color', 'text_border_radius', 'arrows_custom_color', 'dot_nav_custom_color'];
+port_setting((name, _field, slug) => ['et_pb_slider', 'et_pb_fullwidth_slider', 'et_pb_slide', 'et_pb_post_slider', 'et_pb_fullwidth_post_slider'].includes(slug) && SLIDER_OVERLAY_SETTINGS.includes(name));
 
 // The module whose settings an element's processing reads: the render slug's (another module's callback renders with that
 // module's advanced fields, as process_additional_options() swaps $module), else the element's own.

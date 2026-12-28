@@ -47,7 +47,7 @@ const DATA_ATTR_KEY = 'data-et-multi-view';
 const php_empty = (v: unknown) => v === undefined || v === null || v === '' || v === '0' || v === false;
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::get_name_by_mode 4.27.6
-const get_name_by_mode = (name: string, mode: Mode) => (mode === 'tablet' || mode === 'phone' ? `${name}_${mode}` : mode === 'hover' ? `${name}__hover` : name);
+export const get_name_by_mode = (name: string, mode: Mode) => (mode === 'tablet' || mode === 'phone' ? `${name}_${mode}` : mode === 'hover' ? `${name}__hover` : name);
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::get_prepped_props 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::get_module_props 4.27.6
