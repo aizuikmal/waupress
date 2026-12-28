@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/api.php: the Theme Builder app's ajax actions
 // (wp_ajax_et_theme_builder_api_* and the library's). Ported: what the app calls to make a template with a layout and save it
-// (create a layout, its builder URL, save live or draft, drop the draft, the library's terms). The rest throw "not ported
-// yet". Loaded by admin.ts when an action runs (its own hooks are added there, so this module adds none).
+// (create a layout, its builder URL, save live or draft, drop the draft, the library's terms), and the import and export in
+// steps (the portability's steps are core/components/Portability.ts's). The rest throw "not ported yet". Loaded by admin.ts
+// when an action runs (its own hooks are added there, so this module adds none).
 import type { WP } from '../../../../../../../wp-settings';
 import type { ThemeAjaxRequest } from '../../../../../../../wp-admin/admin-ajax';
 import { json_decode, php_of, php_value, type Php, type PhpValue } from '../../../../../../../php';
