@@ -27,8 +27,8 @@ export const WP_Widget_Pages: WidgetImpl = {
 			title = title.replace(/<[^>]*>/g, '').trim();
 			out += `<nav aria-label="${esc_attr(title || default_title)}">`;
 		}
+		// (PHP drops the newline after each ?>)
 		out += `
-
 			<ul>
 				${output}			</ul>
 

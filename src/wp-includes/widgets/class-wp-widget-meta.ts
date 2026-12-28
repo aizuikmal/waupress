@@ -25,8 +25,8 @@ export const WP_Widget_Meta: WidgetImpl = {
 		const pretty = !!wp.options.get('permalink_structure');
 		// get_bloginfo( 'rss2_url' ), get_bloginfo( 'comments_rss2_url' ): get_feed_link()
 		const feed = pretty ? `${home}/feed/` : `${home}/?feed=rss2`, comments_feed = pretty ? `${home}/comments/feed/` : `${home}/?feed=comments-rss2`;
+		// (PHP drops the newline after each ?>)
 		out += `
-
 		<ul>
 			${await wp_register(wp)}			<li>${wp_loginout(wp)}</li>
 			<li><a href="${esc_url(feed)}">Entries feed</a></li>

@@ -25,8 +25,8 @@ export const WP_Widget_Categories: WidgetImpl = {
 			title = title.replace(/<[^>]*>/g, '').trim();
 			out += `<nav aria-label="${esc_attr(title || default_title)}">`;
 		}
+		// (PHP drops the newline after each ?>)
 		out += `
-
 			<ul>
 				${(await wp_list_categories(wp, { orderby: 'name', show_count: count, hierarchical, title_li: '' })) || ''}			</ul>
 

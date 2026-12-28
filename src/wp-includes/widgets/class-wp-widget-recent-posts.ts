@@ -1,7 +1,7 @@
 // ← wp-includes/widgets/class-wp-widget-recent-posts.php: WP_Widget_Recent_Posts, the newest published posts.
 import type { WP } from '../../wp-settings';
 import type { WidgetImpl } from '../widgets';
-import { widget_title } from '../class-wp-widget';
+import { php_empty, widget_title } from '../class-wp-widget';
 import { esc_attr } from '../../html';
 import { sanitize_text_field } from '../formatting';
 import { checked, current_theme_supports_html5, get_the_date } from '../general-template';
@@ -18,11 +18,12 @@ export const WP_Widget_Recent_Posts: WidgetImpl = {
 		const default_title = 'Recent Posts';
 		let title = widget_title(instance.title ? String(instance.title) : default_title);
 		const number = absint(instance.number) || 5;
-		const show_date = !!instance.show_date;
+		const show_date = !php_empty(instance.show_date);
 		// new WP_Query( posts_per_page, no_found_rows, post_status publish, ignore_sticky_posts ): the newest posts first
 		const posts = (await wp.db.prepare("SELECT * FROM wp_posts WHERE post_type = 'post' AND post_status = 'publish' ORDER BY post_date DESC, ID DESC LIMIT ?").bind(number).all<Post>()).results;
 		if (!posts.length) return '';
-		let out = `\n\n\t\t${args.before_widget}\n\n\t\t`;
+		// (PHP drops the newline after each ?>)
+		let out = `\n\t\t${args.before_widget}\n\t\t`;
 		if (title) out += (args.before_title ?? '') + title + (args.after_title ?? '');
 		const format = (await current_theme_supports_html5(wp, 'navigation-widgets')) ? 'html5' : 'xhtml';
 		if (format === 'html5') {
@@ -30,7 +31,7 @@ export const WP_Widget_Recent_Posts: WidgetImpl = {
 			title = title.replace(/<[^>]*>/g, '').trim();
 			out += `<nav aria-label="${esc_attr(title || default_title)}">`;
 		}
-		out += '\n\t\t<ul>\n';
+		out += '\n\t\t<ul>\n\t\t\t';
 		// get_queried_object_id()
 		const main = wp.globals.wp_query;
 		if (main) await get_queried_object(wp, main);
@@ -39,11 +40,11 @@ export const WP_Widget_Recent_Posts: WidgetImpl = {
 			const post_title = get_the_title(recent_post);
 			const item_title = post_title !== '' ? post_title : '(no title)';
 			const aria_current = queried === recent_post.ID ? ' aria-current="page"' : '';
-			out += `\t\t\t\t\t\t\t\t<li>\n\t\t\t\t\t<a href="${get_permalink(wp, recent_post)}"${aria_current}>${item_title}</a>\n`;
-			if (show_date) out += `\t\t\t\t\t\t\t<span class="post-date">${get_the_date(wp, '', recent_post)}</span>\n`;
-			out += '\t\t\t\t\t\t\t\t</li>\n';
+			out += `\t\t\t\t\t\t\t\t<li>\n\t\t\t\t\t<a href="${get_permalink(wp, recent_post)}"${aria_current}>${item_title}</a>\n\t\t\t\t\t`;
+			if (show_date) out += `\t\t\t\t\t\t<span class="post-date">${get_the_date(wp, '', recent_post)}</span>\n\t\t\t\t\t`;
+			out += '\t\t\t\t</li>\n\t\t\t';
 		}
-		out += '\t\t\t\t\t</ul>\n\n\t\t';
+		out += '\t\t</ul>\n\n\t\t';
 		if (format === 'html5') out += '</nav>';
 		return out + args.after_widget;
 	},

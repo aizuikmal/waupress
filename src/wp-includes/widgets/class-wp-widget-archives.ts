@@ -18,8 +18,8 @@ export const WP_Widget_Archives: WidgetImpl = {
 		if (title) out += (args.before_title ?? '') + title + (args.after_title ?? '');
 		if (dropdown) {
 			const dropdown_id = `archives-dropdown-${widget_number(args.widget_id)}`;
-			out += `
-		<label class="screen-reader-text" for="${esc_attr(dropdown_id)}">${title}</label>
+			// (PHP drops the newline after each ?>)
+			out += `		<label class="screen-reader-text" for="${esc_attr(dropdown_id)}">${title}</label>
 		<select id="${esc_attr(dropdown_id)}" name="archive-dropdown">
 			
 			<option value="">${esc_html('Select Month')}</option>
@@ -67,7 +67,6 @@ export const WP_Widget_Archives: WidgetImpl = {
 				out += `<nav aria-label="${esc_attr(title || default_title)}">`;
 			}
 			out += `
-
 			<ul>
 				${await wp_get_archives(wp, { type: 'monthly', show_post_count: count })}			</ul>
 
