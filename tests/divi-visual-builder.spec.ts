@@ -357,10 +357,11 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 			}
 		}
 		// What differs per site and is not a difference: the hosts, the ids this test made (numbered), the page's id, the posts'
-		// last-modified times, a password form's random id.
+		// dates and last-modified times (other specs edit posts on each site at their own moment), a password form's random id.
 		const n = (base: string) => answers[base].map(a => {
-			let out = a.replace(/("post_modified(?:_gmt)?":")[^"]*"/g, '$1TIME"').replace(/pwbox-\d+/g, 'pwbox-N').replaceAll(base.replace(/^https?:\/\//, ''), 'SITE').replaceAll(JSON.stringify(base.replace(/^https?:\/\//, '')).slice(1, -1).replaceAll('/', '\\/'), 'SITE');
-			for (const [i, m] of [{ type: 'page', id: ids[base] }, ...made[base]].entries()) out = out.replace(new RegExp(`(?<![\\w.])${m.id}(?![\\w]|\\.\\d)`, 'g'), `#${i}`);
+			let out = a.replace(/("post_(?:date|modified)(?:_gmt)?":")[^"]*"/g, '$1TIME"').replace(/pwbox-\d+/g, 'pwbox-N').replaceAll(base.replace(/^https?:\/\//, ''), 'SITE').replaceAll(JSON.stringify(base.replace(/^https?:\/\//, '')).slice(1, -1).replaceAll('/', '\\/'), 'SITE');
+			// (not the menu's term id, which the answers do not show)
+			for (const [i, m] of [{ type: 'page', id: ids[base] }, ...made[base].filter(m => m.type !== 'menus')].entries()) out = out.replace(new RegExp(`(?<![\\w.])${m.id}(?![\\w]|\\.\\d)`, 'g'), `#${i}`);
 			return out;
 		});
 		const [ours, ref] = [n(OURS), n(REF)];
