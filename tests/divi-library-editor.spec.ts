@@ -9,7 +9,8 @@
 // (c) The screen with the frame booted, for the layout, the row and the global module.
 // (d) A save from it, for the section, the module and the global module: the Description (the excerpt) changed, then Update,
 //     which the app takes over (et_fb_ajax_save with the item's layout type), then the classic form's post.php editpost; the
-//     save's answer, the redirect, the item's row, its meta and its terms identical.
+//     save's answer, the redirect, the item's row, its meta, its terms and revisions identical, and the screen the redirect opens
+//     (its message).
 // Everything the test made is put back: the items, their revisions and meta, the terms the saves made, et_divi (the frame turns
 // the product tour off).
 import { test, expect, type Page } from '@playwright/test';
@@ -168,6 +169,9 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 			expect((answers[REF] as { success: boolean }).success, `${name}: the reference saved`).toBe(true);
 			expect(locations[OURS], `${name}: the redirect`).toBe(locations[REF]);
 			expect(stored(OURS, made[OURS][i]), `${name}: the item as stored (reference first)`).toEqual(stored(REF, made[REF][i]));
+			// The screen the redirect opens: "Post updated." (a layout has no messages of its own), no View link (not viewable).
+			const after = edit_path(i);
+			html_identical({ [REF]: `${after[REF]}&message=1`, [OURS]: `${after[OURS]}&message=1` }, ids(i), ['--login', '--brand', '--all']);
 		}
 	} finally {
 		for (const base of [REF, OURS]) {

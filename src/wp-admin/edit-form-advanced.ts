@@ -456,7 +456,6 @@ const get_user_setting_editor = async (wp: WP) => (await import('../wp-includes/
 // @ports wp-admin/includes/post.php get_sample_permalink_html 7.2 (a published page with pretty permalinks)
 export async function edit_form_advanced_post(wp: WP, post: Post): Promise<Response> {
 	if (post.post_type === 'post') throw new Error(`WordPress's classic editor for a ${post.post_type} (edit-form-advanced.php) is not ported yet.`);
-	if (wp.url.searchParams.has('message')) throw new Error("The classic editor's messages (after a save) are not ported yet.");
 	const id = post.ID;
 	const uid = wp.user!.ID;
 	const type = post.post_type;
@@ -465,6 +464,22 @@ export async function edit_form_advanced_post(wp: WP, post: Post): Promise<Respo
 	const type_object = get_post_type_object(wp, type)!;
 	const page = type === 'page';
 	const viewable = is_post_type_viewable(wp, type);
+	// The message after a save ($messages: a post's for a type that has none of its own; no post_updated_messages filters; a
+	// revision restored throws)
+	let message = '';
+	if (wp.url.searchParams.has('message')) {
+		const n = Math.abs(parseInt(wp.url.searchParams.get('message') ?? '', 10) || 0);
+		if (n === 5) throw new Error("The classic editor's message for a revision restored is not ported yet.");
+		const { get_permalink, get_preview_post_link } = await import('../wp-includes/link-template');
+		const word = page ? 'page' : 'post', Word = page ? 'Page' : 'Post';
+		const link = (url: string, text: string, blank = false) => (viewable ? ` <a${blank ? ' target="_blank"' : ''} href="${esc_url(url)}">${text}</a>` : '');
+		const view = link(get_permalink(wp, post), `View ${word}`), preview = link(get_preview_post_link(wp, post), `Preview ${word}`, true), scheduled = link(get_permalink(wp, post), `Preview ${word}`, true);
+		const date = `${mysql2date('M j, Y', post.post_date)} at ${mysql2date('H:i', post.post_date)}`;
+		const messages: string[] = ['', `${Word} updated.${view}`, 'Custom field updated.', 'Custom field deleted.', `${Word} updated.`, '', `${Word} published.${view}`,
+			`${Word} saved.`, `${Word} submitted.${preview}`, `${Word} scheduled for: <strong>${date}</strong>.${scheduled}`, `${Word} draft updated.${preview}`];
+		const { wp_get_admin_notice } = await import('../wp-includes/functions');
+		if (messages[n]) message = wp_get_admin_notice(messages[n], { type: 'success', dismissible: true, id: 'message', additional_classes: ['updated'] });
+	}
 	wp.globals.post = post as unknown as typeof wp.globals.post; // global $post (post.php)
 	const { add_action, do_action } = await import('../wp-includes/plugin');
 	const { wp_enqueue_script, wp_enqueue_style } = await import('../wp-includes/class-wp-scripts');
@@ -548,7 +563,7 @@ ${esc_html(type_object.labels.edit_item)}</h1>
 ${(await current_user_can(wp, type_object.cap.create_posts)) ? ` <a href="${esc_url(admin_url(wp, `post-new.php?post_type=${type}`))}" class="page-title-action">${esc_html(type_object.labels.add_new_item)}</a>` : ''}
 <hr class="wp-header-end">
 
-<div class="notice error hidden" id="lost-connection-notice"><p><span class="spinner"></span> <strong>Connection lost.</strong> Saving has been disabled until you are reconnected. <span class="hide-if-no-sessionstorage">This post is being backed up in your browser, just in case.</span></p></div><form name="post" action="post.php" method="post" id="post"
+${message}<div class="notice error hidden" id="lost-connection-notice"><p><span class="spinner"></span> <strong>Connection lost.</strong> Saving has been disabled until you are reconnected. <span class="hide-if-no-sessionstorage">This post is being backed up in your browser, just in case.</span></p></div><form name="post" action="post.php" method="post" id="post"
 ${form_tag}>
 <input type="hidden" id="_wpnonce" name="_wpnonce" value="${wp_create_nonce(wp, `update-post_${id}`)}" /><input type="hidden" name="_wp_http_referer" value="${http_referer}" /><input type="hidden" id="user-id" name="user_ID" value="${uid}" />
 <input type="hidden" id="hiddenaction" name="action" value="editpost" />
@@ -639,10 +654,12 @@ ${comments ? await wp_comment_reply(wp, 'single') : ''}
 		late: async () => `${wp_print_media_templates(wp)}${LOCAL_STORAGE_NOTICE}${comments_box ? LIST_ARGS(type) + LIST_ARGS(type) : ''}`,
 		// wp_enqueue_editor() (the theme's) prints the default editor settings first, and the link dialog then comes before the
 		// editors' settings (_WP_Editors's footer callbacks in the order they were added)
+		// (without wp_enqueue_editor(): no default editor settings, the editors' settings then the link dialog)
 		after_scripts: () => {
-			if (!wp.globals.default_editor_enqueued) throw new Error("WordPress's classic editor without wp_enqueue_editor() (its footer order) is not ported yet.");
-			if (rich_editing) return rich_editor_footer(wp, `content post-type-${type} post-status-${post.post_status} page-template-${page_template_class} locale-en-us`, !post.post_content.includes('<!-- wp:'), comments);
-			return print_default_editor_scripts() + wp_link_dialog(wp) + editor_js(wp, comments ? [{ id: 'content', dfw: true }, { id: 'replycontent' }] : [{ id: 'content', dfw: true }], true) + '\t\t';
+			const enqueued = !!wp.globals.default_editor_enqueued;
+			if (rich_editing) return rich_editor_footer(wp, `content post-type-${type} post-status-${post.post_status} page-template-${page_template_class} locale-en-us`, !post.post_content.includes('<!-- wp:'), comments, enqueued);
+			const editors = editor_js(wp, comments ? [{ id: 'content', dfw: true }, { id: 'replycontent' }] : [{ id: 'content', dfw: true }], true);
+			return enqueued ? print_default_editor_scripts() + wp_link_dialog(wp) + editors + '\t\t' : `\n${editors}${wp_link_dialog(wp)}`;
 		},
 		editing: post,
 	});

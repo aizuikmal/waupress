@@ -2246,7 +2246,9 @@ function divi_editor() {
 // builder on: post.php of a builder page (the first page, made one for the run by a get_post_metadata filter: nothing is
 // written) in WordPress's classic screen -> src/wp-content/themes/Divi/includes/builder/feature/classic-editor.json:
 // - `bfb`: what et_pb_admin_scripts_styles registers, queues and changes there (the backend builder's assets: et_bfb_enqueue_scripts,
-//   the builder's main assets, Open Sans, the secondary CSS bundles), and the hooks it adds callbacks to.
+//   the builder's main assets, Open Sans, the secondary CSS bundles), and the hooks it adds callbacks to; `bfb_unused` and
+//   `hooks_added_unused`: the same for the page not using the builder (et_bfb_enqueue_scripts only), and `rich_unused` its rich
+//   editors' footer (no wp_enqueue_editor() there: editor_js alone).
 // - `simple_buttons`: the quicktags buttons script et_init_shortcodes prints (et_add_simple_buttons, without the quicktags
 //   script it prints first); `advanced_buttons`: the script et_advanced_buttons prints on edit_page_form.
 // - To check the port's hook order against: the screen's admin_enqueue_scripts and admin_footer callbacks.
@@ -2318,7 +2320,9 @@ et_init_shortcodes(); // (admin_head ran before the body: its TinyMCE buttons an
 wp_editor($post->post_content, 'content', ['_content_editor_dfw' => true, 'drag_drop_upload' => true, 'editor_height' => 300, 'tinymce' => ['resize' => false, 'wp_autoresize_on' => true, 'add_unload_trigger' => false]]);
 wp_editor('', 'replycontent', ['media_buttons' => false, 'tinymce' => false, 'quicktags' => ['buttons' => 'strong,em,link,block,del,ins,img,ul,ol,li,code,close']]);
 ob_end_clean();
-ob_start(); _WP_Editors::print_default_editor_scripts(); $out['rich']['default_scripts'] = ob_get_clean();
+// (the page not using the builder: no wp_enqueue_editor(), so no default editor scripts; editor_js prints TinyMCE's scripts)
+if (empty($GLOBALS['wau_no_default_editor'])) { ob_start(); _WP_Editors::print_default_editor_scripts(); $out['rich']['default_scripts'] = ob_get_clean(); }
+else $out['rich']['default_scripts'] = '';
 ob_start(); _WP_Editors::editor_js(); $out['rich']['editor_js'] = ob_get_clean();
 $body_class = 'content post-type-' . $post->post_type . ' post-status-' . $post->post_status . ' page-template-default locale-en-us';
 if (substr_count($out['rich']['editor_js'], 'body_class:"' . $body_class . '"') !== 1) { fwrite(STDERR, "the post's body classes are not where expected\n"); exit(1); }
@@ -2329,12 +2333,21 @@ if (substr_count($out['rich']['editor_js'], $autop) !== 1) { fwrite(STDERR, "wpa
 $out['rich']['editor_js'] = str_replace($autop, 'wpautop:{{wpautop}},indent:{{indent}}', $out['rich']['editor_js']);
 $out['wau_nonces'] = $GLOBALS['wau_nonces'] ?? [];
 echo wp_json_encode($out);`;
-	let text = refPhpTheme('Divi', php, 'admin', 'admin', pre);
-	const { wau_nonces } = JSON.parse(text) as { wau_nonces: Record<string, string> };
-	for (const [token, action] of Object.entries(wau_nonces)) text = text.replaceAll(token, `{{nonce:${action}}}`);
-	text = text.replaceAll(site.replaceAll('/', '\\\\\\/'), '{{siteurl_json}}').replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}');
-	const o = JSON.parse(text) as Record<string, unknown>;
-	delete o.wau_nonces;
+	const run = (pre: string) => {
+		let text = refPhpTheme('Divi', php, 'admin', 'admin', pre);
+		const { wau_nonces } = JSON.parse(text) as { wau_nonces: Record<string, string> };
+		for (const [token, action] of Object.entries(wau_nonces)) text = text.replaceAll(token, `{{nonce:${action}}}`);
+		text = text.replaceAll(site.replaceAll('/', '\\\\\\/'), '{{siteurl_json}}').replaceAll(site.replaceAll('/', '\\/'), '{{siteurl}}').replaceAll(site, '{{siteurl}}');
+		const o = JSON.parse(text) as Record<string, unknown>;
+		delete o.wau_nonces;
+		return o;
+	};
+	const o = run(pre);
+	// The same page not using the builder (its "Use The Divi Builder" button: the backend builder's scripts only, et_bfb_enqueue_scripts)
+	const off = run(pre.replace("? 'on' : $v", "? 'off' : $v") + "\n$GLOBALS['wau_no_default_editor'] = true;");
+	o.bfb_unused = off.bfb; o.hooks_added_unused = off.hooks_added;
+	// and its rich editors' footer: _WP_Editors::editor_js alone (TinyMCE's scripts and the link dialog in it)
+	o.rich_unused = { editor_js: (off.rich as { editor_js: string }).editor_js };
 	writeFileSync(join(ROOT, 'src/wp-content/themes/Divi/includes/builder/feature/classic-editor.json'), JSON.stringify({ version: '4.27.6', ...o }) + '\n');
 	console.log(`classic-editor.json: hooks the step adds: ${JSON.stringify(o.hooks_added)}`);
 }

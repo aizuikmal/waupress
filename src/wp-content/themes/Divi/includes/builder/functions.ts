@@ -417,9 +417,14 @@ export function et_pb_admin_hooks() {
 		if (!post || !(await et_builder_enabled_for_post(wp, post))) throw new Error(`The builder's assets on the classic screen for a ${post?.post_type ?? 'missing post'} are not ported yet.`);
 		const { et_builder_bfb_enabled } = await import('./core');
 		if (!(await et_builder_bfb_enabled(wp))) throw new Error("BINA's classic builder (et_pb_add_builder_page_js_css, the backend builder off) is not ported yet.");
-		if (!(await et_pb_is_pagebuilder_used(wp, post.ID))) throw new Error("BINA's backend builder on a post that does not use the builder (its activation) is not ported yet.");
 		if (!CLASSIC.version) throw new Error("BINA's classic screen is not dumped yet (npm run upstream divi-classic).");
 		const { apply_dumped_assets } = await import('../../core/dumped-assets');
+		// do not load BFB if builder is disabled on page: et_bb_bfb_common and et_bfb_enqueue_scripts only (the dump's `bfb_unused`)
+		if (!(await et_pb_is_pagebuilder_used(wp, post.ID))) {
+			const unused = (CLASSIC as { bfb_unused?: Parameters<typeof apply_dumped_assets>[1] }).bfb_unused;
+			if (!unused) throw new Error("BINA's backend builder on a page that does not use the builder is not dumped yet (npm run upstream divi-classic).");
+			return apply_dumped_assets(wp, unused);
+		}
 		apply_dumped_assets(wp, CLASSIC.bfb);
 		wp.globals.default_editor_enqueued = true; // wp_enqueue_editor(): _WP_Editors::print_default_editor_scripts on admin_print_footer_scripts
 	}, 10, THEME);
