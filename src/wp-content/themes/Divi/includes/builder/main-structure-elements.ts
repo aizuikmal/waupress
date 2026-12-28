@@ -349,7 +349,7 @@ add_shortcode('et_pb_row', (wp, atts, content) => _render(wp, 'et_pb_row', atts,
 	// column_structure: the Visual Builder's layout picker; render() does not read it.
 	{ ...STRUCTURE, allowed: { column_structure: null }, defaults: { column_padding_mobile: '', module_id: '' } }), THEME);
 const COLUMN_TYPES = ['4_4', '1_2', '1_3', '2_3', '1_4', '3_4', '1_5', '2_5', '3_5', '4_5', '1_6', '5_6', '3_8', '5_8'];
-const COLUMN = { ...STRUCTURE, allowed: { type: [...COLUMN_TYPES, '1_1'], specialty_columns: ['2', '3'], saved_specialty_column_type: COLUMN_TYPES },
+const COLUMN = { ...STRUCTURE, child: true, allowed: { type: [...COLUMN_TYPES, '1_1'], specialty_columns: ['2', '3'], saved_specialty_column_type: COLUMN_TYPES },
 	defaults: { type: '4_4', specialty_columns: '', saved_specialty_column_type: '' } };
 add_css_selector_filter('et_pb_row', et_divi_maybe_adjust_row_advanced_options_selector);
 // The Row's own settings its render prints: equal columns, the custom gutter, the deprecated Keep Padding on Mobile.
