@@ -18,7 +18,8 @@ import { COOKIEHASH, getCookie, phpass_check } from './pluggable';
 // @ports wp-includes/post-template.php get_post_class 7.2
 // Outside wp-admin (the front end, the REST API) the post type is a class too.
 export function get_post_class(post: Post, terms: Term[] = [], is_admin = false, extra: { css_class?: string; sticky_on_home?: boolean; password_required?: boolean; has_thumbnail?: boolean } = {}): string[] {
-	const classes = [...(extra.css_class ? [extra.css_class] : []), `post-${post.ID}`, ...(is_admin ? [] : [post.post_type]), `type-${post.post_type}`, `status-${post.post_status}`];
+	// (the classes given: preg_split( '#\s+#', $css_class ))
+	const classes = [...(extra.css_class ? extra.css_class.split(/\s+/) : []), `post-${post.ID}`, ...(is_admin ? [] : [post.post_type]), `type-${post.post_type}`, `status-${post.post_status}`];
 	if (post.post_type === 'post') classes.push('format-standard');
 	if (extra.password_required ?? !!post.post_password) classes.push('post-password-required');
 	else if (post.post_password) classes.push('post-password-protected');

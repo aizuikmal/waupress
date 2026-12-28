@@ -52,6 +52,9 @@ const CASES: Record<string, string> = {
 	// The site has no menus: the module shows Divi's fallback (the pages and categories), as the header does.
 	'bina-case-menu-1': wrap(`[et_pb_menu ${V}][/et_pb_menu]`),
 	'bina-case-menu-2': wrap(`[et_pb_menu menu_id="999" menu_style="centered" submenu_direction="upwards" ${V}][/et_pb_menu]`),
+	// A real menu ({{menu}}: made for the case on both sites, see make_menu): a page with a sub-menu item, a custom link.
+	'bina-case-menu-3': wrap(`[et_pb_menu menu_id="{{menu}}" ${V}][/et_pb_menu]`),
+	'bina-case-menu-4': wrap(`[et_pb_menu menu_id="{{menu}}" menu_style="inline_centered_logo" logo="${LOGO}" logo_alt="Logo" logo_url="https://example.com/" show_search_icon="on" show_cart_icon="on" active_link_color="#e02b20" dropdown_menu_bg_color="#f5f5f5" dropdown_menu_line_color="#2ea3f2" mobile_menu_bg_color="#eeeeee" search_icon_color="#e02b20" menu_text_color="#333333" menu_font_size="16px" dropdown_menu_animation="expand" ${V}][/et_pb_menu]`),
 	// Batch 3 (10f4a). The Countdown Timers end in the past (their scripts show zeros: the screens do not tick).
 	'bina-case-number-counter-1': wrap(`[et_pb_number_counter title="Sites served" number="75" ${V}][/et_pb_number_counter]`),
 	'bina-case-number-counter-2': wrap(`[et_pb_number_counter title="Pages &amp; posts" number="1,250" percent_sign="off" ${V}][/et_pb_number_counter][et_pb_number_counter number="40%" ${V}][/et_pb_number_counter]`),
@@ -103,6 +106,8 @@ const CASES: Record<string, string> = {
 	// The site has no menus: Divi's fallback, as the Menu module's.
 	'bina-case-fullwidth-menu-1': wrap_fullwidth(`[et_pb_fullwidth_menu ${V}][/et_pb_fullwidth_menu]`),
 	'bina-case-fullwidth-menu-2': wrap_fullwidth(`[et_pb_fullwidth_menu menu_style="centered" fullwidth_menu="on" submenu_direction="upwards" ${V}][/et_pb_fullwidth_menu]`),
+	'bina-case-fullwidth-menu-3': wrap_fullwidth(`[et_pb_fullwidth_menu menu_id="{{menu}}" ${V}][/et_pb_fullwidth_menu]`),
+	'bina-case-fullwidth-menu-4': wrap_fullwidth(`[et_pb_fullwidth_menu menu_id="{{menu}}" menu_style="centered" fullwidth_menu="on" logo="${LOGO}" show_search_icon="on" background_color="#0c71c3" background_layout="dark" active_link_color="#ffffff" dropdown_menu_text_color="#333333" ${V}][/et_pb_fullwidth_menu]`),
 	// The site has no projects: Divi's "No Results" template.
 	'bina-case-portfolio-1': wrap(`[et_pb_portfolio ${V}][/et_pb_portfolio]`),
 	'bina-case-portfolio-2': wrap(`[et_pb_portfolio fullwidth="off" posts_number="6" ${V}][/et_pb_portfolio]`),
@@ -132,6 +137,10 @@ const CASES: Record<string, string> = {
 	// The site has no projects: Divi's "No Results" template.
 	'bina-case-fullwidth-portfolio-1': wrap_fullwidth(`[et_pb_fullwidth_portfolio title="Our work" ${V}][/et_pb_fullwidth_portfolio]`),
 	'bina-case-fullwidth-portfolio-2': wrap_fullwidth(`[et_pb_fullwidth_portfolio fullwidth="off" show_date="off" posts_number="4" ${V}][/et_pb_fullwidth_portfolio]`),
+	// With the projects PROJECTS makes (carousel and grid), and a Comments module on a page with comments open (COMMENTS_OPEN).
+	'bina-case-fullwidth-portfolio-3': wrap_fullwidth(`[et_pb_fullwidth_portfolio title="Our work" ${V}][/et_pb_fullwidth_portfolio]`),
+	'bina-case-fullwidth-portfolio-4': wrap_fullwidth(`[et_pb_fullwidth_portfolio fullwidth="off" posts_number="2" ${V}][/et_pb_fullwidth_portfolio]`),
+	'bina-case-comments-3': wrap(`[et_pb_comments ${V}][/et_pb_comments]`),
 	// Featured and library images (the fixture's media: 32 "Harbour at dusk", 36 the site logo; posts "Harbour lights" (News)
 	// and "Hill station" (Updates) have featured images). A page's own featured image: FEATURED below.
 	'bina-case-post-slider-3': wrap(`[et_pb_post_slider posts_number="4" ${V}][/et_pb_post_slider]`),
@@ -157,6 +166,9 @@ const CASES: Record<string, string> = {
 };
 
 // The global presets the cases use (et_divi_builder_global_presets_ng on both sites, put back after): a Button preset.
+// The project posts the portfolio cases list (made on both sites, removed after), and the cases whose page has comments open.
+const PROJECTS = ['Harbour Lights', 'Paper Garden', 'Night Market'];
+const COMMENTS_OPEN = new Set(['bina-case-comments-3']);
 const PRESETS = { et_pb_button: { default: '_initial', presets: { 'bina-preset-1': { name: 'BINA preset', created: 1766000000000, updated: 1766000000000, version: '4.27.6', settings: { button_alignment: 'right' } } } } };
 // PHP's serialize() of objects, strings and integers.
 // (each object as a stdClass, as Divi stores the presets: json_decode()'s objects; Divi reads no preset out of an array)
@@ -189,6 +201,19 @@ async function media_urls(base: string, s: Session, content: string): Promise<st
 	}
 	return content;
 }
+// A menu for a case ({{menu}} in its content), made over REST on a site as tests/rest-menus.spec.ts makes one: a page, a
+// sub-menu item under it and a custom link. Its ids (the page's and the items'), to number in the HTML, and the menu's id.
+async function make_menu(base: string, s: Session, slug: string): Promise<{ menu: number; ids: Record<string, number> }> {
+	const call = async (method: string, path: string, data?: unknown) => ((await (await fetch_retry(`${base}/wp-json${path}`, {
+		method, headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: data === undefined ? undefined : JSON.stringify(data),
+	})).json()) as { id: number }).id;
+	const page = await call('POST', '/wp/v2/pages', { title: `${slug} page`, slug: `${slug}-page`, content: '<p>A page in the menu.</p>', status: 'publish', date_gmt: '2026-12-01T10:00:00' });
+	const menu = await call('POST', '/wp/v2/menus', { name: `${slug} menu` });
+	const page_item = await call('POST', '/wp/v2/menu-items', { menus: menu, type: 'post_type', object: 'page', object_id: page, status: 'publish', menu_order: 1 });
+	const sub_item = await call('POST', '/wp/v2/menu-items', { menus: menu, title: 'A sub link', url: 'https://example.com/sub', parent: page_item, status: 'publish', menu_order: 2 });
+	const link_item = await call('POST', '/wp/v2/menu-items', { menus: menu, title: 'A link', url: 'https://example.com/', status: 'publish', menu_order: 3 });
+	return { menu, ids: { page, page_item, sub_item, link_item } };
+}
 async function session(base: string): Promise<Session> {
 	const login = () => fetch_retry(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
@@ -214,27 +239,66 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 test('BINA pages: the structure elements and the batch-1 to batch-4 modules', async ({ browser }) => {
 	// This test's pages are deleted while Divi is not the theme: a REST delete renders the page first (its `previous`), and on
 	// the reference a Post Content module rendering its own page that way never returns, so the page would stay.
-	const remove = async (base: string, s: Session, id: number) => { await fetch_retry(`${base}/wp-json/wp/v2/pages/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
+	const remove = async (base: string, s: Session, id: number, type = 'pages') => { await fetch_retry(`${base}/wp-json/wp/v2/${type}/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
 	// This test's own pages a run stopped part-way left behind (a page made on one site only is not in `made`): removed first.
 	for (const base of [REF, OURS]) {
 		const s = await session(base);
 		const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; slug: string }[];
 		for (const page of left.filter(page => page.slug.startsWith('bina-case-'))) await remove(base, s, page.id);
+		const left_menus = (await (await fetch_retry(`${base}/wp-json/wp/v2/menus?per_page=100&_fields=id,name`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; name: string }[];
+		for (const menu of left_menus.filter(menu => menu.name.startsWith('bina-case-'))) await fetch_retry(`${base}/wp-json/wp/v2/menus/${menu.id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
 	}
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
+	// The projects a run stopped part-way left behind (the project post type exists with Divi active): removed first.
+	for (const base of [REF, OURS]) {
+		const s = sessions[base];
+		const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; title: { rendered: string } }[];
+		for (const project of Array.isArray(left) ? left.filter(p => PROJECTS.includes(p.title.rendered)) : []) await remove(base, s, project.id, 'project');
+	}
 	const made: Record<string, Record<string, number>> = {};
+	// The menus the cases made ({{menu}}): their ids on each site, and their pages' and items' ids, numbered in the HTML as `made`'s.
+	const menus: Record<string, Record<string, number>> = {};
+	const menu_ids: Record<string, Record<string, number>> = {};
+	const remove_menus = async () => {
+		for (const [key, ids] of Object.entries(menus)) {
+			for (const [base, id] of Object.entries(ids)) {
+				const s = sessions[base];
+				await fetch_retry(`${base}/wp-json/wp/v2/menus/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
+				await remove(base, s, menu_ids[`${key}:page`][base]);
+			}
+			delete menus[key];
+		}
+	};
 	const presets_before = { [REF]: getRawOption(REF, PRESET_OPTION), [OURS]: getRawOption(OURS, PRESET_OPTION) };
 	for (const base of [REF, OURS]) set_option_row(base, php_serialize(PRESETS));
 	try {
+		for (const [i, title] of PROJECTS.entries()) {
+			for (const base of [REF, OURS]) {
+				const s = sessions[base];
+				const res = await fetch_retry(`${base}/wp-json/wp/v2/project`, {
+					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
+					body: JSON.stringify({ title, content: `<p>${title}.</p>`, status: 'publish', date_gmt: `2026-11-0${i + 1}T10:00:00` }),
+				});
+				expect(res.status, `${base} project`).toBe(201);
+				made[`project-${i}`] = { ...(made[`project-${i}`] ?? {}), [base]: ((await res.json()) as { id: number }).id };
+			}
+		}
 		// BINA_CASES=<regex>: only the cases whose slug matches (while working on a module).
 		for (const [slug, content] of Object.entries(CASES).filter(([slug]) => new RegExp(process.env.BINA_CASES ?? '').test(slug))) {
 			made[slug] = {};
 			for (const base of [REF, OURS]) {
 				const s = sessions[base];
+				let page_content = await media_urls(base, s, content);
+				if (page_content.includes('{{menu}}')) {
+					const { menu, ids } = await make_menu(base, s, slug);
+					(menus[slug] ??= {})[base] = menu;
+					for (const [name, id] of Object.entries(ids)) (menu_ids[`${slug}:${name}`] ??= {})[base] = id;
+					page_content = page_content.replaceAll('{{menu}}', String(menu));
+				}
 				const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
 					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
-					body: JSON.stringify({ title: slug, slug, content: await media_urls(base, s, content), status: 'publish', date_gmt: '2026-12-01T10:00:00', ...(FEATURED[slug] ? { featured_media: FEATURED[slug] } : {}) }),
+					body: JSON.stringify({ title: slug, slug, content: page_content, status: 'publish', date_gmt: '2026-12-01T10:00:00', ...(FEATURED[slug] ? { featured_media: FEATURED[slug] } : {}), ...(COMMENTS_OPEN.has(slug) ? { comment_status: 'open' } : {}) }),
 				});
 				const id = ((await res.json()) as { id: number }).id;
 				made[slug][base] = id;
@@ -261,12 +325,15 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 				// (logged in, the toolbar carries WauPress's own brand: the screenshots mask it, the HTML is checked logged out; a Map's
 				// canvas is Google's live tiles, loaded from the network at their own pace: masked, its markup is in the HTML check; a
 				// YouTube / Vimeo player likewise)
-				if (!login) html_identical(`/${slug}/`, false, made);
+				if (!login) html_identical(`/${slug}/`, false, { ...made, ...menu_ids });
 			}
+			// (a case's menu goes again after it: the other cases show the site without menus)
+			await remove_menus();
 		}
 	} finally {
+		await remove_menus();
 		for (const base of [REF, OURS]) set_option_row(base, presets_before[base]);
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
-		for (const ids of Object.values(made)) for (const [base, id] of Object.entries(ids)) await remove(base, sessions[base], id);
+		for (const [key, ids] of Object.entries(made)) for (const [base, id] of Object.entries(ids)) await remove(base, sessions[base], id, key.startsWith('project-') ? 'project' : 'pages');
 	}
 });

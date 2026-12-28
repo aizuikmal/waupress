@@ -23,7 +23,7 @@ import { et_get_safe_localization } from '../../../core/functions';
 import { truncate_post } from '../../../epanel/custom_functions';
 import { no_results_php } from '../../navigation';
 import {
-	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_styles, get_parallax_image_background, module_classname,
+	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_image_css_filters, generate_styles, get_parallax_image_background, module_classname,
 	module_id, render_button, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_get_the_author_posts_link, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
@@ -204,7 +204,8 @@ function make_render(fullwidth: boolean) {
 			if (!fullwidth) s.globals[rendering_key] = false;
 		}
 		if (!content) content = `<div class="${fullwidth ? 'et_pb_row ' : ''}et_pb_no_results">${await no_results_php()}</div>`;
-		if (!fullwidth) add_classname(el, generate_css_filters(wp, el, render_slug)); // Images: CSS Filters and Mix Blend Mode (none)
+		// Images: Add CSS Filters and Mix Blend Mode rules (if set)
+		add_classname(el, generate_image_css_filters(wp, el, render_slug));
 		// Module classnames
 		add_classname(el, fullwidth ? ['et_pb_slider', 'et_pb_post_slider', `et_pb_post_slider_image_${image_placement}`] : ['et_pb_slider', `et_pb_post_slider_image_${image_placement}`]);
 		if (!fullwidth) add_classname(el, 'et_pb_slider_fullwidth_off');
