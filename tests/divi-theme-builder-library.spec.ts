@@ -258,6 +258,14 @@ test('Divi: the Theme Builder library', async ({ browser }) => {
 	}
 });
 
+// A login cookie (a second login when the first lands on Divi's Dashboard: its one-time redirect).
+async function cookie(base: string): Promise<string> {
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	let res = await login();
+	if (res.headers.get('location')?.includes('et_onboarding')) res = await login();
+	return (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
+}
+
 // A page as both sites print it, fetched with a login cookie: hosts, nonces and the like normalised as tools/htmldiff.ts does,
 // the posts the fetch made (the item editor's interim ones) and `made` numbered after the test's own.
 async function fetched(base: string, path: string, cookie: string): Promise<{ text: string; made: string[] }> {
@@ -285,7 +293,8 @@ test('Divi: the Theme Builder library item editor and template preview', async (
 	try {
 		const cookies: Record<string, string> = {};
 		for (const base of [REF, OURS]) {
-			cookies[base] = await migrated(base);
+			await migrated(base);
+			cookies[base] = await cookie(base);
 			expect(one(base, "SELECT COUNT(*) AS n FROM wp_posts WHERE post_type IN ('et_theme_builder', 'et_template', 'et_header_layout', 'et_body_layout', 'et_footer_layout', 'et_tb_item')"), `${base}: no Theme Builder posts before the test`).toBe(0);
 		}
 		syncAccountStatus();
