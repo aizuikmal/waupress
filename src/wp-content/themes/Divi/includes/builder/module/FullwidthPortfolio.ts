@@ -142,7 +142,7 @@ const ON_OFF = ['on', 'off'];
 add_shortcode('et_pb_fullwidth_portfolio', (wp, atts, content) => _render(wp, 'et_pb_fullwidth_portfolio', atts, content ?? '', render, {
 	is_structure_element: false,
 	allowed: {
-		title: null, fullwidth: ON_OFF, posts_number: null, show_title: ON_OFF, show_date: ON_OFF, portfolio_header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+		title: null, fullwidth: ON_OFF, posts_number: null, include_categories: null, show_title: ON_OFF, show_date: ON_OFF, portfolio_header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
 		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], background_layout: ['light', 'dark'], auto: ON_OFF, auto_speed: null,
 	},
 	defaults: {

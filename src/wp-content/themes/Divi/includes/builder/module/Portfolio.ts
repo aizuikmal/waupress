@@ -235,7 +235,7 @@ const ON_OFF = ['on', 'off'];
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_portfolio', (wp, atts, content) => _render(wp, 'et_pb_portfolio', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { fullwidth: ON_OFF, posts_number: null, show_title: ON_OFF, show_categories: ON_OFF, show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
+	allowed: { fullwidth: ON_OFF, posts_number: null, include_categories: null, show_title: ON_OFF, show_categories: ON_OFF, show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
 	defaults: {
 		fullwidth: 'on', posts_number: '10', include_categories: '', show_title: 'on', show_categories: 'on', show_pagination: 'on', zoom_icon_color: '', hover_overlay_color: '',
 		hover_icon: '', title_level: 'h2', text_orientation: '', background_layout: 'light', module_id: '',
@@ -371,7 +371,7 @@ async function render_filterable(wp: WP, el: Element, _attrs: ShortcodeAtts, _co
 
 add_shortcode('et_pb_filterable_portfolio', (wp, atts, content) => _render(wp, 'et_pb_filterable_portfolio', atts, content ?? '', render_filterable, {
 	is_structure_element: false,
-	allowed: { fullwidth: ON_OFF, posts_number: null, show_title: ON_OFF, show_categories: ON_OFF, show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
+	allowed: { fullwidth: ON_OFF, posts_number: null, include_categories: null, show_title: ON_OFF, show_categories: ON_OFF, show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
 	defaults: {
 		fullwidth: 'on', posts_number: '10', include_categories: '', show_title: 'on', show_categories: 'on', show_pagination: 'on', zoom_icon_color: '', hover_overlay_color: '',
 		hover_icon: '', title_level: 'h2', text_orientation: '', background_layout: 'light', module_id: '',
