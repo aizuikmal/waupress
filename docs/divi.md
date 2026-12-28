@@ -965,8 +965,10 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   and so no `wp_enqueue_editor()`: the classic screen's editor footer without the default editor scripts (`rich_unused`: editor_js
   alone, TinyMCE's scripts and the link dialog in it; `EDITOR_FOOTER`'s order without rich editing).
 - The button (bfb_admin_script.js): the content in a Text module, `et_pb_use_builder` on, the old content kept, then Update: post.php's
-  editpost and Divi's `et_pb_metabox_settings_save_details`. `tests/divi-editor.spec.ts` (e): the screen and its HTML, the save's
-  redirect, row and meta, then the page's frame.
+  editpost and Divi's `et_pb_metabox_settings_save_details`. "Build On The Front End" there: the app's save, then post.php's
+  editpost, redirected to the Visual Builder by `et_fb_redirect_post_location` (init.php's filter, on every request).
+  `tests/divi-editor.spec.ts` (e): the screen and its HTML, the save's redirect, row and meta, then the page's frame, then the
+  Visual Builder button's redirect.
 - Not yet: the button on an auto-draft (`et_builder_activate_bfb_auto_draft`), "Return To Standard Editor" from the frame (the app's
   confirmation, `et_fb_disabling_bfb_confirmed`), a post (not a page) in the classic screen or the frame (its own Publish box, formats,
   its Visual Builder dump), the backend builder off (the classic builder, `et_pb_add_builder_page_js_css`).
