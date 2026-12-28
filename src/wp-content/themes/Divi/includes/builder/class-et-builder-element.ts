@@ -1498,6 +1498,9 @@ port_setting(name => /_?text_shadow_(style|horizontal_length|vertical_length|blu
 // device, on hover and sticky (module/helpers/BackgroundLayout.ts).
 port_setting(name => name === 'text_orientation' || name === 'background_layout');
 
+// The menu modules' icon sizes (apply_icon_styles: one CSS property).
+port_setting((name, _field, slug) => (slug === 'et_pb_menu' || slug === 'et_pb_fullwidth_menu') && /^(menu|search|cart)_icon_font_size$/.test(name));
+
 // The icon sizes the modules' render() passes generate_styles() with an icon size processor (StyleProcessor.ts): the toggles'
 // (process_toggle_title_icon_font_size), the quote and play icons' (process_overlay_icon_font_size), the social media icons'
 // (process_social_media_icon_font_size); the Person's social icons print theirs as one CSS property.

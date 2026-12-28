@@ -81,8 +81,12 @@ const is_icon_enabled = (el: Element, icon: string) => Object.values(get_propert
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthMenu.php ET_Builder_Module_Fullwidth_Menu::apply_icon_styles 4.27.6
 async function apply_icon_styles(wp: WP, el: Element, render_slug: string, icon: string, selector: string) {
 	if (icon !== 'menu' && is_icon_enabled(el, icon)) throw new Error(`BINA's Menu ${icon} icon is not ported yet.`);
-	await generate_styles(wp, el, { base_attr_name: `${icon}_icon_font_size`, selector, css_property: 'font-size', render_slug, type: 'range' });
-	await generate_styles(wp, el, { base_attr_name: `${icon}_icon_color`, selector, css_property: 'color', render_slug, type: 'color' });
+	// Font size.
+	await generate_styles(wp, el, { base_attr_name: `${icon}_icon_font_size`, selector, hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: 'font-size', render_slug, type: 'range' });
+	// Color.
+	await generate_styles(wp, el, { base_attr_name: `${icon}_icon_color`, selector, hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: 'color', render_slug, type: 'color' });
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/Menu.php ET_Builder_Module_Menu::render 4.27.6 (default settings and the
