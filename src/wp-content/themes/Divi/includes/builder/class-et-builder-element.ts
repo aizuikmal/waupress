@@ -75,7 +75,7 @@ type State = {
 	modules_used: Set<string>;                                // ET_Builder_Module_Use_Detection's _modules_used (logged as each renders)
 	all_column_settings: Record<string, ColumnSettings>;      // global $et_pb_all_column_settings
 	column_completion: number;                                // global $et_pb_column_completion
-	styles: Map<string, Map<string, Style>>;                  // self::$styles['post']: media query -> selector -> style
+	styles: Map<string, Map<string, Map<string, Style>>>;     // self::$styles: style key ('post', or a layout's id) -> media query -> selector -> style
 	atf_sections: Map<string, number>;                        // ET_Builder_Critical_CSS::$_atf_sections (the sections' attributes)
 	critical_styles: boolean;                                 // ET_Builder_Critical_CSS::set_style is on et_builder_set_style
 	globals: Record<string, unknown>;                         // the modules' globals ($et_pb_accordion_item_number, $et_pb_tab_titles, …)
@@ -1106,7 +1106,7 @@ export const module_slugs: string[] = [];
 
 // global $et_fb_processing_shortcode_object, with what et_fb_process_shortcode() passes the shortcode's callback beyond the
 // shortcode API's arguments ($parent_address and $parent_type; no global modules or Theme Builder areas here).
-export type FbContext = { parent_address: string; parent_type: string };
+export type FbContext = { parent_address: string; parent_type: string; theme_builder_area?: string };
 const fb_contexts = new WeakMap<WP, FbContext | null>();
 export const fb_processing = (wp: WP): FbContext | null => fb_contexts.get(wp) ?? null;
 export const set_fb_processing = (wp: WP, context: FbContext | null) => { fb_contexts.set(wp, context); };
@@ -1233,6 +1233,8 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 		attrs[key] = field?.[0] === 'select_icon' && et_pb_maybe_extended_icon(value) ? await et_pb_check_and_convert_icon_raw_value(wp, value) : php_html_entity_decode(value);
 	}
 	if (attrs.global_colors_info) attrs.global_colors_info = attrs.global_colors_info.replaceAll('%91', '[').replaceAll('%93', ']').replaceAll('%22', '"');
+	// add theme_builder_area parameter to attributes, so we know to strip this section when saving the post.
+	if (fb.theme_builder_area) attrs.theme_builder_area = fb.theme_builder_area;
 	const component_path = function_name_processed.replace('et_pb_', '').replaceAll('_', '-');
 	const _i = Number(atts.get('_i') ?? 0);
 	const address = atts.get('_address') ?? '0';
@@ -1342,12 +1344,13 @@ function _set_style(wp: WP, function_name: string, style: StyleArgs & { selector
 	selector = selector.replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags()
 	// New lines are saved as || in CSS Custom settings, remove them.
 	declaration = declaration.replace(/\|\|/g, '');
-	// get_style_key(): a Theme Builder layout's styles are kept under its id, for its own styles manager.
-	if (is_theme_builder_layout(wp)) throw new Error("BINA's styles of a Theme Builder layout's modules are not ported yet.");
 	const media_query = style.media_query || 'general';
 	const s = builder_state(wp);
-	let styles = s.styles.get(media_query);
-	if (!styles) s.styles.set(media_query, styles = new Map());
+	const style_key = get_style_key(wp);
+	let keyed = s.styles.get(style_key);
+	if (!keyed) s.styles.set(style_key, keyed = new Map());
+	let styles = keyed.get(media_query);
+	if (!styles) keyed.set(media_query, styles = new Map());
 	const current: Style = styles.get(selector) ?? { declaration: '' };
 	const merged: Style = { ...current, declaration: styles.has(selector) ? `${current.declaration} ${declaration}` : declaration };
 	if (style.priority !== undefined) merged.priority = Math.trunc(Number(style.priority)) || 0;
@@ -1355,12 +1358,18 @@ function _set_style(wp: WP, function_name: string, style: StyleArgs & { selector
 	styles.set(selector, merged);
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_style_key 4.27.6 (no WP Editor
+// templates)
+// A Theme Builder layout's styles are kept under its id, for its own styles manager; a generic key in all other cases.
+const get_style_key = (wp: WP): string => (is_theme_builder_layout(wp) ? String(get_theme_builder_layout_id(wp)) : 'post');
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_style 4.27.6 (no
 // internal styles, no free form styles, no user fonts)
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_style_array 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::compare_by_priority 4.27.6
-// The page's styles: the ones set above the fold (critical) or the others.
-export function get_style(wp: WP, critical = false): string {
-	const styles_array = builder_state(wp).styles;
+// The styles of the page (the current key, 0) or of a layout (its id): the ones set above the fold (critical) or the others.
+export function get_style(wp: WP, critical = false, key: number | string = 0): string {
+	const styles_array = builder_state(wp).styles.get(key === 0 ? get_style_key(wp) : String(key)) ?? new Map<string, Map<string, Style>>();
 	if (!styles_array.size) return '';
 	// make sure styles in the array ordered by media query correctly from bigger to smaller screensize.
 	const order = [...new Set(['general', ...Object.values(MEDIA_QUERIES)])];
@@ -2117,6 +2126,14 @@ export function process_overflow_options(wp: WP, el: Element, function_name: str
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_css_filters 4.27.6
 // The filter and blend mode settings as styles (per device, hover and sticky; the Visual Builder's hover rules too), and the
 // classes they add (et_pb_css_mix_blend_mode, et_pb_css_filters; a column passes the blend mode through).
+// The module's image filters (a module's "Images: Add CSS Filters and Mix Blend Mode rules (if set)"): its child_ filter settings
+// on its image selector, when its advanced fields have one ('' otherwise).
+export function generate_image_css_filters(wp: WP, el: Element, render_slug: string): string {
+	const image = element_definition(el, render_slug)?.advanced_fields.image as { css?: Record<string, unknown> } | undefined;
+	if (!image || typeof image !== 'object' || !('css' in image)) return '';
+	return generate_css_filters(wp, el, render_slug, 'child_', array_get(image.css, 'main', '%%order_class%%') as string);
+}
+
 export function generate_css_filters(wp: WP, el: Element, function_name: string, prefix = '', selectors: string | string[] = ['%%order_class%%']): string {
 	const props = el.props;
 	let selectors_prepared = Array.isArray(selectors) ? selectors : selectors.split(',');

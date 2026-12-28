@@ -622,7 +622,13 @@ const THEME_REST_PATHS = ['/wp/v2/themes?context=edit&status=active', '/wp/v2/th
 	'/wp/v2/types/post?context=edit', '/wp/v2/types/page?context=edit',
 	'/wp/v2/entity-actions?kind=postType&name=post', '/wp/v2/entity-fields?kind=postType&name=post', '/wp/v2/entity-actions?kind=postType&name=page', '/wp/v2/entity-fields?kind=postType&name=page',
 	'/wp/v2/view-config?kind=postType&name=post&_fields=form', '/wp/v2/view-config?kind=postType&name=page&_fields=form',
-	['/wp/v2/posts', 'OPTIONS'], ['/wp/v2/pages', 'OPTIONS'], ['/wp/v2/blocks', 'OPTIONS']];
+	['/wp/v2/posts', 'OPTIONS'], ['/wp/v2/pages', 'OPTIONS'], ['/wp/v2/blocks', 'OPTIONS'],
+	// A theme's post types and taxonomies shown in REST (Divi's project, project_category, project_tag): their schemas and type
+	// objects (a theme without them answers 404, which is not kept)
+	['/wp/v2/project', 'OPTIONS'], ['/wp/v2/project_category', 'OPTIONS'], ['/wp/v2/project_tag', 'OPTIONS'],
+	'/wp/v2/types/project?context=view', '/wp/v2/types/project?context=edit',
+	'/wp/v2/taxonomies/project_category?context=view', '/wp/v2/taxonomies/project_category?context=edit',
+	'/wp/v2/taxonomies/project_tag?context=view', '/wp/v2/taxonomies/project_tag?context=edit'];
 function theme_rest() {
 	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
 	for (const slug of Object.keys(manifest.themes)) {
@@ -630,7 +636,7 @@ function theme_rest() {
 			$dir = get_stylesheet_directory(); $folders = get_block_theme_folders();
 			$files = []; foreach ($folders as $type => $folder) $files[$type] = array_map(fn($p) => substr($p, strlen("$dir/$folder/"), -5), _get_block_templates_paths("$dir/$folder"));
 			$rest = array_reduce(${JSON.stringify(THEME_REST_PATHS).replaceAll('"', "'")}, 'rest_preload_api_request', []);
-			foreach ($rest['OPTIONS'] ?? [] as $p => $r) $rest["OPTIONS $p"] = $r;
+			foreach ($rest['OPTIONS'] ?? [] as $p => $r) if ($r['body'] !== []) $rest["OPTIONS $p"] = $r; // (a route the theme lacks: no body)
 			unset($rest['OPTIONS']);
 			echo wp_json_encode(['gs' => $gs, 'files' => $files, 'rest' => $rest]);`, 'cli');
 		const gs = /"gs":(\d+)/.exec(text)![1];
@@ -1676,26 +1682,29 @@ function bina_backgrounds() {
 	console.log(`styles.json: ${Object.keys(o.patterns).length} patterns, ${Object.keys(o.masks).length} masks, ${readFileSync(file).length} bytes`);
 }
 
-// Divi's Visual Builder inside the Theme Builder (a header layout opened at /et_header_layout/<slug>/?et_fb=1&PageSpeed=off&et_tb=1,
+// Divi's Visual Builder inside the Theme Builder (a layout opened at /<layout post type>/<slug>/?et_fb=1&PageSpeed=off&et_tb=1,
 // the URL et_theme_builder_api_get_layout_url gives) -> src/wp-content/themes/Divi/includes/builder/frontend-builder/
 // visual-builder-tb.json (read by dump.ts: what differs from the page's dump in visual-builder.json). Run as visual_builder()
-// runs its page: the run makes its own header layout (title, slug and dates no other value shares), opens it as a request does
+// runs its page: the run makes its own layout (title, slug and dates no other value shares), opens it as a request does
 // (wp() with ?et_fb=1&et_tb=1: ET_FB_ENABLED and et_builder_tb_enabled() decided as on a request; the layout post types are
 // publicly queryable then), runs wp_enqueue_scripts without Divi's two Visual Builder callbacks, then those two and
 // et_fb_enqueue_assets step by step. Recorded: the two steps that differ from a page's (assets_main, enqueue_assets) and
 // ETBuilderBackendDynamic, with the same placeholders. Everything the run writes is put back (the layout, et_divi, the files).
+// Run once per layout post type: the header layout's at the top level, the body and footer layouts' as what differs from it
+// (`types`: the steps when they differ, the ETBuilderBackendDynamic keys whose values differ).
 const VB_TB_LAYOUT = { ...VB_PAGE, title: 'WauvbTbDumpTitle', name: 'wauvb-tb-dump-layout' };
-const VB_TB_URI = `/et_header_layout/${VB_TB_LAYOUT.name}/?et_fb=1&PageSpeed=off&et_tb=1`;
-const VB_TB_PRE = VB_PRE.replace(`$_GET['PageSpeed'] = $_REQUEST['PageSpeed'] = 'off';`, `$_GET['PageSpeed'] = $_REQUEST['PageSpeed'] = 'off'; $_GET['et_tb'] = $_REQUEST['et_tb'] = '1';`)
-	.replace(`$_SERVER['REQUEST_URI'] = '${VB_URI}';`, `$_SERVER['REQUEST_URI'] = '${VB_TB_URI}';`);
-const VB_TB_PHP = `
+const VB_TB_TYPES = ['et_header_layout', 'et_body_layout', 'et_footer_layout'];
+const VB_TB_URI = (post_type: string) => `/${post_type}/${VB_TB_LAYOUT.name}/?et_fb=1&PageSpeed=off&et_tb=1`;
+const VB_TB_PRE = (post_type: string) => VB_PRE.replace(`$_GET['PageSpeed'] = $_REQUEST['PageSpeed'] = 'off';`, `$_GET['PageSpeed'] = $_REQUEST['PageSpeed'] = 'off'; $_GET['et_tb'] = $_REQUEST['et_tb'] = '1';`)
+	.replace(`$_SERVER['REQUEST_URI'] = '${VB_URI}';`, `$_SERVER['REQUEST_URI'] = '${VB_TB_URI(post_type)}';`);
+const VB_TB_PHP = (post_type: string) => `
 global $wpdb, $content_width;
 if (empty($content_width)) $content_width = 1080;
 $page = json_decode(base64_decode('${Buffer.from(JSON.stringify(VB_TB_LAYOUT)).toString('base64')}'), true);
 $et_divi = get_option('et_divi');
 $cache_dir = ET_Core_PageResource::get_cache_directory();
 $cache_before = glob("$cache_dir/*/*.js") ?: [];
-$id = wp_insert_post(['post_type' => 'et_header_layout', 'post_status' => 'publish', 'post_title' => $page['title'], 'post_name' => $page['name'], 'post_content' => $page['content'], 'post_date' => $page['date'], 'post_date_gmt' => $page['date'], 'comment_status' => get_option('default_comment_status'), 'ping_status' => 'closed']);
+$id = wp_insert_post(['post_type' => '${post_type}', 'post_status' => 'publish', 'post_title' => $page['title'], 'post_name' => $page['name'], 'post_content' => $page['content'], 'post_date' => $page['date'], 'post_date_gmt' => $page['date'], 'comment_status' => get_option('default_comment_status'), 'ping_status' => 'closed']);
 if (!$id || is_wp_error($id)) { fwrite(STDERR, "could not make the dump layout\\n"); exit(1); }
 $out = ['nonces' => []];
 try {
@@ -1706,8 +1715,8 @@ try {
 	$tour = is_array($tour) ? $tour : [];
 	$tour[get_current_user_id()] = 'off';
 	et_update_option('product_tour_status', $tour);
-	$_SERVER['REQUEST_URI'] = '${VB_TB_URI}';
-	wp(['post_type' => 'et_header_layout', 'name' => $page['name']]);
+	$_SERVER['REQUEST_URI'] = '${VB_TB_URI(post_type)}';
+	wp(['post_type' => '${post_type}', 'name' => $page['name']]);
 	if (!defined('ET_FB_ENABLED') || !ET_FB_ENABLED || !et_builder_tb_enabled()) { fwrite(STDERR, "the Visual Builder of the Theme Builder is not enabled on the dump layout\\n"); exit(1); }
 	if (get_queried_object_id() !== $id) { fwrite(STDERR, "the main query did not find the dump layout\\n"); exit(1); }
 	$out['page'] = ['id' => $id, 'date_u' => (int) get_post_time('U', false, $id)];
@@ -1740,8 +1749,9 @@ try {
 	$out['steps']['assets_main'] = $step('et_builder_enqueue_assets_main');
 	$dynamic = null;
 	add_filter('et_fb_backend_helpers', function ($h) use (&$dynamic) { $dynamic = $h; return $h; }, PHP_INT_MAX);
-	// On a request the header layout has rendered by then (frontend-header-template.php: et_builder_render_layout), and
-	// et_pb_content_main_query added its comment class (the Comments module's preview prints it).
+	// On a request the layout has rendered by then (et_fb_enqueue_assets runs at wp_footer, after frontend-header-template.php,
+	// frontend-body-template.php or frontend-footer-template.php: et_builder_render_layout), and et_pb_content_main_query added
+	// its comment class (the Comments module's preview prints it).
 	add_filter('comment_class', 'et_pb_add_non_builder_comment_class', 10, 5);
 	$out['steps']['enqueue_assets'] = $step('et_fb_enqueue_assets');
 	if ($dynamic === null) { fwrite(STDERR, "et_fb_backend_helpers did not run\\n"); exit(1); }
@@ -1761,12 +1771,12 @@ try {
 }
 $out['nonces'] = $GLOBALS['wau_nonces'] ?? [];
 echo wp_json_encode($out);`;
-function visual_builder_tb() {
+function visual_builder_tb_type(post_type: string): Record<string, any> {
 	const site = REF_SITE, host = REF_SITE.replace(/^https?:\/\//, '');
-	const raw = refPhpTheme('Divi', VB_TB_PHP, 'frontend', 'admin', VB_TB_PRE);
+	const raw = refPhpTheme('Divi', VB_TB_PHP(post_type), 'frontend', 'admin', VB_TB_PRE(post_type));
 	const { nonces, page } = JSON.parse(raw) as { nonces: Record<string, string>; page: { id: number; date_u: number } };
 	const o = JSON.parse(raw) as Record<string, any>;
-	const url = `${site}${VB_TB_URI}`;
+	const url = `${site}${VB_TB_URI(post_type)}`;
 	let dyn = String(o.dynamic);
 	const json = (s: string) => JSON.stringify(s).slice(1, -1).replaceAll('/', '\\/');
 	dyn = dyn.replaceAll(json(url), '{{current_url}}').replaceAll(json(url.replaceAll('&', '&#038;')), '{{current_url_esc}}')
@@ -1793,9 +1803,31 @@ function visual_builder_tb() {
 	if (steps.includes(host)) throw new Error("the site's host left in the steps");
 	o.steps = JSON.parse(steps);
 	delete o.nonces; delete o.page;
+	return o;
+}
+// What `o` changes in `base`: the leaves that differ (objects walked, arrays and other values taken whole); undefined when
+// nothing does. dump.ts merges it back (vb_tb_dump).
+function json_patch(base: unknown, o: unknown, path: string): unknown {
+	if (JSON.stringify(base) === JSON.stringify(o)) return undefined;
+	if (!base || !o || typeof base !== 'object' || typeof o !== 'object' || Array.isArray(base) || Array.isArray(o)) return o;
+	const a = base as Record<string, unknown>, b = o as Record<string, unknown>;
+	if (JSON.stringify(Object.keys(a)) !== JSON.stringify(Object.keys(b))) throw new Error(`${path}: the keys differ from the header layout's`);
+	const patch: Record<string, unknown> = {};
+	for (const k of Object.keys(b)) { const p = json_patch(a[k], b[k], `${path}.${k}`); if (p !== undefined) patch[k] = p; }
+	return patch;
+}
+function visual_builder_tb() {
+	const [header, ...others] = VB_TB_TYPES.map(visual_builder_tb_type);
+	const types: Record<string, unknown> = {};
+	for (const [i, o] of others.entries()) {
+		const post_type = VB_TB_TYPES[i + 1];
+		types[post_type] = { steps: json_patch(header.steps, o.steps, `${post_type} steps`) ?? {}, dynamic: json_patch(header.dynamic, o.dynamic, `${post_type} dynamic`) ?? {} };
+		console.log(`${post_type}: what differs from the header layout's: ${JSON.stringify(types[post_type]).length} bytes`);
+	}
+	const o: Record<string, any> = { ...header, types };
 	const file = join(ROOT, 'src/wp-content/themes/Divi/includes/builder/frontend-builder/visual-builder-tb.json');
 	writeFileSync(file, JSON.stringify({ version: '4.27.6', dumped: true, ...o }) + '\n');
-	console.log(`visual-builder-tb.json: steps ${Object.keys(o.steps).join(', ')}; dynamic ${Object.keys(o.dynamic).length} keys`);
+	console.log(`visual-builder-tb.json: steps ${Object.keys(o.steps).join(', ')}; dynamic ${Object.keys(o.dynamic).length} keys; types ${Object.keys(types).join(', ')}`);
 }
 
 // Divi's Dashboard (admin.php?page=et_onboarding, the onboarding app) -> src/wp-content/themes/Divi/onboarding/dashboard.json,

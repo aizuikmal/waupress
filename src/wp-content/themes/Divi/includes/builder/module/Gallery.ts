@@ -16,6 +16,7 @@ import { et_image_add_srcset_and_sizes, et_is_responsive_images_enabled } from '
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_styles, get_parallax_image_background, port_setting,
 	get_text_orientation_classname, module_classname, module_id, video_background, type Element,
+	generate_image_css_filters,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
@@ -61,7 +62,7 @@ async function get_gallery(wp: WP, args: { gallery_ids: string; gallery_orderby:
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_image 4.27.6 (attributes
 // given)
-async function render_image(wp: WP, img_src: string, image_attrs_raw: Record<string, string>): Promise<string> {
+export async function render_image(wp: WP, img_src: string, image_attrs_raw: Record<string, string>): Promise<string> {
 	if (!img_src) return '';
 	const is_disable_responsive = !(await et_is_responsive_images_enabled(wp));
 	const image_attrs: Record<string, string> = {};
@@ -115,9 +116,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const data_background_layout = get_background_layout_attrs(el.props);
 	let output = `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}>${parallax_image_background}${video}${background_pattern(el)}${background_mask(el)}
 				<div class="et_pb_gallery_items et_post_gallery clearfix" data-per_page="${posts_number}">`;
-	// Images: Add CSS Filters and Mix Blend Mode rules (if set): the image's own (child_) settings, on its advanced_fields['image']
-	// selector.
-	const generate_css_filters_item = generate_css_filters(wp, el, render_slug, 'child_', '%%order_class%% .et_pb_gallery_image img');
+	// Images: Add CSS Filters and Mix Blend Mode rules (if set).
+	const generate_css_filters_item = generate_image_css_filters(wp, el, render_slug);
 	// Overlay output.
 	const overlay_output = fullwidth === 'on' ? '' : await render_overlay(wp, { icon: hover_icon, icon_tablet: hover_icon_tablet, icon_phone: hover_icon_phone, icon_sticky: hover_icon_sticky });
 	if (fullwidth !== 'on') {

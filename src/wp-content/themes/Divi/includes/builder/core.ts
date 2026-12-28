@@ -25,6 +25,16 @@ export async function et_pb_is_pagebuilder_used(wp: WP, page_id: number): Promis
 	return type === 'et_pb_layout' || type === 'layout';
 }
 
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_ab_get_subjects 4.27.6 (as an array, no prefix, not for the cron task)
+export async function et_pb_ab_get_subjects(wp: WP, post_id: number): Promise<string[]> {
+	let subjects_data = await get_post_meta(wp, post_id, '_et_pb_ab_subjects');
+	const { et_fb_is_enabled } = await import('./frontend-builder/init');
+	// Get autosave/draft subjects if post hasn't been published.
+	if (!subjects_data && await et_fb_is_enabled(wp) && wp.globals.post?.post_status !== 'publish') subjects_data = await get_post_meta(wp, post_id, '_et_pb_ab_subjects_draft');
+	// Convert into array.
+	return String(subjects_data ?? '').split(',');
+}
+
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_default_post_types 4.27.6
 const DEFAULT_POST_TYPES = ['post', 'page', 'project', 'et_pb_layout'];
 
@@ -41,7 +51,7 @@ export async function et_builder_should_wrap_styles(wp: WP): Promise<boolean> {
 add_filter('wp_img_tag_add_auto_sizes', '__return_false', () => false, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_register_posttypes 4.27.6 (the project post type and its
-// two taxonomies: the labels and flags the admin menu, the toolbar and the Menus screen read)
+// two taxonomies: the labels and flags the admin menu, the toolbar, the Menus screen and the REST API read)
 register_post_type(THEME, {
 	name: 'project', public: true, publicly_queryable: true, capability_type: 'post', hierarchical: false, has_archive: true, show_ui: true, show_in_nav_menus: true,
 	menu_position: null, query_var: true, show_in_rest: true, rewrite: { slug: 'project', with_front: false },
@@ -65,7 +75,7 @@ for (const [type, ...features] of [
 	['et_footer_layout', 'title', 'editor', 'author', 'revisions', 'comments'],
 ]) add_post_type_support(THEME, type, ...features);
 register_taxonomy(THEME, {
-	name: 'project_category', object_type: ['project'], hierarchical: true, show_ui: true, show_admin_column: true, query_var: true,
+	name: 'project_category', object_type: ['project'], hierarchical: true, show_ui: true, show_admin_column: true, query_var: true, show_in_rest: true,
 	labels: {
 		name: 'Project Categories', singular_name: 'Project Category', search_items: 'Search Categories', all_items: 'All Categories', parent_item: 'Parent Category',
 		parent_item_colon: 'Parent Category:', edit_item: 'Edit Category', update_item: 'Update Category', add_new_item: 'Add New Category',
@@ -73,7 +83,7 @@ register_taxonomy(THEME, {
 	},
 });
 register_taxonomy(THEME, {
-	name: 'project_tag', object_type: ['project'], hierarchical: false, show_ui: true, show_admin_column: true, query_var: true,
+	name: 'project_tag', object_type: ['project'], hierarchical: false, show_ui: true, show_admin_column: true, query_var: true, show_in_rest: true,
 	labels: {
 		name: 'Project Tags', singular_name: 'Project Tag', search_items: 'Search Tags', all_items: 'All Tags', parent_item: 'Parent Tag', parent_item_colon: 'Parent Tag:',
 		edit_item: 'Edit Tag', update_item: 'Update Tag', add_new_item: 'Add New Tag', new_item_name: 'New Tag Name', menu_name: 'Tags',
