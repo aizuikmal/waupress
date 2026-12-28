@@ -13,7 +13,7 @@ import {
 	custom_icons,
 	generate_image_css_filters,
 } from '../class-et-builder-element';
-import { et_builder_accent_color, et_pb_get_alignment, et_pb_process_header_level } from '../functions';
+import { et_builder_accent_color, et_pb_generate_responsive_css, et_pb_get_alignment, et_pb_get_responsive_status, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
@@ -37,9 +37,19 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const { header_fullscreen, header_scroll_down, content_orientation, image_orientation } = p;
 	const logo_title = _esc_attr(el, 'logo_title'), logo_alt_text = _esc_attr(el, 'logo_alt_text');
 	const image_alt_text = _esc_attr(el, 'image_alt_text'), image_title = _esc_attr(el, 'image_title');
-	// Scroll Down Icon color and size, Background Overlay color: no values with default settings; no content width.
+	// Scroll Down Icon color and size, Background Overlay color.
 	await generate_styles(wp, el, { base_attr_name: 'scroll_down_icon_color', selector: '%%order_class%%.et_pb_fullwidth_header .et_pb_fullwidth_header_scroll a .et-pb-icon', css_property: 'color', render_slug, type: 'color' });
 	await generate_styles(wp, el, { base_attr_name: 'scroll_down_icon_size', selector: '%%order_class%%.et_pb_fullwidth_header .et_pb_fullwidth_header_scroll a .et-pb-icon', css_property: 'font-size', render_slug, type: 'range' });
+	const content_max_width = p.content_max_width ?? '', content_max_width_tablet = p.content_max_width_tablet ?? '', content_max_width_phone = p.content_max_width_phone ?? '';
+	if (content_max_width_tablet !== '' || content_max_width_phone !== '' || content_max_width !== '') {
+		const content_max_width_responsive_active = et_pb_get_responsive_status(p.content_max_width_last_edited);
+		const content_max_width_values = {
+			desktop: content_max_width,
+			tablet: content_max_width_responsive_active ? content_max_width_tablet : '',
+			phone: content_max_width_responsive_active ? content_max_width_phone : '',
+		};
+		et_pb_generate_responsive_css(wp, content_max_width_values, '%%order_class%%.et_pb_fullwidth_header .et_pb_fullwidth_header_container .header-content', 'max-width', render_slug);
+	}
 	await generate_styles(wp, el, { base_attr_name: 'background_overlay_color', selector: '%%order_class%%.et_pb_fullwidth_header .et_pb_fullwidth_header_overlay', css_property: 'background-color', render_slug, type: 'color' });
 	let button_output = '';
 	button_output += await render_button(wp, {
@@ -102,8 +112,9 @@ add_shortcode('et_pb_fullwidth_header', async (wp, atts, content) => _render(wp,
 		title: null, subhead: null, button_one_text: null, button_one_url: null, button_two_text: null, button_two_url: null, logo_image_url: null, logo_alt_text: null,
 		logo_title: null, header_image_url: null, image_alt_text: null, image_title: null, header_fullscreen: ['on', 'off'], header_scroll_down: ['off'],
 		text_orientation: ['left', 'center', 'right'], content_orientation: ['center', 'bottom'], image_orientation: ['center', 'bottom'], background_color: null, background_image: null,
-		background_layout: ['light', 'dark'],
+		background_layout: ['light', 'dark'], content_max_width: null,
 	},
+	responsive: ['content_max_width'],
 	defaults: {
 		title: '', subhead: '', text_orientation: 'left', header_fullscreen: 'off', header_scroll_down: 'off', scroll_down_icon: ';', scroll_down_icon_color: '',
 		scroll_down_icon_size: '', button_one_text: '', button_one_url: '', button_one_rel: '', custom_button_one: 'off', button_two_text: '', button_two_url: '',

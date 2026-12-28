@@ -32,6 +32,7 @@ import { google_fonts_feature } from './includes/builder/class-et-builder-google
 import { brand_theme, brand_theme_admin_css, brand_theme_on } from '../../../brand';
 import { et_use_dynamic_css } from './includes/builder/feature/dynamic-assets/dynamic-assets';
 import { et_dynamic_assets_hooks } from './includes/builder/feature/dynamic-assets/class-dynamic-assets';
+import { et_gb_block_editor_integration_hooks } from './includes/builder/feature/BlockEditorIntegration';
 import { et_divi_get_row_advanced_options_selector_replacement } from './et-pagebuilder/et-pagebuilder';
 import { et_common_wp_head_hooks } from './common/admin'; // et_common_data in the admin head
 import './includes/functions/sidebars';
@@ -591,6 +592,7 @@ add_action('et_customizer_footer_preview', 'et_load_social_icons', async (wp: WP
 et_divi_version_rollback_enable();
 onboarding_scripts();
 et_dynamic_assets_hooks(); // (the builder's framework.php: feature/dynamic-assets/class-dynamic-assets.php)
+et_gb_block_editor_integration_hooks(); // (the builder's framework.php: feature/BlockEditorIntegration.php, its init_hooks at init)
 // (the Theme Builder's admin.php adds its callbacks before the builder's functions.php callbacks run: the reference's order)
 et_theme_builder_admin_hooks();
 et_theme_builder_register_entities();

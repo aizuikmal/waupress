@@ -265,7 +265,9 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_
 		wp_register_script(wp, 'et-builder-modules-script-sticky', js('sticky-elements.js'), ['jquery'], ET_CORE_VERSION, true);
 		wp_enqueue_script(wp, 'et-builder-modules-script-sticky');
 		const { sticky_elements } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
-		wp_localize_script(wp, 'et-builder-modules-script-sticky', 'et_pb_sticky_elements', sticky_elements(wp));
+		const all = sticky_elements(wp);
+		// ET_Builder_Element::$sticky_elements is a PHP array: with no sticky module it encodes as [].
+		wp_localize_script(wp, 'et-builder-modules-script-sticky', 'et_pb_sticky_elements', Object.keys(all).length ? all : []);
 	}
 }, 10, THEME);
 

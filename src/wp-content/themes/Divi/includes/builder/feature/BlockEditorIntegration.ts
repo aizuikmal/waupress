@@ -157,7 +157,10 @@ add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::init_hooks (init)'
 
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::add_meta_boxes 4.27.6
 // (_is_block_editor_page: posts and pages open in the block editor here)
-add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::add_meta_boxes', async (wp: WP, post_type: string) => {
+// init_hooks() adds it at init (the class is loaded by the builder's framework.php), so it runs after the theme's
+// et_add_post_meta_box at the same priority and removes the box that one added: added when functions.ts calls
+// et_gb_block_editor_integration_hooks(), not when this module is imported (the import order would decide otherwise).
+export const et_gb_block_editor_integration_hooks = () => add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::add_meta_boxes', async (wp: WP, post_type: string) => {
 	if (!et_builder_enabled_for_post_type(post_type) || !(await et_pb_is_allowed(wp, 'page_options'))) return;
 	if (wp.globals.use_block_editor === false) return; // _is_block_editor_page(): the classic screen keeps et_settings_meta_box
 	const { remove_meta_box, add_meta_box } = await import('../../../../../../wp-admin/includes/template');
