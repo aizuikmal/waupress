@@ -286,7 +286,12 @@ function same_posts(label: string, after: number) {
 }
 
 test.describe.configure({ mode: 'serial' });
-test.beforeAll(() => execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' }));
+test.beforeAll(async () => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	// The request after an activation finishes the switch and goes on to Divi's Dashboard (et_onboarding_trigger_redirect):
+	// a request of its own, so the logins that follow are not that one.
+	for (const base of SITES) await fetch(`${base}/wp-login.php`, { redirect: 'manual' });
+});
 test.afterAll(() => execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' }));
 
 test('Divi portability: the Theme Builder', async ({ browser }) => {
