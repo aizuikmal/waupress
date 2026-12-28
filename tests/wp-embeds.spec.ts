@@ -3,7 +3,9 @@
 // player), a [gallery] of the fixture images; then Divi's video and gallery post formats (the first video at the top of the
 // post and out of its content, et_video_embed_html; the gallery's images in Divi's layout, on the blog as a slider). With Divi
 // active and with ipsum (a block theme). Screens (the YouTube iframes masked: their player is the network's) and HTML
-// (tools/htmldiff.ts) identical; the posts, their meta and terms put back, ipsum active again.
+// (tools/htmldiff.ts) identical; the posts, their meta and terms put back, ipsum active again. WP_EMBEDS_THEMES=ipsum runs one
+// theme; WP_EMBEDS_KEEP=1 leaves the posts and the last theme in place, to look at them with tools/htmldiff.ts (a reset, npm test
+// without SKIP_RESET, puts the sites back).
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -118,7 +120,7 @@ test('WordPress embeds, videos and galleries, with Divi and with a block theme',
 		await putClip();
 		wpcli('eval', POSTS);
 		putOurRows(refRows(before.max));
-		for (const theme of ['Divi', 'ipsum']) {
+		for (const theme of (process.env.WP_EMBEDS_THEMES ?? 'Divi,ipsum').split(',')) {
 			await activate(browser, theme);
 			// Each page once on each site first: Divi writes its et-cache files on a first view, and both sites cache the oEmbed answers.
 			for (const base of [REF, OURS]) for (const [, path] of PAGES) await fetch(base + path);
@@ -130,6 +132,7 @@ test('WordPress embeds, videos and galleries, with Divi and with a block theme',
 		const keys = (base: string) => oembedRows(base).map(r => `${r.post_id} ${r.meta_key}`);
 		expect(keys(OURS)).toEqual(keys(REF));
 	} finally {
+		if (process.env.WP_EMBEDS_KEEP) return; // eslint-disable-line no-unsafe-finally
 		for (const base of [REF, OURS]) {
 			sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${before.max}`);
 			sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before.max} OR meta_id > ${before.meta[base]}`);
