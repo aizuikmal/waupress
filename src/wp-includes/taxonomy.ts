@@ -117,6 +117,7 @@ export type TaxonomyObject = {
 	show_ui?: boolean; show_in_menu?: boolean; show_in_nav_menus?: boolean;
 	show_admin_column?: boolean; show_in_quick_edit?: boolean; query_var?: boolean | string; publicly_queryable?: boolean;
 	rewrite?: { slug?: string; with_front?: boolean; hierarchical?: boolean } | false;
+	show_in_rest?: boolean; rest_base?: string; rest_namespace?: string; rest_controller_class?: string;
 };
 const taxonomies_by_theme = new Map<string, TaxonomyObject[]>();
 // @ports wp-includes/taxonomy.php register_taxonomy 7.2 (`theme`: the theme that registers it; show_ui, show_in_nav_menus
@@ -150,11 +151,13 @@ TAXONOMY_DEFAULT_LABELS.menu_name = TAXONOMY_DEFAULT_LABELS.name;
 export type TaxonomyFull = {
 	name: string; object_type: string[]; hierarchical: boolean; public: boolean; publicly_queryable: boolean; show_ui: boolean; show_in_quick_edit: boolean;
 	show_admin_column: boolean; query_var: string | false; labels: Record<string, string>; rewrite: { slug: string; with_front: boolean; hierarchical: boolean } | false;
+	// show_in_rest's: rest_base and rest_namespace (WP_Taxonomy::set_props: wp/v2 when shown in REST), rest_controller_class
+	show_in_rest: boolean; rest_base: string | false; rest_namespace: string | false; rest_controller_class: string | false;
 	cap: { manage_terms: string; edit_terms: string; delete_terms: string; assign_terms: string };
 };
 const BUILTIN_TAXONOMIES: Record<string, Omit<TaxonomyObject, 'name'>> = {
-	category: { object_type: ['post'], hierarchical: true, labels: { name: 'Categories', singular_name: 'Category' }, show_admin_column: true, query_var: 'category_name' },
-	post_tag: { object_type: ['post'], hierarchical: false, labels: { name: 'Tags', singular_name: 'Tag' }, show_admin_column: true, query_var: 'tag' },
+	category: { object_type: ['post'], hierarchical: true, labels: { name: 'Categories', singular_name: 'Category' }, show_admin_column: true, query_var: 'category_name', show_in_rest: true, rest_base: 'categories', rest_controller_class: 'WP_REST_Terms_Controller' },
+	post_tag: { object_type: ['post'], hierarchical: false, labels: { name: 'Tags', singular_name: 'Tag' }, show_admin_column: true, query_var: 'tag', show_in_rest: true, rest_base: 'tags', rest_controller_class: 'WP_REST_Terms_Controller' },
 	post_format: { object_type: ['post'], hierarchical: false, labels: { name: 'Formats', singular_name: 'Format' }, show_ui: false, query_var: 'post_format' },
 };
 
@@ -174,6 +177,7 @@ export function get_taxonomy(wp: WP, name: string): TaxonomyFull | null {
 		show_admin_column: !!t.show_admin_column, labels,
 		query_var: t.query_var === false || (!publicly_queryable && !t.query_var) ? false : typeof t.query_var === 'string' ? t.query_var : name,
 		rewrite: t.rewrite === false ? false : { slug: t.rewrite?.slug ?? name, with_front: t.rewrite?.with_front ?? true, hierarchical: t.rewrite?.hierarchical ?? name === 'category' },
+		show_in_rest: !!t.show_in_rest, rest_base: t.rest_base || false, rest_namespace: t.rest_namespace || (t.show_in_rest ? 'wp/v2' : false), rest_controller_class: t.rest_controller_class || false,
 		cap: { manage_terms: 'manage_categories', edit_terms: 'manage_categories', delete_terms: 'manage_categories', assign_terms: 'edit_posts' },
 	};
 }
@@ -424,4 +428,26 @@ export async function wp_delete_term(wp: WP, term_id: number, taxonomy: string):
 export async function get_term_meta(wp: WP, term_id: number, key: string): Promise<PhpValue> {
 	const row = await wp.db.prepare('SELECT meta_value FROM wp_termmeta WHERE term_id = ? AND meta_key = ? ORDER BY meta_id LIMIT 1').bind(term_id, key).first<{ meta_value: string }>();
 	return row ? maybe_unserialize(row.meta_value) : '';
+}
+
+// @ports wp-includes/taxonomy.php term_is_ancestor_of 7.2 (by term ids; the parents walked up from the child)
+export async function term_is_ancestor_of(wp: WP, term1: number, term2: number, taxonomy: string): Promise<boolean> {
+	if (!term1 || !term2) return false;
+	let parent = (await get_term(wp, term2, taxonomy))?.parent ?? 0;
+	const seen = new Set<number>();
+	while (parent && !seen.has(parent)) {
+		if (parent === term1) return true;
+		seen.add(parent);
+		parent = (await get_term(wp, parent, taxonomy))?.parent ?? 0;
+	}
+	return false;
+}
+
+// @ports wp-includes/category-template.php has_term 7.2 (one term, by id)
+// @ports wp-includes/taxonomy.php is_object_in_term 7.2
+export async function has_term(wp: WP, term_id: number, taxonomy: string, post_id: number): Promise<boolean> {
+	if (!post_id) return false;
+	const row = await wp.db.prepare(`SELECT 1 FROM wp_term_relationships tr JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+		WHERE tr.object_id = ? AND tt.taxonomy = ? AND tt.term_id = ?`).bind(post_id, taxonomy, term_id).first();
+	return !!row;
 }

@@ -86,7 +86,8 @@ export function get_post_type_archive_link(wp: WP, type: string): string {
 	return wp.options.get('permalink_structure') ? home_url(wp, `${type}/`) : home_url(wp, `?post_type=${type}`);
 }
 
-// @ports wp-includes/nav-menu.php wp_setup_nav_menu_item 7.2 (the fields already set on the object are kept)
+// @ports wp-includes/nav-menu.php wp_setup_nav_menu_item 7.2 (the fields already set on the object are kept; then the
+// wp_setup_nav_menu_item filter)
 export async function wp_setup_nav_menu_item(wp: WP, source: MenuItemSource): Promise<MenuItem> {
 	const item = source as MenuItem;
 	const meta = async (k: string) => str(await get_post_meta(wp, item.ID, k));
@@ -177,7 +178,7 @@ export async function wp_setup_nav_menu_item(wp: WP, source: MenuItemSource): Pr
 		item.classes = [];
 		item.xfn = '';
 	}
-	return item;
+	return apply_filters(wp, 'wp_setup_nav_menu_item', item);
 }
 
 // @ports wp-includes/nav-menu.php _is_valid_nav_menu_item 7.2

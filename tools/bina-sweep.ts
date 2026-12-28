@@ -63,7 +63,7 @@ const BASE: Record<string, string> = {
 	et_pb_slide: wrap(`[et_pb_slider ${V}][et_pb_slide heading="First" button_text="More" button_link="https://example.com/" {A} ${V}]<p>One.</p>[/et_pb_slide][/et_pb_slider]`),
 	et_pb_contact_form: wrap(`[et_pb_contact_form title="Write" captcha="off" _unique_id="2c0a6f1e-6f1c-4b8e-9a51-0d3c2f1b7e10" {A} ${V}][et_pb_contact_field field_id="Name" field_title="Name" ${V}][/et_pb_contact_field][/et_pb_contact_form]`),
 	et_pb_contact_field: wrap(`[et_pb_contact_form captcha="off" _unique_id="2c0a6f1e-6f1c-4b8e-9a51-0d3c2f1b7e11" ${V}][et_pb_contact_field field_id="Name" field_title="Name" {A} ${V}][/et_pb_contact_field][/et_pb_contact_form]`),
-	et_pb_menu: wrap(`[et_pb_menu {A} ${V}][/et_pb_menu]`),
+	et_pb_menu: wrap(`[et_pb_menu {M}{A} ${V}][/et_pb_menu]`),
 	et_pb_number_counter: wrap(`[et_pb_number_counter title="Sites" number="75" {A} ${V}][/et_pb_number_counter]`),
 	et_pb_circle_counter: wrap(`[et_pb_circle_counter title="Coverage" number="80" {A} ${V}][/et_pb_circle_counter]`),
 	et_pb_counters: wrap(`[et_pb_counters {A} ${V}][et_pb_counter percent="80" ${V}]Design[/et_pb_counter][/et_pb_counters]`),
@@ -90,13 +90,61 @@ const BASE: Record<string, string> = {
 	et_pb_post_slider: wrap(`[et_pb_post_slider posts_number="2" {A} ${V}][/et_pb_post_slider]`),
 	et_pb_fullwidth_code: wrap_fullwidth(`[et_pb_fullwidth_code {A} ${V}]<p>Code.</p>[/et_pb_fullwidth_code]`),
 	et_pb_fullwidth_image: wrap_fullwidth(`[et_pb_fullwidth_image src="${LOGO}" {A} ${V}][/et_pb_fullwidth_image]`),
-	et_pb_fullwidth_menu: wrap_fullwidth(`[et_pb_fullwidth_menu {A} ${V}][/et_pb_fullwidth_menu]`),
+	et_pb_fullwidth_menu: wrap_fullwidth(`[et_pb_fullwidth_menu {M}{A} ${V}][/et_pb_fullwidth_menu]`),
 	et_pb_fullwidth_map: wrap_fullwidth(`[et_pb_fullwidth_map address="Kuala Lumpur" address_lat="3.139" address_lng="101.6869" {A} ${V}][/et_pb_fullwidth_map]`),
 	et_pb_fullwidth_post_title: wrap_fullwidth(`[et_pb_fullwidth_post_title {A} ${V}][/et_pb_fullwidth_post_title]`),
 	et_pb_fullwidth_portfolio: wrap_fullwidth(`[et_pb_fullwidth_portfolio {A} ${V}][/et_pb_fullwidth_portfolio]`),
 	et_pb_fullwidth_post_content: wrap_fullwidth(`[et_pb_fullwidth_post_content {A} ${V}][/et_pb_fullwidth_post_content]`),
 	et_pb_post_content: wrap(`[et_pb_post_content {A} ${V}][/et_pb_post_content]`),
+	et_pb_signup: wrap(`[et_pb_signup title="Subscribe" mailchimp_list="Main|abc123" {A} ${V}][/et_pb_signup]`),
 };
+
+// The data a module needs on both sites, made before it is swept and removed after: `tokens` replace their {NAME} in its pages
+// (each site's own ids), `ids` are what view() numbers in the pages (the ids each site gave them, in the same order).
+type Setup = { tokens: Record<string, Record<string, string>>; ids: Record<string, number[]>; remove(): Promise<void> };
+const SETUPS: Record<string, (sessions: Record<string, Session>) => Promise<Setup>> = {};
+// The Menu modules: a menu with a page (with a sub-menu item under it) and a custom link, made over REST on both sites, as
+// tests/rest-menus.spec.ts makes one. Its id goes in every case ({M}: menu_id), but in the cases of the menu_id setting itself.
+async function rest(base: string, s: Session, method: string, path: string, data?: unknown): Promise<{ id: number }> {
+	const res = await fetch_retry(`${base}/wp-json${path}`, { method, headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: data === undefined ? undefined : JSON.stringify(data) });
+	if (!res.ok) throw new Error(`${method} ${base}${path}: ${res.status} ${(await res.text()).slice(0, 300)}`);
+	return res.json() as Promise<{ id: number }>;
+}
+const MENU_NAME = 'BINA Sweep Menu';
+async function remove_sweep_menus(sessions: Record<string, Session>) {
+	for (const base of [REF, OURS]) {
+		const s = sessions[base];
+		const menus = (await (await fetch_retry(`${base}/wp-json/wp/v2/menus?per_page=100&_fields=id,name`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; name: string }[];
+		for (const m of menus.filter(m => m.name === MENU_NAME)) await rest(base, s, 'DELETE', `/wp/v2/menus/${m.id}?force=true`);
+	}
+}
+async function menu_setup(sessions: Record<string, Session>): Promise<Setup> {
+	const tokens: Setup['tokens'] = {}, ids: Setup['ids'] = {}, pages: Record<string, number> = {}, menus: Record<string, number> = {};
+	try {
+		for (const base of [REF, OURS]) {
+			const s = sessions[base];
+			pages[base] = (await rest(base, s, 'POST', '/wp/v2/pages', { title: 'Sweep menu page', slug: 'bina-sweep-menu-page', content: '<p>A page in the menu.</p>', status: 'publish', date_gmt: '2026-12-01T10:00:00' })).id;
+			menus[base] = (await rest(base, s, 'POST', '/wp/v2/menus', { name: MENU_NAME })).id;
+			const page_item = (await rest(base, s, 'POST', '/wp/v2/menu-items', { menus: menus[base], type: 'post_type', object: 'page', object_id: pages[base], status: 'publish', menu_order: 1 })).id;
+			const link_item = (await rest(base, s, 'POST', '/wp/v2/menu-items', { menus: menus[base], title: 'Sweep link', url: 'https://example.com/sweep-link', status: 'publish', menu_order: 2 })).id;
+			const sub_item = (await rest(base, s, 'POST', '/wp/v2/menu-items', { menus: menus[base], title: 'Sweep sub link', url: 'https://example.com/sweep-sub-link', parent: page_item, status: 'publish', menu_order: 3 })).id;
+			tokens[base] = { M: `menu_id="${menus[base]}" ` };
+			ids[base] = [pages[base], page_item, link_item, sub_item];
+		}
+	} catch (e) {
+		await remove();
+		throw e;
+	}
+	async function remove() {
+		for (const base of [REF, OURS]) {
+			if (menus[base]) await rest(base, sessions[base], 'DELETE', `/wp/v2/menus/${menus[base]}?force=true`);
+			if (pages[base]) await rest(base, sessions[base], 'DELETE', `/wp/v2/pages/${pages[base]}?force=true`);
+		}
+	}
+	return { tokens, ids, remove };
+}
+SETUPS.et_pb_menu = SETUPS.et_pb_fullwidth_menu = menu_setup;
+let setup: Setup | null = null;
 
 // ---- Sample values ----
 
@@ -177,7 +225,7 @@ let page_count = 0;
 // Builder pages, made on a site: the reference in one wp-cli run, ours over REST with their meta in one statement. The same
 // slug on both sites (`slug`: the pages already made on the other one), since the slug shows (the title, Divi's page menus).
 async function make_pages(base: string, s: Session, contents: string[], slugs?: string[]): Promise<{ id: number; slug: string }[]> {
-	const pages = contents.map((content, i) => ({ slug: slugs?.[i] ?? `bina-sweep-${++page_count}`, content }));
+	const pages = contents.map((content, i) => ({ slug: slugs?.[i] ?? `bina-sweep-${++page_count}`, content: content.replace(/\{([A-Z]+)\}/g, (all, name) => setup?.tokens[base]?.[name] ?? '') }));
 	if (base === REF) {
 		const ids = JSON.parse(wpcli(['--user=admin', 'eval', `$out = []; foreach (json_decode(file_get_contents('php://stdin'), true) as $p) { $id = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => $p['slug'], 'post_name' => $p['slug'], 'post_content' => $p['content'], 'post_date_gmt' => '2026-12-01 10:00:00', 'post_date' => '2026-12-01 10:00:00'], true); $GLOBALS['wpdb']->update($GLOBALS['wpdb']->posts, ['post_modified' => '2026-12-01 10:00:00', 'post_modified_gmt' => '2026-12-01 10:00:00'], ['ID' => $id]); clean_post_cache($id); update_post_meta($id, '_et_pb_use_builder', 'on'); $out[] = $id; } echo json_encode($out);`], JSON.stringify(pages))) as number[];
 		return pages.map((p, i) => ({ id: ids[i], slug: p.slug }));
@@ -223,7 +271,10 @@ async function view(base: string, slug: string, ids: string, headers: Record<str
 	const numbered = normalise(`${res.status}\n${text}`, base, [])
 		.replace(new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g'), '$1#1');
 	// (the round's other sweep pages show in Divi's page menu, with each site's own ids; the Login form's field ids are uniqid()s)
-	return { status: res.status, text: numbered.replace(/page-item-\d+/g, 'page-item-N').replace(/\b(user_(?:login|pass)_)[0-9a-f]{13}\b/g, '$1UNIQID') };
+	// (the ids of the module's own data, numbered: its menu items and the page in its menu)
+	let text_ids = numbered;
+	(setup?.ids[base] ?? []).forEach((made_id, k) => { text_ids = text_ids.replace(new RegExp(`(menu-item-|et_pb_menu_page_id-|page-item-|page_id=|page-id-|postid-)${made_id}(?![0-9])`, 'g'), `$1#M${k + 1}`); });
+	return { status: res.status, text: text_ids.replace(/page-item-\d+/g, 'page-item-N').replace(/\b(user_(?:login|pass)_)[0-9a-f]{13}\b/g, '$1UNIQID') };
 }
 // The lines only one side has; a long line's pair shown around where they part.
 function diff(a: string, b: string): string[] {
@@ -252,7 +303,7 @@ type Result = { field: string; attrs: string; status: 'identical' | 'differs' | 
 async function sweep_module(slug: string, sessions: Record<string, Session>): Promise<{ results: Result[]; skipped: string[] }> {
 	const { cases, skipped } = cases_of(slug);
 	const results: Result[] = [];
-	const content = (cs: Case[]) => cs.map(c => BASE[slug].replace('{A}', c.attrs)).join('');
+	const content = (cs: Case[]) => cs.map(c => BASE[slug].replace('{M}', /^menu_id="/.test(c.attrs) ? '' : '{M}').replace('{A}', c.attrs)).join('');
 	// 1. What ours does not render yet: a page with every case, ours listing instead of stopping; a page that still stops (a
 	// throw past the settings check) is split in halves until the case that stops it stands alone.
 	const sort = async (group: Case[]): Promise<void> => {
@@ -306,12 +357,16 @@ const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 // The sweep's own pages an earlier run left (stopped part-way, or --keep): removed first, as they would show in the page menus.
 const left_ref = wpcli(['post', 'list', '--post_type=page', '--post_status=any', '--s=bina-sweep-', '--fields=ID,post_name', '--format=json']);
 await remove_pages(REF, (JSON.parse(left_ref || '[]') as { ID: number; post_name: string }[]).filter(p => p.post_name.startsWith('bina-sweep-')).map(p => p.ID), true);
+await remove_sweep_menus(sessions);
 await remove_pages(OURS, query("SELECT ID FROM wp_posts WHERE post_type = 'page' AND post_name LIKE 'bina-sweep-%'").map(r => Number(r.ID)), true);
 const totals = { identical: 0, differs: 0, not_ported: 0, error: 0 };
 try {
 	for (const slug of modules) {
 		const started = Date.now();
-		const { results, skipped } = await sweep_module(slug, sessions);
+		setup = SETUPS[slug] ? await SETUPS[slug](sessions) : null;
+		let swept: Awaited<ReturnType<typeof sweep_module>>;
+		try { swept = await sweep_module(slug, sessions); } finally { await setup?.remove(); setup = null; }
+		const { results, skipped } = swept;
 		const count = (s: Result['status']) => results.filter(r => r.status === s).length;
 		for (const s of Object.keys(totals) as Result['status'][]) totals[s] += count(s);
 		writeFileSync(join(OUT, `${slug}.json`), JSON.stringify({ slug, results, skipped }, null, 1) + '\n');

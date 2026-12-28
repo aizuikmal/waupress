@@ -10,6 +10,21 @@ import { get_option, update_option } from './option';
 // @ports wp-includes/post.php get_post 7.2
 export const get_post = (wp: WP, id: number) => wp.db.prepare('SELECT * FROM wp_posts WHERE ID = ?').bind(id).first<Post>();
 
+// @ports wp-includes/post.php get_post_ancestors 7.2 (the ids, nearest first; stops at a loop)
+export async function get_post_ancestors(wp: WP, id: number): Promise<number[]> {
+	const post = id ? await get_post(wp, id) : null;
+	if (!post || !Number(post.post_parent) || Number(post.post_parent) === post.ID) return [];
+	const ancestors = [Number(post.post_parent)];
+	let id_ = ancestors[0];
+	for (;;) {
+		const parent = Number((await get_post(wp, id_))?.post_parent ?? 0);
+		// Loop detection: If the ancestor has been seen before, break.
+		if (!parent || parent === post.ID || ancestors.includes(parent)) break;
+		ancestors.push(id_ = parent);
+	}
+	return ancestors;
+}
+
 // @ports wp-includes/post.php get_post_meta 7.2 (single value)
 export async function get_post_meta(wp: WP, id: number, key: string): Promise<PhpValue> {
 	const row = await wp.db.prepare('SELECT meta_value FROM wp_postmeta WHERE post_id = ? AND meta_key = ? ORDER BY meta_id LIMIT 1').bind(id, key).first<{ meta_value: string }>();
@@ -552,6 +567,7 @@ export type PostTypeObject = {
 	labels: { name: string; singular_name: string; name_admin_bar?: string; menu_name?: string; all_items?: string; add_new_item?: string; archives?: string; search_items?: string } & Record<string, string | undefined>;
 	show_ui?: boolean; show_in_menu?: boolean; show_in_admin_bar?: boolean; show_in_nav_menus?: boolean; menu_position?: number | null; menu_icon?: string | null;
 	publicly_queryable?: boolean; query_var?: boolean | string; show_in_rest?: boolean; supports?: string[]; taxonomies?: string[];
+	rest_base?: string; rest_namespace?: string; rest_controller_class?: string;
 	rewrite?: { slug?: string; with_front?: boolean; pages?: boolean; feeds?: boolean } | boolean;
 	// A type whose publicly_queryable is decided per request (Divi's Theme Builder types: set at init from the request), in
 	// place of publicly_queryable where WordPress reads it for the request (WP::parse_request).
@@ -601,6 +617,8 @@ export type PostTypeFull = {
 	name: string; public: boolean; hierarchical: boolean; show_ui: boolean; supports: string[]; labels: Record<string, string>;
 	publicly_queryable: boolean; query_var: string | false; show_in_rest: boolean; rewrite: { slug: string; with_front: boolean } | false;
 	has_archive: boolean; show_in_admin_bar: boolean;
+	// show_in_rest's: rest_base and rest_namespace (WP_Post_Type::set_props: wp/v2 when shown in REST), rest_controller_class
+	rest_base: string | false; rest_namespace: string | false; rest_controller_class: string | false;
 	cap: Record<'edit_posts' | 'edit_others_posts' | 'delete_posts' | 'publish_posts' | 'create_posts' | 'read_private_posts', string>;
 };
 
@@ -612,6 +630,7 @@ export function get_post_type_object(wp: WP, name: string): PostTypeFull | null 
 		const page = name === 'page';
 		return {
 			name, public: true, hierarchical: page, show_ui: true, publicly_queryable: !page, query_var: false, show_in_rest: true, rewrite: false, has_archive: false, show_in_admin_bar: true,
+			rest_base: page ? 'pages' : 'posts', rest_namespace: 'wp/v2', rest_controller_class: 'WP_REST_Posts_Controller',
 			supports: page ? ['title', 'editor', 'author', 'thumbnail', 'page-attributes', 'custom-fields', 'comments', 'revisions'] : ['title', 'editor', 'author', 'thumbnail', 'excerpt', 'trackbacks', 'custom-fields', 'comments', 'revisions', 'post-formats'],
 			labels: _get_custom_object_labels({}, name, page, POST_TYPE_DEFAULT_LABELS), cap: caps(page ? 'pages' : 'posts'),
 		};
@@ -624,6 +643,7 @@ export function get_post_type_object(wp: WP, name: string): PostTypeFull | null 
 	const publicly_queryable = t.publicly_queryable ?? t.public;
 	return {
 		name, public: t.public, hierarchical, show_ui: t.show_ui ?? t.public, publicly_queryable, show_in_rest: !!t.show_in_rest, has_archive: !!t.has_archive, show_in_admin_bar: !!t.show_in_admin_bar,
+		rest_base: t.rest_base || false, rest_namespace: t.rest_namespace || (t.show_in_rest ? 'wp/v2' : false), rest_controller_class: t.rest_controller_class || false,
 		query_var: t.query_var === false || !publicly_queryable ? false : typeof t.query_var === 'string' ? t.query_var : name,
 		rewrite: t.rewrite === false ? false : { slug: (t.rewrite === true ? undefined : t.rewrite?.slug) ?? name, with_front: (t.rewrite === true ? undefined : t.rewrite?.with_front) ?? true },
 		supports: t.supports ?? ['title', 'editor'], labels: _get_custom_object_labels(t.labels, name, hierarchical, POST_TYPE_DEFAULT_LABELS),

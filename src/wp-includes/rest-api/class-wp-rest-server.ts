@@ -73,7 +73,7 @@ async function serve_batch_request_v1(wp: WP, batch: WP_REST_Request): Promise<W
 		return req;
 	});
 	const errors = requests.map(req => {
-		const found = match(req.route);
+		const found = match(wp, req.route);
 		if (!found) return rest_error('rest_no_route', 'No route was found matching the URL and request method.', 404);
 		if (!BATCH.has(found.r)) return rest_error('rest_batch_not_allowed', 'The requested route does not support batch requests.', 400);
 		return null;
@@ -96,10 +96,11 @@ function request(method: string, path: string, body: Record<string, PhpValue> = 
 	return { method, route, params, query: u.search.slice(1), has: name => name in params };
 }
 
-const match = (route: string) => {
+// The routes registered on this request: a per-type route only while its post type or taxonomy is (create_initial_rest_routes).
+const match = (wp: WP, route: string) => {
 	for (const r of ROUTES) {
 		const m = route.match(r.pattern);
-		if (m) return { r, groups: m.groups ?? {} };
+		if (m && (!r.registered || r.registered(wp, m.groups ?? {}))) return { r, groups: m.groups ?? {} };
 	}
 	return null;
 };
@@ -116,7 +117,7 @@ async function allow_header(wp: WP, r: Route, req: WP_REST_Request): Promise<str
 
 // @ports wp-includes/rest-api/class-wp-rest-server.php WP_REST_Server::dispatch 7.2
 export async function dispatch(wp: WP, req: WP_REST_Request): Promise<WP_REST_Response> {
-	const found = match(req.route);
+	const found = match(wp, req.route);
 	if (found) {
 		for (const [k, v] of Object.entries(found.groups)) req.params[k] = v;
 		if (req.method === 'OPTIONS') {
@@ -145,7 +146,7 @@ async function target_hints(wp: WP, href: string): Promise<{ allow: string[] } |
 	const prefix = rest_url(wp);
 	if (!href.startsWith(prefix)) return null;
 	const req = request('GET', '/' + href.slice(prefix.length));
-	const found = match(req.route);
+	const found = match(wp, req.route);
 	if (!found) return null;
 	for (const [k, v] of Object.entries(found.groups)) req.params[k] = v;
 	return { allow: (await allow_header(wp, found.r, req)).split(', ') };
@@ -225,7 +226,7 @@ async function embed_links(wp: WP, data: unknown, embed: true | string[], cache:
 				const query = new URLSearchParams(u.search);
 				if (!query.get('context')) query.set('context', 'embed');
 				// A collection gets its largest page (the per_page maximum of its arguments).
-				const found = match(route);
+				const found = match(wp, route);
 				if (!query.get('per_page') && found && !found.r.pattern.source.includes('(?<id>')) query.set('per_page', '100');
 				const req = request('GET', `${route}?${query}`, {});
 				cache.set(item.href, await response_to_data(wp, await dispatch(wp, req)));

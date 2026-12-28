@@ -2,25 +2,33 @@
 // standard post outside the builder).
 import { esc_attr } from '../../../html';
 import type { WP } from '../../../wp-settings';
+import type { Post } from '../../../wp-includes/class-wp-query';
 import { get_post_meta } from '../../../wp-includes/post';
 import { get_post_class, post_password_required } from '../../../wp-includes/post-template';
 import { apply_filters } from '../../../wp-includes/plugin';
+import { theme_taxonomies } from '../../../wp-includes/taxonomy';
 
 // @ports wp-includes/post-template.php post_class 7.2 (the attribute, for the loop's post)
 export async function post_class(wp: WP, css_class: string): Promise<string> {
 	const post = wp.globals.post;
 	// No post (a 404): the classes given, unfiltered.
 	if (!post) return `class="${esc_attr(css_class.split(/\s+/).filter(Boolean).join(' '))}"`;
-	// The terms of the post's public taxonomies, in their registration order (each by name; not the post format's: format-standard)
-	const { get_object_taxonomies, get_taxonomy, get_the_terms } = await import('../../../wp-includes/taxonomy');
-	const terms = [];
-	for (const taxonomy of get_object_taxonomies(wp, post.post_type)) {
-		if (taxonomy === 'post_format' || !get_taxonomy(wp, taxonomy)?.public) continue;
-		terms.push(...((await get_the_terms(wp, [post.ID], taxonomy)).get(post.ID) ?? []));
-	}
+	return `class="${esc_attr((await get_post_class_filtered(wp, post, css_class)).join(' '))}"`;
+}
+
+// @ports wp-includes/post-template.php get_post_class 7.2 (a post's classes, with the post_class filters)
+export async function get_post_class_filtered(wp: WP, post: Post, css_class: string): Promise<string[]> {
+	// All public taxonomies registered to the post type, in their registration order: category and post_tag, then the theme's
+	// (a project's project_category and project_tag).
+	const taxonomies = [...(post.post_type === 'post' ? ['category', 'post_tag'] : []),
+		...theme_taxonomies(wp).filter(t => t.public !== false && t.object_type.includes(post.post_type)).map(t => t.name)];
+	const terms = taxonomies.length ? (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count FROM wp_term_relationships r
+		JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id JOIN wp_terms t ON t.term_id = tt.term_id
+		WHERE r.object_id = ? AND tt.taxonomy IN (${taxonomies.map(() => '?').join(', ')}) ORDER BY t.name`).bind(post.ID, ...taxonomies).all<{ term_id: number; name: string; slug: string; term_taxonomy_id: number; taxonomy: string; parent: number; count: number }>()).results
+		.sort((a, b) => taxonomies.indexOf(a.taxonomy) - taxonomies.indexOf(b.taxonomy)) : [];
 	const q = wp.globals.wp_query;
 	const sticky_on_home = !!q?.is_home && !q.is_paged && post.post_type === 'post' && (wp.options.get('sticky_posts') ?? '').includes(`i:${post.ID};`);
 	const has_thumbnail = !!Number(await get_post_meta(wp, post.ID, '_thumbnail_id'));
 	const classes = get_post_class(post, terms, false, { css_class, sticky_on_home, password_required: post_password_required(wp, post), has_thumbnail });
-	return `class="${esc_attr((await apply_filters(wp, 'post_class', classes, [css_class], post.ID)).join(' '))}"`;
+	return apply_filters(wp, 'post_class', classes, [css_class], post.ID);
 }

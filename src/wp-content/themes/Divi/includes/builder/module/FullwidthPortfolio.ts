@@ -1,33 +1,44 @@
 // ← wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php: ET_Builder_Module_Fullwidth_Portfolio, the Fullwidth
 // Portfolio module: the site's projects (Divi's `project` post type) in a carousel or a grid. Ported with its default settings
-// and its main attributes for a site without projects (the fixture has none): the query, then the "No Results" template.
-// Listing projects (their thumbnails, overlay, title and date) and project categories are not ported yet.
+// and its main attributes: the query, each project (its thumbnail at 510x382, the overlay, its title and date, linked) or the
+// "No Results" template. Project categories and a custom hover icon are not ported yet.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { new_wp_query, type QV } from '../../../../../../wp-includes/class-wp-query';
+import { esc_url } from '../../../../../../wp-includes/formatting';
+import { get_the_date } from '../../../../../../wp-includes/general-template';
+import { get_permalink } from '../../../../../../wp-includes/link-template';
+import { wp_get_attachment_image_src } from '../../../../../../wp-includes/media';
+import { apply_filters } from '../../../../../../wp-includes/plugin';
+import { get_post } from '../../../../../../wp-includes/post';
+import { get_the_title } from '../../../../../../wp-includes/post-template';
+import { get_post_thumbnail_id, get_the_post_thumbnail_url } from '../../../../../../wp-includes/post-thumbnail-template';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
+import { post_class } from '../../../post-class';
 import { no_results_php } from '../../navigation';
 import {
-	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_css_filters, generate_styles, get_parallax_image_background, module_classname,
+	_esc_attr, _render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_styles, get_parallax_image_background, module_classname,
 	module_id, video_background, type Element,
+	generate_image_css_filters,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
+import { render_image } from './Gallery';
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php ET_Builder_Module_Fullwidth_Portfolio::get_portfolio_item 4.27.6
-// (the query: no project categories given; its projects' data is not ported yet)
+// (the query: no project categories given; the data it appends to each project (permalink, thumbnail, date, classes) is for the
+// Visual Builder, which render() does not read, so it is left out)
 async function get_portfolio_item(wp: WP, args: { posts_number: string; include_categories: string }) {
 	if (args.include_categories !== '') throw new Error("BINA's Fullwidth Portfolio module with project categories (project_category) is not ported yet.");
 	const query_args: QV = { post_type: 'project', post_status: ['publish', 'private'], perm: 'readable' };
 	// is_numeric( $posts_number ) && $posts_number > 0
 	if (/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(args.posts_number) && Number(args.posts_number) > 0) query_args.posts_per_page = args.posts_number;
 	else query_args.nopaging = true;
-	const query = await new_wp_query(wp, query_args);
-	if (query.post_count > 0) throw new Error("BINA's Fullwidth Portfolio module listing projects (their thumbnails, overlay, title and date) is not ported yet.");
-	return query;
+	// Get portfolio query
+	return new_wp_query(wp, query_args);
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php ET_Builder_Module_Fullwidth_Portfolio::multi_view_filter_value 4.27.6
@@ -37,7 +48,7 @@ function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): strin
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php ET_Builder_Module_Fullwidth_Portfolio::render 4.27.6
-// (default settings and the main attributes, no projects: see the top of this file)
+// (default settings and the main attributes: see the top of this file)
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::get_no_results_template 4.27.6
 // (its heading: h1)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
@@ -48,17 +59,60 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Zoom Icon color, Hover Overlay color: no values with default settings.
 	await generate_styles(wp, el, { hover: false, base_attr_name: 'zoom_icon_color', selector: `${zoom_and_hover_selector} .et_overlay:before`, css_property: 'color', render_slug, type: 'color', important: true });
 	await generate_styles(wp, el, { hover: false, base_attr_name: 'hover_overlay_color', selector: `${zoom_and_hover_selector} .et_overlay`, css_property: ['background-color', 'border-color'], render_slug, type: 'color' });
-	// Overlay (its markup goes with each project).
-	render_overlay({ icon: el.props.hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
+	// Overlay.
+	const overlay = render_overlay({ icon: el.props.hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
 	// Overlay Icon Styles.
 	await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: `${zoom_and_hover_selector} .et_overlay:before`, processor: 'process_extended_icon' });
-	await get_portfolio_item(wp, { posts_number, include_categories });
-	// No projects: the "No Results" template.
-	const posts = `<div class="et_pb_row et_pb_no_results">${await no_results_php()}</div>`;
+	const projects = await get_portfolio_item(wp, { posts_number, include_categories });
+	const portfolio_order = builder_state(wp).module_order.get(render_slug) ?? 0;
+	let items_count = 0;
+	const header_level = el.props.title_level;
+	let posts = '';
+	if (projects.post_count > 0) {
+		const stash_post = wp.globals.post;
+		try {
+			for (const post of projects.posts) {
+				wp.globals.post = post; // $projects->the_post(), ET_Post_Stack::replace()
+				const item_class = `et_pb_fullwidth_portfolio_item_${portfolio_order}_${items_count}`;
+				items_count++;
+				posts += `\t\t\t\t<div id="post-${post.ID}" ${await post_class(wp, `et_pb_portfolio_item et_pb_grid_item ${item_class}`)}>\n\t\t\t\t`;
+				const width = Math.trunc(Number(await apply_filters(wp, 'et_pb_portfolio_image_width', 510)));
+				const height = Math.trunc(Number(await apply_filters(wp, 'et_pb_portfolio_image_height', 382)));
+				// list( $thumb_src, $thumb_width, $thumb_height ) = wp_get_attachment_image_src(): nulls without a thumbnail.
+				const thumbnail_id = await get_post_thumbnail_id(wp, post.ID);
+				const attachment = thumbnail_id ? await get_post(wp, thumbnail_id) : null;
+				const thumb = attachment ? await wp_get_attachment_image_src(wp, attachment, [width, height]) : false;
+				const [thumb_src, thumb_width, thumb_height] = thumb ? thumb : [null, null, null];
+				const orientation = thumb_height !== null && thumb_width !== null && thumb_height > thumb_width ? 'portrait' : 'landscape';
+				if (thumb_src !== '') {
+					const image_attrs: Record<string, string> = { alt: get_the_title(post, wp) };
+					const full_src = await get_the_post_thumbnail_url(wp, post.ID);
+					if (full_src) {
+						image_attrs.srcset = `${full_src} 479w, ${thumb_src} 480w`;
+						image_attrs.sizes = '(max-width:479px) 479px, 100vw';
+					}
+					// et_pb_media_options()->get_image_attachment_class( $this->props, '', get_post_thumbnail_id() )
+					const image_attachment_class = thumbnail_id > 0 ? `wp-image-${thumbnail_id}` : '';
+					if (image_attachment_class !== '') image_attrs.class = esc_attr(image_attachment_class);
+					posts += `\t\t\t\t\t\t<div class="et_pb_portfolio_image ${esc_attr(orientation)}">\n\t\t\t\t\t\t\t`
+						+ (thumb_src ? await render_image(wp, thumb_src, image_attrs) : '')
+						+ `\t\t\t\t\t\t\t<div class="meta">\n\t\t\t\t\t\t\t<a href="${esc_url(get_permalink(wp, post))}">\n\t\t\t\t\t\t\t`
+						+ overlay
+						+ await render_element(wp, multi_view, { tag: et_pb_process_header_level(header_level, 'h3'), content: get_the_title(post, wp), attrs: { class: 'et_pb_module_header' }, visibility: { show_title: 'on' } })
+						+ await render_element(wp, multi_view, { tag: 'p', content: get_the_date(wp, '', post), attrs: { class: 'post-meta' }, visibility: { show_date: 'on' } })
+						+ '\t\t\t\t\t\t\t\t</a>\n\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\t</div>\n\t\t\t\t';
+				}
+				posts += '\t\t\t\t</div>\n\t\t\t\t';
+			}
+		} finally {
+			wp.globals.post = stash_post; // ET_Post_Stack::reset()
+		}
+	}
+	if (!posts) posts = `<div class="et_pb_row et_pb_no_results">${await no_results_php()}</div>`;
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	add_classname(el, generate_css_filters(wp, el, render_slug));
+	add_classname(el, generate_image_css_filters(wp, el, render_slug));
 	const data_background_layout = get_background_layout_attrs(el.props);
 	add_classname(el, get_background_layout_class(el.props));
 	// Module classnames
