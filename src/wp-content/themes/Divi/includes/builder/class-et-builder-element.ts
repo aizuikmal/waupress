@@ -10,7 +10,7 @@
 // module whose advanced fields do print with their defaults (a background color) passes that part as
 // `process_additional_options`. The per-request state that shows (the order classes, the column settings and
 // completion, the styles) is kept per request.
-import type { WP } from '../../../../../wp-settings';
+import { wp_doing_ajax, type WP } from '../../../../../wp-settings';
 import { add_filter } from '../../../../../wp-includes/plugin';
 import { THEME } from '../../theme';
 import { php_class, type PhpValue } from '../../../../../php';
@@ -812,6 +812,10 @@ export async function get_module_presets_settings(wp: WP, module_slug: string, a
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_maybe_add_global_presets_settings 4.27.6
 // (the public site: the preset's settings under the element's own attributes, array_merge's order)
 async function maybe_add_global_presets_settings(wp: WP, render_slug: string, attrs: ShortcodeAtts): Promise<ShortcodeAtts> {
+	// (the builders' own: the Visual Builder's page, and the backend builder's, which is on in admin-ajax.php once activated)
+	const { et_fb_is_enabled } = await import('./frontend-builder/init');
+	const { et_builder_bfb_enabled } = await import('./core');
+	if ((await et_fb_is_enabled(wp) || await et_builder_bfb_enabled(wp)) && !is_theme_builder_layout(wp)) return attrs;
 	const type = maybe_convert_module_type(wp, render_slug, attrs);
 	const preset = await get_module_presets_settings(wp, type, attrs);
 	if (type === 'et_pb_social_media_follow_network' && attrs.get('social_network') && attrs.get('background_color') && preset.background_color && attrs.get('background_color') !== preset.background_color) {
@@ -1088,7 +1092,7 @@ async function render_classes_and_options(wp: WP, el: Element, render_slug: stri
 		const animation_style_tablet = animation_style, animation_style_phone = animation_style;
 		let animation_direction_tablet = get_any_value(props, 'animation_direction_tablet');
 		let animation_direction_phone = get_any_value(props, 'animation_direction_phone');
-		if (animation_style && animation_style !== 'none') {
+		if (animation_style && animation_style !== 'none' && !wp_doing_ajax(wp)) {
 			const transformed = { desktop: false, tablet: false, phone: false };
 			const directions_list = ['top', 'right', 'bottom', 'left'];
 			if (animation_style === 'fade') {
