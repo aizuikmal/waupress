@@ -37,7 +37,7 @@ x | 9   | Site editor                 | block themes: templates, parts, patterns
 - | -   | Font library                | fonts screen, upload, collections
 - | -   | Connectors                  | options-connectors.php, abilities and AI client (7.x)
 - | -   | Sitemaps and robots         | wp-sitemap.xml, robots.txt
-- | -   | oEmbed                      | embed discovery, proxy, embed template
+~ | -   | oEmbed                      | auto-embeds, [embed], oEmbed cache and discovery (done); proxy, embed template, this site's own posts later
 - | -   | XML-RPC                     | xmlrpc.php, pingbacks, trackbacks
 - | -   | Links (legacy)              | link manager, hidden since WP 3.5
 - | -   | Installer                   | install.php, setup-config.php, database upgrade

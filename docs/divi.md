@@ -972,6 +972,8 @@ WordPress (`src/wp-includes`):
   `get_post_gallery` (shortcodes and gallery blocks). A gallery of a post that is not public throws for a logged-in user
   (`read_post`); `orderby="rand"` throws.
 - The post template block's posts get the format classes (`format-<x>`, `post_format-post-format-<x>`).
+- `wpautop` put back by `_restore_wpautop_hook` runs last at priority 10, after `shortcode_unautop` (WordPress re-adds it with
+  `add_filter`): after a post with blocks, a later classic post's `[gallery]` / `[video]` keeps the `<p>` around it (ipsum's blog).
 
 Divi:
 
@@ -987,7 +989,11 @@ Divi:
 - `[embed]` in a module or in dynamic content: `et_maybe_enable_embed_shortcode` runs `WP_Embed::run_shortcode`.
 - Dynamic assets: `[gallery]` is one of the detected shortcodes (`wp_gallery`, `magnific_popup`, `overlay`), logged as it
   renders (`ET_Builder_Module_Use_Detection::log_slug_used`), so a gallery on the blog is detected late: the late file and the
-  late scripts (`enqueue_dynamic_scripts` for the missed shortcodes: Magnific Popup).
+  late scripts (`enqueue_dynamic_scripts` for the missed shortcodes: Magnific Popup). The detection cache Divi keeps,
+  `_et_dynamic_cached_shortcodes` (`metadata_get` / `metadata_set`: the post's meta on a singular page, else the
+  `_et_builder_da_feature_cache` option by folder), is read before the content and gets the late shortcodes, so from the
+  second view they are early ones. `enqueue_dynamic_assets` as Divi orders it: the critical CSS inline first, then the page's
+  and the late file, both deferred (`defer_head_style`: preloaded) and with the last file's time as their version.
 - `tests/wp-embeds.spec.ts`: posts with a YouTube URL on its own line and in `[embed]`, a `[video]` of a local mp4
   (`tests/fixtures/clip.mp4`, VP9, put in both sites' uploads), a `[gallery]` of the fixture images, and video and gallery posts
   (one each with a YouTube URL, a `[video]`, a `[gallery]`), with Divi and with ipsum; screens (iframes masked) and HTML, and both
