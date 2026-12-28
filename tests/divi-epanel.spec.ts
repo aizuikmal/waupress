@@ -1,11 +1,15 @@
 // Feature 10g1: Divi → Theme Options (ePanel, admin.php?page=et_divi_options) with Divi active, side by side with the
 // reference: the page as it opens (General), then each main tab and each of its sub tabs, with the et_divi values of a
 // fresh activation; and the page's HTML (tools/htmldiff.ts) identical. Ipsum is put back.
+// Feature 13h: with the theme's branding on (BRAND_THEME=1) the Updates tab (the vendor account's Username and API Key) is
+// left out: the list ours builds the page from, and, when this run has the branding on, the page itself.
 // Feature 10g2: boxes of each kind changed and saved (ajax save_epanel), the page reloaded, then reset to the defaults (the
 // reset dialog's no-JavaScript form): the screens, and the options the save writes byte-identical. Everything put back.
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { compare, OURS, REF } from './compare';
+import { BRAND_THEME, compare, OURS, REF } from './compare';
+import { brand_theme_epanel_layout } from '../src/brand';
+import EPANEL from '../src/wp-content/themes/Divi/epanel/epanel.json' with { type: 'json' };
 import { d1, getRawOption, sql, wpcli } from './sites';
 import { maybe_unserialize, type PhpValue } from '../src/php';
 
@@ -227,6 +231,38 @@ test('Divi: Theme Options saved and reset (ePanel)', async ({ browser }) => {
 			sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before[base].max}`);
 			sql(base, `DELETE FROM wp_posts WHERE ID > ${before[base].max}`);
 		}
+		sql(REF, "DELETE FROM wp_options WHERE option_name IN ('_site_transient_available_translations', '_site_transient_timeout_available_translations')");
+		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+	}
+});
+
+// ---- 13h: the Updates tab, with the theme's branding on ----
+
+test("Divi: Theme Options without the Updates tab when BINA's branding is on", async ({ browser }) => {
+	// The list et_load_core_options() gives et_build_epanel() and epanel_save_data() with the branding on: the reference's, less
+	// the Updates tab (its main tab, its name, its boxes from wrap-updates' start to its end), the rest as it was.
+	const dump = { options: EPANEL.options as unknown[], main_tabs: EPANEL.main_tabs, tabs: EPANEL.tabs as [string, string][] };
+	const branded = brand_theme_epanel_layout(dump);
+	const ids = (list: unknown[]) => list.map(o => (o && typeof o === 'object' ? `${(o as { type?: string }).type}:${(o as { id?: string; name?: string }).id ?? (o as { name?: string }).name ?? ''}` : String(o)));
+	const start = ids(dump.options).indexOf('contenttab-wrapstart:wrap-updates'), end = ids(dump.options).indexOf('contenttab-wrapend:wrap-updates');
+	expect(start, 'the reference has the Updates tab').toBeGreaterThan(0);
+	expect(ids(dump.options).slice(start, end + 1).join(' '), 'its boxes').toContain('et_automatic_updates_options_api_key');
+	expect(ids(branded.options)).toEqual([...ids(dump.options).slice(0, start), ...ids(dump.options).slice(end + 1)]);
+	expect(branded.main_tabs).toEqual(dump.main_tabs.filter(t => t !== 'updates'));
+	expect(branded.tabs).toEqual(dump.tabs.filter(([slug]) => slug !== 'updates'));
+	expect(JSON.stringify(branded.options)).not.toContain('et_automatic_updates_options');
+	if (!BRAND_THEME) return; // (ours prints the reference's page while the branding is off: the first test)
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	try {
+		for (const [base, shown] of [[REF, 1], [OURS, 0]] as const) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await open(page, base);
+			await expect(page.locator('#epanel-mainmenu a[href="#wrap-updates"]'), `${base}: the Updates tab`).toHaveCount(shown);
+			await expect(page.locator('#et_automatic_updates_options_api_key'), `${base}: the API Key box`).toHaveCount(shown);
+			await context.close();
+		}
+	} finally {
 		sql(REF, "DELETE FROM wp_options WHERE option_name IN ('_site_transient_available_translations', '_site_transient_timeout_available_translations')");
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
 	}
