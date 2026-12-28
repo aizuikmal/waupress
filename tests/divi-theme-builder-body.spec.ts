@@ -31,7 +31,7 @@ const section = (modules: string) => `[et_pb_section fb_built="1" ${DEFAULTS}][e
 const CONTENT = {
 	header: section(`[et_pb_text ${DEFAULTS}]<p>Hello from the header</p>[/et_pb_text]`),
 	body: section(`[et_pb_post_content ${DEFAULTS}][/et_pb_post_content]`)
-		+ section(`[et_pb_text text_orientation="center" background_color="#e8f0ff" custom_padding="20px|20px|20px|20px|false|false" ${DEFAULTS}]<p>Hello from the body</p>[/et_pb_text]`),
+		+ section(`[et_pb_text background_color="#e8f0ff" custom_padding="20px|20px|20px|20px|false|false" ${DEFAULTS}]<p>Hello from the body</p>[/et_pb_text]`),
 	footer: section(`[et_pb_text ${DEFAULTS}]<p>Hello from the footer</p>[/et_pb_text]`),
 	news: section(`[et_pb_text background_color="#fdf0d5" ${DEFAULTS}]<p>Hello from the news header</p>[/et_pb_text]`),
 };
