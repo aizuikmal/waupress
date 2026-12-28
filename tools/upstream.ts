@@ -622,7 +622,13 @@ const THEME_REST_PATHS = ['/wp/v2/themes?context=edit&status=active', '/wp/v2/th
 	'/wp/v2/types/post?context=edit', '/wp/v2/types/page?context=edit',
 	'/wp/v2/entity-actions?kind=postType&name=post', '/wp/v2/entity-fields?kind=postType&name=post', '/wp/v2/entity-actions?kind=postType&name=page', '/wp/v2/entity-fields?kind=postType&name=page',
 	'/wp/v2/view-config?kind=postType&name=post&_fields=form', '/wp/v2/view-config?kind=postType&name=page&_fields=form',
-	['/wp/v2/posts', 'OPTIONS'], ['/wp/v2/pages', 'OPTIONS'], ['/wp/v2/blocks', 'OPTIONS']];
+	['/wp/v2/posts', 'OPTIONS'], ['/wp/v2/pages', 'OPTIONS'], ['/wp/v2/blocks', 'OPTIONS'],
+	// A theme's post types and taxonomies shown in REST (Divi's project, project_category, project_tag): their schemas and type
+	// objects (a theme without them answers 404, which is not kept)
+	['/wp/v2/project', 'OPTIONS'], ['/wp/v2/project_category', 'OPTIONS'], ['/wp/v2/project_tag', 'OPTIONS'],
+	'/wp/v2/types/project?context=view', '/wp/v2/types/project?context=edit',
+	'/wp/v2/taxonomies/project_category?context=view', '/wp/v2/taxonomies/project_category?context=edit',
+	'/wp/v2/taxonomies/project_tag?context=view', '/wp/v2/taxonomies/project_tag?context=edit'];
 function theme_rest() {
 	const manifest = JSON.parse(readFileSync(join(ROOT, 'src/wp-includes/themes.json'), 'utf8'));
 	for (const slug of Object.keys(manifest.themes)) {
@@ -630,7 +636,7 @@ function theme_rest() {
 			$dir = get_stylesheet_directory(); $folders = get_block_theme_folders();
 			$files = []; foreach ($folders as $type => $folder) $files[$type] = array_map(fn($p) => substr($p, strlen("$dir/$folder/"), -5), _get_block_templates_paths("$dir/$folder"));
 			$rest = array_reduce(${JSON.stringify(THEME_REST_PATHS).replaceAll('"', "'")}, 'rest_preload_api_request', []);
-			foreach ($rest['OPTIONS'] ?? [] as $p => $r) $rest["OPTIONS $p"] = $r;
+			foreach ($rest['OPTIONS'] ?? [] as $p => $r) if ($r['body'] !== []) $rest["OPTIONS $p"] = $r; // (a route the theme lacks: no body)
 			unset($rest['OPTIONS']);
 			echo wp_json_encode(['gs' => $gs, 'files' => $files, 'rest' => $rest]);`, 'cli');
 		const gs = /"gs":(\d+)/.exec(text)![1];

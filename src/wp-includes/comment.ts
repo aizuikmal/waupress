@@ -1,5 +1,6 @@
 // ← wp-includes/comment.php, class-wp-comment-query.php: reading comments for the public site.
 import type { WP } from '../wp-settings';
+import { post_type_supports } from './post';
 
 export type Comment = {
 	comment_ID: number; comment_post_ID: number; comment_author: string; comment_author_email: string; comment_author_url: string;
@@ -7,6 +8,28 @@ export type Comment = {
 	comment_approved: string; comment_agent: string; comment_type: string; comment_parent: number; user_id: number;
 	children?: Comment[];
 };
+
+// @ports wp-includes/comment.php get_default_comment_status 7.2 (no get_default_comment_status filter)
+export function get_default_comment_status(wp: WP, post_type = 'post', comment_type = 'comment'): string {
+	let supports: string, option: string;
+	switch (comment_type) {
+		case 'pingback':
+		case 'trackback':
+			supports = 'trackbacks';
+			option = 'ping';
+			break;
+		default:
+			supports = 'comments';
+			option = 'comment';
+			break;
+	}
+	// Set the status.
+	let status: string;
+	if (post_type === 'page') status = 'closed';
+	else if (post_type_supports(wp, post_type, supports)) status = String(wp.options.get(`default_${option}_status`) ?? '');
+	else status = 'closed';
+	return status;
+}
 
 // @ports wp-includes/comment.php get_comment 7.2
 export const get_comment = (wp: WP, id: number) => wp.db.prepare('SELECT * FROM wp_comments WHERE comment_ID = ?').bind(id).first<Comment>();

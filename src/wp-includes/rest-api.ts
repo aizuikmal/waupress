@@ -5,6 +5,8 @@ import type { PhpValue } from '../php';
 import { home_url, type WP } from '../wp-settings';
 import registered from './rest-api/registered.json' with { type: 'json' };
 import themes from './themes.json' with { type: 'json' };
+import { get_post_type_object } from './post';
+import { get_taxonomy } from './taxonomy';
 
 // A request as the endpoints see it: params = URL query, then the JSON or form body, then the route's
 // named groups (WP_REST_Request::get_params order: URL, body, defaults; route params win).
@@ -33,7 +35,9 @@ export type Endpoint = {
 	callback: (wp: WP, req: WP_REST_Request) => Promise<WP_REST_Response>;
 	permission?: (wp: WP, req: WP_REST_Request) => Promise<true | WP_REST_Response>;
 };
-export type Route = { pattern: RegExp; endpoints: Endpoint[] };
+// `registered`: for a route a controller registers per post type or taxonomy (create_initial_rest_routes), whether it is
+// registered on this request (the type is, and is shown in REST), from the route's named groups.
+export type Route = { pattern: RegExp; endpoints: Endpoint[]; registered?: (wp: WP, groups: Record<string, string>) => boolean };
 // "/wp/v2/posts/(?P<id>[\d]+)" as WordPress writes routes.
 export const route = (path: string, ...endpoints: Endpoint[]): Route =>
 	({ pattern: new RegExp(`^${path.replace(/\(\?P</g, '(?<')}$`), endpoints });
@@ -74,6 +78,41 @@ export const rest_get_url_prefix = () => 'wp-json';
 // @ports wp-includes/rest-api.php rest_url 7.2 (pretty permalinks: /wp-json/<route>)
 export const rest_url = (wp: WP, path = '') => home_url(wp, `${rest_get_url_prefix()}/${path.replace(/^\//, '')}`);
 
+// WordPress's own post types shown in REST that get_post_type_object does not hold yet (create_initial_post_types): their
+// rest_base, all in wp/v2.
+const CORE_REST_BASES: Record<string, string> = {
+	attachment: 'media', wp_block: 'blocks', wp_template: 'templates', wp_template_part: 'template-parts', wp_global_styles: 'global-styles', wp_navigation: 'navigation',
+};
+
+// @ports wp-includes/rest-api.php rest_get_route_for_post_type_items 7.2 (no rest_route_for_post_type_items filter)
+export function rest_get_route_for_post_type_items(wp: WP, post_type: string): string {
+	if (CORE_REST_BASES[post_type]) return `/wp/v2/${CORE_REST_BASES[post_type]}`;
+	const type = get_post_type_object(wp, post_type);
+	if (!type) return '';
+	if (!type.show_in_rest) return '';
+	const namespace = type.rest_namespace || 'wp/v2';
+	const rest_base = type.rest_base || type.name;
+	return `/${namespace}/${rest_base}`;
+}
+
+// WordPress's own taxonomies shown in REST that get_taxonomy does not hold yet (create_initial_taxonomies): their rest_base
+// and object types. nav_menu has its own controller (class-wp-rest-menus-controller.ts).
+export const CORE_REST_TAXONOMIES: Record<string, { rest_base: string; object_type: string[]; hierarchical: boolean }> = {
+	wp_pattern_category: { rest_base: 'wp_pattern_category', object_type: ['wp_block'], hierarchical: false },
+	nav_menu: { rest_base: 'menus', object_type: ['nav_menu_item'], hierarchical: false },
+};
+
+// @ports wp-includes/rest-api.php rest_get_route_for_taxonomy_items 7.2 (no rest_route_for_taxonomy_items filter)
+export function rest_get_route_for_taxonomy_items(wp: WP, name: string): string {
+	if (CORE_REST_TAXONOMIES[name]) return `/wp/v2/${CORE_REST_TAXONOMIES[name].rest_base}`;
+	const taxonomy = get_taxonomy(wp, name);
+	if (!taxonomy) return '';
+	if (!taxonomy.show_in_rest) return '';
+	const namespace = taxonomy.rest_namespace || 'wp/v2';
+	const rest_base = taxonomy.rest_base || taxonomy.name;
+	return `/${namespace}/${rest_base}`;
+}
+
 // @ports wp-includes/functions.php mysql_to_rfc3339 7.2
 export const mysql_to_rfc3339 = (date: string) => date.replace(' ', 'T');
 
@@ -104,7 +143,7 @@ export function wp_parse_list(v: PhpValue | undefined): string[] {
 export const wp_parse_id_list = (v: PhpValue | undefined) => [...new Set(wp_parse_list(v).map(x => Math.abs(parseInt(x, 10) || 0)))];
 
 // The schema WordPress publishes for a route (from its OPTIONS response), used to filter by context.
-type Schema = { type?: string | string[]; context?: string[]; default?: unknown; properties?: Record<string, Schema> };
+export type Schema = { type?: string | string[]; context?: string[]; default?: unknown; properties?: Record<string, Schema>; [key: string]: unknown };
 const REGISTERED = registered as unknown as Record<string, { body: { schema?: Schema }; headers: Record<string, string | number> }>;
 export const get_item_schema = (collection: string): Schema | undefined => REGISTERED[`OPTIONS ${collection}`]?.body.schema;
 
