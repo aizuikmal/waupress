@@ -71,7 +71,7 @@ const one = (base: string, query: string) => Number(Object.values(rows(base, que
 const LIB_TAXONOMIES = "'layout_category', 'layout_tag', 'et_tb_item_type', 'layout_type'";
 
 // What the test wrote after post `after` and term `term_after`: posts and terms numbered in the order made (#1, … and T1, …), each
-// site's URL as SITE, dates as whether they were set; the posts, their meta, the library's terms and the new posts' terms.
+// site's URL as SITE, dates as whether they are set; the posts, their meta, the library's terms and the new posts' terms.
 function snapshot(base: string, after: number, term_after: number) {
 	const posts = rows(base, `SELECT ID, post_author, post_type, post_title, post_name, post_status, comment_status, ping_status, post_parent, menu_order, post_content, post_excerpt,
 		guid, post_mime_type, comment_count, post_date, post_date_gmt, post_modified, post_modified_gmt FROM wp_posts WHERE ID > ${after} ORDER BY ID`);
@@ -83,8 +83,9 @@ function snapshot(base: string, after: number, term_after: number) {
 	return {
 		posts: posts.map(p => ({
 			...p, ID: num(p.ID), post_name: p.post_name.replace(/^\d+(?=$|-|__)/, id => num(id)), guid: url(p.guid), post_parent: num(p.post_parent),
-			post_date: p.post_date === p.post_modified ? 'MODIFIED' : 'OTHER', post_modified: 'TIME',
-			post_date_gmt: p.post_date_gmt === '0000-00-00 00:00:00' ? 'ZERO' : p.post_date_gmt === p.post_modified_gmt ? 'MODIFIED' : 'OTHER', post_modified_gmt: 'TIME',
+			// (whether they are set: a post trashed in the second it was made keeps its date either way)
+			post_date: p.post_date === '0000-00-00 00:00:00' ? 'ZERO' : 'SET', post_modified: 'TIME',
+			post_date_gmt: p.post_date_gmt === '0000-00-00 00:00:00' ? 'ZERO' : 'SET', post_modified_gmt: 'TIME',
 		})),
 		meta: rows(base, `SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id > ${after} ORDER BY meta_id`)
 			.map(m => ({ post_id: num(m.post_id), meta_key: m.meta_key, meta_value: ['_et_theme_builder_marked_as_unused', '_wp_trash_meta_time'].includes(m.meta_key) ? 'TIME' : num(m.meta_value) })),
