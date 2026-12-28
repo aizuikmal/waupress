@@ -79,6 +79,14 @@ export async function compare(browser: Browser, name: string, steps: Steps, opts
 		const page = await context.newPage();
 		await steps(page, base);
 		await page.addStyleTag({ content: '*{animation:none!important;transition:none!important;caret-color:transparent!important}' });
+		// Every image of the page loaded and decoded before the shot. An image below the 800px viewport that is decoding="async"
+		// (WordPress's default) or loading="lazy" is decoded only when the full-page shot resizes the viewport, and the capture
+		// can land before it paints: a blank where it goes, on whichever side lost the race (site-editor-footer-reset and
+		// front-home both 3.09% off, the home page's third featured image; bina-case-blog-1-in 17%). At most 10s.
+		await page.evaluate(`Promise.race([
+			Promise.all([...document.images].map(i => { if (i.loading === 'lazy') i.loading = 'eager'; i.decoding = 'sync'; return i.decode().catch(() => {}); })),
+			new Promise(r => setTimeout(r, 10000)),
+		])`).catch(() => {});
 		const mask = [...(opts.mask ?? []), ...(BRAND_THEME ? BRAND_THEME_MASK : [])];
 		shots.push(await page.screenshot({ fullPage: true, mask: mask.map(s => page.locator(s)) }));
 		await context.close();

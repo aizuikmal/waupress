@@ -311,10 +311,6 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 						await log_in(page, base); // (tests/login.ts: past wp-login.php's wp_attempt_focus())
 					}
 					for (let i = 0; i < 2; i++) { await page.goto(`${base}/${slug}/`); await page.waitForLoadState('load'); }
-					// Every image loaded and decoded first: the posts' featured images (Blog, Post Slider…) are decoding="async", some below
-					// the 800px viewport, which Chrome decodes only as the full-page shot resizes it, so the capture can land before they
-					// paint (bina-case-blog-1-in: 17% off, blank where a featured image goes).
-					await page.evaluate(`Promise.all([...document.images].map(i => { i.loading = 'eager'; i.decoding = 'sync'; return i.decode().catch(() => {}); }))`);
 					await page.evaluate('document.fonts.ready');
 					await page.waitForTimeout(600);
 				}, { mask: ['#wp-admin-bar-wp-logo', '.et_pb_map', '.fluid-width-video-wrapper iframe', '.et_pb_video_box iframe'] });
