@@ -1,11 +1,11 @@
 // Feature 13i: WordPress's embeds in post content, side by side with the reference: a YouTube URL on a line of its own and in
 // an [embed] shortcode (WP_Embed's auto-embeds and oEmbed, cached in the post's meta), a [video] of a local mp4 (MediaElement's
-// player), a [gallery] of the fixture images; then Divi's video and gallery post formats (the first video at the top of the
-// post and out of its content, et_video_embed_html; the gallery's images in Divi's layout, on the blog as a slider). With Divi
-// active and with ipsum (a block theme). Screens (the YouTube iframes masked: their player is the network's) and HTML
-// (tools/htmldiff.ts) identical; the posts, their meta and terms put back, ipsum active again. WP_EMBEDS_THEMES=ipsum runs one
-// theme; WP_EMBEDS_KEEP=1 leaves the posts and the last theme in place, to look at them with tools/htmldiff.ts (a reset, npm test
-// without SKIP_RESET, puts the sites back).
+// player), an autoplaying video block (render_block_core_video), a [gallery] of the fixture images; then Divi's video and
+// gallery post formats (the first video at the top of the post and out of its content, et_video_embed_html; the gallery's
+// images in Divi's layout, on the blog as a slider). With Divi active and with ipsum (a block theme). Screens (the YouTube
+// iframes and the playing video masked) and HTML (tools/htmldiff.ts) identical; the posts, their meta and terms put back,
+// ipsum active again. WP_EMBEDS_THEMES=ipsum runs one theme; WP_EMBEDS_KEEP=1 leaves the posts and the last theme in place, to
+// look at them with tools/htmldiff.ts (a reset, npm test without SKIP_RESET, puts the sites back).
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -15,8 +15,9 @@ import { storage } from '../tools/local-site';
 
 test.setTimeout(900_000);
 test.use({ actionTimeout: 30_000 });
-// An oEmbed iframe's content is YouTube's player, loaded from the network at its own pace.
-const mask = ['iframe'];
+// An oEmbed iframe's content is YouTube's player, loaded from the network at its own pace; the video block's clip plays
+// (autoplay).
+const mask = ['iframe', '.wp-block-video video'];
 
 async function login(page: Page, base: string) {
 	await page.goto(`${base}/wp-login.php`);
@@ -71,6 +72,7 @@ $mk = function ($title, $content, $day, $format = '') {
 $img = fn($title) => get_posts(['post_type' => 'attachment', 'title' => $title, 'post_status' => 'inherit', 'fields' => 'ids'])[0];
 $ids = implode(',', [$img('Harbour at dusk'), $img('Hill station morning'), $img('Site logo')]);
 $clip = content_url('uploads/2026/12/clip.mp4');
+$mk('A video block', "<!-- wp:paragraph -->\\n<p>A video block that plays by itself.</p>\\n<!-- /wp:paragraph -->\\n\\n<!-- wp:video -->\\n<figure class=\\"wp-block-video\\"><video autoplay controls loop muted src=\\"$clip\\"></video></figure>\\n<!-- /wp:video -->", '2026-12-23 07:00:00');
 $mk('An embedded video', "Before the video.\\n\\n${YOUTUBE}\\n\\nThe same video, in an embed shortcode:\\n\\n[embed width=\\"400\\"]${YOUTUBE}[/embed]\\n\\nAfter the videos.", '2026-12-23 08:00:00');
 $mk('A local video', "A clip of our own.\\n\\n[video width=\\"640\\" height=\\"360\\" mp4=\\"$clip\\"][/video]\\n\\nAfter the clip.", '2026-12-23 09:00:00');
 $mk('A gallery of photos', "Some photos.\\n\\n[gallery ids=\\"$ids\\"]\\n\\nAfter the photos.", '2026-12-23 10:00:00');
@@ -108,7 +110,7 @@ const htmldiff = (path: string) => {
 };
 
 const PAGES: [string, string][] = [
-	['embeds-home', '/'], ['embeds-youtube', '/2026/12/23/an-embedded-video/'], ['embeds-local-video', '/2026/12/23/a-local-video/'],
+	['embeds-home', '/'], ['embeds-video-block', '/2026/12/23/a-video-block/'], ['embeds-youtube', '/2026/12/23/an-embedded-video/'], ['embeds-local-video', '/2026/12/23/a-local-video/'],
 	['embeds-gallery', '/2026/12/23/a-gallery-of-photos/'], ['embeds-video-post', '/2026/12/23/a-video-post/'],
 	['embeds-local-video-post', '/2026/12/23/a-local-video-post/'], ['embeds-gallery-post', '/2026/12/23/a-gallery-post/'],
 ];

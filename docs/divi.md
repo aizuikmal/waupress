@@ -966,6 +966,8 @@ WordPress (`src/wp-includes`):
   (`url_to_postid` 0); this site's own posts (`get_oembed_response_data`), an untrusted provider's HTML and XML answers throw.
 - **`[video]`** (`wp_video_shortcode`, `media.ts`): MediaElement's markup for a file, a YouTube or a Vimeo URL, or the post's
   attached video; the theme's content width.
+- **The video block** (`blocks/video.ts`, `render_block_core_video`): an autoplaying video stops for reduced motion (the
+  `core/video` interactivity attributes and view module); a video attachment's width, height and aspect ratio from its metadata.
 - **`[gallery]`** (`gallery_shortcode`): the images of the post or of `ids`, linked to their attachment pages or files
   (`wp_get_attachment_link`, `post-template.ts`), html5 for a block theme (else the default gallery `<style>`), the `post_gallery`
   filter first; `get_attachments` (`post.ts`: `get_posts` / `get_children` for attachments). `get_post_galleries` /
@@ -995,6 +997,6 @@ Divi:
   second view they are early ones. `enqueue_dynamic_assets` as Divi orders it: the critical CSS inline first, then the page's
   and the late file, both deferred (`defer_head_style`: preloaded) and with the last file's time as their version.
 - `tests/wp-embeds.spec.ts`: posts with a YouTube URL on its own line and in `[embed]`, a `[video]` of a local mp4
-  (`tests/fixtures/clip.mp4`, VP9, put in both sites' uploads), a `[gallery]` of the fixture images, and video and gallery posts
+  (`tests/fixtures/clip.mp4`, VP9, put in both sites' uploads), an autoplaying video block, a `[gallery]` of the fixture images, and video and gallery posts
   (one each with a YouTube URL, a `[video]`, a `[gallery]`), with Divi and with ipsum; screens (iframes masked) and HTML, and both
   sites' oEmbed cache rows.
