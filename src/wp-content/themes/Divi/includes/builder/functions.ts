@@ -1825,6 +1825,7 @@ type ComputedCallback = (wp: WP, depends_on: Item, conditional_tags: Item, curre
 const COMPUTED_CALLBACKS: Record<string, ComputedCallback> = {
 	'ET_Builder_Column::get_column_video_background': async (wp, depends_on) => (await import('./class-et-builder-element')).get_column_video_background(wp, depends_on),
 	'ET_Builder_Module_Audio::get_audio': async (wp, depends_on) => (await import('./module/Audio')).get_audio(wp, depends_on),
+	'ET_Builder_Module_Blog::get_blog_posts': async (wp, ...args) => (await import('./module/Blog')).get_blog_posts(wp, ...args),
 	'ET_Builder_Module_Filterable_Portfolio::get_portfolio_terms': async (wp, depends_on) => (await import('./module/Portfolio')).get_portfolio_terms(wp, depends_on),
 	'ET_Builder_Module_Filterable_Portfolio::get_portfolio_item': async (wp, depends_on) => (await import('./module/Portfolio')).filterable_get_portfolio_item_computed(wp, depends_on),
 	'ET_Builder_Module_Fullwidth_Menu::get_fullwidth_menu': async (wp, depends_on) => (await import('./module/Menu')).get_fullwidth_menu_computed(wp, 'et_pb_fullwidth_menu', depends_on),
