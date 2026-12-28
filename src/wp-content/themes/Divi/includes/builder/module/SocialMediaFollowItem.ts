@@ -9,10 +9,13 @@ import { esc_url, sanitize_text_field, wp_strip_all_tags } from '../../../../../
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
-	_render, add_classname, generate_styles, get_parallax_image_background, module_classname, remove_classname, set_style, video_background, type Element,
+	_render, add_classname, generate_styles, get_parallax_image_background, module_classname, remove_classname, set_style, video_background, port_setting, type Element,
 } from '../class-et-builder-element';
 import { et_pb_multi_view_options, has_value, render_attrs, set_custom_prop } from './helpers/MultiViewOptions';
 import { social_media_follow_globals } from './SocialMediaFollow';
+
+// The network icon's size, which render() passes process_social_media_icon_font_size().
+port_setting((name, _field, slug) => slug === 'et_pb_social_media_follow_network' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // The social_network field's options: each network's name (and its color, which the Visual Builder saves as the
 // network's background_color).
@@ -56,10 +59,21 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	if ((el.props.custom_padding ?? '') !== '' || (el.props.custom_padding_tablet ?? '') !== '' || (el.props.custom_padding_phone ?? '') !== '') {
 		set_style(wp, render_slug, { selector: '.et_pb_social_media_follow li%%order_class%% a', declaration: 'width: auto; height: auto;' });
 	}
-	// Icon Color (no value with default settings); Icon Size: use_icon_font_size is not ported yet (off).
+	// Icon Color (no value with default settings).
 	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon .icon:before',
 		hover_selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon:hover .icon:before', sticky_pseudo_selector_location: 'prefix', css_property: 'color', render_slug,
 		type: 'color', is_sticky_module: !!social_media_follow_globals(wp).et_pb_social_media_follow_sticky });
+	// Icon Size.
+	if (el.props.use_icon_font_size !== 'off') {
+		// Calculate icon size + its wrapper dimension.
+		await generate_styles(wp, el, {
+			base_attr_name: 'icon_font_size', selector: '.et_pb_social_media_follow %%order_class%% .icon:before', selector_wrapper: '.et_pb_social_media_follow %%order_class%% .icon',
+			hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix', render_slug, type: 'range', css_property: 'right',
+			is_sticky_module: !!social_media_follow_globals(wp).et_pb_social_media_follow_sticky,
+			// Processor required is 100% identical to social media follow module's. Thus it is being re-used.
+			processor: 'process_social_media_icon_font_size',
+		});
+	}
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const social_network_link_url = !is_skype ? esc_url(url) : skype_url;

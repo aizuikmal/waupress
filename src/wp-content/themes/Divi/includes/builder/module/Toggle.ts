@@ -1,16 +1,20 @@
 // ← wp-content/themes/Divi/includes/builder/module/Toggle.php: ET_Builder_Module_Toggle, the Toggle module, whose render
 // also prints an Accordion's items (its additional shortcode et_pb_accordion_item: AccordionItem.php's module has no
-// render of its own). Ported with the default settings and the main attributes (title, open, the content): no toggle
-// colors, icons or icon sizes.
+// render of its own). Ported with the default settings, the main attributes (title, open, the content) and the icon
+// sizes.
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, get_text_orientation_classname,
-	module_classname, module_id, video_background, type Element, type GenerateStylesArgs,
+	module_classname, module_id, video_background, port_setting, type Element, type GenerateStylesArgs,
 } from '../class-et-builder-element';
+import { php_empty } from '../../../epanel/custom_functions';
 import { et_pb_process_header_level } from '../functions';
 import { et_pb_multi_view_options, render_attrs, render_element, type MultiView } from './helpers/MultiViewOptions';
+
+// The open and closed toggle icons' sizes, which render() passes process_toggle_title_icon_font_size().
+port_setting((name, _field, slug) => (slug === 'et_pb_toggle' || slug === 'et_pb_accordion_item') && ['use_icon_font_size', 'icon_font_size', 'open_use_icon_font_size', 'open_icon_font_size'].includes(name));
 
 // global $et_pb_accordion_item_number, $et_pb_accordion_header_level (set by the Accordion's before_render).
 export const accordion_globals = (wp: WP) => builder_state(wp).globals as { et_pb_accordion_item_number?: number; et_pb_accordion_header_level?: string };
@@ -33,10 +37,21 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	await color('closed_toggle_background_color', `${accordion_item_class}%%order_class%%.et_pb_toggle.et_pb_toggle_close`, 'background-color', suffix);
 	await color('open_toggle_text_color', titles('open'), 'color', { ...suffix, important: true });
 	await color('closed_toggle_text_color', titles('close'), 'color', { ...suffix, important: true });
-	// Icon sizes: use_icon_font_size and open_use_icon_font_size are not ported yet (off).
+	const icon_font_size = (base_attr_name: string, selector: string) => generate_styles(wp, el, { base_attr_name, selector, ...suffix, render_slug, type: 'range', css_property: 'font-size',
+		processor: 'process_toggle_title_icon_font_size' });
+	// Icon Size.
+	if (!php_empty(el.props.open_use_icon_font_size) && el.props.open_use_icon_font_size !== 'off') {
+		// Calculate icon font size and its right position.
+		await icon_font_size('open_icon_font_size', `${accordion_item_class}%%order_class%%.et_pb_toggle_open .et_pb_toggle_title:before`);
+	}
 	await color('open_icon_color', `${accordion_item_class}%%order_class%%.et_pb_toggle_open .et_pb_toggle_title:before`, 'color');
 	await generate_styles(wp, el, { utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'open_toggle_icon', important: true,
 		selector: `${accordion_item_class}%%order_class%%.et_pb_toggle_open .et_pb_toggle_title:before`, processor: 'process_extended_icon' });
+	// Closed Icon Size.
+	if (!php_empty(el.props.use_icon_font_size) && el.props.use_icon_font_size !== 'off') {
+		// Calculate icon font size and its right position.
+		await icon_font_size('icon_font_size', `${accordion_item_class}%%order_class%%.et_pb_toggle_close .et_pb_toggle_title:before`);
+	}
 	await color('icon_color', `${accordion_item_class}%%order_class%%.et_pb_toggle_close .et_pb_toggle_title:before`, 'color');
 	await generate_styles(wp, el, { utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'toggle_icon', important: true,
 		selector: `${accordion_item_class}%%order_class%%.et_pb_toggle_close .et_pb_toggle_title:before`, processor: 'process_extended_icon' });

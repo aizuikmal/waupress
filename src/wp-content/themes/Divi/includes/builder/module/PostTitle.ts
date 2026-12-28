@@ -143,7 +143,7 @@ const options = (fullwidth: boolean) => ({
 	allowed: {
 		title: ON_OFF, meta: ON_OFF, author: ON_OFF, date: ON_OFF, date_format: null, categories: ON_OFF, comments: ON_OFF, featured_image: ON_OFF,
 		featured_placement: ['below', 'above', 'background'], force_fullwidth: ['on'], text_color: ['dark', 'light'], text_background: ON_OFF, text_bg_color: null,
-		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], text_orientation: ['left', 'center', 'right'],
+		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
 	},
 	defaults: {
 		title: 'on', meta: 'on', author: 'on', date: 'on', date_format: 'M j, Y', categories: 'on', comments: 'on', featured_image: 'on', featured_placement: 'below',

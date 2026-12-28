@@ -36,7 +36,7 @@ import * as sticky_options from './module/helpers/StickyOptions';
 import { get_background_style, get_gradient_mode_properties, get_gradient_properties, get_gradient_style, main_post_featured_image, process_advanced_background_options, type Gradient } from './module/helpers/Background';
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../wp-includes/class-wp-scripts';
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
-import { process_extended_icon } from './module/helpers/StyleProcessor';
+import { STYLE_PROCESSORS, type ProcessorArgs, type StyleProcessorName } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { vb_dump } from './frontend-builder/dump';
 import { et_get_option } from '../../epanel/custom_functions';
@@ -493,12 +493,21 @@ export const background_pattern = (el: Element, props?: Record<string, string>, 
 export const background_mask = (el: Element, props?: Record<string, string>, base_name?: string) => background_layer(el, 'mask', props, base_name);
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_text_orientation_classname 4.27.6
-// (one orientation for every device)
+// The text orientation classes, with the tablet and phone ones (et_pb_text_align_center-tablet).
 export function get_text_orientation_classname(el: Element, print_default = false): string {
-	let text_orientation = el.props.text_orientation ?? '';
+	let text_orientation = get_text_orientation(el);
+	let text_orientation_tablet = get_text_orientation(el, 'tablet');
+	let text_orientation_phone = get_text_orientation(el, 'phone');
+	// Should be `justified` instead of justify in classname.
 	text_orientation = text_orientation === 'justify' ? 'justified' : text_orientation;
-	const classname = text_orientation !== '' ? ` et_pb_text_align_${text_orientation}` : '';
-	return classname !== '' ? classname : (print_default ? ' et_pb_text_align_left' : '');
+	text_orientation_tablet = text_orientation_tablet === 'justify' ? 'justified' : text_orientation_tablet;
+	text_orientation_phone = text_orientation_phone === 'justify' ? 'justified' : text_orientation_phone;
+	const default_classname = print_default ? ' et_pb_text_align_left' : '';
+	let text_orientation_classname = '';
+	if (text_orientation !== '') text_orientation_classname += ` et_pb_text_align_${text_orientation}`;
+	if (text_orientation_tablet !== '') text_orientation_classname += ` et_pb_text_align_${text_orientation_tablet}-tablet`;
+	if (text_orientation_phone !== '') text_orientation_classname += ` et_pb_text_align_${text_orientation_phone}-phone`;
+	return text_orientation_classname !== '' ? text_orientation_classname : default_classname;
 }
 
 // version_compare( $a, $b ) for dotted numbers.
@@ -1394,20 +1403,25 @@ export function generate_declaration(css_property: string | string[], value = ''
 export type GenerateStylesArgs = {
 	render_slug: string; base_attr_name: string; css_property?: string | string[]; selector?: string; important?: boolean; additional_css?: string;
 	type?: string; priority?: number | string; responsive?: boolean; hover?: boolean; sticky?: boolean; utility_arg?: string;
-	processor?: 'process_extended_icon';
+	processor?: StyleProcessorName; processor_declaration_format?: string; selector_wrapper?: string;
 	hover_selector?: string; hover_pseudo_selector_location?: string; sticky_pseudo_selector_location?: string; is_sticky_module?: boolean | null;
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_styles 4.27.6
-// (the one processor of the ported modules, process_extended_icon, for the responsive values)
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_is_style_processor_allowed 4.27.6
+// (one processor for the three option types: no responsive_processor / hover_processor / sticky_processor of their own, which
+// no ported module passes; the processors are ET_Builder_Module_Helper_Style_Processor's, allowed)
 export async function generate_styles(wp: WP, el: Element, args: GenerateStylesArgs): Promise<void> {
 	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, hover: true, css_property: '',
-		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null, ...args };
+		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null,
+		processor_declaration_format: '', utility_arg: '', ...args };
+	const processor = a.processor ? STYLE_PROCESSORS[a.processor] : undefined;
+	const processor_args: ProcessorArgs = { ...a, attrs: el.props };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
-		if (a.processor === 'process_extended_icon') {
-			await process_extended_icon(wp, a.selector, values, { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '' });
+		if (processor) {
+			await processor(wp, a.selector, values, processor_args, 'responsive');
 		} else {
 			// Append important tag to responsive's additional css.
 			const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
@@ -1419,19 +1433,19 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const hover_value = hover_options.get_value(a.base_attr_name, el.props);
 		const hover_selector = a.hover_selector !== '' ? a.hover_selector
 			: a.hover_pseudo_selector_location === 'order_class' ? hover_options.add_hover_to_order_class(a.selector) : hover_options.add_hover_to_selectors(a.selector);
-		if (a.processor && hover_value) throw new Error(`BINA's hover values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
-		if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
+		if (processor) await processor(wp, hover_selector, hover_value, processor_args, 'hover');
+		else if (!php_empty_value(hover_value)) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value!, a.important, a.additional_css) });
 	}
 	// Sticky Option.
 	if (a.sticky) {
-		const sticky_value = sticky_options.get_value(a.base_attr_name, el.props) ?? '';
+		const sticky_value = sticky_options.get_value(a.base_attr_name, el.props);
 		// If generate_styles() is called multiple times, check for it once then pass it down as param to skip sticky module check on
 		// this method level.
 		const is_sticky_module = a.is_sticky_module === null || a.is_sticky_module === undefined ? sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp)) : a.is_sticky_module;
 		// Generate sticky selector.
 		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
-		if (a.processor && sticky_value) throw new Error(`BINA's sticky values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
-		if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
+		if (processor) await processor(wp, sticky_selector as string, sticky_value, processor_args, 'sticky');
+		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value!, a.important, a.additional_css) });
 	}
 }
 
@@ -1478,6 +1492,11 @@ port_setting(name => /_?text_shadow_(style|horizontal_length|vertical_length|blu
 	|| /^(z_index|positioning|position_origin_[afr]|vertical_offset|horizontal_offset)$/.test(name)
 	|| /^transform_(scale|translate|rotate|skew|origin|styles)$/.test(name)
 	|| /^hover_transition_(duration|delay|speed_curve)$/.test(name));
+
+// The text orientation get_text_orientation_classname() (et_pb_text_align_center-tablet) and process_advanced_text_options()
+// print, per device; and the background layout get_background_layout_class() and get_background_layout_attrs() print, per
+// device, on hover and sticky (module/helpers/BackgroundLayout.ts).
+port_setting(name => name === 'text_orientation' || name === 'background_layout');
 
 // The background settings get_background_style() prints: color, gradient, image, pattern, mask, their tabs' toggles and the
 // background's own responsive / hover / sticky toggles; and the parallax image and video elements get_parallax_image_background()

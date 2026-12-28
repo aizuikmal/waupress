@@ -86,7 +86,7 @@ add_shortcode('et_pb_fullwidth_portfolio', (wp, atts, content) => _render(wp, 'e
 	is_structure_element: false,
 	allowed: {
 		title: null, fullwidth: ON_OFF, posts_number: null, show_title: ON_OFF, show_date: ON_OFF, portfolio_header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], background_layout: ['light', 'dark'], auto: ON_OFF, auto_speed: null,
+		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], auto: ON_OFF, auto_speed: null,
 	},
 	defaults: {
 		title: '', fullwidth: 'on', include_categories: '', posts_number: '', show_title: 'on', show_date: 'on', zoom_icon_color: '', hover_overlay_color: '', hover_icon: '',

@@ -111,7 +111,7 @@ add_shortcode('et_pb_fullwidth_header', async (wp, atts, content) => _render(wp,
 		title: null, subhead: null, button_one_text: null, button_one_url: null, button_two_text: null, button_two_url: null, logo_image_url: null, logo_alt_text: null,
 		logo_title: null, header_image_url: null, image_alt_text: null, image_title: null, header_fullscreen: ['on', 'off'], header_scroll_down: ['off'],
 		text_orientation: ['left', 'center', 'right'], content_orientation: ['center', 'bottom'], image_orientation: ['center', 'bottom'], background_color: null, background_image: null,
-		background_layout: ['light', 'dark'], content_max_width: null,
+		content_max_width: null,
 	},
 	responsive: ['content_max_width'],
 	defaults: {

@@ -16,7 +16,7 @@ import { apply_the_content, get_the_content, get_the_title, post_password_requir
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { get_term } from '../../../../../../wp-includes/taxonomy';
 import { THEME } from '../../../theme';
-import { get_thumbnail, print_thumbnail, truncate_post } from '../../../epanel/custom_functions';
+import { get_thumbnail, php_empty, print_thumbnail, truncate_post } from '../../../epanel/custom_functions';
 import { et_get_safe_localization } from '../../../core/functions';
 import { et_divi_post_format_content } from '../../../functions';
 import { navigation_php, no_results_php } from '../../navigation';
@@ -29,6 +29,7 @@ import { et_builder_get_the_term_list, et_delete_post_first_video, et_pb_get_the
 import { et_pb_is_pagebuilder_used } from '../core';
 import { get_background_layout_attrs } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { get_property_values } from './helpers/ResponsiveOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::filter_invalid_term_ids 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::filter_meta_categories 4.27.6
@@ -185,6 +186,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el, filter_value(wp, el));
 	const { fullwidth, posts_number, include_categories, show_author, show_date, show_categories, show_comments, offset_number } = el.props;
 	let background_layout = el.props.background_layout;
+	const background_layout_values = get_property_values(el.props, 'background_layout');
+	let background_layout_tablet = background_layout_values.tablet ?? '';
+	let background_layout_phone = background_layout_values.phone ?? '';
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	let container_is_closed = false;
@@ -200,6 +204,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (fullwidth !== 'on') {
 		wp_enqueue_script(wp, 'salvattore');
 		background_layout = 'light';
+		background_layout_tablet = !php_empty(background_layout_tablet) ? 'light' : '';
+		background_layout_phone = !php_empty(background_layout_phone) ? 'light' : '';
 	}
 	// ($wp_query: an empty query when there is no main one, as on a REST request)
 	const main_query = wp.globals.wp_query ?? empty_wp_query();
@@ -257,7 +263,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	void [show_author, show_date, show_categories, show_comments];
 	// Remove automatically added classnames
 	remove_classname(el, [render_slug]);
-	const data_background_layout = get_background_layout_attrs({ ...el.props, background_layout });
+	// Background layout data attributes.
+	const background_layout_props = { ...el.props, background_layout, background_layout_tablet, background_layout_phone };
+	const data_background_layout = get_background_layout_attrs(background_layout_props);
 	if (fullwidth !== 'on') {
 		// Module classname
 		add_classname(el, ['et_pb_blog_grid_wrapper', `et_pb_bg_layout_${background_layout}`]);
@@ -282,6 +290,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	}
 	// Module classname
 	add_classname(el, ['et_pb_posts', `et_pb_bg_layout_${background_layout}`, get_text_orientation_classname(el)]);
+	if (!php_empty(background_layout_tablet)) add_classname(el, `et_pb_bg_layout_${background_layout_tablet}_tablet`);
+	if (!php_empty(background_layout_phone)) add_classname(el, `et_pb_bg_layout_${background_layout_phone}_phone`);
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}>
 				${parallax_image_background}
 				${video}
@@ -302,7 +312,6 @@ add_shortcode('et_pb_blog', (wp, atts, content) => _render(wp, 'et_pb_blog', att
 		fullwidth: ON_OFF, post_type: ['post'], use_current_loop: ['off'], posts_number: null, include_categories: null, meta_date: null, show_thumbnail: ON_OFF,
 		show_content: ON_OFF, use_manual_excerpt: ON_OFF, excerpt_length: null, show_more: ON_OFF, show_author: ON_OFF, show_date: ON_OFF, show_categories: ON_OFF,
 		show_comments: ON_OFF, show_excerpt: ON_OFF, show_pagination: ON_OFF, offset_number: null, use_overlay: ['off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-		background_layout: ['light', 'dark'],
 	},
 	defaults: {
 		fullwidth: 'on', use_current_loop: 'off', post_type: 'post', posts_number: '10', include_categories: '', meta_date: 'M j, Y', show_thumbnail: 'on',

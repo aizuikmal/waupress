@@ -7,11 +7,14 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_styles, get_parallax_image_background, get_text_orientation_classname,
-	is_inside_sticky_module, module_classname, module_id, video_background, type Element,
+	is_inside_sticky_module, module_classname, module_id, video_background, port_setting, type Element,
 } from '../class-et-builder-element';
 import * as sticky_options from './helpers/StickyOptions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_values, has_value, render_attrs, type Mode } from './helpers/MultiViewOptions';
+
+// The icons' size, which render() passes process_social_media_icon_font_size().
+port_setting((name, _field, slug) => slug === 'et_pb_social_media_follow' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // global $et_pb_social_media_follow_link, $et_pb_social_media_follow_sticky (set by the module's before_render, read by its networks).
 export const social_media_follow_globals = (wp: WP) => builder_state(wp).globals as {
@@ -31,9 +34,16 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el);
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
-	// Icon Color (no value with default settings); Icon Size: use_icon_font_size is not ported yet (off).
+	// Icon Color (no value with default settings).
 	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '%%order_class%% li.et_pb_social_icon a.icon:before', hover_pseudo_selector_location: 'suffix',
 		sticky_pseudo_selector_location: 'prefix', css_property: 'color', render_slug, type: 'color' });
+	// Icon Size.
+	if (el.props.use_icon_font_size !== 'off') {
+		// Calculate icon size + its wrapper dimension.
+		await generate_styles(wp, el, { base_attr_name: 'icon_font_size', selector: '%%order_class%% li a.icon:before', selector_wrapper: '%%order_class%% li a.icon',
+			hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix', render_slug, type: 'range', css_property: 'right',
+			processor: 'process_social_media_icon_font_size' });
+	}
 	// Module classnames
 	add_classname(el, ['clearfix', get_text_orientation_classname(el)]);
 	// Background layout class names.

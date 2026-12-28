@@ -1,14 +1,17 @@
 // ← wp-content/themes/Divi/includes/builder/module/Accordion.php: ET_Builder_Module_Accordion, the Accordion module: its
 // items (et_pb_accordion_item) render with the Toggle's render (Toggle.ts), the first one open. Ported with its default
-// settings: no toggle colors, icons or icon sizes.
+// settings and the icon sizes.
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
-	video_background, DEFAULT_PRIORITY, type Element,
+	video_background, DEFAULT_PRIORITY, port_setting, type Element,
 } from '../class-et-builder-element';
 import { accordion_globals } from './Toggle';
+
+// The toggle icon's size, which render() passes process_toggle_title_icon_font_size().
+port_setting((name, _field, slug) => slug === 'et_pb_accordion' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // @ports wp-content/themes/Divi/includes/builder/module/Accordion.php ET_Builder_Module_Accordion::before_render 4.27.6
 function before_render(wp: WP, el: Element) {
@@ -27,7 +30,12 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const hover_titles = (state: string) => ['h5', 'h1', 'h2', 'h3', 'h4', 'h6'].map(h => `%%order_class%%:hover .et_pb_toggle_${state} ${h}.et_pb_toggle_title`).join(', ');
 	await generate_styles(wp, el, { type: 'color', render_slug, base_attr_name: 'open_toggle_text_color', css_property: 'color', important: true, selector: titles('open'), hover_selector: hover_titles('open') });
 	await generate_styles(wp, el, { type: 'color', render_slug, base_attr_name: 'closed_toggle_text_color', css_property: 'color', important: true, selector: titles('close'), hover_selector: hover_titles('close') });
-	// Icon Size: use_icon_font_size is not ported yet (off).
+	// Icon Size.
+	if (el.props.use_icon_font_size !== 'off') {
+		// Calculate icon font size and its right position.
+		await generate_styles(wp, el, { base_attr_name: 'icon_font_size', selector: '%%order_class%% .et_pb_toggle_title:before', hover_pseudo_selector_location: 'suffix',
+			sticky_pseudo_selector_location: 'prefix', render_slug, type: 'range', css_property: 'font-size', processor: 'process_toggle_title_icon_font_size' });
+	}
 	await generate_styles(wp, el, { type: 'color', render_slug, base_attr_name: 'icon_color', css_property: 'color', selector: '%%order_class%% .et_pb_toggle_title:before', priority: DEFAULT_PRIORITY });
 	// Module classnames.
 	add_classname(el, get_text_orientation_classname(el));
@@ -41,7 +49,7 @@ add_shortcode('et_pb_accordion', (wp, atts, content) => _render(wp, 'et_pb_accor
 	is_structure_element: false, before_render,
 	allowed: {},
 	defaults: {
-		toggle_level: 'h5', text_orientation: '', open_toggle_background_color: '', closed_toggle_background_color: '', open_toggle_text_color: '', closed_toggle_text_color: '',
+		toggle_level: 'h5', text_orientation: '', use_icon_font_size: 'off', open_toggle_background_color: '', closed_toggle_background_color: '', open_toggle_text_color: '', closed_toggle_text_color: '',
 		icon_color: '', toggle_icon: '', module_id: '',
 	},
 }), THEME);

@@ -9,12 +9,15 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname,
-	module_classname, module_id, video_background, type Element,
+	module_classname, module_id, video_background, port_setting, type Element,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
+
+// The social icons' size (icon_font_size), which render() prints.
+port_setting((name, _field, slug) => slug === 'et_pb_team_member' && ['use_icon_font_size', 'icon_font_size'].includes(name));
 
 // @ports wp-content/themes/Divi/includes/builder/module/TeamMember.php ET_Builder_Module_Team_Member::is_svg 4.27.6
 function is_svg(image_url: string): boolean {
@@ -48,8 +51,11 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (twitter_url !== '') social_links += `<li><a href="${esc_url(twitter_url)}" class="et_pb_font_icon et_pb_twitter_icon"><span>${esc_html('X')}</span></a></li>`;
 	if (linkedin_url !== '') social_links += `<li><a href="${esc_url(linkedin_url)}" class="et_pb_font_icon et_pb_linkedin_icon"><span>${esc_html('LinkedIn')}</span></a></li>`;
 	if (social_links !== '') social_links = `<ul class="et_pb_member_social_links">${social_links}</ul>`;
-	// Icon Size: use_icon_font_size is not ported yet (off).
-	if (use_icon_font_size !== 'off') throw new Error("BINA's Person icon font size is not ported yet.");
+	// Icon Size.
+	if (use_icon_font_size !== 'off') {
+		await generate_styles(wp, el, { base_attr_name: 'icon_font_size', selector: '%%order_class%% .et_pb_member_social_links .et_pb_font_icon', hover_pseudo_selector_location: 'suffix',
+			sticky_pseudo_selector_location: 'prefix', css_property: 'font-size', render_slug, type: 'range' });
+	}
 	// Added for backward compatibility
 	if (!animation || animation === '0') animation = 'top';
 	if (has_value(multi_view, 'image_url')) {

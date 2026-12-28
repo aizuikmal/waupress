@@ -78,7 +78,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // accent color, read per request).
 add_shortcode('et_pb_audio', async (wp, atts, content) => _render(wp, 'et_pb_audio', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { audio: null, title: null, artist_name: null, album_name: null, image_url: null, background_layout: ['light', 'dark'] },
+	allowed: { audio: null, title: null, artist_name: null, album_name: null, image_url: null },
 	defaults: {
 		audio: '', title: '', artist_name: '', album_name: '', image_url: '', title_level: 'h2', background_color: await et_builder_accent_color(wp), use_background_color: 'on',
 		text_orientation: 'center', background_layout: 'dark', module_id: '',

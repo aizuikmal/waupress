@@ -105,7 +105,7 @@ add_shortcode('et_pb_login', async (wp, atts, content) => _render(wp, 'et_pb_log
 	is_structure_element: false,
 	allowed: {
 		title: null, current_page_redirect: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_background_color: ['on', 'off'], background_color: null,
-		background_layout: ['light', 'dark'], module_id: null,
+		module_id: null,
 	},
 	defaults: {
 		title: '', current_page_redirect: 'off', custom_button: 'off', use_focus_border_color: 'off', header_level: 'h2', background_color: await et_builder_accent_color(wp),
