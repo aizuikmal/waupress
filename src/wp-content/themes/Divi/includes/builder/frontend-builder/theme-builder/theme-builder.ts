@@ -497,8 +497,8 @@ async function et_theme_builder_load_template_setting_options(wp: WP, setting_id
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_setting_child_options 4.27.6
-// (the included ones, or a page of the ones matching a search; users and roles are not ported yet; no
-// et_theme_builder_before/after_get_template_setting_child_options callbacks)
+// (the included ones, or a page of the ones matching a search; no et_theme_builder_before/after_get_template_setting_child_options
+// callbacks)
 // @ports wp-includes/post.php get_posts 7.2 (post_status any: not trashed or auto-drafts; newest first; a search as WP_Query's)
 // @ports wp-includes/taxonomy.php get_terms 7.2 (include, search, number, offset, hide_empty false: by name)
 export async function et_theme_builder_get_template_setting_child_options(wp: WP, parent: TemplateSetting, include_: (string | number)[] = [], search_ = '', page_ = 1, per_page_ = 30): Promise<Record<string, Assoc>> {
@@ -529,7 +529,31 @@ export async function et_theme_builder_get_template_setting_child_options(wp: WP
 			for (const term of terms) child(parent.id + term.term_id, term.name, term.slug);
 			break;
 		}
-		default: throw new Error(`BINA's Theme Builder child options of ${parent.id} (users, roles) are not ported yet.`);
+		case 'user': {
+			// @ports wp-includes/user.php get_users 7.2 (include, search, number, paged; by login: WP_User_Query's search without
+			// wildcards is the exact term, in the columns its shape asks for)
+			const where: string[] = ['1 = 1'], args: (string | number)[] = [];
+			if (include.length) { where.push(`u.ID IN (${include.map(() => '?').join(',')})`); args.push(...include); }
+			if (search !== '') {
+				const lead = search.startsWith('*'), trail = search.endsWith('*');
+				const term = search.replace(/^\*+/, '').replace(/\*+$/, '');
+				const like = `${lead ? '%' : ''}${term.replace(/[\\%_]/g, '\\$&')}${trail ? '%' : ''}`;
+				const cols = term.includes('@') ? ['user_email'] : /^\d+$/.test(term) ? ['user_login', 'ID'] : /^https?:\/\//i.test(term) ? ['user_url'] : ['user_login', 'user_url', 'user_email', 'user_nicename', 'display_name'];
+				where.push(`(${cols.map(c => (c === 'ID' ? 'u.ID = ?' : `u.${c} LIKE ? ESCAPE '\\'`)).join(' OR ')})`);
+				args.push(...cols.map(c => (c === 'ID' ? Number(term) : like)));
+			}
+			const limit = per_page > 0 ? ` LIMIT ${per_page} OFFSET ${(page - 1) * per_page}` : '';
+			const { results } = await wp.db.prepare(`SELECT u.ID, u.user_login, u.display_name FROM wp_users u WHERE ${where.join(' AND ')} ORDER BY u.user_login COLLATE NOCASE ASC${limit}`)
+				.bind(...args).all<{ ID: number; user_login: string; display_name: string }>();
+			for (const user of results) child(parent.id + user.ID, user.display_name, user.user_login);
+			break;
+		}
+		case 'user_role': {
+			// wp_roles()->get_names(): the roles in their order, by their (translated) names
+			const { wp_roles } = await import('../../../../../../../wp-includes/user');
+			for (const [role, data] of Object.entries(await wp_roles(wp))) child(parent.id + role, data.name, role);
+			break;
+		}
 	}
 	return values;
 }

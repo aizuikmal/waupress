@@ -834,7 +834,10 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   `%preloaded%`: the conditions' child options (`et_theme_builder_get_template_setting_child_options` for the ids the templates
   use: posts of a post type, terms of a taxonomy; 13h). `localLibrary` (13h): the library's categories and tags
   (`et_theme_builder_get_terms`), the item editor's interim Theme Builder post and title. Throws: a domain token, the builder's
-  animations off, the AI app's options set, conditions on specific users or roles.
+  animations off, the AI app's options set. The conditions on specific authors and author roles (13h): their children are users
+  (by login; a search without wildcards is the exact term, as WP_User_Query's) and the roles (`wp_roles()->get_names()`); "Specific
+  Author Page By Role" checks the request's id as a user's roles, a super admin (a user who may delete users) matching
+  "administrator" whatever the request.
 - Ajax (`theme-builder/api.ts`, loaded when an action runs): `et_theme_builder_api_create_layout` (the layout post, its `layout_type`
   term "layout", `_et_pb_use_builder` / `_et_pb_show_page_creation`), `_get_layout_url`, `_save` (the Theme Builder post made on the
   first save, `et_theme_builder_store_template`'s posts and meta, `_et_template` on the Theme Builder post, the backup option made and
@@ -866,7 +869,7 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   (`et_theme_builder_get_flat_template_settings_options`) are the dump's `setting_ids` in the reference's order, each with the
   priority and validation its function gives its shape; the validations are `template-setting-validations.ts` (singular by post
   type, a specific post or its children, posts with a term, the homepage, the blog, archives by taxonomy / term (and its
-  children), author, date, search, 404). Throws: "Specific Author Page By Role", a post type archive.
+  children), author, an author's role (13h), date, search, 404). Throws: a post type archive.
 - `theme-builder/frontend.ts` (frontend.php, hooks added where theme-builder.php loads): the body classes (9), `template_include`
   (98, a new WordPress filter in `template-canvas.ts`): with a header or footer layout the theme's header.php / footer.php still run
   with `wp_head` / `wp_footer` taken out whole (`unset_hook`, plugin.ts) and their output dropped (header.php's head kept:
@@ -943,11 +946,19 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   posts, excluded from one post, with its own header (a Text module with a background), made through the Theme Builder's ajax on
   both sites; the home page, a post, the excluded post, a page, the News category, another category and the 404, logged out and
   in, each opened twice: screens, HTML identical (layout ids numbered), the first view's HTML too. Rows put back; `KEEP=1` /
-  `CLEANUP=1` as the Visual Builder spec.
+  `CLEANUP=1` as the Visual Builder spec. Second test: the same templates with static CSS files off, then the styles in the
+  footer, and the Sample Page password protected: a post, the page, the News category and the 404 logged out (HTML identical),
+  a post's screen.
 - Body and footer layouts in the builder, and the Visual Builder on a page with Theme Builder layouts (13h): below.
 - Ported since (13h): a layout's styles in the Visual Builder, the Theme Builder's template preview, the library item editor
-  (below). Not yet: builder styles printed inline outside the Theme Builder's preview (WordPress's post previews, styles in the
-  footer, static CSS files off, protected posts: the module-design resource).
+  (below), the builder's styles forced inline (next). Not yet: the builder's styles in WordPress's post previews (Critical CSS
+  turns itself off there midway, `enable_builder`): they throw.
+- The builder's styles forced inline (13h, PageResource.ts `setup_advanced_styles_manager`): with "Output Styles Inline" (styles in
+  the footer), "Static CSS File Generation" off, off a singular page (post 0), on the builder's preview page, the manager is the
+  module design resource (`et-builder-module-design[-tb-…][-preview]-<post>`, the post the request's resources are for:
+  et_core_page_resource_get_the_ID(), the head's global post) and on a password protected post its unified resource, forced
+  inline: no files; its data (and with Critical CSS its deferred part's) printed in the footer under its own ids: the Theme
+  Builder layouts' styles, then the page's (set_advanced_styles, with the page's custom CSS on a builder page).
 
 ## Body and footer layouts in the Theme Builder's Visual Builder; the Visual Builder on a page with templates (13h)
 
@@ -1034,9 +1045,11 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   templates saved live, then through the app's ajax with its nonces every library step above (save a template with new terms, a
   set into a category, the lists, a set's templates and default, each use, rename, favorite, categories, duplicates, trash,
   restore, delete, terms added / renamed / removed, the temporary data and cloud token), a layout duplicated, conditions' children
-  (pages, a search, a category list, a second page, an invalid parent), the reset: answers, posts, meta (the unused marks in their
+  (pages, a search, a category list, a second page, an invalid parent, users, a user search, roles), the reset: answers, posts,
+  meta (the unused marks in their
   posts' order), terms and term relationships identical, ids numbered; the Theme Builder page with the library's terms (screen,
   HTML). Second test: a saved template and set; the item editor of each (screen, HTML with the interim posts the load made
   numbered), the item saved from its editor and its interim posts trashed (answers and rows), the template preview (HTML and
-  screen). The test's posts get ids from 7700000 on both sites (numbered in pages, smaller ids could be other numbers there);
+  screen), an author's archive under a template for the author and the administrators' role (HTML). The test's posts get ids
+  from 7700000 on both sites (numbered in pages, smaller ids could be other numbers there);
   everything put back.
