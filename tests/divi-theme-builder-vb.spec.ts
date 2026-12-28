@@ -225,7 +225,8 @@ async function open_page(page: Page, base: string, path: string) {
 	await login(page, base);
 	await page.goto(base + path);
 	await page.waitForSelector('iframe#et-fb-app-frame', { timeout: 90_000 });
-	await page.frameLocator('iframe#et-fb-app-frame').locator('#et-fb-app:not(.et-fb-page-preloading)').waitFor({ timeout: 90_000 });
+	// (the app mounts one #et-fb-app per area: the page's is the main one)
+	await page.frameLocator('iframe#et-fb-app-frame').locator('#et-fb-app.et-fb-app--main:not(.et-fb-page-preloading)').waitFor({ timeout: 90_000 });
 	await page.waitForLoadState('networkidle');
 	await page.evaluate('document.fonts.ready');
 	await page.waitForTimeout(2500);
