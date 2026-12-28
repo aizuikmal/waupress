@@ -90,7 +90,8 @@ export function maybe_serialize(v: PhpValue): string {
 export function parse_request(form: Record<string, string | File | (string | File)[]>): Record<string, PhpValue> {
 	const entries: [string, string][] = [];
 	for (const [name, raw] of Object.entries(form)) {
-		for (const v of Array.isArray(raw) ? (name.endsWith('[]') ? raw : [raw[0]]) : [raw]) entries.push([name, typeof v === 'string' ? v : '']);
+		// A repeated name that is not name[]: the last value, as PHP keeps it.
+		for (const v of Array.isArray(raw) ? (name.endsWith('[]') ? raw : [raw[raw.length - 1]]) : [raw]) entries.push([name, typeof v === 'string' ? v : '']);
 	}
 	return parse_str(entries);
 }
@@ -107,4 +108,105 @@ export function parse_str(entries: Iterable<[string, string]>): Record<string, P
 		});
 	}
 	return out;
+}
+
+// ---- PHP values that keep PHP's key order ----
+// A PHP array is a Map here (its keys in PHP's order: a JavaScript object puts integer keys first), a PHP object (stdClass) a
+// PhpObject (a Map that json_encode() prints as an object even when it is empty or its keys are 0..n-1). Lists may also be
+// JavaScript arrays. Where a value goes to WordPress (update_option(), meta), php_value() makes it a PhpValue.
+export class PhpObject extends Map<string, Php> {}
+// A float json_encode() prints as PHP does: a whole one with ".0" (ceil()'s, a page count).
+export class PhpFloat { constructor(readonly value: number) {} }
+export type Php = null | boolean | number | string | Php[] | Map<string, Php> | PhpFloat;
+
+// @ports PHP json_decode ($assoc: objects as arrays, else as objects; null when the text is not JSON)
+export function json_decode(s: string, assoc = false): Php {
+	let i = 0;
+	const ws = () => { while (i < s.length && ' \t\n\r'.includes(s[i])) i++; };
+	const fail = () => { throw new SyntaxError('json'); };
+	const str = (): string => {
+		const start = i;
+		const m = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/.exec(s.slice(start));
+		if (!m) fail();
+		i += m![0].length;
+		return JSON.parse(m![0]) as string;
+	};
+	const value = (): Php => {
+		ws();
+		const c = s[i];
+		if (c === '{') {
+			i++;
+			const out: Map<string, Php> = assoc ? new Map() : new PhpObject();
+			ws();
+			if (s[i] === '}') { i++; return out; }
+			for (;;) {
+				ws();
+				if (s[i] !== '"') fail();
+				const k = str();
+				ws();
+				if (s[i++] !== ':') fail();
+				out.set(k, value());
+				ws();
+				if (s[i] === ',') { i++; continue; }
+				if (s[i++] !== '}') fail();
+				return out;
+			}
+		}
+		if (c === '[') {
+			i++;
+			const out: Php[] = [];
+			ws();
+			if (s[i] === ']') { i++; return out; }
+			for (;;) {
+				out.push(value());
+				ws();
+				if (s[i] === ',') { i++; continue; }
+				if (s[i++] !== ']') fail();
+				return out;
+			}
+		}
+		if (c === '"') return str();
+		const m = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(s.slice(i));
+		if (!m) fail();
+		i += m![0].length;
+		return m![0] === 'true' ? true : m![0] === 'false' ? false : m![0] === 'null' ? null : Number(m![0]);
+	};
+	try {
+		const v = value();
+		ws();
+		return i === s.length ? v : null;
+	} catch {
+		return null;
+	}
+}
+
+// A Php value as WordPress code here takes it (get_option()'s shapes: an array a plain object, or a JavaScript array when it is
+// a list; an object a plain object carrying its class, stdClass).
+export function php_value(v: Php | undefined): PhpValue {
+	if (v === undefined) return null;
+	if (v instanceof PhpFloat) return v.value;
+	if (Array.isArray(v)) return v.map(php_value);
+	if (v instanceof PhpObject) {
+		const out: Record<string, PhpValue> = {};
+		for (const [k, x] of v) out[k] = php_value(x);
+		Object.defineProperty(out, PHP_CLASS, { value: 'stdClass', enumerable: false });
+		return out;
+	}
+	if (v instanceof Map) {
+		const entries = [...v.entries()];
+		if (entries.every(([k], n) => k === String(n))) return entries.map(([, x]) => php_value(x));
+		return Object.fromEntries(entries.map(([k, x]) => [k, php_value(x)]));
+	}
+	return v;
+}
+// A PhpValue (get_option()'s) as a Php value: a plain object is an array (a Map), one carrying a class an object.
+export function php_of(v: PhpValue | undefined): Php {
+	if (v === undefined) return null;
+	if (Array.isArray(v)) return v.map(php_of);
+	if (v && typeof v === 'object') {
+		const out = php_class(v) !== undefined ? new PhpObject() : new Map<string, Php>();
+		for (const [k, x] of Object.entries(v)) out.set(k, php_of(x));
+		return out;
+	}
+	return v;
 }

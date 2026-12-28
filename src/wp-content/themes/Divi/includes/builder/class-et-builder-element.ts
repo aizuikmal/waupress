@@ -702,7 +702,7 @@ async function migrate_settings_as_module_attributes(wp: WP, preset: Record<stri
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::_convert_slide_type 4.27.6
 // (no fullwidth sliders yet: a slide is et_pb_slide; a column's specialty section from $et_pb_parent_section_type, here
 // the section being rendered)
-function maybe_convert_module_type(wp: WP, type: string, attrs: ShortcodeAtts): string {
+export function maybe_convert_module_type(wp: WP, type: string, attrs: ShortcodeAtts): string {
 	if (type === 'et_pb_section') return attrs.get('fullwidth') === 'on' ? 'et_pb_section_fullwidth' : attrs.get('specialty') === 'on' ? 'et_pb_section_specialty' : 'et_pb_section';
 	if (type === 'et_pb_column_inner') return 'et_pb_column';
 	if (type === 'et_pb_column') {

@@ -85,6 +85,8 @@ export type WP = {
 	// A dev sweep's request (header `X-Wau-Not-Ported: list`, tools/bina-sweep.ts): the settings not ported yet are listed here
 	// instead of stopping the page, and the page ends with them in a comment (src/index.ts).
 	not_ported?: string[];
+	// A response a callback ended the request with (PHP's exit on admin_init: a download), sent in place of the page.
+	exit?: Response;
 	globals: Globals;
 };
 
