@@ -299,7 +299,7 @@ test('Divi: the backend builder frame in the classic editor, booted, and a save 
 // Builder" button (et_bfb_enqueue_scripts' bfb_admin_script.js); its HTML and screen identical. Then the button: the script puts
 // the page's content in a Text module, sets the builder on, keeps the old content and clicks Update (post.php's editpost: Divi's
 // et_pb_metabox_settings_save_details); the redirect, the post's row and meta identical; then its frame, the builder on; then
-// "Build On The Front End": the save's redirect to the Visual Builder.
+// "Build On The Front End": the save's redirect to the Visual Builder; then "Return To Standard Editor": the post's row and meta.
 const ACTIVATION_SLUG = 'divi-bfb-activation-case';
 test('Divi: the backend builder turned on for a page from the classic editor', async ({ browser }) => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
@@ -374,6 +374,30 @@ test('Divi: the backend builder turned on for a page from the classic editor', a
 			await context.close();
 		}
 		expect(builder_locations[OURS], 'the redirect to the Visual Builder').toBe(builder_locations[REF]);
+		// "Return To Standard Editor": the app's confirmation, then the script puts the old content back, sets the builder off and
+		// clicks Update (the app's save, return_to_default_editor; then post.php's editpost): the post's row and meta.
+		const back_locations: Record<string, string> = {};
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+			const page = await context.newPage();
+			await login(page, base);
+			await page.goto(base + classic_path(base));
+			await page.frameLocator('iframe#et-bfb-app-frame').locator('#et-fb-app .et_pb_section').first().waitFor({ timeout: 90_000 });
+			await page.waitForTimeout(2000);
+			await page.locator('#et_pb_toggle_builder').dispatchEvent('click');
+			const restore = page.locator('.et-core-modal-action-restore').or(page.frameLocator('iframe#et-bfb-app-frame').locator('.et-core-modal-action-restore')).first();
+			await restore.waitFor({ timeout: 30_000 });
+			const [editpost] = await Promise.all([
+				page.waitForResponse(r => r.url().endsWith('/wp-admin/post.php') && r.request().method() === 'POST', { timeout: 90_000 }),
+				restore.dispatchEvent('click'),
+			]);
+			expect(editpost.status(), `${base}: post.php's editpost`).toBe(302);
+			back_locations[base] = (editpost.headers().location ?? '').replace(base, '').replace(String(made[base]), '#ID');
+			await context.close();
+		}
+		expect(back_locations[OURS], 'the redirect back').toBe(back_locations[REF]);
+		expect(post_row(OURS, made[OURS]), 'the post\'s row back in the standard editor (reference first)').toEqual(post_row(REF, made[REF]));
+		expect(meta_numbered(OURS, made[OURS]), 'the post\'s meta back in the standard editor (reference first)').toEqual(meta_numbered(REF, made[REF]));
 	} finally {
 		for (const base of [REF, OURS]) {
 			if (made[base]) await fetch(`${base}/wp-json/wp/v2/pages/${made[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
