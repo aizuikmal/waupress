@@ -9,6 +9,7 @@ import { get_option, update_option } from '../../../../wp-includes/option';
 import { maybe_serialize, type PhpValue } from '../../../../php';
 import { add_action, add_filter, apply_filters } from '../../../../wp-includes/plugin';
 import { THEME } from '../theme';
+import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../wp-includes/class-wp-scripts';
 import { brand_theme } from '../../../../brand';
 import { add_post_type_support, get_post, get_post_meta } from '../../../../wp-includes/post';
 import { apply_the_content, get_the_password_form, post_password_required, wp_list_pages } from '../../../../wp-includes/post-template';
@@ -326,3 +327,22 @@ add_action('pre_get_posts', 'et_custom_posts_per_page', async (wp: WP, query: WP
 		await per_page('divi_searchnum_posts');
 	} else if (query.is_archive) await per_page('divi_archivenum_posts');
 }, 10, THEME);
+
+// ET_SHORTCODES_DIR, ET_SHORTCODES_VERSION (et_divi_activate_features defines it as the theme's version)
+const et_shortcodes_dir = (wp: WP) => `${wp.siteurl}/wp-content/themes/Divi/epanel/shortcodes`;
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_add_legacy_shortcode_css 4.27.6
+export function et_add_legacy_shortcode_css(wp: WP) {
+	wp_register_style(wp, 'et-shortcodes-css', `${et_shortcodes_dir(wp)}/css/shortcodes-legacy.css`, [], '4.27.6', 'all');
+	wp_enqueue_style(wp, 'et-shortcodes-css');
+	wp_register_style(wp, 'et-shortcodes-responsive-css', `${et_shortcodes_dir(wp)}/css/shortcodes_responsive.css`, [], '4.27.6', 'all');
+	wp_enqueue_style(wp, 'et-shortcodes-responsive-css');
+	return '';
+}
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_add_legacy_shortcode_js 4.27.6
+export async function et_add_legacy_shortcode_js(wp: WP) {
+	const shortcode_strings_handle = await apply_filters(wp, 'et_shortcodes_strings_handle', 'et-shortcodes-js');
+	wp_register_script(wp, 'et-shortcodes-js', `${et_shortcodes_dir(wp)}/js/et_shortcodes_frontend.js`, ['jquery'], '4.27.6', false);
+	wp_enqueue_script(wp, 'et-shortcodes-js');
+	wp_localize_script(wp, String(shortcode_strings_handle), 'et_shortcodes_strings', { previous: esc_html('Previous'), next: esc_html('Next') });
+	return '';
+}

@@ -17,7 +17,7 @@ import { add_theme_page_templates, add_theme_support } from '../../../wp-include
 import { add_theme_image_sizes, set_content_width } from '../../../wp-includes/media';
 import { maybe_unserialize } from '../../../php';
 import { is_active_sidebar } from '../../../wp-includes/widgets';
-import { et_get_option, et_update_option, php_empty, strval } from './epanel/custom_functions';
+import { et_add_legacy_shortcode_css, et_add_legacy_shortcode_js, et_get_option, et_update_option, php_empty, strval } from './epanel/custom_functions';
 import { comments_open } from '../../../wp-includes/comment-template';
 import { sanitize_text_field } from '../../../wp-includes/formatting';
 import {
@@ -95,6 +95,10 @@ add_theme_image_sizes(THEME, (wp: WP) => {
 register_nav_menus(THEME, { 'primary-menu': 'Primary Menu', 'secondary-menu': 'Secondary Menu', 'footer-menu': 'Footer Menu' });
 add_theme_support(THEME, 'title-tag');
 add_theme_support(THEME, 'post-thumbnails'); // post_thumbnails_divi.php
+// The legacy shortcodes' CSS and JS, when one renders (shortcodes.php fires et_do_legacy_shortcode).
+add_action('et_do_legacy_shortcode', 'et_add_legacy_shortcode_css', et_add_legacy_shortcode_css, 10, THEME);
+add_action('et_do_legacy_shortcode', 'et_add_legacy_shortcode_js', et_add_legacy_shortcode_js, 10, THEME);
+
 // The theme's page templates (their file headers: page-template-blank.php's "Template Name: Blank Page")
 add_theme_page_templates(THEME, [{ file: 'page-template-blank.php', name: 'Blank Page' }]);
 // epanel/custom_functions.php adds these when it loads.

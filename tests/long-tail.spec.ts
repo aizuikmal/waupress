@@ -1,13 +1,14 @@
 // Long-tail ports, side by side with the reference, Divi active: a page on the Blank Page template, a single project, the
-// Portfolio modules limited to project categories, a post made with the builder with comments,
+// Portfolio modules limited to project categories, Divi's legacy shortcodes, a post made with the builder with comments,
 // a post split into pages (<!--nextpage-->, with a more tag), Divi's post info line (author, date, categories, comments),
 // a meta box the user moved in the block editor, and on Appearance → Menus: a box with more than 50 pages (its page
 // links), a quick search for several words and a post type archive added to a menu. The data is made on the reference
-// through WordPress's own functions and cloned into ours (tools/clone-ref.ts). Ipsum is put back.
+// through WordPress's own functions and cloned into ours (tools/clone-ref.ts). The starting data and Ipsum are put back.
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
 import { getRawOption, putRawOption, setUserMeta, wpcli } from './sites';
+import globalSetup from './global-setup';
 
 test.setTimeout(900_000);
 test.use({ actionTimeout: 30_000 });
@@ -40,9 +41,33 @@ foreach ([['Dana', '2026-12-07 08:00:00'], ['Eli', '2026-12-07 09:00:00']] as [$
 wp_insert_post(['post_title' => 'Split story', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-20 10:00:00', 'post_date_gmt' => '2026-12-20 10:00:00',
 	'post_category' => [get_cat_ID('News')],
 	'post_content' => "<!-- wp:paragraph --><p>The first part.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:more -->\\n<!--more-->\\n<!-- /wp:more -->\\n\\n<!-- wp:paragraph --><p>After the more tag.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:nextpage -->\\n<!--nextpage-->\\n<!-- /wp:nextpage -->\\n\\n<!-- wp:paragraph --><p>The second part.</p><!-- /wp:paragraph -->\\n\\n<!-- wp:nextpage -->\\n<!--nextpage-->\\n<!-- /wp:nextpage -->\\n\\n<!-- wp:paragraph --><p>The third part.</p><!-- /wp:paragraph -->"]);
+wp_insert_post(['post_title' => 'Legacy shortcodes', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-01-04 09:00:00', 'post_date_gmt' => '2026-01-04 09:00:00',
+	'post_content' => '[one_half]Left half[/one_half][one_half_last]Right half[/one_half_last]
+
+[box type="info" class="mine"]A boxed note.[/box]
+
+[button link="https://example.com/" color="green" newwindow="yes"]Go there[/button] [button type="icon" icon="info"]Info[/button]
+
+[tabs slidertype="left tabs"][tabcontainer][tabtext]One[/tabtext][tabtext]Two[/tabtext][/tabcontainer][tabcontent][tab]First tab.[/tab][tab]Second tab.[/tab][/tabcontent][/tabs]
+
+[learn_more caption="Read more" state="open"]Hidden text.[/learn_more] A [tooltip text="The tip"]hover word[/tooltip]. [dropcap]D[/dropcap]rop cap.
+
+[pricing_table][pricing title="Pro" price="9.99" desc="Monthly"][feature]Feature one[/feature][feature checkmark="x"]Not this[/feature][/pricing][/pricing_table]
+
+[testimonial author="Ann" company="Acme"]Great work.[/testimonial][quote type="center"]Quoted words.[/quote]
+
+[custom_list type="arrow"]<ul><li>An item</li></ul>[/custom_list][author][author_info]A short bio.[/author_info][/author]
+
+[protected]Members only text.[/protected][slide]A slide.[/slide] [retweet] [feedburner name="mine"]']);
 wp_insert_post(['post_title' => 'A walk by the old park', 'post_status' => 'publish', 'post_author' => 1, 'post_date' => '2026-12-21 10:00:00', 'post_date_gmt' => '2026-12-21 10:00:00']);
 wp_create_nav_menu('Main');
 `;
+
+// What a test made is taken away again: both sites back to the run's starting data (tests/global-setup.ts), Ipsum active.
+function restore() {
+	if (!process.env.SKIP_RESET) globalSetup();
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+}
 
 // The page's HTML on both sites (hosts and nonces normalised by tools/htmldiff.ts), on its second view: Divi writes a page's
 // Critical CSS file on the first (a file ours may still have from an earlier run, the reset not clearing its et-cache).
@@ -90,6 +115,10 @@ test('Long tail: Blank Page, projects, paged posts, post info, meta box order, M
 		const portfolios = permalink('portfolios-by-category', 'page');
 		sameHtml(portfolios);
 		await compare(browser, 'long-tail-portfolio-categories', async (page, base) => { await page.goto(base + portfolios); await page.waitForLoadState('load'); });
+
+		// Divi's legacy ePanel shortcodes in a post, with their CSS and JS (et_do_legacy_shortcode).
+		sameHtml(permalink('legacy-shortcodes'));
+		await compare(browser, 'long-tail-legacy-shortcodes', async (page, base) => { await page.goto(base + permalink('legacy-shortcodes')); await page.waitForLoadState('load'); });
 
 		// A post made with the builder, with comments (et_pb_add_non_builder_comment_class). (Dated before the others: on the blog's
 		// first page, a builder post among the posts makes Divi's late dynamic assets file, which ours links differently.)
@@ -142,7 +171,7 @@ test('Long tail: Blank Page, projects, paged posts, post info, meta box order, M
 			await page.waitForTimeout(600);
 		}, { mask });
 	} finally {
-		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+		restore();
 	}
 });
 
@@ -207,6 +236,6 @@ test('Long tail: classic widgets in Divi\'s sidebars, their forms and previews',
 			sameRest(`/wp/v2/widget-types/${id}/encode`, { instance: {}, number: 2, form_data: `widget-${id}[2][title]=A+%26+B` });
 		}
 	} finally {
-		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+		restore();
 	}
 });
