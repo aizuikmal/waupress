@@ -274,37 +274,52 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_a
 }, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_attributes 4.27.6
-// (no cached attributes: the modules' attribute values logged as they rendered, with the presets'; of what it sets, the icons:
-// $_late_fa_icon, $_late_custom_icon, $_late_social_icon)
-async function get_late_attributes(wp: WP): Promise<{ fa_icon: boolean; custom_icon: boolean; social_icon: boolean }> {
-	const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
-	const s = await state(wp);
-	// (a password protected post's content is not run again here, as Divi does: the early detection read that content's icons)
-	const attributes: Record<string, PhpValue> = { ...builder_state(wp).module_attr_values_used, ...s.presets_attributes };
-	const late = { fa_icon: false, custom_icon: false, social_icon: false };
-	for (const [attribute, raw] of Object.entries(attributes)) {
-		const value = (Array.isArray(raw) ? raw : [raw]).map(v => strval(v));
-		// Determine whether we need to load the FA resources for the font icon options.
-		if (et_pb_get_font_icon_field_names().includes(attribute)) {
-			if (value.some(font_icon_value => et_pb_maybe_fa_font_icon(font_icon_value))) late.fa_icon = true;
-			for (const font_icon_value of value) if (await et_pb_maybe_divi_font_icon(wp, font_icon_value)) { late.custom_icon = true; break; }
+// (no cached attributes: the modules' attribute values logged as they rendered, with the presets', looked at once in the footer;
+// of what it sets: the icons, animations, sticky elements and motion effects, not the gutters, specialty sections, lightboxes,
+// fullwidth or show_content)
+type LateFlags = { fa_icon: boolean; custom_icon: boolean; social_icon: boolean; animation_style: boolean; use_sticky: boolean; use_motion_effect: boolean };
+const late_flags = new WeakMap<WP, Promise<LateFlags>>();
+function get_late_attributes(wp: WP): Promise<LateFlags> {
+	if (!late_flags.has(wp)) late_flags.set(wp, (async () => {
+		const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
+		const s = await state(wp);
+		// (a password protected post's content is not run again here, as Divi does: the early detection read that content)
+		const attributes: Record<string, PhpValue> = { ...builder_state(wp).module_attr_values_used, ...s.presets_attributes };
+		const late: LateFlags = { fa_icon: false, custom_icon: false, social_icon: false, animation_style: false, use_sticky: false, use_motion_effect: false };
+		for (const [attribute, raw] of Object.entries(attributes)) {
+			const value = (Array.isArray(raw) ? raw : [raw]).map(v => strval(v));
+			// Determine whether we need to load the FA resources for the font icon options.
+			if (et_pb_get_font_icon_field_names().includes(attribute)) {
+				if (value.some(font_icon_value => et_pb_maybe_fa_font_icon(font_icon_value))) late.fa_icon = true;
+				for (const font_icon_value of value) if (await et_pb_maybe_divi_font_icon(wp, font_icon_value)) { late.custom_icon = true; break; }
+			}
+			switch (attribute) {
+				case 'animation_style': late.animation_style = value.length > 0; break;
+				case 'sticky_position': late.use_sticky = value.length > 0; break;
+				case 'social_network':
+					if (value.some(v => et_pb_get_social_net_fa_icons().includes(v))) late.fa_icon = true;
+					if (value.some(v => et_pb_get_social_net_divi_icons().includes(v))) late.social_icon = true;
+					break;
+				case 'scroll_vertical_motion_enable': case 'scroll_horizontal_motion_enable': case 'scroll_fade_enable': case 'scroll_scaling_enable':
+				case 'scroll_rotating_enable': case 'scroll_blur_enable':
+					late.use_motion_effect = value.length > 0; break;
+			}
 		}
-		if (attribute === 'social_network') {
-			if (value.some(v => et_pb_get_social_net_fa_icons().includes(v))) late.fa_icon = true;
-			if (value.some(v => et_pb_get_social_net_divi_icons().includes(v))) late.social_icon = true;
-		}
-	}
-	return late;
+		return late;
+	})());
+	return late_flags.get(wp)!;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_global_assets_list 4.27.6
-// (the icons)
-function get_late_global_assets_list(wp: WP, late: { fa_icon: boolean; custom_icon: boolean; social_icon: boolean }): Assets {
+// (the icons, animations and sticky elements)
+function get_late_global_assets_list(wp: WP, late: LateFlags): Assets {
 	const assets_prefix = et_get_dynamic_assets_path(wp);
 	const list: Assets = new Map();
 	if (late.custom_icon) list.set('et_icons_all', { css: [`${assets_prefix}/css/icons_all.css`] });
 	else if (late.social_icon) list.set('et_icons_social', { css: [`${assets_prefix}/css/icons_base_social.css`] });
 	if (late.fa_icon) list.set('et_icons_fa', { css: [`${assets_prefix}/css/icons_fa_all.css`] });
+	if (late.animation_style) list.set('animations', { css: [`${assets_prefix}/css/animations.css`] });
+	if (late.use_sticky) list.set('sticky', { css: [`${assets_prefix}/css/sticky_elements.css`] });
 	return list;
 }
 
@@ -317,14 +332,14 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_
 	const disable_js = await et_disable_js_on_demand(wp);
 	const js = (file: string) => `${et_get_dynamic_assets_path(wp)}/js/${file}`;
 	const motion = ['scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable', 'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable']
-		.some(dep => check_if_attribute_exits(dep, s.all_content, s.presets_attributes));
+		.some(dep => check_if_attribute_exits(dep, s.all_content, s.presets_attributes)) || (await get_late_attributes(wp)).use_motion_effect;
 	if (motion || disable_js) {
 		wp_register_script(wp, 'et-builder-modules-script-motion', js('motion-effects.js'), ['jquery'], ET_CORE_VERSION, true);
 		wp_enqueue_script(wp, 'et-builder-modules-script-motion');
 		const { scroll_effects_fields } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
 		wp_localize_script(wp, 'et-builder-modules-script-motion', 'et_pb_motion_elements', scroll_effects_fields(wp));
 	}
-	if (check_if_attribute_exits('sticky_position', s.all_content, s.presets_attributes) || disable_js) {
+	if (check_if_attribute_exits('sticky_position', s.all_content, s.presets_attributes) || (await get_late_attributes(wp)).use_sticky || disable_js) {
 		wp_register_script(wp, 'et-builder-modules-script-sticky', js('sticky-elements.js'), ['jquery'], ET_CORE_VERSION, true);
 		wp_enqueue_script(wp, 'et-builder-modules-script-sticky');
 		const { sticky_elements } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
