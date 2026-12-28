@@ -6,10 +6,10 @@
 // the body's custom CSS) is written to both sites' rows the same way. Then the home page, a post (the second template), the
 // excluded post (the default template's body around the post), a page, the News category (the second template), another
 // category and the 404, logged out and in: each opened twice (the first view writes Divi's et-cache files: the layouts' module
-// styles among them), the screens and the HTML identical (the layouts' ids numbered). Afterwards the templates are saved as
-// one Default Website Template without layouts (Divi clears the pages' dynamic assets files then) and the test's posts, meta,
-// layout term and options are put back. KEEP=1 leaves the rows for tools/htmldiff.ts; the next run puts them back first
-// (CLEANUP=1 only that).
+// styles among them), the screens and the HTML identical (the layouts' ids numbered), and the HTML of the first view too.
+// Afterwards the templates are saved as one Default Website Template without layouts (Divi clears the pages' dynamic assets
+// files then) and the test's posts, meta, layout term and options are put back. KEEP=1 leaves the rows for tools/htmldiff.ts;
+// the next run puts them back first (CLEANUP=1 only that).
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -181,14 +181,19 @@ test('Divi: Theme Builder body layouts and template conditions on the site', asy
 		for (const path of PAGES.map(p => links[p] ?? p)) {
 			for (const logged_in of [false, true]) {
 				const name = `divi-tb-body${path.replace(/[^a-z0-9]+/g, '-').replace(/-$/, '')}${logged_in ? '-in' : ''}`;
+				const htmldiff = (when: string) => {
+					const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, '--all', '--brand', ids, ...(logged_in ? ['--login'] : [])], { encoding: 'utf8' });
+					expect(out.startsWith('identical:'), `${path}${logged_in ? ' (logged in)' : ''}, ${when}: ${out}`).toBe(true);
+				};
+				// The first view (logged out): the files it writes, the styles it prints inline in the footer.
+				if (!logged_in) htmldiff('the first view');
 				await compare(browser, name, async (page, base) => {
 					if (logged_in) await login(page, base);
 					for (let i = 0; i < 2; i++) { await page.goto(base + path); await page.waitForLoadState('load'); }
 					await page.evaluate('document.fonts.ready');
 					await page.waitForTimeout(600);
 				}, { mask });
-				const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, '--all', '--brand', ids, ...(logged_in ? ['--login'] : [])], { encoding: 'utf8' });
-				expect(out.startsWith('identical:'), `${path}${logged_in ? ' (logged in)' : ''}: ${out}`).toBe(true);
+				htmldiff('a later view');
 			}
 		}
 	} finally {
