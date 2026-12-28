@@ -263,6 +263,13 @@ const KSES_CASES: [string, string | Record<string, Record<string, unknown>>][] =
 	['<span class="1234567890123">too long</span><span class="ok">ok</span><input type="5">', { span: { class: { maxlen: 10 } }, input: { type: { maxval: 4 } } }],
 	['<p>Text & more &copy &#0039; &#X27; &unknown; <br/>line</p>', 'post'],
 ];
+// et_get_allowed_localization_html_elements(): what et_get_safe_localization() lets through.
+const LOCALIZATION = Object.fromEntries(Object.entries({ a: ['href', 'title', 'target', 'rel'], b: [], br: [], em: [], p: [], span: [], div: [], strong: [], code: [] })
+	.map(([tag, attrs]) => [tag, Object.fromEntries([...attrs, 'id', 'class', 'style'].map(a => [a, {}]))]));
+KSES_CASES.push(
+	['Designed by <a title="Premium WordPress Themes" href="https://www.elegantthemes.com">Elegant Themes</a> | Powered by <a href="https://www.wordpress.org">WordPress</a>', LOCALIZATION],
+	['<span style="color: red; behavior: url(x)" onclick="x">Red</span> & <A HREF=\'javascript:alert(1)\' target=_blank>x</A><br/><img src=x>', LOCALIZATION],
+);
 
 test('Long tail: wp_kses on unusual HTML (authors and contributors)', async () => {
 	const php = JSON.parse(wpcli('eval', `$cases = json_decode(base64_decode('${Buffer.from(JSON.stringify(KSES_CASES)).toString('base64')}'), true); $out = []; foreach ($cases as [$html, $allowed]) $out[] = wp_kses($html, $allowed); echo wp_json_encode($out);`)) as string[];

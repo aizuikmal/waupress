@@ -2,6 +2,7 @@
 // and Google Fonts switches).
 import { admin_url, site_url, type WP } from '../../../../wp-settings';
 import { esc_url } from '../../../../wp-includes/formatting';
+import { wp_kses, type AllowedHtml } from '../../../../wp-includes/kses';
 import { wp_upload_dir } from '../../../../wp-includes/functions';
 import { wp_get_attachment_image_sizes, wp_get_attachment_image_srcset, wp_image_add_srcset_and_sizes } from '../../../../wp-includes/media';
 import { get_post, wp_get_attachment_metadata } from '../../../../wp-includes/post';
@@ -347,38 +348,12 @@ export async function et_image_add_srcset_and_sizes(wp: WP, image: string): Prom
 export const et_is_responsive_images_enabled = async (wp: WP) => (await et_get_option(wp, 'divi_enable_responsive_images', 'on')) === 'on';
 
 // @ports wp-content/themes/Divi/core/functions.php et_get_allowed_localization_html_elements 4.27.6 (no filters)
-const LOCALIZATION_HTML: Record<string, string[]> = Object.fromEntries(Object.entries({
+const LOCALIZATION_HTML: AllowedHtml = Object.fromEntries(Object.entries({
 	a: ['href', 'title', 'target', 'rel'], b: [], br: [], em: [], p: [], span: [], div: [], strong: [], code: [],
-}).map(([tag, attrs]) => [tag, [...attrs, 'id', 'class', 'style']]));
+}).map(([tag, attrs]) => [tag, Object.fromEntries([...attrs, 'id', 'class', 'style'].map(a => [a, {}]))]));
 
 // @ports wp-content/themes/Divi/core/functions.php et_get_safe_localization 4.27.6 (no et_get_safe_localization filters)
-// wp_kses() with the allowed localization elements: a string already in kses's own form (allowed tags and attributes,
-// double-quoted values, http(s) links, no bare ampersands) comes back with each tag's attributes in sorted order, as 7.2's
-// HTML API sanitizer rebuilds them (wp_sanitize_html_kses: the updates at one place are ordered by their text); anything
-// else wp_kses would change throws.
-export function et_get_safe_localization(string: string): string {
-	const not_ported = () => new Error(`Divi's et_get_safe_localization (wp_kses) of "${string}" is not ported yet.`);
-	const tag = /<(\/?)([a-z0-9]+)((?:\s+[a-z-]+="[^"<>]*")*)\s*(\/?)>/gi;
-	let last = 0, out = '';
-	for (const m of string.matchAll(tag)) {
-		const text = string.slice(last, m.index);
-		if (/[<>]|&(?![a-z][a-z0-9]*;|#\d+;|#x[0-9a-f]+;)/i.test(text)) throw not_ported();
-		out += text;
-		last = m.index! + m[0].length;
-		const allowed = LOCALIZATION_HTML[m[2].toLowerCase()];
-		if (!allowed || m[2] !== m[2].toLowerCase()) throw not_ported();
-		for (const [, name, value] of m[3].matchAll(/\s+([a-z-]+)="([^"]*)"/g)) {
-			if (!allowed.includes(name) || /&(?![a-z][a-z0-9]*;|#\d+;|#x[0-9a-f]+;)/i.test(value)) throw not_ported();
-			if (name === 'href' && !/^(https?:\/\/|\/|#)/.test(value)) throw not_ported();
-			if (name === 'style') throw not_ported();
-		}
-		if (m[4]) throw not_ported();
-		const attrs = [...m[3].matchAll(/\s+([a-z-]+="[^"]*")/g)].map(a => ` ${a[1]}`).sort();
-		out += m[1] ? `</${m[2]}>` : `<${m[2]}${attrs.join('')}>`;
-	}
-	if (/[<>]|&(?![a-z][a-z0-9]*;|#\d+;|#x[0-9a-f]+;)/i.test(string.slice(last))) throw not_ported();
-	return out + string.slice(last);
-}
+export const et_get_safe_localization = (string: string): string => wp_kses(string, LOCALIZATION_HTML);
 
 // @ports wp-content/themes/Divi/core/functions.php et_core_get_et_account 4.27.6 (get_site_option: a single site's options)
 export async function et_core_get_et_account(wp: WP): Promise<{ et_username: PhpValue; et_api_key: PhpValue; status: PhpValue }> {
