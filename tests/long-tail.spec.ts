@@ -239,3 +239,34 @@ test('Long tail: classic widgets in Divi\'s sidebars, their forms and previews',
 		restore();
 	}
 });
+
+// wp_kses() for users without unfiltered_html (authors, contributors) on unusual HTML: block delimiters with attributes,
+// foreign content, templates, NOSCRIPT and PLAINTEXT, PRE's leading newline, TEXTAREA, comments of every kind, incomplete input,
+// attribute constraints and bindings; the post context and an explicit list. The reference's wp_kses() and ours on each.
+const KSES_CASES: [string, string | Record<string, Record<string, unknown>>][] = [
+	['<!-- wp:paragraph {"align":"center","className":"a<b> & c"} --><p class="has-text-align-center">Hi</p><!-- /wp:paragraph -->', 'post'],
+	['<!-- wp:image {"id":5,"sizeSlug":"large","linkDestination":"none"} --><figure class="wp-block-image size-large"><img src="https://example.com/a.jpg" alt="" class="wp-image-5"/></figure><!-- /wp:image -->', 'post'],
+	['<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column {"width":"66.66%"} --><div class="wp-block-column"></div><!-- /wp:column --></div>', 'post'],
+	['<!--wp:spacer /--><!-- wp:my-plugin/thing {"html":"<script>x</script>","list":[1,2,{"a":"--"}],"empty":{}} /--><!-- /wp:orphan -->', 'post'],
+	['<p>A <svg><circle r="1"/></svg> and <math><mi>x</mi></math> b</p><svg><p>escape</p></svg>tail', 'post'],
+	['<template><p>t</p></template><noscript><p>n</p></noscript>after', 'post'],
+	['<plaintext><b>raw</b> & more', 'post'],
+	['<pre>\nfirst line\n</pre><pre>&#10;second</pre><listing>\n</listing>', 'post'],
+	['<textarea name="x">a <b> &amp; c\r\n</textarea><title>T &lt;</title>', 'post'],
+	['<!-- ok --><!--> <!---> <!-- bad --!> <!x> <?php echo 1; ?> <?xml-stylesheet x?> </ funky> </> <!DOCTYPE html> <![CDATA[x]]>', 'post'],
+	['<p>unclosed <a href="https://example.com/', 'post'],
+	['<p>open comment <!-- never', 'post'],
+	['<object data="https://example.com/a.pdf" type="application/pdf"></object><object data="x.swf"></object><a download="no" href="#">d</a><a download>d</a>', 'post'],
+	['<div data-x="1" data-wp-bind--hidden="state.h" data-wp-bind--data-y="z" data-Bad="2">d</div><script>alert(1)</script><style>p{}</style>', 'post'],
+	['<b>Bold</b> <span class="a" style="color:red;position:fixed" onclick="x">s</span> <a href="javascript:alert(1)" title="t &amp; u">a</a>', 'post'],
+	['<strong>Join</strong> <a href="https://example.com/" target="_blank" rel="noopener">here</a> <em>now</em> <img src="x.png">', { a: { href: {}, title: {}, target: {}, rel: {} }, strong: {}, em: {}, span: { class: {}, maxlen: {} } }],
+	['<span class="1234567890123">too long</span><span class="ok">ok</span><input type="5">', { span: { class: { maxlen: 10 } }, input: { type: { maxval: 4 } } }],
+	['<p>Text & more &copy &#0039; &#X27; &unknown; <br/>line</p>', 'post'],
+];
+
+test('Long tail: wp_kses on unusual HTML (authors and contributors)', async () => {
+	const php = JSON.parse(wpcli('eval', `$cases = json_decode(base64_decode('${Buffer.from(JSON.stringify(KSES_CASES)).toString('base64')}'), true); $out = []; foreach ($cases as [$html, $allowed]) $out[] = wp_kses($html, $allowed); echo wp_json_encode($out);`)) as string[];
+	const ours = JSON.parse(execFileSync('npx', ['tsx', '-e', `import('./src/wp-includes/kses.ts').then(k => { k.wp_kses_set_site(process.env.OURS_URL ?? ''); const cases = JSON.parse(process.env.CASES); console.log(JSON.stringify(cases.map(([h, a]) => { try { return k.wp_kses(h, a); } catch (e) { return 'THROWS: ' + e.message; } }))); })`],
+		{ encoding: 'utf8', env: { ...process.env, CASES: JSON.stringify(KSES_CASES) } })) as string[];
+	KSES_CASES.forEach(([html], i) => expect.soft(ours[i], html).toBe(php[i].replaceAll(REF.replace(/^https?:\/\//, ''), OURS.replace(/^https?:\/\//, ''))));
+});
