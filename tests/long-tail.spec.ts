@@ -148,7 +148,7 @@ test('Long tail: Blank Page, projects, paged posts, post info, meta box order, M
 
 // Classic widgets in Divi's sidebars, as a site imported from an older WordPress has them: WordPress's Search, Meta, Recent
 // Posts, Recent Comments, Archives (a list and a dropdown), Categories, Pages, Navigation Menu, Text (visual and legacy) and
-// Custom HTML, and Divi's About Me,
+// Custom HTML, Tag Cloud, and Divi's About Me,
 // Adsense and Advertisement. The pages that show them, and each widget's form and preview for the Legacy Widget block
 // (widget-types/<id>/encode, with an instance and with its form posted).
 const WIDGETS = `
@@ -172,8 +172,9 @@ $w('advwidget', [2 => $ad]);
 $w('text', [2 => ['title' => 'Visual', 'text' => "<p>Made in the <strong>visual</strong> editor.</p>", 'filter' => true, 'visual' => true],
 	3 => ['title' => '', 'text' => "Legacy text\non two lines", 'filter' => true]]);
 $w('custom_html', [2 => ['title' => 'HTML', 'content' => '<div class="mine">Custom <b>HTML</b></div>']]);
+$w('tag_cloud', [2 => ['title' => '', 'count' => 1, 'taxonomy' => 'post_tag'], 3 => ['title' => 'Topics cloud', 'count' => 0, 'taxonomy' => 'category']]);
 $s = get_option('sidebars_widgets');
-$s['sidebar-1'] = ['search-2', 'meta-2', 'recent-posts-2', 'recent-comments-2', 'archives-2', 'archives-3', 'categories-2', 'pages-2', 'nav_menu-2', 'text-2', 'text-3', 'custom_html-2'];
+$s['sidebar-1'] = ['search-2', 'meta-2', 'recent-posts-2', 'recent-comments-2', 'archives-2', 'archives-3', 'categories-2', 'pages-2', 'nav_menu-2', 'text-2', 'text-3', 'custom_html-2', 'tag_cloud-2', 'tag_cloud-3'];
 $s['sidebar-2'] = ['aboutmewidget-2', 'adsensewidget-2', 'advwidget-2'];
 update_option('sidebars_widgets', $s);
 `;
@@ -196,7 +197,7 @@ test('Long tail: classic widgets in Divi\'s sidebars, their forms and previews',
 			search: { title: 'Find' }, meta: {}, 'recent-posts': { title: '', number: 2, show_date: false }, 'recent-comments': { number: 2 },
 			archives: { dropdown: 1, count: 1 }, categories: { count: 0 }, pages: { sortby: 'ID', exclude: '' }, nav_menu: {},
 			aboutmewidget: { aboutText: 'Hi' }, adsensewidget: {}, advwidget: { bannerOnePath: 'https://example.com/b.png' },
-			text: { title: 'T', text: '<p>Hi &amp; bye</p>', filter: true, visual: true }, custom_html: { content: '<i>x</i>' },
+			text: { title: 'T', text: '<p>Hi &amp; bye</p>', filter: true, visual: true }, custom_html: { content: '<i>x</i>' }, tag_cloud: { taxonomy: 'category', count: 1 },
 		};
 		sameRest('/wp/v2/widget-types/text/encode', { instance: { raw: { text: 'a\nb', filter: false } }, number: 3 });
 		for (const [id, raw] of Object.entries(instances)) {

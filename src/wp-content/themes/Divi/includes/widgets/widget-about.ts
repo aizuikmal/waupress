@@ -12,7 +12,7 @@ port_widget('aboutmewidget', {
 	// et_resize_image of one is not ported yet)
 	async widget(_wp: WP, args, instance) {
 		const title = widget_title(instance.title ? esc_html(String(instance.title)) : esc_html('About Me'));
-		const imagePath = instance.imagePath ? esc_url(String(instance.imagePath)) : '';
+		const imagePath = instance.imagePath ? esc_url(String(instance.imagePath ?? '')) : '';
 		const aboutText = instance.aboutText ? String(instance.aboutText) : '';
 		if (imagePath !== '') throw new Error("Divi's About Me widget with an image (et_new_thumb_resize: et_resize_image) is not ported yet.");
 		let out = args.before_widget;
@@ -38,8 +38,8 @@ port_widget('aboutmewidget', {
 	form(field, given) {
 		//Defaults
 		const instance = { title: esc_html('About Me'), imagePath: '', aboutText: '', ...given };
-		return `<p><label for="${esc_attr(field('title').id)}">${esc_html('Title')}:</label><input class="widefat" id="${esc_attr(field('title').id)}" name="${esc_attr(field('title').name)}" type="text" value="${esc_attr(String(instance.title))}" /></p>`
-			+ `<p><label for="${esc_attr(field('imagePath').id)}">${esc_html('Image')}:</label><textarea cols="20" rows="2" class="widefat" id="${esc_attr(field('imagePath').id)}" name="${esc_attr(field('imagePath').name)}" >${esc_url(String(instance.imagePath))}</textarea></p>`
-			+ `<p><label for="${esc_attr(field('aboutText').id)}">${esc_html('Text')}:</label><textarea cols="20" rows="5" class="widefat" id="${esc_attr(field('aboutText').id)}" name="${esc_attr(field('aboutText').name)}" >${esc_textarea(String(instance.aboutText))}</textarea></p>`;
+		return `<p><label for="${esc_attr(field('title').id)}">${esc_html('Title')}:</label><input class="widefat" id="${esc_attr(field('title').id)}" name="${esc_attr(field('title').name)}" type="text" value="${esc_attr(String(instance.title ?? ''))}" /></p>`
+			+ `<p><label for="${esc_attr(field('imagePath').id)}">${esc_html('Image')}:</label><textarea cols="20" rows="2" class="widefat" id="${esc_attr(field('imagePath').id)}" name="${esc_attr(field('imagePath').name)}" >${esc_url(String(instance.imagePath ?? ''))}</textarea></p>`
+			+ `<p><label for="${esc_attr(field('aboutText').id)}">${esc_html('Text')}:</label><textarea cols="20" rows="5" class="widefat" id="${esc_attr(field('aboutText').id)}" name="${esc_attr(field('aboutText').name)}" >${esc_textarea(String(instance.aboutText ?? ''))}</textarea></p>`;
 	},
 });

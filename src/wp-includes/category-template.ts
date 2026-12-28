@@ -1,10 +1,11 @@
 // ← wp-includes/category-template.php and class-walker-category.php: lists of terms (wp_list_categories), as the
 // Categories block and widget and Divi's fallback menu print them.
-import { esc_attr } from '../html';
+import { esc_attr, esc_html } from '../html';
 import { home_url, type WP } from '../wp-settings';
 import { get_queried_object } from './class-wp-query';
 import { Walker, type Out } from './class-wp-walker';
 import { esc_url } from './formatting';
+import { number_format_i18n } from './functions';
 import { get_permalink } from './link-template';
 import { get_post } from './post';
 import { get_term, get_term_link, get_the_terms, term_description_display, type FullTerm, type Term } from './taxonomy';
@@ -167,4 +168,56 @@ export async function term_description(wp: WP, term = 0): Promise<string> {
 	}
 	const found = await get_term(wp, term);
 	return found ? term_description_display(found.description ?? '') : '';
+}
+
+// PHP's string of a float (precision 14): 15.333333333333, 22.
+const php_float = (n: number) => String(Number(n.toPrecision(14)));
+// strnatcasecmp(): natural order, ignoring case.
+const strnatcasecmp = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
+
+type TagCloudArgs = { smallest: number; largest: number; unit: string; number: number; format: string; separator: string; orderby: string; order: string; taxonomy: string; show_count: boolean | number };
+// @ports wp-includes/category-template.php wp_tag_cloud 7.2 (returned; links to the terms' archives; no include, exclude, post_type
+// or wp_tag_cloud filters)
+export async function wp_tag_cloud(wp: WP, given: Partial<TagCloudArgs> = {}): Promise<string | null> {
+	const args: TagCloudArgs = { smallest: 8, largest: 22, unit: 'pt', number: 45, format: 'flat', separator: '\n', orderby: 'name', order: 'ASC', taxonomy: 'post_tag', show_count: 0, ...given };
+	// Always query top tags (get_terms: orderby count DESC, hide_empty).
+	const tags = (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id
+		WHERE tt.taxonomy = ? AND tt.count > 0 ORDER BY tt.count DESC, t.term_id ASC${args.number ? ' LIMIT ?' : ''}`).bind(args.taxonomy, ...(args.number ? [args.number] : [])).all<Term>()).results;
+	if (!tags.length) return null;
+	const linked: (Term & { link: string; id: number })[] = [];
+	for (const tag of tags) linked.push({ ...tag, link: await get_term_link(wp, tag), id: tag.term_id });
+	// Here's where those top tags get sorted according to $args.
+	return wp_generate_tag_cloud(linked, args);
+}
+
+// @ports wp-includes/category-template.php default_topic_count_scale 7.2
+const default_topic_count_scale = (count: number) => Math.round(Math.log10(count + 1) * 100);
+
+// @ports wp-includes/category-template.php wp_generate_tag_cloud 7.2 (the flat and list formats; the default count text; no RAND
+// order, tag_cloud_sort, wp_generate_tag_cloud_data or wp_generate_tag_cloud filters)
+export function wp_generate_tag_cloud(given_tags: (Term & { link: string; id: number })[], args: TagCloudArgs): string {
+	if (!given_tags.length) return '';
+	if (args.order === 'RAND') throw new Error('wp_generate_tag_cloud in a random order is not ported yet.');
+	// SQL cannot save you; this is a second (potentially different) sort on a subset of data.
+	let tags = [...given_tags].sort(args.orderby === 'name' ? (a, b) => strnatcasecmp(a.name, b.name) : (a, b) => a.count - b.count);
+	if (args.order === 'DESC') tags.reverse();
+	if (args.number > 0) tags = tags.slice(0, args.number);
+	const counts = tags.map(tag => default_topic_count_scale(tag.count));
+	const min_count = Math.min(...counts);
+	let spread = Math.max(...counts) - min_count;
+	if (spread <= 0) spread = 1;
+	let font_spread = args.largest - args.smallest;
+	if (font_spread < 0) font_spread = 1;
+	const font_step = font_spread / spread;
+	// Determine whether to output an 'aria-label' attribute with the tag name and count.
+	const aria_label = !!args.show_count || font_spread > 0;
+	const a = tags.map((tag, key) => {
+		const formatted_count = `${number_format_i18n(tag.count)} ${tag.count === 1 ? 'item' : 'items'}`;
+		const font_size = args.smallest + (counts[key] - min_count) * font_step;
+		const label = aria_label ? ` aria-label="${esc_attr(tag.name)} (${esc_attr(formatted_count)})"` : '';
+		const show_count = args.show_count ? `<span class="tag-link-count"> (${tag.count})</span>` : '';
+		return `<a href="${esc_url(tag.link)}"${tag.link !== '#' ? '' : ' role="button"'} class="${esc_attr(`tag-cloud-link tag-link-${tag.id} tag-link-position-${key + 1}`)}" style="font-size: ${esc_attr(php_float(font_size).replace(',', '.') + args.unit)};"${label}>${esc_html(tag.name)}${show_count}</a>`;
+	});
+	if (args.format === 'list') return `<ul class='wp-tag-cloud' role='list'>\n\t<li>${a.join('</li>\n\t<li>')}</li>\n</ul>\n`;
+	return a.join(args.separator);
 }

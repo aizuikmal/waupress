@@ -31,7 +31,7 @@ port_widget('adsensewidget', {
 	form(field, given) {
 		//Defaults
 		const instance = { title: esc_html('Adsense'), adsenseCode: '', ...given };
-		return `<p><label for="${esc_attr(field('title').id)}">${esc_html('Title')}:</label><input class="widefat" id="${esc_attr(field('title').id)}" name="${esc_attr(field('title').name)}" type="text" value="${esc_attr(String(instance.title))}" /></p>`
-			+ `<p><label for="${esc_attr(field('adsenseCode').id)}">${esc_html('Adsense Code')}:</label><textarea cols="20" rows="12" class="widefat" id="${esc_attr(field('adsenseCode').id)}" name="${esc_attr(field('adsenseCode').name)}" >${esc_textarea(String(instance.adsenseCode))}</textarea></p>`;
+		return `<p><label for="${esc_attr(field('title').id)}">${esc_html('Title')}:</label><input class="widefat" id="${esc_attr(field('title').id)}" name="${esc_attr(field('title').name)}" type="text" value="${esc_attr(String(instance.title ?? ''))}" /></p>`
+			+ `<p><label for="${esc_attr(field('adsenseCode').id)}">${esc_html('Adsense Code')}:</label><textarea cols="20" rows="12" class="widefat" id="${esc_attr(field('adsenseCode').id)}" name="${esc_attr(field('adsenseCode').name)}" >${esc_textarea(String(instance.adsenseCode ?? ''))}</textarea></p>`;
 	},
 });
