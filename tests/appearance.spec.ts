@@ -2,20 +2,13 @@
 // Every test puts the theme and its styles back, so the specs after this one see the usual site.
 import { test, type Page } from '@playwright/test';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 
 test.setTimeout(600_000);
 test.use({ actionTimeout: 30_000 });
 // The toolbar logo, the footer, and the auto-update estimate that moves with the clock.
 const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou', '.auto-update-time'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 async function settle(page: Page) {
 	await page.mouse.move(0, 790);
 	// Lazy images below the fold load only once asked: load them all, then wait for every one.
