@@ -274,7 +274,8 @@ const LIBRARY_FIXTURE = JSON.stringify({
 	},
 	presets: '', global_colors: '',
 	images: LIBRARY_IMAGES,
-	thumbnails: { 777: { [`${EXAMPLE}/mountain.jpg`]: { encoded: b64('mountain.jpg'), url: `${EXAMPLE}/mountain.jpg`, id: 777 } } },
+	// (a small image: a big one gets a -scaled copy, which each image library encodes its own way, and that copy is exported)
+	thumbnails: { 777: { [`${EXAMPLE}/featured.png`]: { encoded: png([90, 120, 30]), url: `${EXAMPLE}/featured.png`, id: 777 } } },
 });
 
 // The rows the imports make: posts past `after` (their dates when they are not attachments, which are dated now; `dated`
