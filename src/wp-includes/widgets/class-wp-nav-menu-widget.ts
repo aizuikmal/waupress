@@ -48,8 +48,8 @@ export const WP_Nav_Menu_Widget: WidgetImpl = {
 		const customizer = !!wp.customize;
 		// If no menus exists, direct the user to go and create some.
 		const url = customizer ? 'javascript: wp.customize.panel( "nav_menus" ).focus();' : `${wp.siteurl}/wp-admin/nav-menus.php`;
-		let out = `
-		<p class="nav-menu-widget-no-menus-message" ${not_empty_menus_style}>
+		// (PHP drops the newline after each ?>)
+		let out = `		<p class="nav-menu-widget-no-menus-message" ${not_empty_menus_style}>
 			No menus have been created yet. <a href="${esc_attr(url)}">Create some</a>.		</p>
 		<div class="nav-menu-widget-form-controls" ${empty_menus_style}>
 			<p>
@@ -61,7 +61,6 @@ export const WP_Nav_Menu_Widget: WidgetImpl = {
 				<select id="${field('nav_menu').id}" name="${field('nav_menu').name}">
 					<option value="0">&mdash; Select &mdash;</option>
 					`;
-		// (PHP drops the newline after each ?>)
 		for (const menu of menus) {
 			out += `\t\t\t\t\t\t<option value="${esc_attr(String(menu.term_id))}" ${selected(nav_menu, menu.term_id)}>\n\t\t\t\t\t\t\t${esc_html(menu.name)}\t\t\t\t\t\t</option>\n\t\t\t\t\t`;
 		}

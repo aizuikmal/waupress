@@ -83,8 +83,8 @@ export const WP_Widget_Archives: WidgetImpl = {
 	// @ports wp-includes/widgets/class-wp-widget-archives.php WP_Widget_Archives::form 7.2
 	form(field, given) {
 		const instance = { title: '', count: 0, dropdown: '', ...given };
-		return `
-		<p>
+		// (PHP drops the newline after the ?>)
+		return `		<p>
 			<label for="${field('title').id}">Title:</label>
 			<input class="widefat" id="${field('title').id}" name="${field('title').name}" type="text" value="${esc_attr(String(instance.title ?? ''))}" />
 		</p>

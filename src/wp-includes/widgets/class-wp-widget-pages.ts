@@ -48,8 +48,8 @@ export const WP_Widget_Pages: WidgetImpl = {
 	form(field, given) {
 		// Defaults.
 		const instance = { sortby: 'post_title', title: '', exclude: '', ...given };
-		return `
-		<p>
+		// (PHP drops the newline after the ?>)
+		return `		<p>
 			<label for="${esc_attr(field('title').id)}">Title:</label>
 			<input class="widefat" id="${esc_attr(field('title').id)}" name="${esc_attr(field('title').name)}" type="text" value="${esc_attr(String(instance.title))}" />
 		</p>

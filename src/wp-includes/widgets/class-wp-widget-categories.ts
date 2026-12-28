@@ -46,8 +46,8 @@ export const WP_Widget_Categories: WidgetImpl = {
 		// Defaults.
 		const instance: Instance = { title: '', ...given };
 		const bool = (v: unknown) => v !== undefined && v !== null && !php_empty(v);
-		return `
-		<p>
+		// (PHP drops the newline after the ?>)
+		return `		<p>
 			<label for="${field('title').id}">Title:</label>
 			<input class="widefat" id="${field('title').id}" name="${field('title').name}" type="text" value="${esc_attr(String(instance.title ?? ''))}" />
 		</p>

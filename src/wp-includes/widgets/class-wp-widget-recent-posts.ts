@@ -60,8 +60,8 @@ export const WP_Widget_Recent_Posts: WidgetImpl = {
 		const title = instance.title !== undefined && instance.title !== null ? esc_attr(String(instance.title)) : '';
 		const number = instance.number !== undefined && instance.number !== null ? absint(instance.number) : 5;
 		const show_date = instance.show_date !== undefined && instance.show_date !== null ? !!instance.show_date && instance.show_date !== '0' : false;
-		return `
-		<p>
+		// (PHP drops the newline after the ?>)
+		return `		<p>
 			<label for="${field('title').id}">Title:</label>
 			<input class="widefat" id="${field('title').id}" name="${field('title').name}" type="text" value="${title}" />
 		</p>

@@ -26,6 +26,7 @@ import { WP_Nav_Menu_Widget } from './widgets/class-wp-nav-menu-widget';
 import { WP_Widget_Text } from './widgets/class-wp-widget-text';
 import { WP_Widget_Custom_HTML } from './widgets/class-wp-widget-custom-html';
 import { WP_Widget_Tag_Cloud } from './widgets/class-wp-widget-tag-cloud';
+import { WP_Widget_Calendar } from './widgets/class-wp-widget-calendar';
 import { add_late_action } from './plugin';
 import { is_customize_preview } from './customize-preview';
 
@@ -54,7 +55,7 @@ export const widget_factory = (wp: WP) => [...widget_types.values()].filter(t =>
 // wp-includes/default-widgets.php: WordPress's widget classes, where ported.
 const DEFAULT_WIDGETS: Record<string, WidgetImpl> = {
 	pages: WP_Widget_Pages, archives: WP_Widget_Archives, meta: WP_Widget_Meta, search: WP_Widget_Search, text: WP_Widget_Text, categories: WP_Widget_Categories,
-	'recent-posts': WP_Widget_Recent_Posts, 'recent-comments': WP_Widget_Recent_Comments, nav_menu: WP_Nav_Menu_Widget, custom_html: WP_Widget_Custom_HTML, tag_cloud: WP_Widget_Tag_Cloud,
+	'recent-posts': WP_Widget_Recent_Posts, 'recent-comments': WP_Widget_Recent_Comments, nav_menu: WP_Nav_Menu_Widget, custom_html: WP_Widget_Custom_HTML, tag_cloud: WP_Widget_Tag_Cloud, calendar: WP_Widget_Calendar,
 };
 for (const [id_base, impl] of Object.entries(DEFAULT_WIDGETS)) Object.assign(widget_types.get(id_base)!, impl);
 // A theme's widget class (register_widget): what it does, once ported.

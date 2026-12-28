@@ -59,8 +59,8 @@ export const WP_Widget_Recent_Comments: WidgetImpl = {
 	form(field, instance) {
 		const title = String(instance.title ?? '');
 		const number = instance.number !== undefined && instance.number !== null ? absint(instance.number) : 5;
-		return `
-		<p>
+		// (PHP drops the newline after the ?>)
+		return `		<p>
 			<label for="${field('title').id}">Title:</label>
 			<input class="widefat" id="${field('title').id}" name="${field('title').name}" type="text" value="${esc_attr(title)}" />
 		</p>

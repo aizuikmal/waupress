@@ -3,7 +3,7 @@
 import type { WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { get_queried_object, type Post, type WP_Query } from './class-wp-query';
-import { add_query_arg, mysql2date, number_format_i18n, wp_nonce_url } from './functions';
+import { add_query_arg, current_time_mysql, mysql2date, number_format_i18n, wp_nonce_url } from './functions';
 import { esc_url, wptexturize } from './formatting';
 import { get_day_link, get_month_link, get_pagenum_link, get_permalink, get_year_link } from './link-template';
 import { html_entity_decode } from './class-wp-scripts';
@@ -430,4 +430,100 @@ export async function get_search_form(wp: WP, args: { aria_label?: string } = {}
 					<input type="submit" id="searchsubmit" value="${esc_attr('Search')}" />
 				</div>
 			</form>`;
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// @ports wp-includes/general-template.php calendar_week_mod 7.2
+const calendar_week_mod = (num: number) => num - 7 * Math.floor(num / 7);
+// gmdate( 'w' ) of a date: its weekday, 0 for Sunday.
+const weekday = (year: number, month: number, day: number) => new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+
+// @ports wp-includes/general-template.php get_calendar 7.2 (returned; posts, with day initials; no get_calendar_args or get_calendar
+// filters, no object cache)
+export async function get_calendar(wp: WP, args: { initial?: boolean; post_type?: string } = {}): Promise<string | null> {
+	const a = { initial: true, post_type: 'post', ...args };
+	const q = wp.globals.wp_query;
+	const vars = (q?.query_vars ?? {}) as { m?: string | number; monthnum?: string | number; year?: string | number };
+	const w = Math.trunc(Number(wp.url.searchParams.get('w') ?? 0)) || 0;
+	const post_type = a.post_type;
+	// Quick check. If we have no posts at all, abort!
+	if (!q?.posts.length) {
+		const gotsome = await wp.db.prepare("SELECT 1 as test FROM wp_posts WHERE post_type = ? AND post_status = 'publish' LIMIT 1").bind(post_type).first();
+		if (!gotsome) return null;
+	}
+	// week_begins = 0 stands for Sunday.
+	const week_begins = Math.abs(Math.trunc(Number(wp.options.get('start_of_week') ?? 0)) || 0) % 7;
+	// Read the current date.
+	const now = current_time_mysql(Number(wp.options.get('gmt_offset') ?? 0));
+	const [current_year, current_month, current_day] = [Number(now.slice(0, 4)), Number(now.slice(5, 7)), Number(now.slice(8, 10))];
+	const m = String(vars.m ?? '');
+	// Let's figure out when we are.
+	let thismonth: number, thisyear: number;
+	if (Number(vars.monthnum) && Number(vars.year)) { thismonth = Math.trunc(Number(vars.monthnum)); thisyear = Math.trunc(Number(vars.year)); }
+	else if (w) {
+		// We need to get the month from MySQL (DATE_ADD( 'Y0101', INTERVAL d DAY )).
+		thisyear = Math.trunc(Number(m.slice(0, 4))) || 0;
+		const d = (w - 1) * 7 + 6;
+		thismonth = new Date(Date.UTC(thisyear, 0, 1 + d)).getUTCMonth() + 1;
+	} else if (m && m !== '0') {
+		thisyear = Math.trunc(Number(m.slice(0, 4))) || 0;
+		thismonth = m.length < 6 ? 1 : Math.trunc(Number(m.slice(4, 6))) || 0;
+	} else { thisyear = current_year; thismonth = current_month; }
+	const last_day = new Date(Date.UTC(thisyear, thismonth, 0)).getUTCDate();
+	const z = (n: number) => String(n).padStart(2, '0');
+	// Get the next and previous month and year with at least one post.
+	const previous = await wp.db.prepare(`SELECT CAST(strftime('%m', post_date) AS INTEGER) AS month, CAST(strftime('%Y', post_date) AS INTEGER) AS year FROM wp_posts
+		WHERE post_date < ? AND post_type = ? AND post_status = 'publish' ORDER BY post_date DESC LIMIT 1`).bind(`${thisyear}-${z(thismonth)}-01`, post_type).first<{ month: number; year: number }>();
+	const next = await wp.db.prepare(`SELECT CAST(strftime('%m', post_date) AS INTEGER) AS month, CAST(strftime('%Y', post_date) AS INTEGER) AS year FROM wp_posts
+		WHERE post_date > ? AND post_type = ? AND post_status = 'publish' ORDER BY post_date ASC LIMIT 1`).bind(`${thisyear}-${z(thismonth)}-${last_day} 23:59:59`, post_type).first<{ month: number; year: number }>();
+	/* translators: Calendar caption: 1: Month name, 2: 4-digit year. */
+	let calendar_output = `<table id="wp-calendar" class="wp-calendar-table">
+	<caption>${ARCHIVE_MONTHS[thismonth - 1]} ${thisyear}</caption>
+	<thead>
+	<tr>`;
+	for (let wdcount = 0; wdcount <= 6; wdcount++) {
+		const wd = WEEKDAYS[(wdcount + week_begins) % 7];
+		const day_name = a.initial ? wd[0] : wd.slice(0, 3);
+		calendar_output += `\n\t\t<th scope="col" aria-label="${esc_attr(wd)}">${day_name}</th>`;
+	}
+	calendar_output += `
+	</tr>
+	</thead>
+	<tbody>
+	<tr>`;
+	// Get days with posts.
+	const daywithpost = (await wp.db.prepare(`SELECT DISTINCT CAST(strftime('%d', post_date) AS INTEGER) AS day FROM wp_posts WHERE post_date >= ? AND post_type = ? AND post_status = 'publish'
+		AND post_date <= ?`).bind(`${thisyear}-${z(thismonth)}-01 00:00:00`, post_type, `${thisyear}-${z(thismonth)}-${last_day} 23:59:59`).all<{ day: number }>()).results.map(r => r.day);
+	// See how much we should pad in the beginning.
+	let pad = calendar_week_mod(weekday(thisyear, thismonth, 1) - week_begins);
+	if (pad > 0) calendar_output += `\n\t\t<td colspan="${esc_attr(String(pad))}" class="pad">&nbsp;</td>`;
+	let newrow = false;
+	let day = 1;
+	for (; day <= last_day; ++day) {
+		if (newrow) calendar_output += '\n\t</tr>\n\t<tr>\n\t\t';
+		newrow = false;
+		calendar_output += current_day === day && current_month === thismonth && current_year === thisyear ? '<td id="today">' : '<td>';
+		if (daywithpost.includes(day)) {
+			// Any posts today?
+			const label = `Posts published on ${ARCHIVE_MONTHS[thismonth - 1]} ${day}, ${thisyear}`;
+			calendar_output += `<a href="${get_day_link(wp, thisyear, thismonth, day)}" aria-label="${esc_attr(label)}">${day}</a>`;
+		} else calendar_output += day;
+		calendar_output += '</td>';
+		if (calendar_week_mod(weekday(thisyear, thismonth, day) - week_begins) === 6) newrow = true;
+	}
+	pad = 7 - calendar_week_mod(weekday(thisyear, thismonth, day) - week_begins);
+	if (pad > 0 && pad < 7) calendar_output += `\n\t\t<td class="pad" colspan="${esc_attr(String(pad))}">&nbsp;</td>`;
+	calendar_output += '\n\t</tr>\n\t</tbody>';
+	calendar_output += '\n\t</table>';
+	calendar_output += '<nav aria-label="Previous and next months" class="wp-calendar-nav">';
+	calendar_output += previous
+		? `\n\t\t<span class="wp-calendar-nav-prev"><a href="${get_month_link(wp, previous.year, previous.month)}">&laquo; ${ARCHIVE_MONTHS[previous.month - 1].slice(0, 3)}</a></span>`
+		: '\n\t\t<span class="wp-calendar-nav-prev">&nbsp;</span>';
+	calendar_output += '\n\t\t<span class="pad">&nbsp;</span>';
+	calendar_output += next
+		? `\n\t\t<span class="wp-calendar-nav-next"><a href="${get_month_link(wp, next.year, next.month)}">${ARCHIVE_MONTHS[next.month - 1].slice(0, 3)} &raquo;</a></span>`
+		: '\n\t\t<span class="wp-calendar-nav-next">&nbsp;</span>';
+	calendar_output += `
+	</nav>`;
+	return calendar_output;
 }

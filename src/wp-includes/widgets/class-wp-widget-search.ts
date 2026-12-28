@@ -19,8 +19,8 @@ export const WP_Widget_Search: WidgetImpl = {
 	// @ports wp-includes/widgets/class-wp-widget-search.php WP_Widget_Search::form 7.2
 	form(field, instance) {
 		const title = String(instance.title ?? '');
-		return `
-		<p>
+		// (PHP drops the newline after the ?>)
+		return `		<p>
 			<label for="${field('title').id}">Title:</label>
 			<input class="widefat" id="${field('title').id}" name="${field('title').name}" type="text" value="${esc_attr(title)}" />
 		</p>
