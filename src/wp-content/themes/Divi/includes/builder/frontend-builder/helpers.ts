@@ -16,7 +16,7 @@ import { fill_dumped } from '../../../core/dumped-assets';
 import { wp_localize_script } from '../../../../../../wp-includes/class-wp-scripts';
 import { et_fb_disable_product_tour, et_fb_get_builder_shortcode_object } from '../functions';
 import { vb_dump, vb_tb_dump } from './dump';
-import { et_builder_tb_enabled } from './init';
+import { et_builder_tb_enabled, et_fb_is_enabled } from './init';
 import { ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, et_theme_builder_get_template_layouts, et_theme_builder_is_layout_post_type, et_theme_builder_layout_has_post_content } from './theme-builder/theme-builder';
 import { et_builder_bfb_enabled } from '../core';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -44,14 +44,21 @@ function countdown_default(wp: WP): string {
 	return new Date(Date.now() + offset * 3600_000 + 30 * 86400_000).toISOString().slice(0, 16).replace('T', ' ');
 }
 
-// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_is_product_tour_enabled 4.27.6 (in the Visual Builder; no
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_is_product_tour_enabled 4.27.6 (no
 // et_builder_product_tour_status_override filters)
-// The tour shows until the user has seen it (et_fb_disable_product_tour turns it off for them) or it is off for everyone.
-async function et_builder_is_product_tour_enabled(wp: WP): Promise<boolean> {
+// The tour shows until the user has seen it (et_fb_disable_product_tour turns it off for them) or it is off for everyone; only in
+// the Visual Builder, where the answer is kept for the request (the function's static: the app turns the tour off as it loads).
+const product_tour_enabled = new WeakMap<WP, boolean>();
+export async function et_builder_is_product_tour_enabled(wp: WP): Promise<boolean> {
+	const kept = product_tour_enabled.get(wp);
+	if (kept !== undefined) return kept;
+	if (!(await et_fb_is_enabled(wp))) return false;
 	const settings = await et_get_option(wp, 'product_tour_status', []);
 	const global = strval(await et_get_option(wp, 'et_pb_product_tour_global', 'on')) === 'on';
 	const user = settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[String(wp.user?.ID ?? 0)] : undefined;
-	return global && (user === undefined || user === 'on');
+	const enabled = global && (user === undefined || user === 'on');
+	product_tour_enabled.set(wp, enabled);
+	return enabled;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_get_limited_builder 4.27.6 (not the Divi Builder plugin)

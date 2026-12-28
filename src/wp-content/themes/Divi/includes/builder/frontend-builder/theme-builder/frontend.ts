@@ -147,6 +147,7 @@ export async function et_theme_builder_frontend_render_post_content(wp: WP): Pro
 	if (prevent_recursion.has(wp)) return '';
 	prevent_recursion.add(wp);
 	const layout = wp.globals.post;
+	await decide_wrap_selectors(wp, main_query_post.ID, main_query_post.post_type);
 	wp.globals.post = main_query_post; // ET_Post_Stack::replace()
 	begin_theme_builder_layout(wp, main_query_post.ID, main_query_post.post_type);
 	let html: string;
@@ -161,6 +162,22 @@ export async function et_theme_builder_frontend_render_post_content(wp: WP): Pro
 		prevent_recursion.delete(wp);
 	}
 	return html;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_wrap_css_selectors 4.27.6 (whether the styles of a layout
+// rendering are wrapped, decided once per layout id before it renders: the main post's builder content of a custom post type, or
+// without a main post (the 404) the layout's own; not the builder plugin, no custom post type archives, no Divi Layout block)
+async function decide_wrap_selectors(wp: WP, layout_id: number, post_type: string) {
+	const { builder_state } = await import('../../class-et-builder-element');
+	const s = builder_state(wp);
+	if (s.wrap_selectors.has(layout_id)) return;
+	let wrap_post_id = layout_id;
+	if (et_theme_builder_is_layout_post_type(post_type)) {
+		const main_post_id = main_posts.get(wp)?.ID ?? 0; // ET_Post_Stack::get_main_post_id()
+		if (main_post_id) wrap_post_id = main_post_id;
+	}
+	const { et_builder_post_is_of_custom_post_type, et_pb_is_pagebuilder_used } = await import('../../core');
+	s.wrap_selectors.set(layout_id, await et_pb_is_pagebuilder_used(wp, wrap_post_id) && await et_builder_post_is_of_custom_post_type(wp, wrap_post_id));
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_enqueue_styles 4.27.6
@@ -252,6 +269,7 @@ async function et_theme_builder_frontend_render_layout(wp: WP, layout_type: Layo
 	begin_theme_builder_layout(wp, layout.ID, layout.post_type);
 	const main_post = wp.globals.post;
 	if (!main_posts.has(wp)) main_posts.set(wp, main_post ?? null);
+	await decide_wrap_selectors(wp, layout.ID, layout.post_type);
 	wp.globals.post = layout as Post;
 	try {
 		// Do not pass header and footer content here if visual builder is loaded, they will be loaded inside the builder itself.
