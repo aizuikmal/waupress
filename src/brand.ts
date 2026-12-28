@@ -90,3 +90,20 @@ export const brand_theme_admin_css = () => `<style id="bina-brand-css">`
 	+ `.toplevel_page_et_divi_options #epanel-title:before{content:"";width:32px;height:32px;background:url("${brand.theme.mark_white}") center/32px 32px no-repeat;}`
 	+ `.et-tb-admin-container-header:before{content:"";width:32px;height:32px;background:url("${brand.theme.mark_white}") center/32px 32px no-repeat;}`
 	+ `</style>\n`;
+
+// Theme Options with the theme's branding on: the Updates tab is left out, as the Dashboard and the Support Center are. It
+// holds the vendor account's Username and API Key (et_automatic_updates_options), the Divi 5 updates switch and the version
+// rollback. Its main tab, its tab name and its boxes (wrap-updates, start to end) go; a save then leaves
+// et_automatic_updates_options as it is (epanel_save_data writes only the boxes in the list). (et_load_core_options's list:
+// options_divi.ts)
+type EpanelLayout = { options: unknown[]; main_tabs: string[]; tabs: [string, string][] };
+export function brand_theme_epanel_layout<T extends EpanelLayout>(layout: T): T {
+	const is = (o: unknown, type: string) => !!o && typeof o === 'object' && (o as { type?: string }).type === type && (o as { name?: string }).name === 'wrap-updates';
+	const start = layout.options.findIndex(o => is(o, 'contenttab-wrapstart')), end = layout.options.findIndex(o => is(o, 'contenttab-wrapend'));
+	return {
+		...layout,
+		options: start < 0 || end < start ? layout.options : [...layout.options.slice(0, start), ...layout.options.slice(end + 1)],
+		main_tabs: layout.main_tabs.filter(t => t !== 'updates'),
+		tabs: layout.tabs.filter(([slug]) => slug !== 'updates'),
+	};
+}

@@ -13,14 +13,17 @@ import { do_blocks, render_block } from './blocks';
 import { has_blocks, parse_blocks, type ParsedBlock } from './class-wp-block-parser';
 import { wp_enqueue_style } from './class-wp-scripts';
 import { get_permalink } from './link-template';
+import { add_query_arg } from './functions';
+import { esc_url } from './formatting';
 import { COOKIEHASH, getCookie, phpass_check } from './pluggable';
 
 // @ports wp-includes/post-template.php get_post_class 7.2
 // Outside wp-admin (the front end, the REST API) the post type is a class too.
-export function get_post_class(post: Post, terms: Term[] = [], is_admin = false, extra: { css_class?: string; sticky_on_home?: boolean; password_required?: boolean; has_thumbnail?: boolean } = {}): string[] {
+export function get_post_class(post: Post, terms: Term[] = [], is_admin = false, extra: { css_class?: string; sticky_on_home?: boolean; password_required?: boolean; has_thumbnail?: boolean; format?: string | false } = {}): string[] {
 	// (the classes given: preg_split( '#\s+#', $css_class ))
 	const classes = [...(extra.css_class ? extra.css_class.split(/\s+/) : []), `post-${post.ID}`, ...(is_admin ? [] : [post.post_type]), `type-${post.post_type}`, `status-${post.post_status}`];
-	if (post.post_type === 'post') classes.push('format-standard');
+	// (post formats: a post's, get_post_format(), given as `format`; a caller that gives none gets format-standard)
+	if (post.post_type === 'post') classes.push(extra.format ? `format-${extra.format.replace(/%[a-fA-F0-9][a-fA-F0-9]/g, '').replace(/[^A-Za-z0-9_-]/g, '')}` : 'format-standard');
 	if (extra.password_required ?? !!post.post_password) classes.push('post-password-required');
 	else if (post.post_password) classes.push('post-password-protected');
 	if (extra.has_thumbnail && post.post_type !== 'attachment' && !(extra.password_required ?? !!post.post_password)) classes.push('has-post-thumbnail');
@@ -333,11 +336,89 @@ export async function walk_page_tree(wp: WP, pages: Post[], depth: number, curre
 	return new Walker_Page(wp).walk(pages, depth, { __array: true, item_spacing: a.item_spacing, link_before: a.link_before, link_after: a.link_after, show_date: a.show_date, date_format: a.date_format, pages_with_children }, current_page);
 }
 
-// @ports wp-includes/post-template.php the_content 7.2 (what it prints)
-export const the_content = async (wp: WP, post: Post) => (await apply_the_content(wp, await get_the_content(wp, post))).replaceAll(']]>', ']]&gt;');
+// @ports wp-includes/post-template.php the_content 7.2 (what it prints; `elements`: what setup_postdata() set up, else the
+// content whole, see get_the_content)
+export const the_content = async (wp: WP, post: Post, elements?: PostData) => (await apply_the_content(wp, await get_the_content(wp, post, null, false, elements))).replaceAll(']]>', ']]&gt;');
 
-// @ports wp-includes/post-template.php wp_link_pages 7.2 (a post in one page: nothing; <!--nextpage--> is not ported yet)
-export function wp_link_pages(post: Post): string {
-	if (post.post_content.includes('<!--nextpage-->')) throw new Error('Posts split into pages (<!--nextpage-->) are not ported yet.');
-	return '';
+export type LinkPagesArgs = {
+	before: string; after: string; link_before: string; link_after: string; aria_current: string; next_or_number: string;
+	separator: string; nextpagelink: string; previouspagelink: string; pagelink: string; echo: number;
+};
+// @ports wp-includes/post-template.php wp_link_pages 7.2 (what it returns; $page, $numpages, $multipage and $more are the
+// post's `elements`, generate_postdata())
+export async function wp_link_pages(wp: WP, post: Post, elements: PostData, args: Partial<LinkPagesArgs> = {}): Promise<string> {
+	const { page, multipage, more } = elements;
+	const numpages = elements.pages.length;
+	const defaults: LinkPagesArgs = {
+		before: `<p class="post-nav-links">${'Pages:'}`,
+		after: '</p>',
+		link_before: '',
+		link_after: '',
+		aria_current: 'page',
+		next_or_number: 'number',
+		separator: ' ',
+		nextpagelink: 'Next page',
+		previouspagelink: 'Previous page',
+		pagelink: '%',
+		echo: 1,
+	};
+	let parsed_args: LinkPagesArgs = { ...defaults, ...args }; // wp_parse_args()
+	// Filters the arguments used in retrieving page links for paginated posts.
+	parsed_args = await apply_filters(wp, 'wp_link_pages_args', parsed_args);
+	let output = '';
+	if (multipage) {
+		if (parsed_args.next_or_number === 'number') {
+			output += parsed_args.before;
+			for (let i = 1; i <= numpages; i++) {
+				let link = parsed_args.link_before + parsed_args.pagelink.replaceAll('%', String(i)) + parsed_args.link_after;
+				if (i !== page || (!more && page === 1)) {
+					link = _wp_link_page(wp, post, i) + link + '</a>';
+				} else if (i === page) {
+					link = `<span class="post-page-numbers current" aria-current="${esc_attr(parsed_args.aria_current)}">${link}</span>`;
+				}
+				// Filters the HTML output of individual page number links.
+				link = await apply_filters(wp, 'wp_link_pages_link', link, i);
+				// Use the custom links separator beginning with the second link.
+				output += i === 1 ? ' ' : parsed_args.separator;
+				output += link;
+			}
+			output += parsed_args.after;
+		} else if (more) {
+			output += parsed_args.before;
+			const prev = page - 1;
+			if (prev > 0) {
+				const link = _wp_link_page(wp, post, prev) + parsed_args.link_before + parsed_args.previouspagelink + parsed_args.link_after + '</a>';
+				output += await apply_filters(wp, 'wp_link_pages_link', link, prev);
+			}
+			const next = page + 1;
+			if (next <= numpages) {
+				if (prev) output += parsed_args.separator;
+				const link = _wp_link_page(wp, post, next) + parsed_args.link_before + parsed_args.nextpagelink + parsed_args.link_after + '</a>';
+				output += await apply_filters(wp, 'wp_link_pages_link', link, next);
+			}
+			output += parsed_args.after;
+		}
+	}
+	// Filters the HTML output of page links for paginated posts.
+	return apply_filters(wp, 'wp_link_pages', output, args);
+}
+
+// @ports wp-includes/post-template.php _wp_link_page 7.2 (not in a preview: a preview of a post in pages is not ported yet)
+function _wp_link_page(wp: WP, post: Post, i: number): string {
+	const structure = wp.options.get('permalink_structure') ?? '';
+	// user_trailingslashit(): a trailing slash when the permalink structure ends with one.
+	const user_trailingslashit = (s: string) => (structure.endsWith('/') ? `${s.replace(/\/+$/, '')}/` : s.replace(/\/+$/, ''));
+	const trailingslashit = (s: string) => `${s.replace(/[/\\]+$/, '')}/`;
+	let url: string;
+	if (i === 1) {
+		url = get_permalink(wp, post);
+	} else if (!structure || ['draft', 'pending'].includes(post.post_status)) {
+		url = add_query_arg({ page: i }, get_permalink(wp, post));
+	} else if (wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front') ?? 0) === post.ID) {
+		url = trailingslashit(get_permalink(wp, post)) + user_trailingslashit(`page/${i}`); // $wp_rewrite->pagination_base
+	} else {
+		url = trailingslashit(get_permalink(wp, post)) + user_trailingslashit(String(i));
+	}
+	if (wp.globals.wp_query?.is_preview) throw new Error('A preview of a post split into pages (_wp_link_page, get_preview_post_link) is not ported yet.');
+	return `<a href="${esc_url(url)}" class="post-page-numbers">`;
 }

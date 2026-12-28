@@ -1,5 +1,6 @@
 // ← wp-includes/formatting.php (esc_html / esc_attr live in src/html.ts)
 import { wp_allowed_protocols, wp_kses_bad_protocol, wp_kses_normalize_entities } from './kses';
+import { WP_HTML_Tag_Processor } from './html-api/class-wp-html-tag-processor';
 
 // @ports wp-includes/formatting.php wp_strip_all_tags 7.2
 export const wp_strip_all_tags = (s: string) =>
@@ -553,4 +554,16 @@ export function force_balance_tags(text: string): string {
 	newtext = newtext.replaceAll('< !--', '<!--');
 	newtext = newtext.replaceAll('<    !--', '< !--');
 	return newtext;
+}
+
+// @ports wp-includes/formatting.php get_url_in_content 7.2
+// Extracts and returns the first URL from passed content: the first link's href, or false.
+export function get_url_in_content(content: string): string | false {
+	if (!content) return false;
+	const processor = new WP_HTML_Tag_Processor(content);
+	while (processor.next_tag('A')) {
+		const href = processor.get_attribute('href');
+		if (typeof href === 'string' && href !== '') return sanitize_url(href);
+	}
+	return false;
 }

@@ -3,7 +3,7 @@
 import { esc_attr, esc_html } from '../../../../html';
 import { home_url, type WP } from '../../../../wp-settings';
 import { wp_list_categories, get_categories } from '../../../../wp-includes/category-template';
-import { esc_url } from '../../../../wp-includes/formatting';
+import { esc_url, wp_strip_all_tags, wptexturize } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
 import { get_option, update_option } from '../../../../wp-includes/option';
 import { maybe_serialize, type PhpValue } from '../../../../php';
@@ -12,9 +12,14 @@ import { THEME } from '../theme';
 import { brand_theme } from '../../../../brand';
 import { add_post_type_support, get_post, get_post_meta } from '../../../../wp-includes/post';
 import { apply_the_content, get_the_password_form, post_password_required, wp_list_pages } from '../../../../wp-includes/post-template';
-import type { WP_Query } from '../../../../wp-includes/class-wp-query';
+import { get_queried_object, type WP_Query } from '../../../../wp-includes/class-wp-query';
+import { get_term, type Term } from '../../../../wp-includes/taxonomy';
+import type { WP_User } from '../../../../wp-includes/user';
+import { get_the_archive_title } from '../../../../wp-includes/general-template';
+import { get_permalink } from '../../../../wp-includes/link-template';
 import { is_customize_preview } from '../../../../wp-includes/customize-preview';
 import { et_strip_shortcodes } from '../includes/builder/functions';
+import { et_core_fix_unclosed_html_tags } from '../core/components/data/init';
 
 // add_post_type_support( 'page', 'excerpt' ), as this file loads
 add_post_type_support(THEME, 'page', 'excerpt');
@@ -209,8 +214,25 @@ export async function show_categories_menu(wp: WP, custom_class = 'nav clearfix'
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_grab_image_setting 4.27.6 (no BuddyPress)
 const et_grab_image_setting = async (wp: WP) => apply_filters(wp, 'et_grab_image_setting', (await et_get_option(wp, 'divi_grab_image')) === 'on');
 
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_first_image 4.27.6
+// The first image of the post's content, once the_content has run on it (its post-based shortcodes taken out first).
+async function et_first_image(wp: WP): Promise<string> {
+	const post = wp.globals.post;
+	let img = '';
+	if (!post?.ID) return img;
+	// truncate Post based shortcodes if Divi Builder enabled to avoid infinite loops
+	const unprocessed_content = et_strip_shortcodes(wp, post.post_content, true);
+	// Check if content should be overridden with a custom value.
+	const custom = await apply_filters(wp, 'et_first_image_use_custom_content', false as string | false, unprocessed_content, post);
+	// apply the_content filter to execute all shortcodes and get the correct image from the processed content
+	const processed_content = custom === false ? await apply_the_content(wp, unprocessed_content) : custom;
+	const matches = /<img.+src=['"]([^'"]+)['"].*>/i.exec(processed_content);
+	if (matches) img = matches[1];
+	return img.trim();
+}
+
 // @ports wp-content/themes/Divi/epanel/custom_functions.php get_thumbnail 4.27.6 (thumb and use_timthumb, and the featured image's
-// fullpath when there is one ($fullpath false); no "grab the first image" yet)
+// fullpath when there is one ($fullpath false))
 export async function get_thumbnail(wp: WP, custom_field = ''): Promise<{ thumb: string; use_timthumb: boolean; fullpath?: string }> {
 	const post = wp.globals.post!;
 	const out: { thumb: string; use_timthumb: boolean; fullpath?: string } = { thumb: '', use_timthumb: true };
@@ -224,7 +246,7 @@ export async function get_thumbnail(wp: WP, custom_field = ''): Promise<{ thumb:
 	if (!out.thumb) {
 		const meta = async (key: string) => esc_attr(strval(await get_post_meta(wp, post.ID, key)));
 		out.thumb = custom_field ? (await meta(custom_field)) || await meta('Thumbnail') : await meta('Thumbnail');
-		if (out.thumb === '' && await et_grab_image_setting(wp)) throw new Error('get_thumbnail with "grab the first post image" is not ported yet.');
+		if (out.thumb === '' && await et_grab_image_setting(wp)) out.thumb = esc_attr(await et_first_image(wp));
 	}
 	return out;
 }
@@ -290,15 +312,51 @@ export async function print_thumbnail(wp: WP, thumbnail: string, alttext: string
 	return `<img src="${esc_url(thumb)}" alt="${alt}" class=""${dims} />`;
 }
 
-// @ports wp-content/themes/Divi/epanel/custom_functions.php head_addons 4.27.6 (no color scheme, child stylesheet or custom
-// colors set: the generator meta)
+// @ports wp-content/themes/Divi/epanel/custom_functions.php head_addons 4.27.6
+// (et_epanel_custom_colors_css, called when divi_custom_colors is on, is defined nowhere in Divi: PHP stops there with a
+// fatal error, so that throws here)
 add_action('wp_head', 'head_addons', async (wp: WP) => {
+	let out = '';
 	const color_scheme = await apply_filters(wp, 'et_get_additional_color_scheme', await et_get_option(wp, 'divi_color_scheme'));
-	if (!php_empty(color_scheme) && color_scheme !== 'Default') throw new Error("Divi's color schemes are not ported yet.");
-	if ((await et_get_option(wp, 'divi_child_css')) === 'on' && !php_empty(await et_get_option(wp, 'divi_child_cssurl'))) throw new Error("Divi's child stylesheet option is not ported yet.");
-	if ((await et_get_option(wp, 'divi_custom_colors')) === 'on') throw new Error("Divi's ePanel custom colors are not ported yet.");
-	return brand_theme(wp, '<meta content="Divi v.4.27.6" name="generator"/>');
+	if (!php_empty(color_scheme) && color_scheme !== default_colorscheme) {
+		out += `\t\t<link rel="stylesheet" href="${esc_url(`${wp.siteurl}/wp-content/themes/Divi/style-${strval(await et_get_option(wp, 'divi_color_scheme'))}.css`)}" type="text/css" media="screen" />\n\t`;
+	}
+	const child_cssurl = await et_get_option(wp, 'divi_child_cssurl');
+	if ((await et_get_option(wp, 'divi_child_css')) === 'on' && !php_empty(child_cssurl)) { // Enable child stylesheet
+		out += `\t\t<link rel="stylesheet" href="${esc_url(strval(child_cssurl))}" type="text/css" media="screen" />\n\t`;
+	}
+	// prints the theme name, version in meta tag
+	out += brand_theme(wp, '<meta content="Divi v.4.27.6" name="generator"/>');
+	if ((await et_get_option(wp, 'divi_custom_colors')) === 'on') throw new Error('Call to undefined function et_epanel_custom_colors_css() (Divi\'s ePanel custom colors: a fatal error on the reference too).');
+	return out;
 }, 7, THEME);
+
+// Divi's $default_colorscheme (functions.php et_setup_theme).
+const default_colorscheme = 'Default';
+// @ports wp-content/themes/Divi/functions.php et_remove_additional_stylesheet 4.27.6
+// (so the ePanel's divi_color_scheme never adds a stylesheet: Divi's colour schemes are the Customizer's color_schemes, a
+// body class and its CSS)
+add_filter('et_get_additional_color_scheme', 'et_remove_additional_stylesheet', () => default_colorscheme, 10, THEME);
+
+// The Integration tab's code: in the head (wp_head 12), at the end of the body (wp_footer 12), above and below a single
+// post's content (et_before_post 12, et_after_post 12; single.php fires them), each with its switch, none in Safe Mode.
+// (et_core_is_safe_mode_active: SupportCenter.ts, imported when called so that its hooks keep their place)
+const safe_mode = async (wp: WP) => (await import('../core/components/SupportCenter')).et_core_is_safe_mode_active(wp);
+const integration_code = async (wp: WP, code_option: string, enable_option: string): Promise<string> => {
+	/** @see ET_Core_SupportCenter::toggle_safe_mode */
+	if (await safe_mode(wp)) return '';
+	const code = await et_get_option(wp, code_option);
+	if (php_empty(code) || (await et_get_option(wp, enable_option)) !== 'on') return '';
+	return et_core_fix_unclosed_html_tags(strval(code)); // et_core_intentionally_unescaped
+};
+// @ports wp-content/themes/Divi/epanel/custom_functions.php integration_head 4.27.6
+add_action('wp_head', 'integration_head', (wp: WP) => integration_code(wp, 'divi_integration_head', 'divi_integrate_header_enable'), 12, THEME);
+// @ports wp-content/themes/Divi/epanel/custom_functions.php integration_body 4.27.6
+add_action('wp_footer', 'integration_body', (wp: WP) => integration_code(wp, 'divi_integration_body', 'divi_integrate_body_enable'), 12, THEME);
+// @ports wp-content/themes/Divi/epanel/custom_functions.php integration_single_top 4.27.6
+add_action('et_before_post', 'integration_single_top', (wp: WP) => integration_code(wp, 'divi_integration_single_top', 'divi_integrate_singletop_enable'), 12, THEME);
+// @ports wp-content/themes/Divi/epanel/custom_functions.php integration_single_bottom 4.27.6
+add_action('et_after_post', 'integration_single_bottom', (wp: WP) => integration_code(wp, 'divi_integration_single_bottom', 'divi_integrate_singlebottom_enable'), 12, THEME);
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_custom_posts_per_page 4.27.6 (the main query of the public
 // site: Divi's posts per page for categories, tags, searches and archives; its own search form's filters; no WooCommerce)
@@ -326,3 +384,180 @@ add_action('pre_get_posts', 'et_custom_posts_per_page', async (wp: WP, query: WP
 		await per_page('divi_searchnum_posts');
 	} else if (query.is_archive) await per_page('divi_archivenum_posts');
 }, 10, THEME);
+
+// ---- ePanel's SEO tab: the document title and the head's description, keywords and canonical link ----
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php elegant_is_blog_posts_page 4.27.6
+// Returns true if static page is set in WP-Admin / Settings / Reading and Posts page is displayed.
+const elegant_is_blog_posts_page = (wp: WP) => !!wp.globals.wp_query?.is_home && (Number.parseInt(strval(wp.options.get('page_for_posts') ?? '0'), 10) || 0) !== 0;
+
+// PHP's (string) of get_bloginfo( 'name' / 'description' ): the raw options.
+const bloginfo = (wp: WP, show: 'name' | 'description') => wp.options.get(show === 'name' ? 'blogname' : 'blogdescription') ?? '';
+// strip_tags(): single_post_title, single_cat_title and single_tag_title's default filters (after wptexturize).
+const strip_tags = (s: string) => s.replace(/<[^>]*>/g, '');
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php elegant_titles_filter 4.27.6 (no post type archives)
+// @ports wp-includes/general-template.php single_post_title 7.2 (returned)
+// @ports wp-includes/general-template.php single_term_title 7.2 (returned)
+// This function controls the meta titles display.
+add_filter('pre_get_document_title', 'elegant_titles_filter', async (wp: WP): Promise<string> => {
+	const q = wp.globals.wp_query!;
+	let custom_title = '';
+	const sitename = bloginfo(wp, 'name');
+	const site_description = bloginfo(wp, 'description');
+	const opt = async (name: string) => et_get_option(wp, `divi_${name}`);
+	// if the title is being displayed on the homepage
+	if ((q.is_home || q.is_front_page) && !elegant_is_blog_posts_page(wp)) {
+		if ((await opt('seo_home_title')) === 'on') {
+			custom_title = strval(await opt('seo_home_titletext'));
+		} else {
+			const seo_home_type = await opt('seo_home_type');
+			const seo_home_separate = strval(await opt('seo_home_separate'));
+			if (seo_home_type === 'BlogName | Blog description') custom_title = sitename + esc_html(seo_home_separate) + site_description;
+			if (seo_home_type === 'Blog description | BlogName') custom_title = site_description + esc_html(seo_home_separate) + sitename;
+			if (seo_home_type === 'BlogName only') custom_title = sitename;
+		}
+	}
+	// if the title is being displayed on single posts/pages
+	if (((q.is_single || q.is_page) && !q.is_front_page) || elegant_is_blog_posts_page(wp)) {
+		const postid = elegant_is_blog_posts_page(wp) ? Number.parseInt(strval(wp.options.get('page_for_posts')), 10) || 0 : q.posts[0]?.ID ?? 0;
+		const key = await opt('seo_single_field_title');
+		const exists3 = !php_empty(key) ? strval(await get_post_meta(wp, postid, strval(key))) : '';
+		if ((await opt('seo_single_title')) === 'on' && exists3 !== '') {
+			custom_title = exists3;
+		} else {
+			const seo_single_type = await opt('seo_single_type');
+			const seo_single_separate = strval(await opt('seo_single_separate'));
+			const queried = await get_queried_object(wp, q);
+			// single_post_title( '', false ): the queried post's title, with single_post_title's default filters (null: none)
+			const page_title = queried && 'post_title' in queried ? strip_tags(wptexturize(queried.post_title)) : '';
+			if (seo_single_type === 'BlogName | Post title') custom_title = sitename + esc_html(seo_single_separate) + page_title;
+			if (seo_single_type === 'Post title | BlogName') custom_title = page_title + esc_html(seo_single_separate) + sitename;
+			if (seo_single_type === 'Post title only') custom_title = page_title;
+		}
+	}
+	// if the title is being displayed on index pages (categories/archives/search results)
+	if (q.is_category || q.is_archive || q.is_search || q.is_404) {
+		let page_title = '';
+		const seo_index_type = await opt('seo_index_type');
+		const seo_index_separate = strval(await opt('seo_index_separate'));
+		if (q.is_category || q.is_tag || q.is_tax) {
+			// single_term_title( '', false ): single_cat_title's and single_tag_title's default filters; a custom taxonomy's has none
+			const term = (await get_queried_object(wp, q)) as Term | null;
+			page_title = term ? (q.is_tax ? term.name : strip_tags(wptexturize(term.name))) : '';
+		} else if (q.is_post_type_archive) {
+			throw new Error("Divi's SEO title of a post type archive (post_type_archive_title) is not ported yet.");
+		} else if (q.is_author) {
+			const author = (await get_queried_object(wp, q)) as WP_User | null; // get_the_author_meta( 'display_name', get_query_var( 'author' ) )
+			page_title = author?.display_name ?? '';
+		} else if (q.is_date) {
+			page_title = esc_html('Archives');
+		} else if (q.is_search) {
+			page_title = esc_html('Search results for "%s"').replace('%s', esc_attr(esc_attr(String(q.query_vars.s ?? '')))); // esc_attr( get_search_query() )
+		} else if (q.is_404) {
+			page_title = esc_html('404 Not Found');
+		}
+		if (seo_index_type === 'BlogName | Category name') custom_title = sitename + esc_html(seo_index_separate) + page_title;
+		if (seo_index_type === 'Category name | BlogName') custom_title = page_title + esc_html(seo_index_separate) + sitename;
+		if (seo_index_type === 'Category name only') custom_title = page_title;
+	}
+	custom_title = wp_strip_all_tags(custom_title);
+	return custom_title;
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_is_seo_plugin_active 4.27.6 (no SEO plugins here)
+const et_is_seo_plugin_active = () => false;
+
+// The main query's post id the description, keywords and canonical link read ($postid: the posts page's, or $wp_query->post's).
+const seo_post_id = (wp: WP) => (elegant_is_blog_posts_page(wp) ? Number.parseInt(strval(wp.options.get('page_for_posts')), 10) || 0 : wp.globals.wp_query?.posts[0]?.ID ?? 0);
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php elegant_description 4.27.6
+// This function controls the meta description display.
+export async function elegant_description(wp: WP): Promise<string> {
+	// Don't use ePanel SEO if a SEO plugin is active.
+	if (et_is_seo_plugin_active()) return '';
+	const q = wp.globals.wp_query!;
+	let out = '';
+	// homepage descriptions
+	if ((await et_get_option(wp, 'divi_seo_home_description')) === 'on' && ((q.is_home || q.is_front_page) && !elegant_is_blog_posts_page(wp))) {
+		out += `<meta name="description" content="${esc_attr(strval(await et_get_option(wp, 'divi_seo_home_descriptiontext')))}" />`;
+	}
+	// single page descriptions
+	if ((await et_get_option(wp, 'divi_seo_single_description')) === 'on' && (q.is_single || q.is_page || elegant_is_blog_posts_page(wp))) {
+		const postid = seo_post_id(wp);
+		const key2 = await et_get_option(wp, 'divi_seo_single_field_description');
+		const exists = postid && !php_empty(key2) ? strval(await get_post_meta(wp, postid, strval(key2))) : '';
+		if (exists !== '') out += `<meta name="description" content="${esc_attr(exists)}" />`;
+	}
+	// index descriptions
+	if ((await et_get_option(wp, 'divi_seo_index_description')) === 'on') {
+		let description_added = false;
+		if (q.is_category) {
+			// remove_filter( 'term_description', 'wpautop' ); category_description( get_query_var( 'cat' ) )
+			const queried = (await get_queried_object(wp, q)) as Term | null;
+			const description = queried ? strval((await get_term(wp, queried.term_id))?.description) : '';
+			const exists2 = description ? wptexturize(description) : ''; // (term_description's wptexturize, convert_chars)
+			if (exists2 !== '') {
+				if (/[&<>]/.test(description)) throw new Error("Divi's SEO description of a category description with markup (term_description's convert_chars) is not ported yet.");
+				out += `<meta name="description" content="${esc_attr(exists2)}" />`;
+				description_added = true;
+			}
+		}
+		if (q.is_archive && !description_added) {
+			out += `<meta name="description" content="${esc_attr(await get_the_archive_title(wp, q))}" />`;
+			description_added = true;
+		}
+		if (q.is_search && !description_added) {
+			out += `<meta name="description" content="${esc_attr(esc_html('Search Results for: %s').replace('%s', esc_attr(String(q.query_vars.s ?? ''))))}" />`;
+			description_added = true;
+		}
+	}
+	return out;
+}
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php elegant_keywords 4.27.6
+// This function controls the meta keywords display.
+export async function elegant_keywords(wp: WP): Promise<string> {
+	if (et_is_seo_plugin_active()) return '';
+	const q = wp.globals.wp_query!;
+	let out = '';
+	// homepage keywords
+	if ((await et_get_option(wp, 'divi_seo_home_keywords')) === 'on' && ((q.is_home || q.is_front_page) && !elegant_is_blog_posts_page(wp))) {
+		out += `<meta name="keywords" content="${esc_attr(strval(await et_get_option(wp, 'divi_seo_home_keywordstext')))}" />`;
+	}
+	// single page keywords
+	if ((await et_get_option(wp, 'divi_seo_single_keywords')) === 'on') {
+		const postid = seo_post_id(wp);
+		const key3 = await et_get_option(wp, 'divi_seo_single_field_keywords');
+		const exists4 = postid && !php_empty(key3) ? strval(await get_post_meta(wp, postid, strval(key3))) : '';
+		if (exists4 !== '' && (q.is_single || q.is_page || elegant_is_blog_posts_page(wp))) out += `<meta name="keywords" content="${esc_attr(exists4)}" />`;
+	}
+	return out;
+}
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php elegant_canonical 4.27.6
+// This function controls canonical urls.
+export async function elegant_canonical(wp: WP): Promise<string> {
+	const q = wp.globals.wp_query!;
+	// Don't use ePanel SEO if 'rel_canonical' is registered for `wp_head` (default-filters.php adds it to embed_head).
+	if (q.is_singular) return '';
+	if (et_is_seo_plugin_active()) return '';
+	let out = '';
+	// homepage urls
+	if ((await et_get_option(wp, 'divi_seo_home_canonical')) === 'on' && q.is_home && !elegant_is_blog_posts_page(wp)) {
+		out += `<link rel="canonical" href="${esc_url(home_url(wp).replace(/\/$/, ''))}" />`;
+	}
+	// single page urls
+	if ((await et_get_option(wp, 'divi_seo_single_canonical')) === 'on') {
+		if ((q.is_single || q.is_page || elegant_is_blog_posts_page(wp)) && !q.is_front_page) {
+			const post = await get_post(wp, seo_post_id(wp));
+			out += `<link rel="canonical" href="${esc_url(post ? get_permalink(wp, post) : '')}" />`;
+		}
+	}
+	// index page urls
+	if ((await et_get_option(wp, 'divi_seo_index_canonical')) === 'on') {
+		const current_page_url = `${wp.url.protocol === 'https:' ? 'https://' : 'http://'}${wp.req.headers.get('host') ?? wp.url.host}${wp.url.pathname}${wp.url.search}`;
+		if (q.is_archive || q.is_category || q.is_search) out += `<link rel="canonical" href="${esc_url(current_page_url)}" />`;
+	}
+	return out;
+}

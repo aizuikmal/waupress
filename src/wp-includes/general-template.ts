@@ -7,7 +7,8 @@ import { add_query_arg, mysql2date, number_format_i18n, wp_nonce_url } from './f
 import { esc_url, wptexturize } from './formatting';
 import { get_day_link, get_month_link, get_pagenum_link, get_permalink, get_year_link } from './link-template';
 import { html_entity_decode } from './class-wp-scripts';
-import { get_page_template_slug, get_post_type_object } from './post';
+import { get_page_template_slug, get_post_type_object, post_type_supports } from './post';
+import { get_post_format } from './post-formats';
 import { get_option } from './option';
 import { apply_filters } from './plugin';
 import { get_the_title } from './post-template';
@@ -25,6 +26,9 @@ export const get_search_query = (q: WP_Query) => esc_attr(String(q.query_vars.s 
 
 // @ports wp-includes/general-template.php wp_get_document_title 7.2
 export async function wp_get_document_title(wp: WP, q: WP_Query): Promise<string> {
+	// Filters the document title before it is generated: a non-empty one is used as it is.
+	const pre = await apply_filters(wp, 'pre_get_document_title', '');
+	if (pre) return pre;
 	const parts: string[] = [];
 	const obj = await get_queried_object(wp, q);
 	const date_of = () => (wp.globals.post ? wp.globals.post.post_date : '');
@@ -66,7 +70,13 @@ export async function get_body_class(wp: WP, q: WP_Query, admin_bar: boolean): P
 			for (const part of slug.split('/')) c.push(`${post.post_type}-template-${sanitize_html_class(part.replace(/\.php$/, '').replace(/[./]/g, '-'))}`);
 			c.push(`${post.post_type}-template-${sanitize_html_class(slug.replace(/\./g, '-'))}`);
 		} else c.push(`${post.post_type}-template-default`);
-		if (q.is_single) c.push('single', `single-${sanitize_html_class(post.post_type)}`, `postid-${post.ID}`, ...(post.post_type === 'post' ? ['single-format-standard'] : []));
+		if (q.is_single) {
+			c.push('single', `single-${sanitize_html_class(post.post_type)}`, `postid-${post.ID}`);
+			if (post_type_supports(wp, post.post_type, 'post-formats')) {
+				const post_format = await get_post_format(wp, post);
+				c.push(post_format ? `single-format-${sanitize_html_class(post_format)}` : 'single-format-standard');
+			}
+		}
 		if (q.is_page) {
 			c.push('page', `page-id-${post.ID}`);
 			if (await wp.db.prepare("SELECT 1 FROM wp_posts WHERE post_parent = ? AND post_type = 'page' AND post_status = 'publish' LIMIT 1").bind(post.ID).first()) c.push('page-parent');
@@ -181,7 +191,16 @@ export const wp_generator = () => `<meta name="generator" content="WordPress ${W
 export function rel_canonical_and_shortlink(wp: WP, q: WP_Query): string {
 	if (!q.is_singular || !q.posts[0]) return '';
 	const post = q.posts[0];
-	let out = post.post_status === 'publish' ? `<link rel="canonical" href="${get_permalink(wp, post)}" />\n` : '';
+	// @ports wp-includes/link-template.php wp_get_canonical_url 7.2 (the queried post: with its page, a post in pages; a comments
+	// page's, get_comments_pagenum_link, is not ported: the post's)
+	let canonical_url = get_permalink(wp, post);
+	const page = Number.parseInt(String(q.query_vars.page ?? 0), 10) || 0;
+	if (page >= 2) {
+		const structure = wp.options.get('permalink_structure') ?? '';
+		canonical_url = !structure ? add_query_arg({ page }, canonical_url)
+			: `${canonical_url.replace(/[/\\]+$/, '')}/${structure.endsWith('/') ? `${page}/` : String(page)}`; // trailingslashit() . user_trailingslashit()
+	}
+	let out = post.post_status === 'publish' ? `<link rel="canonical" href="${canonical_url}" />\n` : '';
 	// @ports wp-includes/link-template.php wp_get_shortlink 7.2
 	const front = post.post_type === 'page' && wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front')) === post.ID;
 	// (`?p=` for public post types only)

@@ -59,7 +59,7 @@ import { et_add_divi_support_center } from './core/components/SupportCenter';
 import { add_admin_submenu_item, onboarding_scripts } from './onboarding/onboarding';
 import { et_theme_builder_add_admin_page, et_theme_builder_admin_hooks } from './includes/builder/frontend-builder/theme-builder/admin';
 import { et_bfb_frame_hooks } from './includes/builder/frontend-builder/bfb-template';
-import { et_divi_role_editor_page, et_pb_admin_hooks, et_pb_post_format } from './includes/builder/functions';
+import { et_divi_role_editor_page, et_pb_admin_hooks, et_pb_post_format, et_pb_postinfo_meta } from './includes/builder/functions';
 import './includes/builder/ab-testing'; // the builder loads before the theme's init (et_divi_activate_features)
 import './epanel/shortcodes/shortcodes';
 import './includes/builder/main-modules'; // on init, after the theme's shortcodes
@@ -273,19 +273,15 @@ export async function et_get_footer_credits(wp: WP): Promise<string> {
 	return custom.trim() === '' ? `<p id="footer-info">${original}</p>` : `<div id="footer-info">${custom}</div>`;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_divi_post_format_content 4.27.6 (standard posts: nothing;
-// the audio, quote, link and gallery formats come later)
-export async function et_divi_post_format_content(wp: WP): Promise<string> {
-	const format = await et_pb_post_format(wp);
-	if (post_password_required(wp, wp.globals.post!) || !format || !['audio', 'quote', 'link'].includes(format)) return '';
-	throw new Error(`Divi's ${format} post format is not ported yet.`);
-}
-
-// @ports wp-content/themes/Divi/functions.php et_divi_post_meta 4.27.6 (the post info line: off by default)
+// @ports wp-content/themes/Divi/functions.php et_divi_post_meta 4.27.6
 export async function et_divi_post_meta(wp: WP): Promise<string> {
 	const postinfo = await et_get_option(wp, wp.globals.wp_query?.is_single ? 'divi_postinfo2' : 'divi_postinfo1');
-	if (!php_empty(postinfo)) throw new Error("Divi's post info line (et_pb_postinfo_meta) is not ported yet.");
-	return '';
+	if (php_empty(postinfo) || (typeof postinfo === 'object' && postinfo !== null && !Object.keys(postinfo).length)) return ''; // if ( $postinfo )
+	if (typeof postinfo !== 'object' || postinfo === null) throw new Error(`Divi's post info line with a ${typeof postinfo} (in_array() on it) is not ported yet.`);
+	let out = '<p class="post-meta">';
+	out += await et_pb_postinfo_meta(wp, wp.globals.post!, Object.values(postinfo as object).map(strval), strval(await et_get_option(wp, 'divi_date_format', 'M j, Y')), esc_html('0 comments'), esc_html('1 comment'), `% ${esc_html('comments')}`);
+	out += '</p>';
+	return out;
 }
 
 // Divi's body classes (functions.php, and the builder's at priority 9 and 10), in the order WordPress runs them.
