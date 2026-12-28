@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/core/components/PageResource.php: ET_Core_PageResource, CSS Divi generates for a page and
 // serves as a static file in et-cache (here in R2), or inline when it cannot (previews, protected posts): the Customizer's
 // CSS (et-divi-customizer-global) and a singular page's unified styles (et-core-unified-<id>: the builder's styles, and
-// on a builder page the Customizer's CSS too).
+// on a builder page the Customizer's CSS too); the builder's styles managers (a page's, with its Theme Builder layouts' styles,
+// or off a singular page each layout's own).
 import type { WP } from '../../../../../wp-settings';
 import type { Post } from '../../../../../wp-includes/class-wp-query';
 import { esc_attr } from '../../../../../html';

@@ -425,14 +425,16 @@ export const et_theme_builder_overrides_layout = async (wp: WP, layout: typeof E
 	!!(await et_theme_builder_get_template_layouts(wp))?.[layout].override;
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_settings_options_for_preloading 4.27.6
-// The child options of the live and draft templates' conditions (a specific page, a category's posts, …), keyed by setting id.
-export async function et_theme_builder_get_template_settings_options_for_preloading(wp: WP, tb_id: number): Promise<Record<string, Assoc>> {
+// The child options of the live and draft templates' conditions (a specific page, a category's posts, …), keyed by setting id
+// (none: an empty array, as json_encode prints it).
+export async function et_theme_builder_get_template_settings_options_for_preloading(wp: WP, tb_id: number): Promise<Record<string, Assoc> | []> {
 	const templates = [...new Set([...await et_theme_builder_get_theme_builder_template_ids(wp, true, tb_id), ...await et_theme_builder_get_theme_builder_template_ids(wp, false, tb_id)])];
 	const setting_ids: string[] = [];
 	for (const template_id of templates) {
 		setting_ids.push(...[...await get_post_meta_all(wp, template_id, '_et_use_on'), ...await get_post_meta_all(wp, template_id, '_et_exclude_from')].map(String));
 	}
-	return et_theme_builder_load_template_setting_options(wp, [...new Set(setting_ids)]);
+	const settings = await et_theme_builder_load_template_setting_options(wp, [...new Set(setting_ids)]);
+	return Object.keys(settings).length ? settings : [];
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_load_template_setting_options 4.27.6

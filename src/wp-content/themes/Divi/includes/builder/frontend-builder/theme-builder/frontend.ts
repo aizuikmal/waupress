@@ -1,10 +1,11 @@
 // ← wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php: the Theme Builder's templates on the site.
 // A template's header and footer layouts replace the theme's header.php and footer.php: those still run (their output
 // discarded, wp_head / wp_footer skipped), then frontend-header-template.php / frontend-footer-template.php print the page's
-// head and the layouts, rendered through the builder in et-l--header / et-l--footer wrappers inside one #et-boc. Ported: the
-// header and footer layouts (10h7a); the Visual Builder inside the Theme Builder (?et_tb=1) on a header layout, through
-// frontend-body-template.php with no body layout (10h7b). A body layout that renders, template conditions and a layout's own
-// module styles are not ported yet and throw.
+// head and the layouts, rendered through the builder in et-l--header / et-l--footer wrappers inside one #et-boc. A body layout
+// replaces the theme's template (frontend-body-template.php), its Post Content module printing the post. Ported: the header and
+// footer layouts (10h7a); the Visual Builder inside the Theme Builder (?et_tb=1) on a header layout, through
+// frontend-body-template.php with no body layout (10h7b); body layouts, the layouts' module styles and custom CSS (13h). The
+// Visual Builder on a page with a body layout, and body / footer layouts in the builder, are not ported yet and throw.
 // No hooks when the module loads: et_theme_builder_frontend_hooks() adds them where theme-builder.php loads (functions.ts).
 import type { WP } from '../../../../../../../wp-settings';
 import type { Post } from '../../../../../../../wp-includes/class-wp-query';
@@ -40,7 +41,7 @@ const overridden = new WeakSet<WP>();
 const BODY_TEMPLATE = 'includes/builder/frontend-builder/theme-builder/frontend-body-template.php';
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_override_template 4.27.6
-// (Divi is the theme; a body layout on the site, outside the Visual Builder of the Theme Builder, throws in render_body)
+// (Divi is the theme)
 async function et_theme_builder_frontend_override_template(wp: WP, template: string): Promise<string> {
 	const layouts = await et_theme_builder_get_template_layouts(wp);
 	const override_header = await et_theme_builder_overrides_layout(wp, ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE);
@@ -129,7 +130,8 @@ export async function et_theme_builder_frontend_render_post_content(wp: WP): Pro
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_enqueue_styles 4.27.6
-// (off a singular page each overriding layout's styles manager is made here, early: see layout_styles_managers)
+// (off a singular page each overriding layout's styles manager is made here, early: PageResource.ts makes them, in the head, from
+// layout_styles_managers)
 function et_theme_builder_frontend_enqueue_styles(wp: WP, layouts: TemplateLayouts | null) {
 	if (!layouts || wp.globals.wp_query?.is_singular) return;
 	const ids = ([ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE, ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE] as LayoutType[])
