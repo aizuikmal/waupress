@@ -264,8 +264,9 @@ async function et_theme_builder_frontend_render_layout(wp: WP, layout_type: Layo
 		// Handle style output.
 		const custom = async () => et_pb_get_page_custom_css(wp, layout.ID);
 		if (await et_core_is_fb_enabled(wp)) {
-			// (the Visual Builder: the layout's own styles manager, made in the builder's page, is not ported; nothing to print)
-			if (get_style(wp, false, layout.ID) || get_style(wp, true, layout.ID) || await custom()) throw new Error("BINA's styles of a Theme Builder layout in the Visual Builder are not ported yet.");
+			// The Visual Builder: the layout's own styles manager (unified-cpt-tb-for-<main post>-<layout>) gets its custom CSS and
+			// styles, but it is made after the head printed its resources and is not moved to the footer: nothing of it is written
+			// or printed (the app styles the layout itself).
 		} else {
 			let manager;
 			if (wp.globals.wp_query?.is_singular) manager = await setup_advanced_styles_manager(wp, main_posts.get(wp)?.ID ?? 0);

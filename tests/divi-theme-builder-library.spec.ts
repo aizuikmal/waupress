@@ -113,12 +113,18 @@ function numbered(base: string, answer: unknown, ids: Map<string, string>, term_
 // The test's rows put back: the posts made after `after` (meta, term relationships), the terms made after `term_after`, the counts
 // of the terms that were there (the posts' terms gone), the options it changed.
 const OPTIONS = ['_et_builder_gf_feature_cache', '_et_builder_da_feature_cache', '_site_transient_available_translations', '_site_transient_timeout_available_translations', 'et_account_status'];
-type Before = { max: number; term_max: number; options: Record<string, { option_value: string; autoload: string } | null> };
+type Before = { max: number; term_max: number; seq: number; options: Record<string, { option_value: string; autoload: string } | null> };
+// The posts the test makes get ids from FIRST on (both sites' next post id moved there, put back afterwards): numbered in the
+// pages, ids that small could also be other numbers there (a size, a font's name).
+const FIRST = 7700000;
 function getBefore(base: string): Before {
-	return {
+	const b = {
 		max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), term_max: one(base, 'SELECT MAX(term_id) AS id FROM wp_terms'),
+		seq: base === REF ? 0 : one(base, "SELECT seq FROM sqlite_sequence WHERE name = 'wp_posts'"),
 		options: Object.fromEntries(OPTIONS.map(name => [name, (rows(base, `SELECT option_value, autoload FROM wp_options WHERE option_name = '${name}'`)[0] as { option_value: string; autoload: string } | undefined) ?? null])),
 	};
+	sql(base, base === REF ? `ALTER TABLE wp_posts AUTO_INCREMENT = ${FIRST}` : `UPDATE sqlite_sequence SET seq = ${FIRST - 1} WHERE name = 'wp_posts'`);
+	return b;
 }
 function putBack(base: string, b: Before) {
 	sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${b.max}`);
@@ -129,6 +135,7 @@ function putBack(base: string, b: Before) {
 	sql(base, `UPDATE wp_term_taxonomy SET count = (SELECT COUNT(*) FROM wp_term_relationships r WHERE r.term_taxonomy_id = wp_term_taxonomy.term_taxonomy_id) WHERE taxonomy IN (${LIB_TAXONOMIES})`);
 	sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${b.max}`);
 	sql(base, `DELETE FROM wp_posts WHERE ID > ${b.max}`);
+	sql(base, base === REF ? `ALTER TABLE wp_posts AUTO_INCREMENT = ${b.max + 1}` : `UPDATE sqlite_sequence SET seq = ${b.seq} WHERE name = 'wp_posts'`);
 	for (const [name, row] of Object.entries(b.options)) {
 		sql(base, `DELETE FROM wp_options WHERE option_name = '${name}'`);
 		if (row) sql(base, `INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('${name}', '${row.option_value.replace(/'/g, "''")}', '${row.autoload}')`);
@@ -278,10 +285,8 @@ async function same_html(name: string, paths: Record<string, string>, cookies: R
 	const { normalise } = await import('../tools/htmldiff');
 	const pages = { [REF]: await fetched(REF, paths[REF], cookies[REF]), [OURS]: await fetched(OURS, paths[OURS], cookies[OURS]) };
 	const flag = `--ids=${[...ids[REF], ...pages[REF].made].join(',')}:${[...ids[OURS], ...pages[OURS].made].join(',')}`;
-	// (the item's id in the page's own URL, which the admin menu's Customize link carries URL-encoded, as ITEM; numbers that are
-	// not post ids kept from the numbering: the avatars' sizes, a font's name)
-	const unnumbered = (text: string) => text.replace(/(tb_(?:template|set)(?:%3D|=))\d+/g, '$1ITEM').replace(/(gravatar\.com\/avatar\/[0-9a-f]+\?s=)\d+/g, '$1SIZE')
-		.replace(/Libre Barcode 128/g, 'Libre Barcode CXXVIII');
+	// (the item's id in the page's own URL, which the admin menu's Customize link carries URL-encoded, as ITEM)
+	const unnumbered = (text: string) => text.replace(/(tb_(?:template|set)(?:%3D|=))\d+/g, '$1ITEM');
 	const [a, b] = [REF, OURS].map(base => normalise(unnumbered(pages[base].text), base, ['--login', '--brand', flag]).split('\n'));
 	const { mkdirSync, writeFileSync } = await import('node:fs');
 	mkdirSync('tests/out', { recursive: true });

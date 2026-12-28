@@ -60,7 +60,11 @@ export async function et_pb_get_page_custom_css(wp: WP, post_id: number): Promis
 // written for an older version of the post, another post_modified_gmt, is not), and what set_data() gave each (priority 40).
 // A manager forced inline (`forced_inline`: the module-design resource of the builder's preview page) has no files: its data
 // prints in the footer under its first slug.
-export type StylesManager = { post_id: number; slugs: [string, string]; keys: [string, string]; stamp: string; exists: [boolean, boolean]; data: [string[], string[]]; forced_inline?: boolean };
+// A builder page's (with Theme Builder layouts: et_divi_add_customizer_css's unified resource is the same) also has the Customizer's
+// CSS at priority 10 (`customizer`): first in its file, printed in the head on the first view.
+export type StylesManager = {
+	post_id: number; slugs: [string, string]; keys: [string, string]; stamp: string; exists: [boolean, boolean]; data: [string[], string[]]; forced_inline?: boolean; customizer?: string;
+};
 // The request's managers (et_core_page_resource_get keeps one per slug), in the order they were made, and the one the Critical
 // CSS feature last saw (ET_Builder_Critical_CSS::enable_builder on et_builder_module_style_manager: $_builder_styles).
 type Managers = { by_slug: Map<string, StylesManager>; builder_styles: StylesManager | null };
@@ -160,7 +164,7 @@ async function styles_managers_footer_output(wp: WP): Promise<string> {
 		if (manager.forced_inline) continue;
 		for (const [i, key] of manager.keys.entries()) {
 			if (manager.exists[i]) continue;
-			const data = manager.data[i].join('');
+			const data = (i === 0 ? manager.customizer ?? '' : '') + manager.data[i].join('');
 			if (manager !== feature && !data) continue;
 			await wp.env.UPLOADS.put(key, data, { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp: manager.stamp } });
 		}
@@ -231,6 +235,22 @@ async function unified_styles_output(wp: WP, post: Post): Promise<string> {
 	return customizer ? `<style id="${esc_attr(`${keys[0][0]}-cached-inline-styles`)}">${customizer.replace(/<[^>]*>/g, '')}</style>` : '';
 }
 
+// @ports wp-content/themes/Divi/functions.php et_divi_add_customizer_css 4.27.6 (a builder page with Theme Builder layouts: the unified
+// resource, its slug decorated with the layouts, is the page's styles manager)
+// The page's styles manager (et-core-unified-tb-<header>-tb-<body>-tb-<footer>-<id>) takes the Customizer's CSS too: when its
+// files exist they print as any styles manager's do (the critical file inline, the deferred one preloaded); on the first view
+// the Customizer's CSS prints inline under the resource's id and the footer writes the files with it first, the layouts' and the
+// page's styles after (set_advanced_styles: with the page's custom CSS).
+async function unified_tb_styles_output(wp: WP, post: Post): Promise<string> {
+	if (await et_builder_should_wrap_styles(wp)) throw new Error("BINA's unified styles of a custom post type (unified-cpt) are not ported yet.");
+	if (!(await et_builder_is_critical_enabled(wp))) throw new Error("BINA's builder styles without Critical CSS are not ported yet.");
+	const manager = await setup_advanced_styles_manager(wp, post.ID);
+	page_managers.set(wp, manager);
+	if (manager.exists[0]) return styles_managers_head_output(wp); // (the static resource has already been created)
+	manager.customizer = await customizer_css_resource_data(wp);
+	return (await styles_managers_head_output(wp)) + (manager.customizer ? `<style id="${esc_attr(manager.slugs[0])}">${manager.customizer.replace(/<[^>]*>/g, '')}</style>` : '');
+}
+
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::_maybe_create_static_resources 4.27.6 (a
 // resource written where it is output, head-late; the file rewritten when its CSS changes, as for the global Customizer CSS)
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::_enqueue_style 4.27.6 (after
@@ -268,9 +288,11 @@ add_action('wp_footer', 'ET_Core_PageResource::footer_output_cb', async (wp: WP)
 		// singular page (not a builder page: no page custom CSS), when its file is not there.
 		const own = page_managers.get(wp);
 		if (own && !(own.exists[0] && own.exists[1])) {
+			// (the page's custom CSS when a post of the request uses the builder: before the critical styles, else before the others)
+			const custom = await et_core_is_builder_used_on_current_request(wp) ? await et_pb_get_page_custom_css(wp, own.post_id) : '';
 			const critical = get_style(wp, true), styles = get_style(wp);
-			if (!critical) { if (styles) styles_manager_set_data(own, true, styles); }
-			else { styles_manager_set_data(own, false, critical); if (styles) styles_manager_set_data(own, true, styles); }
+			if (!critical) { if (custom + styles) styles_manager_set_data(own, true, custom + styles); }
+			else { styles_manager_set_data(own, false, custom + critical); if (styles) styles_manager_set_data(own, true, styles); }
 		} else if (preview_managers.has(wp)) {
 			// The builder's preview page: its module design resource (set up when the first module rendered) gets the page's
 			// styles once more; et_pb_get_page_custom_css() only when a post of the request uses the builder.
@@ -327,8 +349,8 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	const layouts = await et_theme_builder_get_template_layouts(wp);
 	const tb_layouts = layouts ? (['et_header_layout', 'et_body_layout', 'et_footer_layout'] as const).filter(type => layouts[type].override).map(type => layouts[type].id) : [];
 	// (in the Visual Builder the resource is the Customizer's CSS alone, its slug decorated: unified_vb_styles_output; on the site
-	// the page's unified file would also take the layouts' styles: not ported)
-	if (unified_styles && tb_layouts.length && !in_vb) throw new Error("BINA's unified styles of a builder page with Theme Builder layouts are not ported yet.");
+	// the page's unified file also takes the layouts' styles: unified_tb_styles_output)
+	if (unified_styles && tb_layouts.length && !in_vb) return unified_tb_styles_output(wp, post!);
 	if (unified_styles && in_vb) return unified_vb_styles_output(wp, post!);
 	if (unified_styles) return unified_styles_output(wp, post!);
 	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}${in_vb ? '-vb' : ''}-global`; // et-{owner}-{slug}-{post_id}
