@@ -11,6 +11,22 @@ import type { WP } from '../wp-settings';
 import { serialize, type PhpValue } from '../php';
 import { get_post_meta, update_post_meta } from './post';
 import { wp_embed_defaults } from './embed';
+import { add_action } from './plugin';
+
+// @ports wp-includes/class-wp-embed.php WP_Embed::maybe_run_ajax_cache 7.2 (added by WP_Embed's constructor, on the classic
+// screen's edit_form_advanced and edit_page_form)
+// If a post/page was saved, then output JavaScript to make an Ajax request that will call WP_Embed::cache_oembed().
+for (const hook of ['edit_form_advanced', 'edit_page_form']) {
+	add_action(hook, 'WP_Embed::maybe_run_ajax_cache', (wp: WP, post: { ID: number } | null) => {
+		if (!post || !wp.url.searchParams.get('message')) return ''; // empty( $_GET['message'] )
+		return `<script>
+	jQuery( function($) {
+		$.get("/wp-admin/admin-ajax.php?action=oembed-cache&post=${post.ID}");
+	} );
+</script>
+		`;
+	});
+}
 
 // The cached result for a URL (with its embed arguments), or what `get_html` gives, which is then cached. `post_id` is the
 // post being shown (0 for none: WP_Embed then keeps it in an oembed_cache post, not ported, so it is asked each time, as

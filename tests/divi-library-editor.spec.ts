@@ -171,7 +171,9 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 			expect(stored(OURS, made[OURS][i]), `${name}: the item as stored (reference first)`).toEqual(stored(REF, made[REF][i]));
 			// The screen the redirect opens: "Post updated." (a layout has no messages of its own), no View link (not viewable).
 			const after = edit_path(i);
-			html_identical({ [REF]: `${after[REF]}&message=1`, [OURS]: `${after[OURS]}&message=1` }, ids(i), ['--login', '--brand', '--all']);
+			// (the save's time on each site: the builder's last-modified field, the revisions' dates and ages)
+			const saved_times = (line: string) => line.replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, 'DATE').replace(/[A-Z][a-z]+ \d{1,2}, \d{4} @ \d\d:\d\d:\d\d/g, 'DATE').replace(/\d+ (?:sec|min|hour)s?(?= ago)/g, 'AGE');
+			html_identical({ [REF]: `${after[REF]}&message=1`, [OURS]: `${after[OURS]}&message=1` }, ids(i), ['--login', '--brand', '--all'], saved_times);
 		}
 	} finally {
 		for (const base of [REF, OURS]) {
