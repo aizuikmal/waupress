@@ -4,7 +4,7 @@
 // include_categories, orderby, offset_number; the current loop on a singular page), the elements shown and their views, the
 // excerpts (manual or truncated) and the post content, the featured images (the slide background, or the_post_thumbnail beside,
 // above or below the text, or a parallax background), the overlays and navigation colors, the slider's arrows, controls and
-// rotation. Throws: a random order, the current loop of an archive, posts with builder modules in their content.
+// rotation. Throws: a random order, the current loop (use_current_loop), posts with builder modules in their content.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { empty_wp_query, generate_postdata, new_wp_query, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
@@ -203,21 +203,17 @@ function make_render(fullwidth: boolean) {
 		const multi_view_attrs_show_image = await render_attrs(wp, multi_view, { visibility: { show_image: 'on' } });
 		// Background layout class names.
 		const background_layout_class_names = get_background_layout_class(el.props);
-		let show_no_results_template = true;
-		let args: BlogPostsArgs = {
+		const show_no_results_template = true;
+		const args: BlogPostsArgs = {
 			posts_number, include_categories: (await filter_include_categories(wp, include_categories)).join(','), orderby,
 			content_source: content_source_both ? 'both' : get_value(multi_view, 'content_source'), use_manual_excerpt, excerpt_length, offset_number,
 		};
 		const main_query = wp.globals.wp_query ?? empty_wp_query();
 		if (use_current_loop === 'on') {
-			if (!main_query.post_count || main_query.is_singular) {
-				// Force an empty result set in order to avoid loops over the current post (wp_parse_args() gives it the defaults).
-				args = { post__in: [0], posts_number: '', include_categories: '', orderby: '', content_source: '', use_manual_excerpt: '', excerpt_length: '', offset_number: '' };
-				show_no_results_template = false;
-			} else {
-				// Only allow certain args when `Posts For Current Page` is set: the main query's vars.
-				throw new Error(`BINA's [${render_slug}] posts for the current page of an archive (use_current_loop on the main query's vars) are not ported yet.`);
-			}
+			// `! have_posts() || is_singular()`: have_posts() on the main query, inside its loop on its last post, rewinds it (and
+			// a page's template then renders the page again, endlessly: the reference times out); on an archive, the main query's
+			// vars. Neither is ported.
+			throw new Error(`BINA's [${render_slug}] posts for the current page (use_current_loop: have_posts() rewinding the main loop, or an archive's query vars) are not ported yet.`);
 		}
 		if (!fullwidth) {
 			// ET_Post_Stack::get_main_post(): the main query's post, left out on its own page.
