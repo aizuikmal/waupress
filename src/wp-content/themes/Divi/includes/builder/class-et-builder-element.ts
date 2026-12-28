@@ -588,6 +588,9 @@ const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 };
 const multi_view_fields = (slug: string, kind: 'responsive' | 'hover'): string[] => { const f = MULTI_VIEW_FIELDS[slug]; return !f ? [] : Array.isArray(f) ? f : f[kind]; };
 
+// Whether a module has the sticky options (a sticky_position setting; module items have none).
+const has_sticky_options = (slug: string) => { const d = module_definition(slug); return !d || !!d.fields.sticky_position || 'sticky_position' in d.default_props; };
+
 // What BINA renders: an attribute the module lists in `allowed` (or a common one), a setting of the module (its fields, from
 // module-fields.json) left at its default (or a variant left empty / off), or a setting whose processing is ported. Anything
 // else is a feature not ported yet, named.
@@ -597,6 +600,9 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 	for (const [name, value] of attrs) {
 		// A dynamic content value ("@ET-DC@…@", in the Visual Builder: the public site checks the resolved value).
 		if (_is_dynamic_value(name, value, enabled_dynamic_attributes)) continue;
+		// A sticky position on a module without sticky options (its advanced fields' sticky off: a module item): shortcode_atts() leaves
+		// it out of the props, as _render does here.
+		if (name === 'sticky_position' && !has_sticky_options(slug)) continue;
 		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover)$/.exec(name);
 		if (variant && (variant[2].startsWith('__') ? options.hover : options.responsive)?.includes(variant[1])) continue;
 		if (variant && multi_view_fields(slug, variant[2].startsWith('__') ? 'hover' : 'responsive').includes(variant[1])) continue;
@@ -877,6 +883,9 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		classname: [], content: '', content_unprocessed: content,
 		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false, inside_sticky_module: false,
 	};
+	// shortcode_atts( $defaults, $attrs ): a module without sticky options has no sticky_position prop (the other attributes its
+	// defaults lack are kept here: the modules read only their own).
+	if (!has_sticky_options(el.slug)) delete el.props.sticky_position;
 	// Sticky: whether this module sticks ($is_inside_sticky_module from $is_parent_sticky_module); a sticky module makes the modules
 	// rendered in its content "inside" one ($is_parent_sticky_module is reset once it has rendered, below). Not for a global module's parent.
 	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean; is_inside_sticky_module?: boolean };
