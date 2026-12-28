@@ -40,7 +40,8 @@ import { process_extended_icon } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { vb_dump, type VbField } from './frontend-builder/dump';
 import { et_get_option } from '../../epanel/custom_functions';
-import { global_colors, load_global_colors, replace_global_colors } from './core';
+import { et_builder_get_all_global_colors, global_colors, load_global_colors, replace_global_colors } from './core';
+import { wp_json_encode } from '../../../../../wp-includes/functions';
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
 import { _should_handle_render, get_migrations, maybe_override_content, maybe_override_shortcode_attributes, version_compare as migration_version_compare } from './module/settings/Migration';
@@ -668,6 +669,85 @@ const presets_of = async (wp: WP): Promise<PresetTree> => {
 	}
 	return tree;
 };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_global_presets 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::get_global_presets 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::get_temp_presets 4.27.6
+// The presets as the Visual Builder reads them (ETBuilderBackendDynamic.globalPresets): _normalize_global_presets()'s objects (each
+// preset's name, dates, version, whether it is a temporary one, its settings with the colors of global colors back as their ids),
+// then migrated (apply_attribute_migrations(): a migrated preset gets the migration's version). A preset without settings throws
+// (PHP writes to a property named after the preset object there).
+export async function get_global_presets(wp: WP): Promise<Record<string, unknown>> {
+	const v = await get_option(wp, 'et_divi_builder_global_presets_ng', {});
+	const temp = await et_get_option(wp, 'builder_global_presets_temp', [], true);
+	const result: Record<string, unknown> = {};
+	if (!v || typeof v !== 'object') return result;
+	const is_object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !!php_class(x as PhpValue);
+	const prop = (o: unknown, k: string): unknown => (is_object(o) ? o[k] : undefined); // ($object->property: an array has none)
+	for (const [module, structure] of Object.entries(v as Record<string, unknown>)) {
+		if (prop(structure, 'presets') === undefined || prop(structure, 'presets') === null) continue;
+		const presets: Record<string, Record<string, unknown>> = {};
+		const list = Object.entries((prop(structure, 'presets') ?? {}) as Record<string, unknown>);
+		for (const [preset_id, preset] of list) {
+			const temp_module = temp && typeof temp === 'object' ? (temp as Record<string, PhpValue>)[module] : undefined;
+			const temp_presets = temp_module && typeof temp_module === 'object' ? (temp_module as Record<string, PhpValue>).presets : undefined;
+			const out: Record<string, unknown> = {
+				name: prop(preset, 'name') ?? null, created: prop(preset, 'created') ?? null, updated: prop(preset, 'updated') ?? null, version: prop(preset, 'version') ?? null,
+				is_temp: !!temp_presets && typeof temp_presets === 'object' && preset_id in (temp_presets as Record<string, unknown>) && (temp_presets as Record<string, unknown>)[preset_id] !== null,
+			};
+			presets[preset_id] = out;
+			const raw = prop(preset, 'settings');
+			if (raw === undefined || raw === null) throw new Error(`BINA's global preset ${module}/${preset_id} without settings is not ported yet.`);
+			const settings_filtered = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([, x]) => !(x && typeof x === 'object')));
+			// Since we still support PHP 5.2 we can't use `array_filter` with array keys, so use this to skip any empty key that's found.
+			if ('' in settings_filtered) continue;
+			const settings: Record<string, unknown> = { ...settings_filtered };
+			out.settings = settings;
+			// Look for settings in this module that use global colors.
+			if (settings_filtered.global_colors_info === undefined || settings_filtered.global_colors_info === null) continue;
+			let module_global_colors_info: unknown = null;
+			try { module_global_colors_info = JSON.parse(String(settings_filtered.global_colors_info)); } catch { /* null */ }
+			// Gather system-wide Global Colors info (including CSS color values and 'active' status).
+			const all_global_colors_info = await et_builder_get_all_global_colors(wp, true) || {};
+			const fixed_global_colors_info: Record<string, string[]> = {};
+			const info = module_global_colors_info && typeof module_global_colors_info === 'object' ? module_global_colors_info as Record<string, unknown> : {};
+			for (const [gcid, raw_uses] of Object.entries(info)) {
+				if (php_empty_value(raw_uses)) continue;
+				// Fix possible issue with duplicated gc in global_colors_info field.
+				const uses = [...new Set(Object.values(raw_uses as Record<string, string>))];
+				fixed_global_colors_info[gcid] = uses;
+				// Get the CSS color value assiciated with this GCID.
+				const details = all_global_colors_info[gcid];
+				if (php_empty_value(details?.color) || details?.active !== 'yes') continue;
+				const gcid_color_value = details.color!;
+				// For matching settings, replace CSS color values with their GCIDs.
+				for (const name of uses) {
+					if (settings_filtered[name] === undefined || settings_filtered[name] === null) continue;
+					const settings_match = String(settings_filtered[name]);
+					settings[name] = !settings_match.includes('|') ? gcid : settings_match.replaceAll(gcid_color_value, gcid);
+				}
+			}
+			// Insert fixed global_colors_info into preset settings.
+			if (Object.keys(fixed_global_colors_info).length) settings.global_colors_info = wp_json_encode(fixed_global_colors_info);
+		}
+		result[module] = { presets, default: prop(structure, 'default') ?? null };
+	}
+	// apply_attribute_migrations() (on et_builder_ready): a preset saved by an older builder migrated as module attributes.
+	for (const [module, structure] of Object.entries(result)) {
+		for (const preset of Object.values((structure as { presets: Record<string, Record<string, unknown>> }).presets)) {
+			if (!preset.settings) continue;
+			const version = preset.version === null || preset.version === undefined ? '' : String(preset.version);
+			const settings = { ...(preset.settings as Record<string, string>), _builder_version: version };
+			const migrated = await maybe_override_shortcode_attributes(wp, settings, settings, module, '0.0.0.0', '', true);
+			if (version !== migrated._builder_version) {
+				preset.version = migrated._builder_version;
+				delete migrated._builder_version;
+				preset.settings = Object.fromEntries(Object.entries(migrated).filter(e => e[1] !== undefined));
+			}
+		}
+	}
+	return result;
+}
 
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::migrate_settings_as_module_attributes 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::apply_attribute_migrations 4.27.6

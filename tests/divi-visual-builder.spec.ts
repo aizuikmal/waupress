@@ -311,7 +311,7 @@ const modules_of = (items: BuilderItem[]): BuilderItem[] => items.flatMap(item =
 	? (Array.isArray(item.content) ? modules_of(item.content as BuilderItem[]) : []) : [item]));
 // While porting: a part that differs, written whole (tests/out/divi-vb-settings-<name>.json, both sites).
 function same(name: string, ours: unknown, ref: unknown, ids: number[]) {
-	const n = (v: unknown) => normalise(JSON.stringify(v, null, 1), ids);
+	const n = (v: unknown) => normalise(JSON.stringify(v), ids);
 	if (n(ours) !== n(ref)) writeFileSync(`tests/out/divi-vb-settings-${name}.json`, JSON.stringify({ ref, ours }, null, 1));
 	expect(n(ours), name).toBe(n(ref));
 }

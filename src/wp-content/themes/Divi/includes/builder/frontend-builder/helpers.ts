@@ -185,6 +185,8 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	Object.assign(helpers.conditionalTags as Record<string, unknown>, { is_limited_mode: et_builder_is_limited_mode(wp), is_bfb: bfb });
 	helpers.appPreferences = await et_fb_app_preferences(wp, helpers.appPreferences as Record<string, Record<string, unknown>>);
 	helpers.currentUserDisplayName = wp.user?.display_name ?? '';
+	// ET_Builder_Element::get_global_presets(): the site's presets (the dump's were none).
+	helpers.globalPresets = await (await import('../class-et-builder-element')).get_global_presets(wp);
 	const set = (path: string[], value: unknown) => {
 		let o = helpers as Record<string, unknown>;
 		for (const k of path.slice(0, -1)) o = (o[k] ??= {}) as Record<string, unknown>;
