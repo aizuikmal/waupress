@@ -317,6 +317,21 @@ add_filter('body_class', 'et_divi_customize_preview_class', async (wp, c: string
 add_filter('body_class', 'et_divi_theme_body_class', (_wp, c: string[]) => [...c, 'et_divi_theme'], 10, THEME);
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_body_class 4.27.6
 add_filter('body_class', 'et_builder_add_body_class', (_wp, c: string[]) => [...c, 'et-db'], 10, THEME);
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_body_classes 4.27.6 (no previews: ?et_pb_preview throws where
+// the Library's post type is queried)
+// A Divi Library item in the Visual Builder: its layout type and scope. (framework.php adds it as the builder's framework loads,
+// after the theme's functions.php)
+add_filter('body_class', 'et_builder_body_classes', async (wp: WP, classes: string[]) => {
+	const post = wp.globals.post; // et_core_page_resource_get_the_ID()
+	const { et_core_is_fb_enabled } = await import('./includes/builder/frontend-builder/init');
+	if (post?.post_type === 'et_pb_layout' && (await et_core_is_fb_enabled(wp))) {
+		const { get_the_terms } = await import('../../../wp-includes/taxonomy');
+		const slug = async (taxonomy: string) => (await get_the_terms(wp, [post.ID], taxonomy)).get(post.ID)?.[0]?.slug ?? ''; // et_fb_get_layout_term_slug()
+		classes.push(`et_pb_library_page-${await slug('layout_type')}`, `et_pb_library_page-${await slug('scope')}`);
+	}
+	return classes;
+}, 10, THEME);
+
 
 const is_page_template_blank = (wp: WP) => wp.globals.classic_template === 'page-template-blank.php';
 
@@ -370,10 +385,23 @@ async function et_layout_body_class(wp: WP, classes: string[]): Promise<string[]
 	else if (ua.includes('windows')) classes.push('windows');
 	const custom_gutter = await meta('_et_pb_gutter_width');
 	classes.push(esc_attr(`et_pb_gutters${custom_gutter && custom_gutter !== '0' && q.is_singular ? custom_gutter : strval(await et_get_option(wp, 'gutter_width', '3'))}`));
-	if ((await meta('_et_pb_use_builder')) === 'on') classes.push('et_pb_pagebuilder_layout');
+	// (et_pb_is_pagebuilder_used( get_the_ID() ): a Divi Library item always uses the builder; no layout block previews)
+	if (q.is_singular && post_id && (await et_pb_is_pagebuilder_used(wp, post_id))) classes.push('et_pb_pagebuilder_layout');
 	if ((await et_get_option(wp, 'divi_smooth_scroll', false)) === 'on') classes.push('et_smooth_scroll');
 	return classes;
 }
+
+// @ports wp-content/themes/Divi/functions.php et_layout_post_class 4.27.6
+// A single post of another type than a page, built with the builder, outside the theme's own index.php and single.php (which
+// add the class themselves): et_pb_post.
+add_filter('post_class', 'et_layout_post_class', async (wp: WP, classes: string[]) => {
+	const post = wp.globals.post;
+	if (!post || post.post_type === 'page') return classes;
+	const template = (wp.globals.classic_template ?? '').replace(/^.*\//, '');
+	if (['index.php', 'single.php'].includes(template)) return classes;
+	if (wp.globals.wp_query?.is_single && (await et_pb_is_pagebuilder_used(wp, post.ID))) classes.push('et_pb_post');
+	return classes;
+}, 10, THEME);
 
 // @ports wp-content/themes/Divi/functions.php et_divi_sidebar_class 4.27.6 (no WooCommerce, no RTL)
 async function et_divi_sidebar_class(wp: WP, classes: string[]): Promise<string[]> {
@@ -381,7 +409,7 @@ async function et_divi_sidebar_class(wp: WP, classes: string[]): Promise<string[
 	const q = wp.globals.wp_query!;
 	const post_id = q.queried_object_id;
 	let default_sidebar = strval(await et_get_option(wp, 'divi_sidebar'));
-	const builder_active = strval(await get_post_meta(wp, post_id, '_et_pb_use_builder')) === 'on';
+	const builder_active = strval(await get_post_meta(wp, post_id, '_et_pb_use_builder')) === 'on' || (await (await import('./includes/builder/frontend-builder/init')).et_core_is_fb_enabled(wp));
 	if (!default_sidebar) default_sidebar = 'et_right_sidebar';
 	let page_layout = '';
 	if (!q.is_singular || (!(page_layout = strval(await get_post_meta(wp, post_id, '_et_pb_page_layout'))) && !builder_active)) page_layout = default_sidebar;

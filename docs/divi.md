@@ -1043,3 +1043,64 @@ user: `et_pb_roles`, `et_builder`, `et_builder_layouts`, `epanel`, `epanel_temp`
   file identical once hosts and timestamps are put aside. Attachments' `_wp_attachment_metadata` is left out of the rows
   compared (the image libraries write the sizes' file sizes differently).
 
+
+## The Divi Library item editor (a layout, section, row or module, global ones)
+
+- post.php for an `et_pb_layout` post: the Library's post type is not in REST, so WordPress's classic screen
+  (`edit-form-advanced.ts`, now for a page or a theme's post type: its labels, no help tabs, no permalink box for a type that is
+  not viewable, the messages after a save, a post's for a type without its own) with `register_and_do_post_meta_boxes` as WordPress
+  has it (each show_ui taxonomy's box: `post_categories_meta_box` / `post_tags_meta_box` in includes/meta-boxes.ts, the Publish box's
+  Preview only for a viewable type, comments boxes only where the type has comments, the Revisions box and the Publish box's
+  revisions row past one revision: `post_revisions_meta_box`), `WP_Embed::maybe_run_ajax_cache` after a save (and
+  `wp_ajax_oembed_cache`, content without embeds), and Divi's: `wp_hook_add_meta_boxes` (the
+  excerpt as the side's "Description"), "The Divi Builder" box (`et_builder_enabled_for_post`: a Library item always uses the
+  builder), `et_pb_before_main_editor`'s always-on builder (the toggle hidden, `et-first-child`), `et_pb_builder_settings_hidden_inputs`
+  (the framework loads there: the page settings fields of the Visual Builder's dump, the four A/B testing fields not autoloaded) and
+  `et_pb_builder_global_library_inputs` (a global module's unsynced options). The toolbar's View link only for a public type shown in
+  it; the media settings' featured image id where the type supports thumbnails; the editor dump's init and AI steps are the same for
+  every post type.
+- Saving: the app's `et_fb_ajax_save` (the item's layout type: `et_fb_process_to_shortcode` takes the wrapper of a row or a module
+  off; a global module's `unsyncedGlobalSettings` written to `_et_pb_excluded_global_options`), then post.php's `editpost` for the
+  layout: `edit_post`'s `tax_input` (each taxonomy's `meta_box_sanitize_cb`) and `wp_insert_post`'s (`wp_set_post_terms` where the user
+  may assign them, a theme's taxonomies; `PostUpdate.tax_input`).
+- The frame (`/et_pb_layout/<slug>/?et_fb=1&et_bfb=1&PageSpeed=off`; the Library's post type publicly queryable for `?et_fb=1`,
+  `ET_Builder_Post_Type_Layout::is_publicly_queryable`; `?et_pb_preview` throws): `et_fb_get_builder_shortcode_object` with the item's
+  layout type (a module in a row and a section, a row in a section; `et_fb_maybe_get_bfb_initial_content`), the settings migrations
+  in the Visual Builder's data (the wrappers have no `_builder_version`: `maybe_override_shortcode_attributes` on the props, as on the
+  front end, the changed values handed to `render_as_builder_data`), a global module's data (`render_as_builder_data`'s global module
+  part: `unsyncedGlobalSettings` by the legacy method for the structure elements, by the saved list for the module, in the props'
+  order of `get_default_props()` from module-fields.json; `libraryModuleScope`), the body classes `et_pb_library_page-<type>` /
+  `-<scope>` (`et_builder_body_classes`), `et_pb_pagebuilder_layout` (`et_pb_is_pagebuilder_used`), the sidebar class with the Visual
+  Builder on (`et_divi_sidebar_class`), the post classes of the post's public taxonomies and `et_pb_post` (`et_layout_post_class`), the
+  Customizer's global styles in place of the unified ones (`et_core_is_builder_used_on_current_request`: `_et_pb_use_builder`, which an
+  item made in the list does not have), a builder post's comment class outside the Theme Builder.
+- Dump vs compute: `npm run upstream visual-builder-library` -> `frontend-builder/visual-builder-library.json`: ETBuilderBackendDynamic
+  of a section item (the item's values as the page's placeholders; `{{layout:type}}`, `{{layout:scope}}`, `{{layout:built_for}}`). The run
+  checks that the item's et-cache files, font icon fields and asset steps are the page's (`visual-builder.json`), but for et_ai_data
+  (site name and tagline only for a page, the post type: assets.ts makes it), and keeps only the dynamic helpers.
+- `tests/divi-library-editor.spec.ts`: six items made with the list's "Add New Layout" ajax on both sites (layout, section, row, module,
+  global section, global module; a section with a Text module as content); post.php's HTML and each frame's HTML identical, the screens
+  of the layout, the row and the global module with the frame booted, a save of the section, the module and the global module (the
+  Description changed, Update: the app's answer, the redirect, the item's row, meta, terms and revisions, and the screen the redirect
+  opens). Rows put back.
+- Not yet: a Library item's own previews (`?et_pb_preview`), Divi Cloud items (`?cloudItem`), a module item of a module type
+  (`_et_pb_module_type` read by the Library app's list), featured images on items, categories with children in the box, the Theme
+  Builder's library item editor (`?tb_template`, `?tb_set`: the Theme Builder app's own library, not this editor's code: it still
+  throws in theme-builder/admin.ts and api.ts).
+
+## The backend builder turned on from the classic screen
+
+- A page not using the builder in the classic screen with the backend builder on: no "The Divi Builder" box, the "Use The Divi Builder"
+  button; `et_pb_admin_scripts_styles` queues `et_bb_bfb_common` and `et_bfb_enqueue_scripts` only (classic-editor.json's `bfb_unused`)
+  and so no `wp_enqueue_editor()`: the classic screen's editor footer without the default editor scripts (`rich_unused`: editor_js
+  alone, TinyMCE's scripts and the link dialog in it; `EDITOR_FOOTER`'s order without rich editing).
+- The button (bfb_admin_script.js): the content in a Text module, `et_pb_use_builder` on, the old content kept, then Update: post.php's
+  editpost and Divi's `et_pb_metabox_settings_save_details`. "Build On The Front End" there: the app's save, then post.php's
+  editpost, redirected to the Visual Builder by `et_fb_redirect_post_location` (init.php's filter, on every request).
+  "Return To Standard Editor" from the frame: the app's confirmation (`et_fb_disabling_bfb_confirmed`), the old content back, the
+  builder off, Update (the app's save, then post.php's editpost).
+  `tests/divi-editor.spec.ts` (e): the screen and its HTML, the save's redirect, row and meta, then the page's frame, then the
+  Visual Builder button's redirect, then the way back to the standard editor (redirect, row, meta).
+- Not yet: the button on an auto-draft (`et_builder_activate_bfb_auto_draft`; post-new.php's classic screen), a post (not a page) in
+  the classic screen or the frame (its own Publish box, formats, its Visual Builder dump), the backend builder off (the classic builder,
+  `et_pb_add_builder_page_js_css`), the Code Snippets app in wp-admin's ajax, a Divi Cloud item in the frame (`?cloudItem`).
