@@ -153,6 +153,20 @@ add_filter('et_builder_render_layout', 'et_pb_content_main_query', et_pb_content
 const non_builder_comments = new WeakSet<WP>();
 add_filter('comment_class', 'et_pb_add_non_builder_comment_class', (wp: WP, classes: string[]) => (non_builder_comments.has(wp) ? [...classes, 'et-pb-non-builder-comment'] : classes), 10, THEME);
 
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_body_classes 4.27.6 (no previews: ?et_pb_preview throws where
+// the Library's post type is queried)
+// A Divi Library item in the Visual Builder: its layout type and scope.
+add_filter('body_class', 'et_builder_body_classes', async (wp: WP, classes: string[]) => {
+	const post = wp.globals.post; // et_core_page_resource_get_the_ID()
+	const { et_core_is_fb_enabled } = await import('./frontend-builder/init');
+	if (post?.post_type === 'et_pb_layout' && (await et_core_is_fb_enabled(wp))) {
+		const { get_the_terms } = await import('../../../../../wp-includes/taxonomy');
+		const slug = async (taxonomy: string) => (await get_the_terms(wp, [post.ID], taxonomy)).get(post.ID)?.[0]?.slug ?? ''; // et_fb_get_layout_term_slug()
+		classes.push(`et_pb_library_page-${await slug('layout_type')}`, `et_pb_library_page-${await slug('scope')}`);
+	}
+	return classes;
+}, 10, THEME);
+
 // ---- The builder's one-time migrations (they write et_divi) ----
 // The global presets' classes are loaded with dynamic imports when they run: they add no hooks.
 

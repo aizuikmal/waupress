@@ -370,10 +370,23 @@ async function et_layout_body_class(wp: WP, classes: string[]): Promise<string[]
 	else if (ua.includes('windows')) classes.push('windows');
 	const custom_gutter = await meta('_et_pb_gutter_width');
 	classes.push(esc_attr(`et_pb_gutters${custom_gutter && custom_gutter !== '0' && q.is_singular ? custom_gutter : strval(await et_get_option(wp, 'gutter_width', '3'))}`));
-	if ((await meta('_et_pb_use_builder')) === 'on') classes.push('et_pb_pagebuilder_layout');
+	// (et_pb_is_pagebuilder_used( get_the_ID() ): a Divi Library item always uses the builder; no layout block previews)
+	if (q.is_singular && post_id && (await et_pb_is_pagebuilder_used(wp, post_id))) classes.push('et_pb_pagebuilder_layout');
 	if ((await et_get_option(wp, 'divi_smooth_scroll', false)) === 'on') classes.push('et_smooth_scroll');
 	return classes;
 }
+
+// @ports wp-content/themes/Divi/functions.php et_layout_post_class 4.27.6
+// A single post of another type than a page, built with the builder, outside the theme's own index.php and single.php (which
+// add the class themselves): et_pb_post.
+add_filter('post_class', 'et_layout_post_class', async (wp: WP, classes: string[]) => {
+	const post = wp.globals.post;
+	if (!post || post.post_type === 'page') return classes;
+	const template = (wp.globals.classic_template ?? '').replace(/^.*\//, '');
+	if (['index.php', 'single.php'].includes(template)) return classes;
+	if (wp.globals.wp_query?.is_single && (await et_pb_is_pagebuilder_used(wp, post.ID))) classes.push('et_pb_post');
+	return classes;
+}, 10, THEME);
 
 // @ports wp-content/themes/Divi/functions.php et_divi_sidebar_class 4.27.6 (no WooCommerce, no RTL)
 async function et_divi_sidebar_class(wp: WP, classes: string[]): Promise<string[]> {
@@ -381,7 +394,7 @@ async function et_divi_sidebar_class(wp: WP, classes: string[]): Promise<string[
 	const q = wp.globals.wp_query!;
 	const post_id = q.queried_object_id;
 	let default_sidebar = strval(await et_get_option(wp, 'divi_sidebar'));
-	const builder_active = strval(await get_post_meta(wp, post_id, '_et_pb_use_builder')) === 'on';
+	const builder_active = strval(await get_post_meta(wp, post_id, '_et_pb_use_builder')) === 'on' || (await (await import('./includes/builder/frontend-builder/init')).et_core_is_fb_enabled(wp));
 	if (!default_sidebar) default_sidebar = 'et_right_sidebar';
 	let page_layout = '';
 	if (!q.is_singular || (!(page_layout = strval(await get_post_meta(wp, post_id, '_et_pb_page_layout'))) && !builder_active)) page_layout = default_sidebar;
