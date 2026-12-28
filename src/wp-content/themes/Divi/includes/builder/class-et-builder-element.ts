@@ -253,6 +253,16 @@ export async function get_video_background(wp: WP, args: VideoBackgroundArgs = {
 			</video>`);
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_column_video_background 4.27.6
+// A specialty section's or a row's column video, the Visual Builder's computed field: its settings carry the column's number
+// (background_video_mp4_1, …), taken off for get_video_background().
+export async function get_column_video_background(wp: WP, args: Record<string, unknown> = {}): Promise<string | false> {
+	if (!Object.keys(args).length) return false;
+	const formatted_args: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(args)) formatted_args[key.slice(0, key.length - 2)] = value;
+	return get_video_background(wp, formatted_args);
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::video_background 4.27.6
 // The background video's element per mode (desktop, hover, tablet, phone), each only where it differs from the wider mode's;
 // with `args` (a module item's or a specialty column's own video settings), the desktop video of those.
@@ -1556,7 +1566,7 @@ port_setting(name => /^scroll_(vertical_motion|horizontal_motion|fade|scaling|ro
 export const element_definition = (el: Element, function_name: string): ModuleDefinition | undefined => module_definition(function_name) ?? module_definition(el.slug);
 // PHP's empty() and intval() for setting values.
 const php_empty_value = (v: unknown) => v === undefined || v === null || v === '' || v === '0' || v === false || (Array.isArray(v) && !v.length);
-const php_intval = (v: unknown) => { const m = /^\s*([+-]?\d+)/.exec(String(v ?? '')); return m ? Number(m[1]) : 0; };
+export const php_intval = (v: unknown) => { const m = /^\s*([+-]?\d+)/.exec(String(v ?? '')); return m ? Number(m[1]) : 0; };
 const rtrim = (s: string) => s.replace(/[ \t\n\r\0\x0B]+$/, '');
 const php_trim = (s: string) => s.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
 // et_()->array_get( $array, 'a.b', $default ) on an advanced field's settings.

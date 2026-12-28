@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/Video.php: ET_Builder_Module_Video, the Video module. Ported with its default
 // settings (the overlay's hover color) and its main attributes for a video file (src, src_webm: the browser's own <video>
 // player, Divi's markup) or a YouTube / Vimeo URL (the provider's oEmbed iframe, et_builder_get_oembed), and an overlay image
-// (image_src, a YouTube thumbnail in its high resolution when there is one): one value for every device. A custom play icon
+// (image_src, a YouTube thumbnail in its high resolution when there is one): one value for every device; and its computed fields
+// for the Visual Builder (the video, the overlay image). A custom play icon
 // and its size throw.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -9,8 +10,11 @@ import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includ
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
-	_render, background_mask, background_pattern, generate_styles, get_parallax_image_background, module_classname, module_id, video_background, type Element,
+	_render, background_mask, background_pattern, generate_styles, get_parallax_image_background, module_classname, module_id, php_intval, video_background, type Element,
 } from '../class-et-builder-element';
+import { can_post } from '../../../../../../wp-includes/capabilities';
+import { get_post } from '../../../../../../wp-includes/post';
+import { et_builder_parse_dynamic_content, get_the_ID } from '../feature/dynamic-content';
 import { et_builder_get_oembed, et_pb_check_oembed_provider, et_pb_normalize_youtube_url, et_pb_set_video_oembed_thumbnail_resolution, et_pb_validate_youtube_url } from '../functions';
 import { et_pb_multi_view_options, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
 
@@ -36,12 +40,28 @@ export async function get_video(wp: WP, args: { src: string; src_webm: string })
 	return video_src;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/module/Video.php ET_Builder_Module_Video::get_video_cover_src 4.27.6 (no dynamic content)
-const get_video_cover_src = async (wp: WP, image_src: string) => (image_src !== '' ? et_pb_set_video_oembed_thumbnail_resolution(wp, image_src, 'high') : '');
+// PHP's stripslashes().
+const stripslashes = (s: string) => s.replace(/\\(.?)/gs, (_m, c: string) => (c === '0' ? '\0' : c));
+
+// @ports wp-content/themes/Divi/includes/builder/module/Video.php ET_Builder_Module_Video::get_video_cover_src 4.27.6
+// The overlay image (in YouTube's high resolution when there is one), a dynamic one resolved for a user who may edit the post;
+// also the Visual Builder's computed field (the post: current_page's, else the main post, self::get_current_post_id()).
+export async function get_video_cover_src(wp: WP, args: Record<string, unknown> = {}, _conditional_tags: Record<string, unknown> = {}, current_page: Record<string, unknown> = {}): Promise<string> {
+	const post_id = 'id' in current_page ? php_intval(current_page.id) : get_the_ID(wp);
+	const a = { image_src: '', ...args } as Record<string, string>; // wp_parse_args()
+	if (a.image_src !== undefined) {
+		const dynamic_value = et_builder_parse_dynamic_content(stripslashes(a.image_src));
+		const post = dynamic_value.is_dynamic() ? await get_post(wp, post_id) : null;
+		if (post && await can_post(wp, post, 'edit')) a.image_src = await dynamic_value.resolve(wp, post_id); // current_user_can( 'edit_post', $post_id )
+	}
+	let image_output = '';
+	if (a.image_src !== '') image_output = await et_pb_set_video_oembed_thumbnail_resolution(wp, a.image_src, 'high');
+	return image_output;
+}
 
 // @ports wp-content/themes/Divi/includes/builder/module/Video.php ET_Builder_Module_Video::multi_view_filter_value 4.27.6
 const filter_value = (wp: WP) => async (raw_value: string, args: FilterArgs): Promise<string> => {
-	if (raw_value && raw_value !== '0' && args.name === 'image_src') return get_video_cover_src(wp, raw_value);
+	if (raw_value && raw_value !== '0' && args.name === 'image_src') return get_video_cover_src(wp, { image_src: raw_value });
 	return raw_value;
 };
 

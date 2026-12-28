@@ -14,6 +14,20 @@ export type Post = {
 	menu_order: number; post_type: string; post_mime_type: string; comment_count: number;
 };
 
+// @ports wp-includes/class-wp-post.php WP_Post 7.2 (its public properties as json_encode() prints the object: a post as
+// get_post() keeps it, "raw"; the author and the comment count as the strings the database gives)
+export function wp_post_json(post: Post): Record<string, unknown> {
+	const row = post as Post & Partial<Record<'to_ping' | 'pinged' | 'post_content_filtered', string>>;
+	return {
+		ID: post.ID, post_author: String(post.post_author), post_date: post.post_date, post_date_gmt: post.post_date_gmt, post_content: post.post_content,
+		post_title: post.post_title, post_excerpt: post.post_excerpt, post_status: post.post_status, comment_status: post.comment_status,
+		ping_status: post.ping_status, post_password: post.post_password, post_name: post.post_name, to_ping: row.to_ping ?? '', pinged: row.pinged ?? '',
+		post_modified: post.post_modified, post_modified_gmt: post.post_modified_gmt, post_content_filtered: row.post_content_filtered ?? '',
+		post_parent: Number(post.post_parent), guid: post.guid, menu_order: Number(post.menu_order), post_type: post.post_type, post_mime_type: post.post_mime_type,
+		comment_count: String(post.comment_count), filter: 'raw',
+	};
+}
+
 export type QueryVars = {
 	post_type: string;
 	post_types?: string[];       // several types (post_type IN), in place of post_type

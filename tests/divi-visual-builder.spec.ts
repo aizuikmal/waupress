@@ -307,13 +307,19 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 	try {
 		const menus: Record<string, number> = {};
 		for (const base of [REF, OURS]) {
+			// (the projects a run stopped part-way left behind: removed first)
+			const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } })).json()) as { id: number; title: { rendered: string } }[];
+			for (const project of Array.isArray(left) ? left.filter(p => COMPUTED_PROJECTS.includes(p.title.rendered)) : []) {
+				await fetch_retry(`${base}/wp-json/wp/v2/project/${project.id}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			}
 			for (const [i, title] of COMPUTED_PROJECTS.entries()) {
 				made[base].push({ type: 'project', id: await rest(base, 'POST', '/wp/v2/project', { title, content: `<p>${title}.</p>`, status: 'publish', date_gmt: `2026-11-0${i + 1}T10:00:00` }) });
 			}
 			menus[base] = await rest(base, 'POST', '/wp/v2/menus', { name: `${COMPUTED_SLUG} menu` });
 			made[base].push({ type: 'menus', id: menus[base] });
 			const item = await rest(base, 'POST', '/wp/v2/menu-items', { menus: menus[base], title: 'A link', url: 'https://example.com/', status: 'publish', menu_order: 1 });
-			await rest(base, 'POST', '/wp/v2/menu-items', { menus: menus[base], title: 'A sub link', url: 'https://example.com/sub', parent: item, status: 'publish', menu_order: 2 });
+			made[base].push({ type: 'menu-items', id: item });
+			made[base].push({ type: 'menu-items', id: await rest(base, 'POST', '/wp/v2/menu-items', { menus: menus[base], title: 'A sub link', url: 'https://example.com/sub', parent: item, status: 'publish', menu_order: 2 }) });
 			ids[base] = await rest(base, 'POST', '/wp/v2/pages', { title: COMPUTED_SLUG, slug: COMPUTED_SLUG, content: CONTENT, status: 'publish', date_gmt: '2026-12-01T10:00:00' });
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
 		}

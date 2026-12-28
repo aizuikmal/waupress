@@ -14,7 +14,7 @@ import {
 } from '../class-et-builder-element';
 import { get_property_values } from './helpers/ResponsiveOptions';
 import { et_builder_get_global_color_info } from '../core';
-import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
+import { et_builder_accent_color, et_builder_get_oembed, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
@@ -23,6 +23,25 @@ import { module_definition } from '../module-fields';
 
 // ET_Builder_Element::HIDE_ON_MOBILE
 const HIDE_ON_MOBILE = 'et-hide-mobile';
+
+// wp_get_video_extensions(): the video files WordPress's video embed handler takes (wp_embed_handler_video).
+const VIDEO_URL = /^https?:\/\/.+?\.(mp4|m4v|webm|ogv|flv)$/i;
+
+// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::get_video_embed 4.27.6 (a
+// video file's player, wp_video_shortcode(), throws)
+// The slide's video (the Visual Builder's computed field): a video file's player, else its oEmbed.
+export async function get_video_embed(wp: WP, args: Record<string, unknown> = {}): Promise<string> {
+	const video_url = esc_url(String(args.video_url ?? ''));
+	// Bail early if video URL is empty.
+	if (video_url === '' || video_url === '0') return '';
+	// $wp_embed->autoembed( $video_url ) has the [video] shortcode for a URL alone on its line that is a video file's.
+	const is_local_video = /^\s*https?:\/\/[^\s<>"]+\s*$/im.test(video_url) && VIDEO_URL.test(video_url.trim());
+	if (is_local_video) throw new Error("BINA's video file in a slide (wp_video_shortcode) is not ported yet.");
+	// (preg_replace() on false: '')
+	let video_embed = (await et_builder_get_oembed(wp, video_url)) || '';
+	video_embed = video_embed.replace(/<embed /g, '<embed wmode="transparent" ');
+	return video_embed.replace(/<\/object>/g, '<param name="wmode" value="transparent" /></object>');
+}
 
 // @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::maybe_inherit_values 4.27.6
 // (on the front end; the overlay, arrow and dot colors' responsive inheritance after the loop is not ported: those settings
