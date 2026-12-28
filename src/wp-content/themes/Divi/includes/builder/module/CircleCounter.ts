@@ -5,7 +5,7 @@ import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
-import {
+import { is_inside_sticky_module,
 	_esc_attr, _render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_sticky_id,
 	get_text_orientation_classname, module_classname, module_id, port_setting, video_background, type Element,
 } from '../class-et-builder-element';
@@ -82,8 +82,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const circle_color_alpha_data_hover = circle_color_alpha_hover !== '' && circle_color_alpha_hover_enable ? ` data-alpha-hover="${esc_attr(circle_color_alpha_hover)}"` : '';
 	const circle_color_alpha_data_sticky = circle_color_alpha_sticky !== '' ? ` data-alpha-sticky="${esc_attr(circle_color_alpha_sticky)}"` : '';
 
-	// Sticky id. (is_sticky_module() reads the global $is_inside_sticky_module, as _render set it for this module)
-	const data_sticky_id = sticky_options.is_sticky_module(el.props, el.inside_sticky_module) ? ` data-sticky-id="${esc_attr(get_sticky_id(wp, render_slug) || '')}"` : '';
+	// Sticky id. (is_sticky_module() reads the global $is_inside_sticky_module: by now the value its last child left)
+	const data_sticky_id = sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp)) ? ` data-sticky-id="${esc_attr(get_sticky_id(wp, render_slug) || '')}"` : '';
 
 	// Background layout data attributes.
 	const data_background_layout = get_background_layout_attrs(el.props);
