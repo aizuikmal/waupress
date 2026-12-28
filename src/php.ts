@@ -148,10 +148,10 @@ const T_FORMATS: TFormat[] = [
 	{ name: 'datenoday', date: true, re: new RegExp(`^${T_MONTHTEXT}[ .\\t-]*${T_YEAR4}$`, 'i') },
 	{ name: 'datetextual', date: true, re: new RegExp(`^${T_MONTHTEXT}[ .\\t-]*${T_DAY}[,.stndrh\\t ]*${T_YEAR}$`, 'i') },
 ];
-// Formats not ported that can start where a ported one does and run longer (a date without its year and a time; a text month
-// between dashes): where one matches as far, the string throws.
+// Formats not ported that can start where a ported one does and run longer (a date without its year, at the end (where the
+// scanner's closing NUL counts) or with a time; a text month between dashes): where one matches as far, the string throws.
 const T_UNPORTED = [
-	new RegExp(`^${T_MONTHTEXT}[ .\\t-]*${T_DAY}[,.stndrh\\t ]+${T_HOUR24}[:.]`, 'i'), // dateshortwithtime…
+	new RegExp(`^${T_MONTHTEXT}[ .\\t-]*${T_DAY}(?:[,.stndrh\\t ]*$|[,.stndrh\\t ]+${T_HOUR24}[:.])`, 'i'), // datenoyear, dateshortwithtime…
 	new RegExp(`^(?:${T_MONTHTEXT}-(?:0[0-9]|[12][0-9]|3[01])-${T_YEAR}|${T_YEAR}-${T_MONTHTEXT}-(?:0[0-9]|[12][0-9]|3[01]))`, 'i'), // pgtextshort|pgtextreverse
 ];
 // timelib_get_nr: past what is not a digit, up to `max` digits (and how many).
