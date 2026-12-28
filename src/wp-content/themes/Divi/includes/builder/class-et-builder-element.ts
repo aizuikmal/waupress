@@ -38,7 +38,7 @@ import { wp_enqueue_script, wp_enqueue_style } from '../../../../../wp-includes/
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
 import { process_extended_icon } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
-import { vb_dump } from './frontend-builder/dump';
+import { vb_dump, type VbField } from './frontend-builder/dump';
 import { et_get_option } from '../../epanel/custom_functions';
 import { global_colors, load_global_colors, replace_global_colors } from './core';
 import * as hover_options from './module/helpers/HoverOptions';
@@ -1148,7 +1148,12 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	// A module rendered by another's callback: the rendering module's fields and properties where PHP reads them from it.
 	// (self::get_module( $render_slug ): none for an additional shortcode slug, the inner column)
 	const rendering = render_slug !== this_slug ? dump.modules[render_slug] : undefined;
-	const fields = { ...module.fields, ...(rendering?.fields ?? {}) };
+	// $this->process_fields( $this->fields_unprocessed ) once _render has rebuilt the option templates (_maybe_rebuild_option_template):
+	// the dump's fields with module-fields.json's (whose dump rebuilds them: the box and text shadows, …); not a composite field's
+	// controls, which process_fields() leaves inside their field.
+	const rebuilt = (slug: string): Record<string, VbField> => Object.fromEntries(Object.entries(module_definition(slug)?.fields ?? {})
+		.filter(([, f]) => !f.composite_of).map(([k, f]) => [k, [f.type, f.default ?? null, f.default_on_front ?? null] as VbField]));
+	const fields = { ...module.fields, ...rebuilt(this_slug), ...(rendering ? { ...rendering.fields, ...rebuilt(render_slug) } : {}) };
 	let { parent_type } = fb;
 	const { parent_address } = fb;
 	let function_name_processed = FB_TAG_ALIASES[render_slug] ?? render_slug;
