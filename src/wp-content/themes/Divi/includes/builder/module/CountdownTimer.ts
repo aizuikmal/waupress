@@ -1,9 +1,11 @@
 // ← wp-content/themes/Divi/includes/builder/module/CountdownTimer.php: ET_Builder_Module_Countdown_Timer, the Countdown Timer
 // module. Ported with its default settings (the accent color background, dark background layout) and its main attributes
-// (title, date_time as the Visual Builder saves it: "YYYY-MM-DD HH:MM"): no other background, one value for every device.
+// (title, date_time: as the Visual Builder saves it, "YYYY-MM-DD HH:MM", or another whole date strtotime() reads): no other
+// background, one value for every device.
 // The end time is the date in the site's time zone (gmt_offset); the count runs in the theme's scripts.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
+import { strtotime } from '../../../../../../php';
 import { get_option } from '../../../../../../wp-includes/option';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
@@ -20,15 +22,15 @@ function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): strin
 	return raw_value;
 }
 
-// strtotime( $date_time ) under WordPress's UTC default time zone, for the dates the date picker saves ("2027-01-31 18:30",
-// seconds optional) and an empty one (false: the epoch); anything else (relative dates, other formats) is not ported.
+// strtotime( $date_time ) under WordPress's UTC default time zone (php.ts: whole dates, with a time of day or not), false (an
+// empty date, a date or time given twice) giving the epoch: gmdate( …, false ).
 function strtotime_utc(date_time: string): number {
-	if (date_time === '') return 0; // gmdate( …, false ): the epoch
-	const m = date_time.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-	if (!m) throw new Error(`BINA's Countdown Timer date "${date_time}" (strtotime) is not ported yet.`);
-	const [, y, mo, d, h = '0', mi = '0', s = '0'] = m;
-	if (Number(mo) > 12 || Number(d) > 31 || Number(h) > 24 || Number(mi) > 59 || Number(s) > 59) throw new Error(`BINA's Countdown Timer date "${date_time}" (strtotime) is not ported yet.`);
-	return Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s)) / 1000;
+	const time = strtotime(date_time);
+	if (time === false) return 0;
+	// (gmdate( 'M d, Y H:i:s' ) is read back below: a year outside 1000-9999 would not read back as it is)
+	const year = new Date(time * 1000).getUTCFullYear();
+	if (year < 1000 || year > 9999) throw new Error(`BINA's Countdown Timer date "${date_time}" (the year ${year}) is not ported yet.`);
+	return time;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/CountdownTimer.php ET_Builder_Module_Countdown_Timer::render 4.27.6 (default

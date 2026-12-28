@@ -7,6 +7,7 @@
 // loop, a random order, text overlays and custom buttons.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
+import { intval } from '../../../../../../php';
 import { empty_wp_query, new_wp_query, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
 import { get_the_category_list } from '../../../../../../wp-includes/category-template';
 import { get_comments_number } from '../../../../../../wp-includes/comment-template';
@@ -47,7 +48,7 @@ type SlidePost = Post & { has_post_thumbnail: boolean; post_featured_image: stri
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPostSlider.php ET_Builder_Module_Fullwidth_Post_Slider::get_blog_posts 4.27.6
 // (the front end, not the current loop; excerpts: content_source off; a manual excerpt throws)
 async function get_blog_posts(wp: WP, args: { posts_number: string; include_categories: string; orderby: string; excerpt_length: string; offset_number: string; post__not_in?: number[] }) {
-	const query_args: QV = { posts_per_page: Math.trunc(Number.parseInt(args.posts_number, 10)) || 0, post_status: ['publish', 'private'], perm: 'readable' };
+	const query_args: QV = { posts_per_page: intval(args.posts_number), post_status: ['publish', 'private'], perm: 'readable' };
 	if (args.post__not_in) query_args.post__not_in = args.post__not_in;
 	if (args.include_categories !== '') query_args.cat = args.include_categories;
 	// WP_Query doesn't return sticky posts when it performed via Ajax: et_is_home (pre_get_posts sets is_home, which a query
@@ -60,7 +61,7 @@ async function get_blog_posts(wp: WP, args: { posts_number: string; include_cate
 		else throw new Error(`BINA's Post Slider modules ordered by "${args.orderby}" are not ported yet.`);
 	}
 	// global $paged: 0 outside the main query's pages.
-	if (args.offset_number !== '' && args.offset_number !== '0') query_args.offset = Math.trunc(Number.parseInt(args.offset_number, 10)) || 0;
+	if (args.offset_number !== '' && args.offset_number !== '0') query_args.offset = intval(args.offset_number);
 	const query = await new_wp_query(wp, query_args);
 	// Turn page's $wp_query into this module's query (the loop below sets the global post).
 	const stash = { wp_query: wp.globals.wp_query, post: wp.globals.post };
@@ -70,7 +71,7 @@ async function get_blog_posts(wp: WP, args: { posts_number: string; include_cate
 		for (const post of query.posts) {
 			wp.globals.post = post; // $query->the_post()
 			if (post.post_excerpt !== '') throw new Error("BINA's Post Slider modules with a manual excerpt (the_content of get_the_excerpt) are not ported yet.");
-			const slide_content = await strip_shortcodes(wp, await truncate_post(wp, Math.trunc(Number.parseInt(args.excerpt_length, 10)) || 0, true));
+			const slide_content = await strip_shortcodes(wp, await truncate_post(wp, intval(args.excerpt_length), true));
 			const has_thumbnail = await has_post_thumbnail(wp, post.ID);
 			const thumbnail = has_thumbnail ? await get_post(wp, await get_post_thumbnail_id(wp, post.ID)) : null;
 			const post_featured_image = thumbnail ? esc_url((await wp_get_attachment_url(wp, thumbnail)) || '') : '';
@@ -250,21 +251,15 @@ const DEFAULTS: Record<string, string> = {
 	auto_speed: '7000', auto_ignore_hover: 'off', custom_button: 'off', button_rel: '', use_background_color: 'on', text_orientation: 'center', background_layout: 'dark',
 	module_id: '',
 };
-const before_render = (_wp: WP, el: Element) => {
-	// (int) casts of the counts: a value PHP would read as another number is not ported.
-	for (const key of ['posts_number', 'offset_number', 'excerpt_length']) {
-		if (el.props[key] !== '' && !/^\d+$/.test(el.props[key])) throw new Error(`BINA's [${el.slug}] ${key}="${el.props[key]}" is not ported yet.`);
-	}
-};
 
 // ET_Builder_Element::__construct: the shortcodes, with the attributes BINA renders (the background color's default is the
 // accent color, read per request).
 add_shortcode('et_pb_post_slider', async (wp, atts, content) => _render(wp, 'et_pb_post_slider', atts, content ?? '', make_render(false), {
-	is_structure_element: false, allowed: ALLOWED, before_render,
+	is_structure_element: false, allowed: ALLOWED,
 	defaults: { ...DEFAULTS, background_color: await et_builder_accent_color(wp) },
 }), THEME);
 
 add_shortcode('et_pb_fullwidth_post_slider', async (wp, atts, content) => _render(wp, 'et_pb_fullwidth_post_slider', atts, content ?? '', make_render(true), {
-	is_structure_element: false, allowed: ALLOWED, before_render,
+	is_structure_element: false, allowed: ALLOWED,
 	defaults: { ...DEFAULTS, background_color: await et_builder_accent_color(wp) },
 }), THEME);

@@ -235,9 +235,13 @@ export function et_wp_trim_words(text: string, num_words = 55, more: string | nu
 	text = text.replace(/<span class="et-pb-icon .*<\/span>/, '');
 	text = text.replace(/<(script|style)[^>]*?>.*?<\/\1>/gis, '').replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags
 	text = text.replace(/[\n\r\t ]+/g, ' ').replace(/^ +| +$/g, '');
-	const chars = [...text];
-	if (chars.length > num_words) return chars.slice(0, num_words).join('') + more;
-	return chars.join('');
+	// preg_match_all( '/./u' ), array_slice( …, 0, $num_words + 1 ): a fraction's integer part, a negative length from the end
+	const words_array = [...text].slice(0, Math.trunc(num_words + 1));
+	if (words_array.length > num_words) {
+		words_array.pop();
+		return words_array.join('') + more;
+	}
+	return words_array.join('');
 }
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php truncate_post 4.27.6 (the global post; the result returned, whether
@@ -254,7 +258,7 @@ export async function truncate_post(wp: WP, amount: number, strip_shortcodes = f
 		truncate = et_strip_shortcodes(wp, truncate);
 		truncate = truncate.replace(/@ET-DC@(.*?)@/g, ''); // et_builder_strip_dynamic_content()
 	} else truncate = await apply_the_content(wp, truncate);
-	const ellipsis = truncate.length <= amount ? '' : '...';
+	const ellipsis = new TextEncoder().encode(truncate).length <= amount ? '' : '...'; // strlen(): bytes
 	truncate = et_wp_trim_words(truncate, amount, '').replace(/[ \t\n\r\0\x0B]+$/, '');
 	if (ellipsis) {
 		const words = truncate.split(' ');

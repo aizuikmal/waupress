@@ -35,5 +35,8 @@
     "primary_nav_bg": "rgba(0,0,0,0.2)", "secondary_nav_bg": "#2ea3f2", "accent_color": "#abcdef", "all_buttons_font_size": "21", "all_buttons_icon_color": "#fefefe", "hide_fixed_logo": "true"
   },
   { "header_style": "split", "logo_height": "70", "menu_height": "70", "minimized_menu_height": "45", "fixed_primary_nav_bg": "rgba(1,2,3,0.5)" },
-  { "header_style": "centered", "logo_height": "80", "vertical_nav": true, "menu_height": "90", "tablet_header_font_size": "30", "phone_header_font_size": "24", "tablet_body_font_size": "15" }
+  { "header_style": "centered", "logo_height": "80", "vertical_nav": true, "menu_height": "90", "tablet_header_font_size": "30", "phone_header_font_size": "24", "tablet_body_font_size": "15" },
+  { "heading_font": "Roboto Light", "body_font": "Open Sans", "all_buttons_font": "Trebuchet", "primary_nav_font": "Georgia", "secondary_nav_font": "Lato",
+    "slide_nav_font": "A Font Nobody Has", "header_style": "slide" },
+  { "body_font": "Source Sans Pro", "heading_font": "none", "all_buttons_font": "" }
 ]

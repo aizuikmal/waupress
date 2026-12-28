@@ -12,7 +12,7 @@ import { can_post, current_user_can } from './capabilities';
 import { current_theme_supports } from './theme';
 import { wp_is_block_theme } from '../wp-content/themes';
 import { get_post } from './post';
-import { wpautop } from './post-template';
+import { post_password_required, wp_trim_words, wpautop } from './post-template';
 import { get_user_by } from './user';
 
 // @ports wp-includes/comment-template.php comments_open 7.2 (with _close_comments_for_old_post)
@@ -82,6 +82,16 @@ export async function get_comment_link(wp: WP, c: Comment): Promise<string> {
 // @ports wp-includes/comment-template.php get_comment_text 7.2 (and the comment_text filters: wptexturize, convert_chars, wpautop)
 export function get_comment_text(c: Comment): string {
 	return wpautop(wptexturize(c.comment_content).replace(/&(?![a-zA-Z#][a-zA-Z0-9]*;)/g, '&#038;'));
+}
+
+// @ports wp-includes/comment-template.php get_comment_excerpt 7.2 (no comment_excerpt_length or get_comment_excerpt filters)
+// @ports wp-includes/comment-template.php comment_excerpt 7.2 (what it prints: the comment_excerpt filter's convert_chars)
+export async function comment_excerpt(wp: WP, c: Comment): Promise<string> {
+	const post = await get_post(wp, c.comment_post_ID);
+	// strip_tags( str_replace( array( "\n", "\r" ), ' ', … ) )
+	const comment_text = !post || !post_password_required(wp, post) ? c.comment_content.replace(/[\n\r]/g, ' ').replace(/<[^>]*>/g, '') : 'Password protected';
+	const comment_excerpt = wp_trim_words(comment_text, 20, '&hellip;');
+	return comment_excerpt.replace(/&([^#])(?![a-z1-4]{1,8};)/gi, '&#038;$1'); // convert_chars
 }
 
 // @ports wp-includes/comment-template.php get_comment_class 7.2

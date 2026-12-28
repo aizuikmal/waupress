@@ -6,6 +6,7 @@
 // hover icon are not ported yet.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
+import { intval } from '../../../../../../php';
 import { empty_wp_query, new_wp_query, type Post, type QV, type WP_Query } from '../../../../../../wp-includes/class-wp-query';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { add_query_arg } from '../../../../../../wp-includes/functions';
@@ -45,7 +46,7 @@ async function get_portfolio_item(wp: WP, args: { posts_number: string; include_
 	if (wp.url.searchParams.has('et_portfolio')) throw new Error("BINA's Portfolio module pages (?et_portfolio) are not ported yet.");
 	if (args.include_categories !== '') throw new Error("BINA's Portfolio module with project categories (project_category) is not ported yet.");
 	// Prepare query arguments
-	const query_args: QV = { posts_per_page: Math.trunc(Number.parseInt(args.posts_number, 10)) || 0, post_type: 'project', post_status: ['publish', 'private'], perm: 'readable' };
+	const query_args: QV = { posts_per_page: intval(args.posts_number), post_type: 'project', post_status: ['publish', 'private'], perm: 'readable' };
 	// Conditionally get paged data
 	const et_paged = Number(main_query.is_front_page ? main_query.query_vars.page : main_query.query_vars.paged) || 0;
 	if (!main_query.is_search) query_args.paged = et_paged;
@@ -237,9 +238,6 @@ add_shortcode('et_pb_portfolio', (wp, atts, content) => _render(wp, 'et_pb_portf
 		fullwidth: 'on', posts_number: '10', include_categories: '', show_title: 'on', show_categories: 'on', show_pagination: 'on', zoom_icon_color: '', hover_overlay_color: '',
 		hover_icon: '', title_level: 'h2', text_orientation: '', background_layout: 'light', module_id: '',
 	},
-	before_render: (_wp, el) => {
-		if (!/^\d+$/.test(el.props.posts_number) || el.props.posts_number === '0') throw new Error(`BINA's [et_pb_portfolio] posts_number="${el.props.posts_number}" is not ported yet.`);
-	},
 }), THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/module/FilterablePortfolio.php ET_Builder_Module_Filterable_Portfolio::get_portfolio_item 4.27.6
@@ -338,7 +336,7 @@ async function render_filterable(wp: WP, el: Element, _attrs: ShortcodeAtts, _co
 	const data_background_layout = get_background_layout_attrs(el.props);
 	const pagination_classes_multi_view_attr = await render_attrs(wp, multi_view, { classes: { clearfix: { show_pagination: 'on' }, no_pagination: { show_pagination: 'off' } } });
 	const pagination_multi_view = await render_element(wp, multi_view, { tag: 'div', attrs: { class: 'et_pb_portofolio_pagination' }, visibility: { show_pagination: 'on' }, required: { show_pagination: 'on' } });
-	return `<div${module_id(el)} class="${module_classname(el)}" data-posts-number="${Math.trunc(Number.parseInt(posts_number, 10)) || 0}"${''}${data_background_layout}>
+	return `<div${module_id(el)} class="${module_classname(el)}" data-posts-number="${esc_attr(posts_number)}"${''}${data_background_layout}>
 				${parallax_image_background}
 				${video}
 				${background_pattern(el)}
@@ -358,8 +356,5 @@ add_shortcode('et_pb_filterable_portfolio', (wp, atts, content) => _render(wp, '
 	defaults: {
 		fullwidth: 'on', posts_number: '10', include_categories: '', show_title: 'on', show_categories: 'on', show_pagination: 'on', zoom_icon_color: '', hover_overlay_color: '',
 		hover_icon: '', title_level: 'h2', text_orientation: '', background_layout: 'light', module_id: '',
-	},
-	before_render: (_wp, el) => {
-		if (!/^\d+$/.test(el.props.posts_number)) throw new Error(`BINA's [et_pb_filterable_portfolio] posts_number="${el.props.posts_number}" is not ported yet.`);
 	},
 }), THEME);

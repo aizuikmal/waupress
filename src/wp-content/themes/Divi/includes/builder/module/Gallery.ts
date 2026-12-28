@@ -5,6 +5,7 @@
 // show_pagination, title_level): one value for every device. A random order and a custom hover icon throw.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
+import { intval } from '../../../../../../php';
 import { wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
 import { esc_url, wptexturize } from '../../../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../../../wp-includes/media';
@@ -95,7 +96,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (!attachments.length) return '';
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
-	const per_page = Math.trunc(Number.parseInt(posts_number, 10)) || 0;
+	const per_page = intval(posts_number);
 	posts_number = String(per_page === 0 ? 4 : per_page);
 	// Module classnames
 	add_classname(el, [get_text_orientation_classname(el)]);
