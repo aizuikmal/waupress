@@ -2247,6 +2247,8 @@ function process_scroll_effects(wp: WP, el: Element, function_name: string) {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_sticky_id 4.27.6
+export const get_sticky_id = (wp: WP, render_slug = '') => get_module_order_class(wp, render_slug);
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_sticky 4.27.6
 // What a sticky module passes Divi's sticky script (et_pb_sticky_elements): its selector, position, offsets, limits and transition.
 function process_sticky(wp: WP, el: Element, render_slug: string) {
