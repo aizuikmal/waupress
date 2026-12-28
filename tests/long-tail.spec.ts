@@ -32,8 +32,10 @@ wp_insert_post(['post_title' => 'A walk by the old park', 'post_status' => 'publ
 wp_create_nav_menu('Main');
 `;
 
-// The page's HTML on both sites (hosts and nonces normalised by tools/htmldiff.ts).
+// The page's HTML on both sites (hosts and nonces normalised by tools/htmldiff.ts), on its second view: Divi writes a page's
+// Critical CSS file on the first (a file ours may still have from an earlier run, the reset not clearing its et-cache).
 function sameHtml(path: string, ...flags: string[]) {
+	execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, ...flags], { encoding: 'utf8' });
 	const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, '--all', ...flags], { encoding: 'utf8' });
 	expect(out.startsWith('identical:'), out).toBe(true);
 }
