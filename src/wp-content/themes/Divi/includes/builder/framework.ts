@@ -21,6 +21,7 @@ import './feature/JQueryBody';
 import './module/field/BoxShadow';
 import './feature/BlockEditorIntegration';
 import './feature/Library';
+import './feature/post-content';
 import '../../core/components/Portability';
 import '../../core/components/PageResource'; // core's components (loaded by Divi's core in PHP)
 

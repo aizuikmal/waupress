@@ -356,7 +356,6 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 		const rest = (base: string) => JSON.parse(JSON.stringify({ ...dynamic[base], shortcode_object: undefined }).replaceAll(base.replace(/^https?:\/\//, ''), 'SITE').replace(/(nonce=)[0-9a-f]{10}/g, '$1NONCE')) as unknown;
 		same('dynamic', rest(OURS), rest(REF), all_ids);
 		html_identical(ids, SETTINGS_PATH);
-		await compare(browser, 'divi-visual-builder-settings', (page, base) => open(page, base, SETTINGS_PATH), { mask: ['#wp-admin-bar-wp-logo'] });
 		// 2. Each module rendered as the app renders it (et_fb_ajax_render_shortcode): the answers.
 		const answers: Record<string, unknown[]> = { [REF]: [], [OURS]: [] };
 		for (const base of [REF, OURS]) {
@@ -372,6 +371,27 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 			}
 		}
 		same('render', answers[OURS], answers[REF], all_ids);
+		// The app's other calls on this page: the video background's markup (et_pb_process_computed_property) and the dynamic
+		// content it shows (et_builder_resolve_post_content).
+		const calls: Record<string, unknown[]> = { [REF]: [], [OURS]: [] };
+		for (const base of [REF, OURS]) {
+			const d = dynamic[base] as Dynamic & { requestType: string };
+			const video = modules_of(d.shortcode_object).find(m => m.attrs.background_video_mp4)!;
+			const bodies = [jq_param({
+				action: 'et_pb_process_computed_property', et_pb_process_computed_property_nonce: d.nonces.computedProperty, conditional_tags: d.conditionalTags,
+				current_page: d.currentPage, post_type: d.postType, request_type: d.requestType, computed_property: ['__video_background'], module_type: video.type,
+				depends_on: Object.fromEntries(Object.entries(video.attrs).filter(([k]) => k.startsWith('background_video_'))),
+			}), jq_param({
+				action: 'et_builder_resolve_post_content', nonce: d.nonces.resolvePostContent, post_id: ids[base], groups: {
+					'dynamic:a:1': { group: 'dynamic', field: 'post_title', settings: { before: 'Title: ', after: '' }, attribute: 'title' },
+					'dynamic:b:2': { group: 'dynamic', field: 'site_tagline', settings: {}, attribute: 'content' },
+				},
+			})];
+			for (const body of bodies) calls[base].push(await (await fetch_retry(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie } })).text());
+		}
+		same('calls', calls[OURS], calls[REF], all_ids);
+		// The screen once the app has mounted (it makes those calls itself).
+		await compare(browser, 'divi-visual-builder-settings', (page, base) => open(page, base, SETTINGS_PATH), { mask: ['#wp-admin-bar-wp-logo'] });
 		// 3. Saved from its builder data, the first Text module's content and its phone font size changed (et_fb_ajax_save).
 		const saves: Record<string, unknown> = {};
 		for (const base of [REF, OURS]) {
