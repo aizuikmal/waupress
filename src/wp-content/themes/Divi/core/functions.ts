@@ -322,17 +322,25 @@ export async function et_get_image_srcset_sizes(wp: WP, url: string): Promise<{ 
 // @ports wp-content/themes/Divi/core/functions.php et_get_src_from_img_tag 4.27.6
 const et_get_src_from_img_tag = (image: string) => /^<img.+src=['"](.+?)['"].*>/.exec(image)?.[1] ?? '';
 
-// @ports wp-content/themes/Divi/core/functions.php et_image_add_srcset_and_sizes 4.27.6 (returned; no per-request cache: the
-// same image gives the same markup)
+// @ports wp-content/themes/Divi/core/functions.php et_image_add_srcset_and_sizes 4.27.6 (returned)
+// Its static cache is the request's, keyed by the src: a later image with the same src comes back as the first one did.
+const srcset_and_sizes_cached = new WeakMap<WP, Map<string, string>>();
 export async function et_image_add_srcset_and_sizes(wp: WP, image: string): Promise<string> {
 	// Check if option is enabled.
 	if (!(await et_is_responsive_images_enabled(wp))) return image;
 	const src = et_get_src_from_img_tag(image);
+	const cache_key = src ? src : 'empty-src';
+	if (!srcset_and_sizes_cached.has(wp)) srcset_and_sizes_cached.set(wp, new Map());
+	const cached = srcset_and_sizes_cached.get(wp)!;
+	if (cached.has(cache_key)) return cached.get(cache_key)!;
 	// Only process if src attribute is not empty.
-	if (!src) return image;
-	const attachment_id = await et_get_attachment_id_by_url(wp, src);
-	const image_meta = attachment_id ? await wp_get_attachment_metadata(wp, attachment_id) : false;
-	return image_meta ? wp_image_add_srcset_and_sizes(wp, image, image_meta) : image;
+	if (src) {
+		const attachment_id = await et_get_attachment_id_by_url(wp, src);
+		const image_meta = attachment_id ? await wp_get_attachment_metadata(wp, attachment_id) : false;
+		if (image_meta) image = wp_image_add_srcset_and_sizes(wp, image, image_meta);
+	}
+	cached.set(cache_key, image);
+	return image;
 }
 
 // @ports wp-content/themes/Divi/core/functions.php et_is_responsive_images_enabled 4.27.6
