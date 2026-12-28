@@ -528,11 +528,13 @@ export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 	const id = import_id ?? res.meta.last_row_id;
 	if (p.post_type === 'page') wp.pages.set(id, { name, parent: p.post_parent ?? 0 });
 	// The guid is get_permalink(): a post's or page's (a published page's pretty URL, a draft's ?page_id= / ?p=), a theme's post
-	// type's permalink (get_post_permalink), as WordPress stores it; other types as before.
+	// type's permalink (get_post_permalink), as WordPress stores it; Additional CSS (custom_css, a built-in type: the posts'
+	// permalink structure); other types as before.
 	let guid = `${wp.siteurl}/?p=${id}`;
-	if (p.post_type === 'post' || p.post_type === 'page' || theme_post_types(wp).some(t => t.name === p.post_type)) {
+	const as_post = ['post', 'page', 'custom_css'].includes(p.post_type);
+	if (as_post || theme_post_types(wp).some(t => t.name === p.post_type)) {
 		const { get_permalink } = await import('./link-template'); // (link-template.ts imports this file)
-		const row = p.post_type === 'post' || p.post_type === 'page' ? await get_post(wp, id) : null;
+		const row = as_post ? await get_post(wp, id) : null;
 		guid = row ? get_permalink(wp, row)
 			: get_permalink(wp, { ID: id, post_name: name, post_type: p.post_type, post_status: status, post_date: now, post_author: p.post_author ?? wp.user?.ID ?? 0, post_parent: p.post_parent ?? 0 });
 	}
