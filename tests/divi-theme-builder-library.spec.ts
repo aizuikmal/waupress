@@ -257,3 +257,108 @@ test('Divi: the Theme Builder library', async ({ browser }) => {
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
 	}
 });
+
+// A page as both sites print it, fetched with a login cookie: hosts, nonces and the like normalised as tools/htmldiff.ts does,
+// the posts the fetch made (the item editor's interim ones) and `made` numbered after the test's own.
+async function fetched(base: string, path: string, cookie: string): Promise<{ text: string; made: string[] }> {
+	const max = one(base, 'SELECT MAX(ID) AS id FROM wp_posts');
+	const res = await fetch(base + path, { headers: { cookie }, redirect: 'manual' });
+	const text = `${res.status}${res.headers.get('location') ? ` -> ${res.headers.get('location')}` : ''}\n${await res.text()}`;
+	return { text, made: rows(base, `SELECT ID FROM wp_posts WHERE ID > ${max} ORDER BY ID`).map(r => r.ID) };
+}
+async function same_html(name: string, paths: Record<string, string>, cookies: Record<string, string>, ids: Record<string, string[]>) {
+	const { normalise } = await import('../tools/htmldiff');
+	const pages = { [REF]: await fetched(REF, paths[REF], cookies[REF]), [OURS]: await fetched(OURS, paths[OURS], cookies[OURS]) };
+	const flag = `--ids=${[...ids[REF], ...pages[REF].made].join(',')}:${[...ids[OURS], ...pages[OURS].made].join(',')}`;
+	const [a, b] = [REF, OURS].map(base => normalise(pages[base].text, base, ['--login', '--brand', flag]).split('\n'));
+	const { mkdirSync, writeFileSync } = await import('node:fs');
+	mkdirSync('tests/out', { recursive: true });
+	writeFileSync(`tests/out/${name}-ref.html`, a.join('\n'));
+	writeFileSync(`tests/out/${name}-ours.html`, b.join('\n'));
+	const at = a.findIndex((line, i) => line !== b[i]);
+	expect(at === -1 && a.length === b.length, `${name}: the HTML differs at line ${at + 1}:\n  ref:  ${a.slice(at, at + 4).join('\n        ')}\n  ours: ${b.slice(at, at + 4).join('\n        ')}`).toBe(true);
+}
+
+test('Divi: the Theme Builder library item editor and template preview', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	const before = { [REF]: getBefore(REF), [OURS]: getBefore(OURS) };
+	try {
+		const cookies: Record<string, string> = {};
+		for (const base of [REF, OURS]) {
+			cookies[base] = await migrated(base);
+			expect(one(base, "SELECT COUNT(*) AS n FROM wp_posts WHERE post_type IN ('et_theme_builder', 'et_template', 'et_header_layout', 'et_body_layout', 'et_footer_layout', 'et_tb_item')"), `${base}: no Theme Builder posts before the test`).toBe(0);
+		}
+		syncAccountStatus();
+		// The two templates saved live, the All Pages one saved to the library, the whole Theme Builder as a set.
+		const items: Record<string, { template: number; set: number }> = {};
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await open(page, base);
+			const ids = await setup(page, base);
+			const template = await ajax(page, 'et_theme_builder_api_save_template_to_library', { template: formatted(ids, 'pages'), preferences: { cloud: '0', new_category_name: '', new_tag_name: '', providedBaseUrl: '', template_name: 'Pages Template' } }) as { data: { post_id: number } };
+			const set = await ajax(page, 'et_theme_builder_api_save_preset_to_library', { templates: [formatted(ids, 'default'), formatted(ids, 'pages')], preferences: { set_name: 'Site Set', isSaveAllTemplates: 'true', cloud: '0', new_category_name: '', new_tag_name: '', providedBaseUrl: '' } }) as { data: { post_id: number } };
+			items[base] = { template: template.data.post_id, set: set.data.post_id };
+			await context.close();
+		}
+		const made = (base: string) => rows(base, `SELECT ID FROM wp_posts WHERE ID > ${before[base].max} ORDER BY ID`).map(r => r.ID);
+
+		// The item editor of the saved template: screen and HTML (each opening makes its interim posts).
+		const editor = (base: string, kind: 'tb_template' | 'tb_set') => `&_wpnonce=${'0'.repeat(10)}&${kind}=${items[base][kind === 'tb_template' ? 'template' : 'set']}`;
+		await compare(browser, 'divi-theme-builder-library-editor', (page, base) => open(page, base, editor(base, 'tb_template')), { mask });
+		await same_html('divi-tb-library-editor', { [REF]: PATH + editor(REF, 'tb_template'), [OURS]: PATH + editor(OURS, 'tb_template') }, cookies, { [REF]: made(REF), [OURS]: made(OURS) });
+		await compare(browser, 'divi-theme-builder-library-set-editor', (page, base) => open(page, base, editor(base, 'tb_set')), { mask });
+		await same_html('divi-tb-library-set-editor', { [REF]: PATH + editor(REF, 'tb_set'), [OURS]: PATH + editor(OURS, 'tb_set') }, cookies, { [REF]: made(REF), [OURS]: made(OURS) });
+
+		// The item saved from its editor (its template retitled) and the editor's interim posts trashed, as the app does on leaving.
+		const answers: Record<string, Record<string, unknown>> = {};
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await open(page, base, editor(base, 'tb_template'));
+			const config = await page.evaluate(() => (globalThis as unknown as { et_theme_builder_bundle: { config: { templates: { live: Record<string, unknown>[] }; localLibrary: { themeBuilderId: number } } } }).et_theme_builder_bundle.config);
+			const templates = config.templates.live.map(t => {
+				const layouts = t.layouts as Record<string, { id: number; enabled: boolean }>;
+				return {
+					id: t.id, title: 'Edited In The Library', autogenerated_title: '0', default: t.default ? '1' : '0', enabled: t.enabled ? '1' : '0', use_on: t.use_on, exclude_from: t.exclude_from,
+					layouts: Object.fromEntries(Object.entries(layouts).map(([area, l]) => [area, { id: l.id, enabled: l.enabled ? '1' : '0' }])), item_id: t.item_id,
+				};
+			});
+			const a: Record<string, unknown> = { config_templates: config.templates, local_library: config.localLibrary };
+			a.save = await ajax(page, 'et_theme_builder_api_save', {
+				live: '1', first_request: '1', last_request: '1', hasDefault: '0', templates, library_theme_builder_id: config.localLibrary.themeBuilderId, library_item_id: items[base].template,
+			});
+			a.trash = await ajax(page, 'et_theme_builder_trash_theme_builder', { theme_builder_id: config.localLibrary.themeBuilderId, item_id: items[base].template, cloud_item_id: 0 });
+			answers[base] = a;
+			await context.close();
+		}
+		const [ref, ours] = [snapshot(REF, before[REF].max, before[REF].term_max), snapshot(OURS, before[OURS].max, before[OURS].term_max)];
+		for (const step of Object.keys(answers[REF])) {
+			expect(numbered(OURS, answers[OURS][step], ours.ids, ours.term_ids), `the answer: ${step}`).toEqual(numbered(REF, answers[REF][step], ref.ids, ref.term_ids));
+		}
+		expect(ours.posts, 'the posts').toEqual(ref.posts);
+		expect(ours.meta, 'their meta').toEqual(ref.meta);
+		expect(ours.terms, 'the terms').toEqual(ref.terms);
+		expect(ours.relationships, "the posts' terms").toEqual(ref.relationships);
+
+		// The saved template's preview, as the app's iframe opens it (its nonce from the page's data blob).
+		const preview = async (base: string, cookie: string) => {
+			const html = await (await fetch(base + PATH, { headers: { cookie } })).text();
+			const nonce = /"et_pb_preview_nonce":"([0-9a-f]{10})"/.exec(html)?.[1] ?? '';
+			return `/?et_pb_preview=true&et_pb_preview_nonce=${nonce}&iframe_id=et-fb-preview-test-1&item_id=${items[base].template}`;
+		};
+		await same_html('divi-tb-library-preview', { [REF]: await preview(REF, cookies[REF]), [OURS]: await preview(OURS, cookies[OURS]) }, cookies, { [REF]: made(REF), [OURS]: made(OURS) });
+		await compare(browser, 'divi-theme-builder-library-preview', async (page, base) => {
+			await login(page, base);
+			await page.goto(base + PATH);
+			const nonce = await page.evaluate(() => (globalThis as unknown as { et_theme_builder_bundle: { config: { nonces: Record<string, string> } } }).et_theme_builder_bundle.config.nonces.et_pb_preview_nonce);
+			await page.goto(`${base}/?et_pb_preview=true&et_pb_preview_nonce=${nonce}&iframe_id=et-fb-preview-test-1&item_id=${items[base].template}`);
+			await page.waitForLoadState('networkidle');
+			await page.evaluate('document.fonts.ready');
+			await page.waitForTimeout(1000);
+		});
+	} finally {
+		for (const base of [REF, OURS]) putBack(base, before[base]);
+		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+	}
+});
