@@ -30,8 +30,14 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	el.content = et_builder_replace_code_content_entities(el.content);
 	// Button Color.
-	await generate_styles(wp, el, { base_attr_name: 'button_color', selector: '%%order_class%% input.et_pb_searchsubmit', css_property: ['background-color', 'border-color'], important: true, render_slug, type: 'color' });
-	await generate_styles(wp, el, { base_attr_name: 'button_color', selector: '%%order_class%% input.et_pb_s', css_property: 'border-color', important: true, render_slug, type: 'color' });
+	await generate_styles(wp, el, {
+		base_attr_name: 'button_color', selector: '%%order_class%% input.et_pb_searchsubmit', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: ['background-color', 'border-color'], important: true, render_slug, type: 'color',
+	});
+	await generate_styles(wp, el, {
+		base_attr_name: 'button_color', selector: '%%order_class%% input.et_pb_s', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: 'border-color', important: true, render_slug, type: 'color',
+	});
 	// Placeholder Color.
 	const placeholder_selectors = [
 		'%%order_class%% form input.et_pb_s::-webkit-input-placeholder',
