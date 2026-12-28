@@ -25,6 +25,16 @@ export async function et_pb_is_pagebuilder_used(wp: WP, page_id: number): Promis
 	return type === 'et_pb_layout' || type === 'layout';
 }
 
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_ab_get_subjects 4.27.6 (as an array, no prefix, not for the cron task)
+export async function et_pb_ab_get_subjects(wp: WP, post_id: number): Promise<string[]> {
+	let subjects_data = await get_post_meta(wp, post_id, '_et_pb_ab_subjects');
+	const { et_fb_is_enabled } = await import('./frontend-builder/init');
+	// Get autosave/draft subjects if post hasn't been published.
+	if (!subjects_data && await et_fb_is_enabled(wp) && wp.globals.post?.post_status !== 'publish') subjects_data = await get_post_meta(wp, post_id, '_et_pb_ab_subjects_draft');
+	// Convert into array.
+	return String(subjects_data ?? '').split(',');
+}
+
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_get_default_post_types 4.27.6
 const DEFAULT_POST_TYPES = ['post', 'page', 'project', 'et_pb_layout'];
 

@@ -188,7 +188,7 @@ export async function et_theme_builder_get_theme_builder_templates(wp: WP, live:
 
 // ---- The template for the current request (the front end) ----
 
-export type Layout = { id: number; enabled: boolean; override: boolean };
+export type Layout = { id: number; enabled: boolean; override: boolean; et_pb_ab_subjects?: string[] };
 // et_theme_builder_get_template_layouts()'s array: the template's id (false off a singular page) and its three layouts.
 export type TemplateLayouts = {
 	[ET_THEME_BUILDER_TEMPLATE_POST_TYPE]: number | false;
@@ -373,7 +373,7 @@ export function et_theme_builder_request_from_post(wp: WP, post: Pick<Post, 'ID'
 // The function's static $store: by request ("type:subtype:id"), per request.
 const template_layouts = new WeakMap<WP, Map<string, TemplateLayouts | null>>();
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_layouts 4.27.6
-// (the current request's, or another one's (from_post); cached; null where PHP returns an empty array; no A/B testing subjects)
+// (the current request's, or another one's (from_post); cached; null where PHP returns an empty array)
 export async function et_theme_builder_get_template_layouts(wp: WP, request_?: TBRequest | null): Promise<TemplateLayouts | null> {
 	// Ignore TB templates when editing cloud items.
 	if (wp.url.searchParams.has('cloudItem')) return null;
@@ -416,8 +416,48 @@ export async function et_theme_builder_get_template_layouts(wp: WP, request_?: T
 		}
 	}
 	layouts = await apply_filters(wp, 'et_theme_builder_template_layouts', layouts);
+	// Add AB Subjects array.
+	if (layouts) {
+		const { et_pb_ab_get_subjects } = await import('../../core');
+		for (const key of [ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE, ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE] as const) {
+			if (layouts[key].override) layouts[key].et_pb_ab_subjects = await et_pb_ab_get_subjects(wp, layouts[key].id);
+		}
+	}
 	store.set(cache_key, layouts);
 	return layouts;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_decorate_page_resource_slug 4.27.6
+// (ET_Post_Stack::get_main_post_id(): the main query's post)
+export async function et_theme_builder_decorate_page_resource_slug(wp: WP, post_id: number | 'global', resource_slug: string): Promise<string> {
+	if (post_id === 'global' || !wp.globals.wp_query?.is_singular) return resource_slug;
+	const post_type = (await get_post(wp, post_id))?.post_type ?? '';
+	if (et_theme_builder_is_layout_post_type(post_type)) {
+		resource_slug += `-tb-for-${wp.globals.wp_query.posts[0]?.ID ?? 0}`;
+	} else {
+		const layouts = await et_theme_builder_get_template_layouts(wp);
+		for (const type of et_theme_builder_get_layout_post_types()) {
+			const layout = layouts?.[type as typeof ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE];
+			if (!layout || !layout.override) continue;
+			resource_slug += `-tb-${layout.id}`;
+		}
+	}
+	return resource_slug;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_post_content_modules 4.27.6
+export const et_theme_builder_get_post_content_modules = () => ['et_pb_post_content', 'et_pb_fullwidth_post_content'];
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_layout_has_post_content 4.27.6
+export async function et_theme_builder_layout_has_post_content(wp: WP, layout: Layout): Promise<boolean> {
+	// The layout does not override the content so post content will render.
+	if (!layout.override) return true;
+	if (layout.enabled) {
+		const content = (await get_post(wp, layout.id))?.post_content ?? ''; // get_post_field( 'post_content', … )
+		const { has_shortcode } = await import('../../../../../../../wp-includes/shortcodes');
+		for (const module of et_theme_builder_get_post_content_modules()) if (has_shortcode(wp, content, module)) return true;
+	}
+	return false;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_overrides_layout 4.27.6

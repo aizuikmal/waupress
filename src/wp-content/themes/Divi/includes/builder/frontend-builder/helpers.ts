@@ -17,6 +17,7 @@ import { wp_localize_script } from '../../../../../../wp-includes/class-wp-scrip
 import { et_fb_disable_product_tour, et_fb_get_builder_shortcode_object } from '../functions';
 import { vb_dump, vb_tb_dump } from './dump';
 import { et_builder_tb_enabled } from './init';
+import { ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, et_theme_builder_get_template_layouts, et_theme_builder_is_layout_post_type, et_theme_builder_layout_has_post_content } from './theme-builder/theme-builder';
 import { et_builder_bfb_enabled } from '../core';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { remove_query_arg } from '../../../../../../wp-includes/functions';
@@ -98,13 +99,13 @@ async function et_fb_get_taxonomy_terms(wp: WP, taxonomies: string[]): Promise<R
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_dynamic_backend_helpers 4.27.6 (the dump's
-// helpers, the page's and user's values filled in; a page opened in the Visual Builder, or a header layout in the Theme
-// Builder's (its own dump); not a post, a body or footer layout, a 404, an archive or the blog page)
+// helpers, the page's and user's values filled in; a page opened in the Visual Builder, or a header, body or footer layout in
+// the Theme Builder's (its own dump); not a post, a 404, an archive or the blog page)
 async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Record<string, unknown>> {
 	const q = wp.globals.wp_query!;
 	if (!q.is_singular) throw new Error("BINA's Visual Builder outside a single post or page is not ported yet.");
 	const tb = await et_builder_tb_enabled(wp);
-	if (post.post_type !== (tb ? 'et_header_layout' : 'page')) throw new Error(`BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'a header layout' : 'a page'}'s).`);
+	if (tb ? !et_theme_builder_is_layout_post_type(post.post_type) : post.post_type !== 'page') throw new Error(`BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'the layouts\'' : 'a page\'s'}).`);
 	for (const v of [post.post_title, post.post_name]) if (NEEDS_ESCAPING.test(v)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
 	const current_url = wp.url.href;
 	// helpers.php's own $current_url: esc_url( HTTP_HOST ) is '' for a host with a port, so 'http://' and the escaped request
@@ -116,7 +117,7 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	if (tour_enabled) await et_fb_disable_product_tour(wp);
 	const json_inner = (s: string) => JSON.stringify(s).slice(1, -1);
 	// The dump's page as this page: its values in the JSON text (as strings and numbers, the URL it was opened at in its forms).
-	const text = JSON.stringify(tb ? vb_tb_dump().dynamic : vb_dump().dynamic)
+	const text = JSON.stringify(tb ? vb_tb_dump(post.post_type).dynamic : vb_dump().dynamic)
 		// (first: the dump's own request URI, encoded, as this request's: the Visual Builder's dump)
 		.replaceAll('http%3A%2F%2F%2F{{page:name}}%2F%3Fet_fb%3D1%26%23038%3BPageSpeed%3Doff', json_inner(encodeURIComponent(php_current_url)))
 		.replaceAll('"{{page:id:int}}"', String(post.ID)).replaceAll('{{page:id}}', String(post.ID))
@@ -138,6 +139,13 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	// et_fb_current_page_params(): the permalink is the URL it was opened at without et_fb (the Theme Builder's: its dump's).
 	if (!tb) (helpers.currentPage as Record<string, unknown>).permalink = esc_url(remove_query_arg(['et_fb'], current_url));
 	const bfb = await et_builder_bfb_enabled(wp);
+	// The Theme Builder's areas of this request, and whether its body layout (if any) prints the post content.
+	const theme_builder_layouts = await et_theme_builder_get_template_layouts(wp);
+	const tb_body_layout = theme_builder_layouts?.[ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE];
+	const tb_body_has_post_content = !!tb_body_layout && await et_theme_builder_layout_has_post_content(wp, tb_body_layout);
+	const is_bfb = !!wp.url.searchParams.get('et_fb') && !!wp.url.searchParams.get('et_bfb') && wp.url.searchParams.get('et_bfb') !== '0' && wp.url.searchParams.get('et_fb') !== '0'; // ! empty( $_GET[…] )
+	const has_valid_body_layout = !theme_builder_layouts || et_theme_builder_is_layout_post_type(post.post_type) || tb_body_has_post_content || is_bfb;
+	Object.assign(helpers.themeBuilder as Record<string, unknown>, { hasValidBodyLayout: has_valid_body_layout, themeBuilderAreas: theme_builder_layouts ?? [] });
 	Object.assign(helpers.conditionalTags as Record<string, unknown>, { is_limited_mode: et_builder_is_limited_mode(wp), is_bfb: bfb });
 	helpers.appPreferences = await et_fb_app_preferences(wp, helpers.appPreferences as Record<string, Record<string, unknown>>);
 	helpers.currentUserDisplayName = wp.user?.display_name ?? '';

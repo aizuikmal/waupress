@@ -4,8 +4,8 @@
 // head and the layouts, rendered through the builder in et-l--header / et-l--footer wrappers inside one #et-boc. A body layout
 // replaces the theme's template (frontend-body-template.php), its Post Content module printing the post. Ported: the header and
 // footer layouts (10h7a); the Visual Builder inside the Theme Builder (?et_tb=1) on a header layout, through
-// frontend-body-template.php with no body layout (10h7b); body layouts, the layouts' module styles and custom CSS (13h). The
-// Visual Builder on a page with a body layout, and body / footer layouts in the builder, are not ported yet and throw.
+// frontend-body-template.php with no body layout (10h7b); body layouts, the layouts' module styles and custom CSS, body and
+// footer layouts in the Theme Builder's Visual Builder, the Visual Builder on a page with Theme Builder layouts (13h).
 // No hooks when the module loads: et_theme_builder_frontend_hooks() adds them where theme-builder.php loads (functions.ts).
 import type { WP } from '../../../../../../../wp-settings';
 import type { Post } from '../../../../../../../wp-includes/class-wp-query';
@@ -64,11 +64,14 @@ async function et_theme_builder_frontend_override_template(wp: WP, template: str
 		remove_action(wp, 'wp_body_open', 'wp_admin_bar_render', 0);
 		overridden.add(wp); // add_action( 'get_header' / 'get_footer', … ): et_theme_builder_frontend_hooks() checks this
 	}
-	et_theme_builder_frontend_enqueue_styles(wp, layouts);
+	await et_theme_builder_frontend_enqueue_styles(wp, layouts);
 	if (override_body) {
 		const { et_pb_is_allowed } = await import('../../core');
 		if (is_theme_builder || !is_visual_builder || !layouts![ET_THEME_BUILDER_TEMPLATE_POST_TYPE] || !(await et_pb_is_allowed(wp, 'theme_builder'))) return BODY_TEMPLATE;
-		if (!wp.globals.wp_query?.is_home) throw new Error("BINA's Visual Builder on a page with a Theme Builder body layout (page.php) is not ported yet.");
+		if (!wp.globals.wp_query?.is_home) {
+			const { locate_template } = await import('../../../../../index');
+			return locate_template(wp, ['page.php']); // $page_template
+		}
 	}
 	return template;
 }
@@ -133,8 +136,10 @@ export async function et_theme_builder_frontend_render_post_content(wp: WP): Pro
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_enqueue_styles 4.27.6
 // (off a singular page each overriding layout's styles manager is made here, early: PageResource.ts makes them, in the head, from
 // layout_styles_managers)
-function et_theme_builder_frontend_enqueue_styles(wp: WP, layouts: TemplateLayouts | null) {
-	if (!layouts || wp.globals.wp_query?.is_singular) return;
+async function et_theme_builder_frontend_enqueue_styles(wp: WP, layouts: TemplateLayouts | null) {
+	if (!layouts) return;
+	const { et_core_is_fb_enabled } = await import('../init');
+	if (wp.globals.wp_query?.is_singular || await et_core_is_fb_enabled(wp)) return;
 	const ids = ([ET_THEME_BUILDER_HEADER_LAYOUT_POST_TYPE, ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, ET_THEME_BUILDER_FOOTER_LAYOUT_POST_TYPE] as LayoutType[])
 		.filter(type => layouts[type].override).map(type => layouts[type].id);
 	layout_styles_managers.set(wp, ids);
