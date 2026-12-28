@@ -42,10 +42,9 @@ export async function et_theme_builder_add_admin_page(wp: WP, parent: string) {
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/admin.php et_theme_builder_admin_page 4.27.6
 // @ports wp-admin/admin.php 7.2 (the page hook's callback, printed between admin-header.php and admin-footer.php)
 // @ports wp-admin/includes/plugin.php get_admin_page_title 7.2 (the Theme Builder submenu item's title)
-// The library item editor (?tb_template=, ?tb_set=: et_theme_builder_library_is_item_editor, the et-library-item-editor body
-// class) is not ported yet.
+// The library item editor is the same page (?tb_template=, ?tb_set=: its interim Theme Builder post's templates, made on
+// admin_init, and the et-library-item-editor body class).
 export async function et_theme_builder_admin_page(wp: WP): Promise<Response> {
-	if (wp.url.searchParams.has('tb_template') || wp.url.searchParams.has('tb_set')) throw new Error("BINA's Theme Builder library item editor (?tb_template, ?tb_set) is not ported yet.");
 	const dump = tb_dump();
 	return admin_page(wp, {
 		title: 'Theme Builder', hook_suffix: TB_PAGE, screen_id: TB_PAGE, parent_file: 'et_divi_options', submenu_file: 'et_theme_builder',
@@ -84,13 +83,23 @@ export async function et_theme_builder_enqueue_scripts(wp: WP) {
 
 	// What the dumped blob holds as the reference had it, checked here.
 	if (String(await get_option(wp, 'et_server_domain_token', '')) !== '') throw new Error("BINA's Theme Builder with a Divi Cloud domain token is not ported yet.");
-	for (const tax of ['layout_category', 'layout_tag']) {
-		if ((await et_theme_builder_get_terms(wp, tax)) !== '[]') throw new Error(`BINA's Theme Builder with ${tax} terms (et_theme_builder_get_terms) is not ported yet.`);
-	}
 	const animation = await et_get_option(wp, 'et_fb_pref_builder_animation', 'true'); // et_fb_app_preferences()
 	if (animation !== 'true' && animation !== true) throw new Error("BINA's Theme Builder with the builder's animations turned off is not ported yet.");
 	for (const name of AI_APP_OPTIONS) {
 		if ((await et_get_option(wp, name, '')) !== false) throw new Error(`BINA's Theme Builder with Divi's ${name} set (the AI app's data) is not ported yet.`);
+	}
+
+	// Library item editor.
+	let theme_builder_id = 0;
+	let library_item_title = '';
+	const { et_theme_builder_library_is_item_editor, et_theme_builder_get_item_id } = await import('./local-library');
+	if (await et_theme_builder_library_is_item_editor(wp)) {
+		const { item_editor_instance, get_interim_theme_builder_id, get_library_item_editor_item_title } = await import('./LocalLibraryItemEditor');
+		const item_editor = await item_editor_instance(wp, et_theme_builder_get_item_id(wp));
+		if (item_editor.item.item_post !== null) {
+			theme_builder_id = get_interim_theme_builder_id(wp);
+			library_item_title = get_library_item_editor_item_title(item_editor) ?? '';
+		}
 	}
 
 	// The blob's per-request values.
@@ -99,11 +108,11 @@ export async function et_theme_builder_enqueue_scripts(wp: WP) {
 	const saved = role_settings && typeof role_settings === 'object' && !Array.isArray(role_settings) ? (role_settings as Record<string, PhpValue>)[role] : undefined;
 	const values: Record<string, unknown> = {
 		templates: {
-			hasDraft: (await et_theme_builder_get_theme_builder_post_id(wp, false, false)) !== 0,
-			live: await et_theme_builder_get_theme_builder_templates(wp, true, 0),
-			draft: await et_theme_builder_get_theme_builder_templates(wp, false, 0),
+			hasDraft: !theme_builder_id && (await et_theme_builder_get_theme_builder_post_id(wp, false, false)) !== 0,
+			live: await et_theme_builder_get_theme_builder_templates(wp, true, theme_builder_id),
+			draft: await et_theme_builder_get_theme_builder_templates(wp, false, theme_builder_id),
 		},
-		preloaded: await et_theme_builder_get_template_settings_options_for_preloading(wp, 0),
+		preloaded: await et_theme_builder_get_template_settings_options_for_preloading(wp, theme_builder_id),
 		capabilities: saved === undefined || saved === null ? [] : saved,
 		etAccount: await et_core_get_et_account(wp),
 	};
@@ -115,6 +124,12 @@ export async function et_theme_builder_enqueue_scripts(wp: WP) {
 		if (!extra.data.includes(marker)) throw new Error(`theme-builder.json: the data blob has no ${marker} marker.`);
 		extra.data = extra.data.replace(marker, () => `"${key}":${localized_json(value)}`);
 	}
+	// The local library's terms and the item editor (the dump's are the page's with none and no item).
+	const LOCAL_LIBRARY = '"localLibrary":{"templateCategories":[],"templateTags":[],"themeBuilderId":0,"libraryItemTitle":""}';
+	if (!extra.data.includes(LOCAL_LIBRARY)) throw new Error('theme-builder.json: the data blob has no empty localLibrary.');
+	const local_library = `"localLibrary":{"templateCategories":${await et_theme_builder_get_terms(wp, 'layout_category')},"templateTags":${await et_theme_builder_get_terms(wp, 'layout_tag')},`
+		+ `"themeBuilderId":${theme_builder_id},"libraryItemTitle":${localized_json(library_item_title !== '' ? library_item_title : '')}}`;
+	extra.data = extra.data.replace(LOCAL_LIBRARY, () => local_library);
 	apply_dumped_assets(wp, bundle);
 }
 
@@ -140,6 +155,11 @@ const API_ACTIONS = ['et_theme_builder_api_create_layout', 'et_theme_builder_api
 // after the theme's own (admin_init); api.ts is loaded when one of its actions runs.
 export function et_theme_builder_admin_hooks() {
 	add_action('admin_enqueue_scripts', 'et_theme_builder_enqueue_scripts', et_theme_builder_enqueue_scripts, 10, THEME);
+	// (local-library.php, loaded after admin.php: its item editor's posts are made before the page)
+	add_action('admin_init', 'et_theme_builder_init_library_item_editor', async (wp: WP) => (await import('./local-library')).et_theme_builder_init_library_item_editor(wp), 10, THEME);
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_add_library_editor_body_class 4.27.6
+	add_filter('admin_body_class', 'et_theme_builder_add_library_editor_body_class', (wp: WP, classes: string) =>
+		(wp.url.searchParams.has('tb_template') || wp.url.searchParams.has('tb_set') ? `${classes} et-library-item-editor` : classes), 10, THEME);
 	add_filter('admin_enqueue_scripts', 'ET_Core_Portability::assets (et_theme_builder)', async (wp: WP) => {
 		if (await et_theme_builder_portability_view(wp)) (await import('../../../../core/components/Portability')).portability_assets(wp);
 	}, 5, THEME, true);

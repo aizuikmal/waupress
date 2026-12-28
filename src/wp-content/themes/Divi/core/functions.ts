@@ -379,6 +379,22 @@ export async function et_core_get_et_account(wp: WP): Promise<{ et_username: Php
 	return { et_username: o.username ?? '', et_api_key: o.api_key ?? '', status: await get_option(wp, 'et_account_status', 'not_active') };
 }
 
+// @ports wp-content/themes/Divi/core/functions.php et_core_get_post_builder_meta 4.27.6 (get_post_meta( $post_id ): the raw values,
+// keys in the order their first row was added, each key's values in order; the builder's keys but its A/B testing ones)
+export async function et_core_get_post_builder_meta(wp: WP, post_id: number): Promise<{ key: string; value: string }[]> {
+	const { results } = await wp.db.prepare('SELECT meta_key, meta_value FROM wp_postmeta WHERE post_id = ? ORDER BY meta_id').bind(post_id).all<{ meta_key: string; meta_value: string }>();
+	const by_key = new Map<string, string[]>();
+	for (const row of results) by_key.set(row.meta_key, [...(by_key.get(row.meta_key) ?? []), row.meta_value]);
+	const meta: { key: string; value: string }[] = [];
+	for (const [key, values] of by_key) {
+		if (!key.startsWith('_et_pb_') && !key.startsWith('_et_builder_')) continue;
+		// Do not copy A/B meta as it is post-specific.
+		if (key.startsWith('_et_pb_ab_')) continue;
+		for (const value of values) meta.push({ key, value });
+	}
+	return meta;
+}
+
 // ---- Ajax answers ----
 
 // wp_json_encode() of PHP values: a Map is a PHP array (a list when its keys are 0..n-1 in order, else an object in its key order,

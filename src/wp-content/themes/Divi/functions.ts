@@ -51,6 +51,7 @@ import { theme_after_footer_php, theme_after_header_php, theme_after_wrappers_ph
 import { et_divi_theme_builder_hooks } from './includes/theme-builder';
 import { et_theme_builder_frontend_hooks } from './includes/builder/frontend-builder/theme-builder/frontend';
 import { et_theme_builder_register_entities, type TemplateLayouts } from './includes/builder/frontend-builder/theme-builder/theme-builder';
+import { et_builder_tbitem_library_register } from './includes/builder/frontend-builder/theme-builder/TBItemLibrary';
 
 import { ET_INIT, not_ported, THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
@@ -595,6 +596,7 @@ et_dynamic_assets_hooks(); // (the builder's framework.php: feature/dynamic-asse
 et_gb_block_editor_integration_hooks(); // (the builder's framework.php: feature/BlockEditorIntegration.php, its init_hooks at init)
 // (the Theme Builder's admin.php adds its callbacks before the builder's functions.php callbacks run: the reference's order)
 et_theme_builder_admin_hooks();
+et_builder_tbitem_library_register(); // (TBItemLibrary.php, as theme-builder.php loads)
 et_theme_builder_register_entities();
 et_theme_builder_frontend_hooks();
 et_pb_admin_hooks();

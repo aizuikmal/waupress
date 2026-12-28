@@ -10,7 +10,7 @@ import { home_url } from '../../../../../../../wp-settings';
 import { maybe_unserialize, type PhpValue } from '../../../../../../../php';
 import { get_queried_object, type Post } from '../../../../../../../wp-includes/class-wp-query';
 import { can_post, current_user_can } from '../../../../../../../wp-includes/capabilities';
-import { sanitize_text_field } from '../../../../../../../wp-includes/formatting';
+import { sanitize_text_field, wp_unslash } from '../../../../../../../wp-includes/formatting';
 import { current_time_mysql, wp_json_encode } from '../../../../../../../wp-includes/functions';
 import { get_option } from '../../../../../../../wp-includes/option';
 import { apply_filters } from '../../../../../../../wp-includes/plugin';
@@ -113,7 +113,7 @@ export function tb_post_permalink(wp: WP, post: Pick<Post, 'ID' | 'post_type' | 
 // slug; the guid is get_permalink() of the new post)
 // @ports wp-includes/comment.php get_default_comment_status 7.2 (the layouts support comments: the site's default; the
 // templates and the Theme Builder post do not: closed; none supports trackbacks: closed)
-async function tb_insert_post(wp: WP, p: PostInsert): Promise<number> {
+export async function tb_insert_post(wp: WP, p: PostInsert): Promise<number> {
 	const comment_status = et_theme_builder_is_layout_post_type(p.post_type) ? String(wp.options.get('default_comment_status') ?? 'open') : 'closed';
 	const id = await wp_insert_post(wp, { comment_status, ping_status: 'closed', ...p });
 	const post = (await get_post(wp, id))!;
@@ -653,13 +653,14 @@ export async function et_theme_builder_update_layout_title(wp: WP, template: Php
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_insert_layout 4.27.6
-// (a new layout of the type, published, with no content)
+// (a new layout of the type, published, with the content given, which wp_insert_post() unslashes)
 // @ports wp-includes/taxonomy.php wp_set_object_terms 7.2 (the layout's layout_type term "layout", made when the taxonomy has
 // none: term slugs are unique per taxonomy; its count is of et_pb_layout posts, the taxonomy's object type)
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_enable_for_post 4.27.6
-export async function et_theme_builder_insert_layout(wp: WP, post_type: string): Promise<number> {
+export async function et_theme_builder_insert_layout(wp: WP, options: { post_type: string; post_content?: string }): Promise<number> {
 	if (!(await current_user_can(wp, 'edit_others_posts'))) throw new Error("BINA's Theme Builder: et_theme_builder_insert_layout's wp_die() is not ported yet.");
-	const post_id = await tb_insert_post(wp, { post_type, post_status: 'publish', post_title: 'Theme Builder Layout' });
+	const { post_type, post_content } = options;
+	const post_id = await tb_insert_post(wp, { post_type, post_status: 'publish', post_title: 'Theme Builder Layout', ...(post_content !== undefined ? { post_content: wp_unslash(post_content) } : {}) });
 	const find = (column: 'slug' | 'name') => wp.db.prepare(`SELECT tt.term_taxonomy_id tt FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = 'layout_type' AND t.${column} = 'layout'`).first<{ tt: number }>();
 	let tt = (await find('slug') ?? await find('name'))?.tt;
 	if (!tt) {
