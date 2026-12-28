@@ -13,7 +13,7 @@ import { empty_wp_query, generate_postdata, have_posts, new_wp_query, the_post, 
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includes/class-wp-scripts';
 import { number_format_i18n, add_query_arg } from '../../../../../../wp-includes/functions';
 import { get_the_date } from '../../../../../../wp-includes/general-template';
-import { get_permalink, pagenum_link_filters } from '../../../../../../wp-includes/link-template';
+import { get_attachment_link, get_permalink, pagenum_link_filters } from '../../../../../../wp-includes/link-template';
 import { apply_the_content, get_the_content, get_the_excerpt, get_the_title, post_password_required, wpautop } from '../../../../../../wp-includes/post-template';
 import { apply_filters } from '../../../../../../wp-includes/plugin';
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -147,7 +147,8 @@ async function render_post(wp: WP, el: Element, mv: MultiView, o: { fullwidth: s
 	const no_thumb_class = thumb === '' || !o.show_thumbnail ? ' et_pb_no_thumb' : '';
 	const item_class = ` et_pb_blog_item_${o.blog_order}_${o.items_count}`;
 	const password_required = post_password_required(wp, post);
-	const permalink = get_permalink(wp, post);
+	// get_permalink(): an attachment's is get_attachment_link()
+	const permalink = post.post_type === 'attachment' ? await get_attachment_link(wp, post) : get_permalink(wp, post);
 	let out = `\n\t\t\t<article id="post-${post.ID}" ${await post_class(wp, `et_pb_post clearfix${no_thumb_class}${o.overlay_class}${item_class}`)}>\n\n\t\t\t\t`;
 	out += await et_divi_post_format_content(wp);
 	if (!['link', 'audio', 'quote'].includes(post_format || '') || password_required) {
