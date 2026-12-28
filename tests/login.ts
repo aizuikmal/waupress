@@ -6,8 +6,9 @@ import type { Page } from '@playwright/test';
 // whatever has the focus: when that timer fires between the two (a busy machine: the 200ms drifts past 'load'), "admin" lands
 // in #user_login, #user_pass stays empty, the browser's `required` check stops the submit, and the wait for wp-admin times out.
 // So: wait until the timer has moved the focus, fill, check both values, then submit. A page that drops under load
-// (chrome-error) gets one more try.
-export async function login(page: Page, base: string, user = 'admin', pass = 'admin', to: RegExp = /wp-admin/) {
+// (chrome-error) gets one more try. Where it should land is matched on the path: a bare /wp-admin/ would also match the login
+// screen itself when it comes back with ?redirect_to=…%2Fwp-admin%2F.
+export async function login(page: Page, base: string, user = 'admin', pass = 'admin', to: RegExp | ((url: URL) => boolean) = url => url.pathname.includes('/wp-admin/')) {
 	for (let attempt = 0; ; attempt++) {
 		await page.goto(`${base}/wp-login.php`, { waitUntil: 'load' }).catch(() => {});
 		await page.waitForFunction("document.activeElement && document.activeElement.id === 'user_login'", null, { timeout: 5_000 }).catch(() => {});
