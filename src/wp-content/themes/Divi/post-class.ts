@@ -2,6 +2,7 @@
 // standard post outside the builder).
 import { esc_attr } from '../../../html';
 import type { WP } from '../../../wp-settings';
+import type { Post } from '../../../wp-includes/class-wp-query';
 import { get_post_meta } from '../../../wp-includes/post';
 import { get_post_class, post_password_required } from '../../../wp-includes/post-template';
 import { apply_filters } from '../../../wp-includes/plugin';
@@ -12,6 +13,11 @@ export async function post_class(wp: WP, css_class: string): Promise<string> {
 	const post = wp.globals.post;
 	// No post (a 404): the classes given, unfiltered.
 	if (!post) return `class="${esc_attr(css_class.split(/\s+/).filter(Boolean).join(' '))}"`;
+	return `class="${esc_attr((await get_post_class_filtered(wp, post, css_class)).join(' '))}"`;
+}
+
+// @ports wp-includes/post-template.php get_post_class 7.2 (a post's classes, with the post_class filters)
+export async function get_post_class_filtered(wp: WP, post: Post, css_class: string): Promise<string[]> {
 	// All public taxonomies registered to the post type, in their registration order: category and post_tag, then the theme's
 	// (a project's project_category and project_tag).
 	const taxonomies = [...(post.post_type === 'post' ? ['category', 'post_tag'] : []),
@@ -24,5 +30,5 @@ export async function post_class(wp: WP, css_class: string): Promise<string> {
 	const sticky_on_home = !!q?.is_home && !q.is_paged && post.post_type === 'post' && (wp.options.get('sticky_posts') ?? '').includes(`i:${post.ID};`);
 	const has_thumbnail = !!Number(await get_post_meta(wp, post.ID, '_thumbnail_id'));
 	const classes = get_post_class(post, terms, false, { css_class, sticky_on_home, password_required: post_password_required(wp, post), has_thumbnail });
-	return `class="${esc_attr((await apply_filters(wp, 'post_class', classes, [css_class], post.ID)).join(' '))}"`;
+	return apply_filters(wp, 'post_class', classes, [css_class], post.ID);
 }
