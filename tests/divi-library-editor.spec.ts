@@ -182,8 +182,8 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 			expect(stored(OURS, made[OURS][i]), `${name}: the item as stored (reference first)`).toEqual(stored(REF, made[REF][i]));
 			// The screen the redirect opens: "Post updated." (a layout has no messages of its own), no View link (not viewable).
 			const after = edit_path(i);
-			// (the save's time on each site: the builder's last-modified field, the revisions' dates and ages; the revisions' ids)
-			const saved_times = (line: string) => line.replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, 'DATE').replace(/[A-Z][a-z]+ \d{1,2}, \d{4} @ \d\d:\d\d:\d\d/g, 'DATE').replace(/\d+ (?:seconds?|mins?|hours?)(?= ago)/g, 'AGE').replace(/revision\.php\?revision=\d+/g, 'revision.php?revision=REV');
+			// (the save's time on each site: the builder's last-modified field, the last edit, the revisions' dates and ages; their ids)
+			const saved_times = (line: string) => line.replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, 'DATE').replace(/[A-Z][a-z]+ \d{1,2}, \d{4} @ \d\d:\d\d:\d\d/g, 'DATE').replace(/(Last edited by [^<]* on )[A-Z][a-z]+ \d{1,2}, \d{4} at \d{1,2}:\d\d [ap]m/, '$1DATE').replace(/\d+ (?:seconds?|mins?|hours?)(?= ago)/g, 'AGE').replace(/revision\.php\?revision=\d+/g, 'revision.php?revision=REV');
 			html_identical({ [REF]: `${after[REF]}&message=1`, [OURS]: `${after[OURS]}&message=1` }, ids(i), ['--login', '--brand', '--all'], saved_times);
 		}
 	} finally {
