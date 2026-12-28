@@ -2,8 +2,8 @@
 // (wp_ajax_et_theme_builder_api_* and the library's). Ported: what the app calls to make a template with a layout and save it
 // (create a layout, its builder URL, save live or draft, drop the draft, the library's terms), and its local library (13h): a
 // template or the whole set saved to it, its items listed, used, renamed, favorited, trashed, restored, deleted, duplicated,
-// their categories and tags, a set's templates, the library item editor's save and its interim posts trashed. The rest
-// (duplicating a layout, the template settings' search, the reset, export and import, Divi Cloud's) throw "not ported yet".
+// their categories and tags, a set's templates, the library item editor's save and its interim posts trashed; a layout duplicated,
+// a condition's children searched, the reset. The rest (export and import, Divi Cloud's) throw "not ported yet".
 // Loaded by admin.ts when an action runs (its own hooks are added there, so this module adds none).
 import type { WP } from '../../../../../../../wp-settings';
 import type { ThemeAjaxRequest } from '../../../../../../../wp-admin/admin-ajax';
@@ -13,7 +13,7 @@ import { sanitize_text_field } from '../../../../../../../wp-includes/formatting
 import { get_permalink } from '../../../../../../../wp-includes/link-template';
 import { delete_option, update_option } from '../../../../../../../wp-includes/option';
 import { wp_verify_nonce } from '../../../../../../../wp-includes/pluggable';
-import { add_post_meta, delete_post_meta, get_post, get_post_meta } from '../../../../../../../wp-includes/post';
+import { add_post_meta, delete_post_meta, get_post, get_post_meta, update_post_meta } from '../../../../../../../wp-includes/post';
 import { et_pb_is_allowed } from '../../core';
 import { php_json } from '../../../../core/functions';
 import {
@@ -56,6 +56,30 @@ export async function et_theme_builder_api_create_layout(wp: WP, r: ThemeAjaxReq
 	const post_type = et_theme_builder_get_valid_layout_post_type(layout_type);
 	if (post_type === '') return wp_send_json_error(r, { message: `Invalid layout type: ${layout_type}` });
 	const post_id = await et_theme_builder_insert_layout(wp, { post_type });
+	return wp_send_json_success(r, { id: post_id });
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/api.php et_theme_builder_api_duplicate_layout 4.27.6
+// (the copy as et_theme_builder_insert_layout makes it from the layout's status, title and content, then its builder meta)
+export async function et_theme_builder_api_duplicate_layout(wp: WP, r: ThemeAjaxRequest): Promise<string> {
+	const denied = await et_builder_security_check(wp, r, 'et_theme_builder_api_duplicate_layout');
+	if (denied !== null) return denied;
+	const layout_type = r.post.layout_type !== undefined ? sanitize_text_field(str(r.post.layout_type)) : '';
+	const post_type = et_theme_builder_get_valid_layout_post_type(layout_type);
+	const layout_id = r.post.layout_id !== undefined ? intval(r.post.layout_id) : 0;
+	const layout = layout_id ? await get_post(wp, layout_id) : null;
+	if (!layout) return wp_send_json_error(r, { message: 'Failed to duplicate layout.' });
+	const post_id = await et_theme_builder_insert_layout(wp, {
+		post_type: post_type !== '' ? post_type : layout.post_type, post_status: layout.post_status, post_title: layout.post_title, post_content: layout.post_content,
+	});
+	const { et_core_get_post_builder_meta } = await import('../../../../core/functions');
+	const { maybe_unserialize } = await import('../../../../../../../php');
+	const { wp_unslash } = await import('../../../../../../../wp-includes/formatting');
+	for (const entry of await et_core_get_post_builder_meta(wp, layout_id)) {
+		// (update_post_meta() serializes a serialized value again: not ported)
+		if (maybe_unserialize(entry.value) !== entry.value) throw new Error("BINA's Theme Builder: duplicating a layout's serialized builder meta (serialized again by update_post_meta) is not ported yet.");
+		await update_post_meta(wp, post_id, entry.key, wp_unslash(entry.value));
+	}
 	return wp_send_json_success(r, { id: post_id });
 }
 
@@ -163,6 +187,41 @@ export async function et_theme_builder_api_get_terms(wp: WP, r: ThemeAjaxRequest
 	const terms = await et_theme_builder_get_terms(wp, tax);
 	r.died = { status: 200, json: true };
 	return `{"success":true,"data":${terms}}`; // wp_send_json_success(), with the terms already encoded
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/api.php et_theme_builder_api_get_template_settings 4.27.6
+// (a page of a condition's children, searched: the request's $_GET)
+export async function et_theme_builder_api_get_template_settings(wp: WP, r: ThemeAjaxRequest): Promise<string> {
+	const denied = await et_builder_security_check(wp, r, 'et_theme_builder_api_get_template_settings', '_GET');
+	if (denied !== null) return denied;
+	const { et_theme_builder_get_flat_template_settings_options, et_theme_builder_get_template_setting_child_options } = await import('./theme-builder');
+	const parent = r.get.has('parent') ? sanitize_text_field(r.get.get('parent') ?? '') : '';
+	const search = r.get.has('search') ? sanitize_text_field(r.get.get('search') ?? '') : '';
+	let page = r.get.has('page') ? intval(r.get.get('page') ?? '') : 1;
+	page = page >= 1 ? page : 1;
+	const per_page = 30;
+	const setting = et_theme_builder_get_flat_template_settings_options().get(parent);
+	if (!setting || !setting.options) return wp_send_json_error(r, { message: 'Invalid parent setting specified.' });
+	const results = await et_theme_builder_get_template_setting_child_options(wp, setting, [], search, page, per_page);
+	return wp_send_json_success(r, { results: Object.values(results) });
+}
+
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/api.php et_theme_builder_api_reset 4.27.6
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::remove_static_resources 4.27.6 ('all', 'all',
+// forced: every et-cache file)
+export async function et_theme_builder_api_reset(wp: WP, r: ThemeAjaxRequest): Promise<string> {
+	const denied = await et_builder_security_check(wp, r, 'et_theme_builder_api_reset');
+	if (denied !== null) return denied;
+	const live_id = await et_theme_builder_get_theme_builder_post_id(wp, true, false);
+	if (live_id > 0 && await current_user_can(wp, 'delete_others_posts')) {
+		const { wp_trash_post } = await import('../../../../../../../wp-includes/post');
+		await wp_trash_post(wp, live_id);
+		// Reset cache when theme builder is reset.
+		const { remove_static_resources } = await import('../../../../core/components/PageResource');
+		await remove_static_resources(wp, true);
+	}
+	await et_theme_builder_trash_draft_and_unused_posts(wp);
+	return wp_send_json_success(r);
 }
 
 // ---- The local library (13h) ----
@@ -393,8 +452,8 @@ export async function et_theme_builder_library_get_cloud_token(wp: WP, r: ThemeA
 
 // The actions api.php adds, by name: the ported ones, and the rest, which throw.
 export const ACTIONS: Record<string, ((wp: WP, r: ThemeAjaxRequest) => Promise<string>) | null> = {
-	et_theme_builder_api_create_layout, et_theme_builder_api_duplicate_layout: null, et_theme_builder_api_get_layout_url, et_theme_builder_api_save,
-	et_theme_builder_api_drop_autosave, et_theme_builder_api_get_template_settings: null, et_theme_builder_api_reset: null,
+	et_theme_builder_api_create_layout, et_theme_builder_api_duplicate_layout, et_theme_builder_api_get_layout_url, et_theme_builder_api_save,
+	et_theme_builder_api_drop_autosave, et_theme_builder_api_get_template_settings, et_theme_builder_api_reset,
 	et_theme_builder_api_export_theme_builder: null, et_theme_builder_api_export_theme_builder_step: null, et_theme_builder_api_export_theme_builder_download: null,
 	et_theme_builder_api_import_theme_builder: null, et_theme_builder_api_import_theme_builder_step: null, et_theme_builder_api_save_template_to_library,
 	et_theme_builder_api_save_preset_to_library, et_theme_builder_api_get_terms, et_theme_builder_api_use_library_item,

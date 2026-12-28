@@ -9,7 +9,9 @@
 // 13h: the same for a body layout (a Text and a Post Content module) and a footer layout, all three in the Default Website
 // Template, each opened from its Edit button; then the Visual Builder on a page under that template (/<page>/?et_fb=1: the
 // page.php template, the header and footer layouts rendered empty for the app, its unified styles named after the layouts:
-// et-core-unified-vb-tb-<header>-tb-<body>-tb-<footer>-<page>): HTML identical, the screen, and its save.
+// et-core-unified-vb-tb-<header>-tb-<body>-tb-<footer>-<page>): HTML identical, the screen, and its save. The body layout has
+// custom CSS of its own (made but never printed in the builder). Then the same builder page on the site, logged out (its unified
+// styles with the layouts': the first view writes them, the next prints them): HTML identical both times, and the screen.
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -26,6 +28,7 @@ const FOOTER = `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column t
 const PAGE_SLUG = 'bina-tb-vb-page';
 const PAGE = `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}][et_pb_text ${V}]<p>Hello from the page</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`;
 const DATE = '2026-12-01 10:00:00';
+const BODY_CSS = '.et-l--body .et_pb_text_inner { letter-spacing: 1px; }';
 const B = { _builder_version: '4.27.6', _module_preset: 'default', global_colors_info: '{}' };
 // The layout's builder data as the app sends it back: the Text module's new content.
 const EDITED = [{ type: 'et_pb_section', attrs: { ...B }, content: [{ type: 'et_pb_row', attrs: { ...B }, content: [
@@ -283,6 +286,8 @@ test('Divi: body and footer layouts in the Visual Builder of the Theme Builder, 
 				const id = Number(layouts[base][area].id);
 				sql(base, `UPDATE wp_posts SET post_content = '${content.replace(/'/g, "''")}', post_date = '${DATE}', post_date_gmt = '${DATE}', post_modified = '${DATE}', post_modified_gmt = '${DATE}' WHERE ID = ${id}`);
 			}
+			// The body layout's own custom CSS (in its builder, and in the page's styles on the site).
+			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${Number(layouts[base].body.id)}, '_et_pb_custom_css', '${BODY_CSS}')`);
 			// The page under the template (a builder page, as divi-visual-builder.spec.ts makes it).
 			const nonce = await (await fetch_retry(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie: cookies[base] } })).text();
 			const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
@@ -317,6 +322,19 @@ test('Divi: body and footer layouts in the Visual Builder of the Theme Builder, 
 		await builder_page(paths, ids);
 		await compare(browser, 'divi-tb-vb-page', (page, base) => open_page(page, base, paths[base]), { mask: ['#wp-admin-bar-wp-logo'] });
 		await save(paths, pages, cookies);
+		// The builder page on the site, logged out, under the template: its unified styles (the Customizer's CSS, the layouts' and
+		// its own) in et-core-unified-tb-<header>-tb-<body>-tb-<footer>-<page>; the first view writes the files, the next one prints them.
+		const site_ids = `--ids=${[REF, OURS].map(base => [...['header', 'body', 'footer'].map(a => layouts[base][a].id), pages[base]].join(',')).join(':')}`;
+		for (const when of ['the first view', 'a later view']) {
+			const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', `/${PAGE_SLUG}/`, '--all', '--brand', site_ids], { encoding: 'utf8', maxBuffer: 1 << 28 });
+			expect(out.startsWith('identical:'), `/${PAGE_SLUG}/ on the site, ${when}: ${out.slice(0, 20_000)}`).toBe(true);
+		}
+		await compare(browser, 'divi-tb-vb-page-site', async (page, base) => {
+			await page.goto(`${base}/${PAGE_SLUG}/`);
+			await page.waitForLoadState('load');
+			await page.evaluate('document.fonts.ready');
+			await page.waitForTimeout(600);
+		});
 	} finally {
 		if (process.env.KEEP) writeFileSync(KEPT, JSON.stringify({ before, made: [...made] }));
 		else await cleanup(browser, before, made);
