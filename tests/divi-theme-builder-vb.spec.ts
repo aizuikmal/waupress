@@ -291,6 +291,8 @@ test('Divi: body and footer layouts in the Visual Builder of the Theme Builder, 
 			});
 			pages[base] = String(((await res.json()) as { id: number }).id);
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${pages[base]}, '_et_pb_use_builder', 'on')`);
+			// (no page creation picker: the app opens on the areas)
+			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${pages[base]}, '_et_pb_show_page_creation', 'off')`);
 			sql(base, `UPDATE wp_posts SET post_modified = '${DATE}', post_modified_gmt = '${DATE}' WHERE ID = ${pages[base]}`);
 			if (base === REF) wpcli('cache', 'flush');
 		}
