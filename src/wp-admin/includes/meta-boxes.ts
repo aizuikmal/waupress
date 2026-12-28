@@ -4,6 +4,7 @@ import { esc_attr, esc_html } from '../../html';
 import type { Post } from '../../wp-includes/class-wp-query';
 import { current_time_mysql, mysql2date } from '../../wp-includes/functions';
 import { get_preview_post_link } from '../../wp-includes/link-template';
+import { esc_url } from '../../wp-includes/formatting';
 import { is_post_type_viewable } from '../../wp-includes/post';
 import { wp_create_nonce } from '../../wp-includes/pluggable';
 import { apply_filters } from '../../wp-includes/plugin';
@@ -40,8 +41,8 @@ ${([['mm', mm, cur_mm], ['jj', jj, cur_jj], ['aa', aa, cur_aa], ['hh', hh, cur_h
 }
 
 // @ports wp-admin/includes/meta-boxes.php post_submit_meta_box 7.2 (a published page or post with no password, not sticky, by
-// a user who can publish; one revision or none; no Preview button for a type that is not viewable)
-export async function post_submit_meta_box(wp: WP, post: Post): Promise<string> {
+// a user who can publish; its revisions' row where it has more than one; no Preview button for a type that is not viewable)
+export async function post_submit_meta_box(wp: WP, post: Post, box?: { args?: Record<string, unknown> | null }): Promise<string> {
 	if (post.post_status !== 'publish') throw new Error(`The classic editor's Publish box for a ${post.post_status} post is not ported yet.`);
 	if (post.post_password) throw new Error("The classic editor's Publish box for a password-protected post is not ported yet.");
 	if (post.post_type === 'post') throw new Error("The classic editor's Publish box for a post (sticky) is not ported yet.");
@@ -50,6 +51,8 @@ export async function post_submit_meta_box(wp: WP, post: Post): Promise<string> 
 	if (!(await current_user_can(wp, post.post_type === 'page' ? 'publish_pages' : 'publish_posts'))) throw new Error("The classic editor's Publish box for a user who cannot publish is not ported yet.");
 	const can_delete = await current_user_can(wp, post.post_type === 'page' ? 'delete_pages' : 'delete_posts');
 	const date = `${mysql2date('M j, Y', post.post_date)} at ${mysql2date('H:i', post.post_date)}`;
+	// (more than one revision: register_and_do_post_meta_boxes hands their count and the latest's id; number_format_i18n)
+	const revisions_count = box?.args?.revisions_count ? Number(box.args.revisions_count).toLocaleString('en-US') : '';
 	return `<div class="submitbox" id="submitpost">
 
 <div id="minor-publishing">
@@ -115,7 +118,11 @@ export async function post_submit_meta_box(wp: WP, post: Post): Promise<string> 
 				</div>
 					</div>
 
-					<div class="misc-pub-section curtime misc-pub-curtime">
+		${revisions_count ? `			<div class="misc-pub-section misc-pub-revisions">
+				Revisions: <b>${revisions_count}</b>				<a class="hide-if-no-js" href="${esc_url(admin_url(wp, `revision.php?revision=${Number(box!.args!.revision_id)}`))}"><span aria-hidden="true">Browse</span> <span class="screen-reader-text">
+					Browse revisions				</span></a>
+			</div>
+					` : ''}<div class="misc-pub-section curtime misc-pub-curtime">
 				<span id="timestamp">
 					Published on: <b>${date}</b>				</span>
 				<a href="#edit_timestamp" class="edit-timestamp hide-if-no-js" role="button">
@@ -168,6 +175,31 @@ ${templates.map(([file, name]) => `\t<option value='${esc_attr(file)}' ${file ==
 <input name="menu_order" type="text" size="4" id="menu_order" value="${esc_attr(String(post.menu_order ?? 0))}" />
 				<p class="post-attributes-help-text">Need help? Use the Help tab above the screen title.</p>
 			`;
+}
+
+// @ports wp-admin/includes/meta-boxes.php post_revisions_meta_box 7.2
+// @ports wp-includes/post-template.php wp_list_post_revisions 7.2 (all of them, newest first: wp_get_post_revisions)
+// @ports wp-includes/post-template.php wp_post_revision_title_expanded 7.2 (a revision or an autosave; no
+// wp_post_revision_title_expanded filters)
+export async function post_revisions_meta_box(wp: WP, post: Post): Promise<string> {
+	const { results } = await wp.db.prepare("SELECT ID, post_author, post_modified, post_modified_gmt, post_name FROM wp_posts WHERE post_parent = ? AND post_type = 'revision' AND post_status = 'inherit' ORDER BY post_date DESC, ID DESC")
+		.bind(post.ID).all<{ ID: number; post_author: number; post_modified: string; post_modified_gmt: string; post_name: string }>();
+	if (!results.length) return '';
+	const { get_avatar } = await import('../../wp-includes/admin-bar');
+	const { get_user_by } = await import('../../wp-includes/user');
+	const { human_time_diff } = await import('../../wp-includes/functions');
+	let rows = '';
+	for (const revision of results) {
+		const author = await get_user_by(wp.db, 'id', revision.post_author);
+		const gravatar = await get_avatar(wp, author?.user_email ?? '', 24);
+		// (the revision's edit link: revision.php; the user may edit it as they may the post)
+		const date = `<a href='${admin_url(wp, `revision.php?revision=${revision.ID}`)}'>${mysql2date('F j, Y @ H:i:s', revision.post_modified)}</a>`;
+		const ago = human_time_diff(Math.floor(Date.parse(`${revision.post_modified_gmt.replace(' ', 'T')}Z`) / 1000));
+		let title = `${gravatar} ${author ? esc_html(author.display_name) : ''}, ${ago} ago (${date})`;
+		if (revision.post_name.startsWith(`${post.ID}-autosave`)) title = `${title} [Autosave]`; // wp_is_post_autosave()
+		rows += `\t<li>${title}</li>\n`;
+	}
+	return `<div class='hide-if-js'><p>JavaScript must be enabled to use this feature.</p></div>\n<ul class='post-revisions hide-if-no-js'>\n${rows}</ul>`;
 }
 
 // @ports wp-admin/includes/meta-boxes.php post_tags_meta_box 7.2 (a user who can assign terms)

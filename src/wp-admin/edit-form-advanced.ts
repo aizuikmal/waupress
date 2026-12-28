@@ -381,8 +381,8 @@ const PAGE_HELP_TABS = [
 ];
 const PAGE_HELP_SIDEBAR = '<p><strong>For more information:</strong></p><p><a href="https://wordpress.org/documentation/article/pages-add-new-screen/">Documentation on Adding New Pages</a></p><p><a href="https://wordpress.org/documentation/article/pages-screen/">Documentation on Editing Pages</a></p><p><a href="https://wordpress.org/support/forums/">Support forums</a></p>';
 
-// @ports wp-admin/includes/meta-boxes.php register_and_do_post_meta_boxes 7.2 (a page or a theme's post type: no revisions box
-// with one revision or none, no post formats or trackbacks)
+// @ports wp-admin/includes/meta-boxes.php register_and_do_post_meta_boxes 7.2 (a page or a theme's post type: no post formats or
+// trackbacks)
 async function register_and_do_post_meta_boxes(wp: WP, post: Post) {
 	const { add_meta_box } = await import('./includes/template');
 	const boxes = await import('./includes/meta-boxes');
@@ -394,8 +394,16 @@ async function register_and_do_post_meta_boxes(wp: WP, post: Post) {
 	const type = post.post_type;
 	const type_object = get_post_type_object(wp, type)!;
 	const thumbnail_support = current_theme_supports(wp, 'post-thumbnails') && post_type_supports(wp, type, 'thumbnail');
-	if (post_type_supports(wp, type, 'revisions') && post.post_status !== 'auto-draft' && (await wp_get_latest_revision_id_and_total_count(wp, post.ID)).count > 1) throw new Error("The classic editor's Revisions box (more than one revision) is not ported yet.");
-	add_meta_box(wp, 'submitdiv', 'Publish', (w, p) => boxes.post_submit_meta_box(w, p as Post), type, 'side', 'core', { __back_compat_meta_box: true });
+	// We should aim to show the revisions meta box only when there are revisions.
+	let publish_callback_args: Record<string, unknown> = { __back_compat_meta_box: true };
+	if (post_type_supports(wp, type, 'revisions') && post.post_status !== 'auto-draft') {
+		const revisions = await wp_get_latest_revision_id_and_total_count(wp, post.ID);
+		if (revisions.count > 1) {
+			publish_callback_args = { revisions_count: revisions.count, revision_id: revisions.latest_id, __back_compat_meta_box: true };
+			add_meta_box(wp, 'revisionsdiv', 'Revisions', (w, p) => boxes.post_revisions_meta_box(w, p as Post), type, 'normal', 'core', { __back_compat_meta_box: true });
+		}
+	}
+	add_meta_box(wp, 'submitdiv', 'Publish', (w, p, box) => boxes.post_submit_meta_box(w, p as Post, box as { args: Record<string, unknown> | null }), type, 'side', 'core', publish_callback_args);
 	// All taxonomies (their default boxes: a category list for a hierarchical one, else a tag box).
 	for (const tax_name of get_object_taxonomies(wp, type)) {
 		const taxonomy = get_taxonomy(wp, tax_name)!;
