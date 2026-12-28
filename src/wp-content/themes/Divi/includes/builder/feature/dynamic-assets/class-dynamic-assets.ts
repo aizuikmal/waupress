@@ -13,7 +13,7 @@ import {
 	wp_add_inline_style, wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style,
 } from '../../../../../../../wp-includes/class-wp-scripts';
 import { add_action, add_filter } from '../../../../../../../wp-includes/plugin';
-import { get_post, get_post_meta, update_post_meta } from '../../../../../../../wp-includes/post';
+import { delete_post_meta, get_post, get_post_meta, update_post_meta } from '../../../../../../../wp-includes/post';
 import { registered_sidebars, wp_get_sidebars_widgets } from '../../../../../../../wp-includes/widgets';
 import { get_option } from '../../../../../../../wp-includes/option';
 import { parse_blocks } from '../../../../../../../wp-includes/class-wp-block-parser';
@@ -76,6 +76,7 @@ async function state(wp: WP): Promise<State> {
 		}
 		// If cached shortcodes exist, grab them from the post meta; if there are none, parse the content to retrieve used
 		// shortcodes, and cache the found shortcodes.
+		await clear_stale_metadata(wp);
 		let early_shortcodes = await metadata_get(wp, '_et_dynamic_cached_shortcodes');
 		if (!early_shortcodes?.length) {
 			early_shortcodes = get_early_shortcodes(all_content);
@@ -124,6 +125,22 @@ async function metadata_get(wp: WP, key: string): Promise<string[] | null> {
 async function metadata_set(wp: WP, key: string, value: string[]) {
 	if (wp.globals.wp_query!.is_singular) await update_post_meta(wp, metadata_post_id(wp), key, value);
 	else await (await da_feature(wp)).cache_set(key, value, (await folder_name(wp)) ?? '');
+}
+
+// The page's files made before what they depend on changed (cache_stamp: Divi would have cleared et-cache when it was saved,
+// et_core_page_resource_auto_clear, and with it the detection caches, remove_static_resources): the page's cache goes too,
+// before it is read, so the files made again come from the content, as in Divi after a save.
+async function clear_stale_metadata(wp: WP) {
+	const folder = await folder_name(wp);
+	if (!folder) return;
+	const prefix = `wp-content/et-cache/${folder}/`;
+	const listed = (await wp.env.UPLOADS.list({ prefix, include: ['customMetadata'] })).objects
+		.filter(o => !o.key.slice(prefix.length).includes('/') && /^et.*-dynamic/.test(o.key.slice(prefix.length)));
+	if (!listed.length) return;
+	const stamp = await cache_stamp(wp);
+	if (listed.some(o => o.customMetadata?.stamp === stamp)) return;
+	if (wp.globals.wp_query!.is_singular) await delete_post_meta(wp, metadata_post_id(wp), '_et_dynamic_cached_shortcodes');
+	else if ((await da_feature(wp)).cache_get('_et_dynamic_cached_shortcodes', folder) !== null) await (await da_feature(wp)).cache_set('_et_dynamic_cached_shortcodes', '', folder);
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_shortcodes 4.27.6
