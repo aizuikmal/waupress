@@ -9,6 +9,7 @@
 // a fullwidth section): its HTML (the shortcode object in ETBuilderBackendDynamic) and the screen once the app has mounted.
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { compare, OURS, REF } from './compare';
 import { d1, getRawOption, putRawOption, sql, wpcli } from './sites';
 
@@ -223,6 +224,130 @@ test('Divi: the Visual Builder on a page of several modules', async ({ browser }
 	} finally {
 		for (const base of [REF, OURS]) {
 			if (ids[base]) await fetch_retry(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
+		}
+		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+	}
+});
+
+// ---- 13c: the modules' computed settings (et_pb_process_computed_property) ----
+// What the app asks admin-ajax.php for while it shows a module whose markup is made on the server: each module's computed
+// settings (the Blog's posts, the menus, the gallery, the post sliders' and portfolios' queries, the post navigation, the
+// sidebar, the audio and video players, a slide's video, a video slider item's oEmbed, a specialty section's and a row's column
+// videos), posted as the app posts them (jQuery's form encoding: the page's conditional tags and current page, the module's
+// settings the field depends on), the answers identical. The page they are asked from is a builder page of this test's own
+// (its nonce and current page); projects and a menu are made for the portfolios and the menus (removed after).
+
+const COMPUTED_SLUG = 'bina-vb-computed-1';
+const COMPUTED_PATH = `/${COMPUTED_SLUG}/?et_fb=1&PageSpeed=off`;
+const COMPUTED_PROJECTS = ['Harbour Lights', 'Paper Garden', 'Night Market'];
+// (a path no site has: the players are there, with nothing to play)
+const COMPUTED_VIDEO = '/wp-content/uploads/bina-vb-computed.mp4';
+const COMPUTED_AUDIO = '/wp-content/uploads/bina-vb-computed.mp3';
+// The Blog's settings its computed posts depend on, as the app fills them in (its defaults, then the module's own).
+const BLOG = {
+	use_current_loop: 'off', post_type: 'post', fullwidth: 'on', posts_number: '10', include_categories: '', meta_date: 'M j, Y', show_thumbnail: 'on', show_content: 'off',
+	show_more: 'off', show_author: 'on', show_date: 'on', show_categories: 'on', show_comments: 'off', show_excerpt: 'on', use_manual_excerpt: 'on', excerpt_length: '',
+	show_pagination: 'on', offset_number: '0', use_overlay: 'off', hover_icon: '', hover_icon_tablet: '', hover_icon_phone: '', header_level: 'h2', __page: '',
+};
+const POST_SLIDER = { use_current_loop: 'off', posts_number: '', include_categories: '', orderby: 'date_desc', content_source: 'off', use_manual_excerpt: 'on', excerpt_length: '270', offset_number: '0' };
+// [module, computed properties (an array, or one as a string), the settings they depend on]
+const COMPUTED_CALLS: [string, string[] | string, Record<string, string>][] = [
+	['et_pb_blog', ['__posts'], BLOG],
+	['et_pb_blog', ['__posts'], { ...BLOG, fullwidth: 'off', posts_number: '2', show_content: 'on', show_comments: 'on', use_overlay: 'on', header_level: 'h3', __page: '2' }],
+	['et_pb_blog', '__posts', { ...BLOG, posts_number: '1', offset_number: '1', show_thumbnail: 'off', show_excerpt: 'off', show_more: 'on', show_pagination: 'off', meta_date: 'Y-m-d' }],
+	['et_pb_menu', ['__menu'], { menu_id: '{{menu}}', submenu_direction: 'downwards' }],
+	['et_pb_menu', ['__menu'], { menu_id: '', submenu_direction: 'upwards' }],
+	['et_pb_fullwidth_menu', ['__menu'], { menu_id: '{{menu}}', submenu_direction: 'downwards' }],
+	['et_pb_gallery', ['__gallery'], { gallery_ids: '32,36', gallery_orderby: '', gallery_captions: '', fullwidth: 'off', orientation: 'landscape', show_pagination: 'on' }],
+	['et_pb_gallery', ['__gallery'], { gallery_ids: '36,32', gallery_orderby: '', gallery_captions: '', fullwidth: 'on', orientation: 'portrait', show_pagination: 'on' }],
+	['et_pb_post_slider', ['__posts'], { ...POST_SLIDER, posts_number: '3' }],
+	['et_pb_fullwidth_post_slider', ['__posts'], { ...POST_SLIDER, posts_number: '2', orderby: 'title_asc', offset_number: '1' }],
+	['et_pb_portfolio', ['__projects'], { posts_number: '10', include_categories: '', fullwidth: 'on', __page: '' }],
+	['et_pb_portfolio', ['__projects'], { posts_number: '2', include_categories: '', fullwidth: 'off', __page: '2' }],
+	['et_pb_fullwidth_portfolio', ['__projects'], { posts_number: '', include_categories: '' }],
+	['et_pb_filterable_portfolio', ['__project_terms', '__projects'], { show_pagination: 'on', posts_number: '10', include_categories: '', fullwidth: 'on' }],
+	['et_pb_post_nav', ['__posts_navigation'], { in_same_term: 'off', taxonomy_name: '', prev_text: '', next_text: '' }],
+	['et_pb_post_nav', ['__posts_navigation'], { in_same_term: 'off', taxonomy_name: '', prev_text: '%title (%date)', next_text: 'Next: %title' }],
+	['et_pb_sidebar', ['__sidebars'], { area: '' }],
+	['et_pb_sidebar', ['__sidebars'], { area: 'sidebar-2' }],
+	['et_pb_audio', ['__audio'], { audio: COMPUTED_AUDIO }],
+	['et_pb_video', ['__video', '__video_cover_src'], { src: COMPUTED_VIDEO, src_webm: '', image_src: LOGO }],
+	['et_pb_slide', ['__video_embed'], { video_url: COMPUTED_VIDEO }],
+	['et_pb_video_slider_item', ['__oembed_thumbnail', '__is_oembed', '__get_oembed'], { src: COMPUTED_VIDEO, image_src: LOGO }],
+	['et_pb_section', ['__video_background_1'], { background_video_mp4_1: COMPUTED_VIDEO, background_video_webm_1: '', background_video_width_1: '640', background_video_height_1: '360' }],
+	['et_pb_row', ['__video_background_2'], { background_video_mp4_2: COMPUTED_VIDEO, background_video_webm_2: '', background_video_width_2: '', background_video_height_2: '' }],
+	// (nothing to compute: no such field, or a field the module does not have)
+	['et_pb_text', ['__posts'], {}],
+];
+
+// jQuery.param() of the app's ajax data (PHP reads it back as arrays): objects as [key], arrays as [index] (or [] for a plain
+// value), booleans as true/false, null as ''.
+function computed_param(data: Record<string, unknown>): URLSearchParams {
+	const out = new URLSearchParams();
+	const add = (prefix: string, v: unknown) => {
+		if (Array.isArray(v)) v.forEach((x, i) => add(`${prefix}[${x !== null && typeof x === 'object' ? i : ''}]`, x));
+		else if (v !== null && typeof v === 'object') for (const [k, x] of Object.entries(v)) add(`${prefix}[${k}]`, x);
+		else out.append(prefix, v === null || v === undefined ? '' : String(v));
+	};
+	for (const [k, v] of Object.entries(data)) add(k, v);
+	return out;
+}
+
+test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process_computed_property)', async () => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
+	const et_divi = { [REF]: getRawOption(REF, 'et_divi'), [OURS]: getRawOption(OURS, 'et_divi') };
+	const ids: Record<string, number> = {};
+	const made: Record<string, { type: string; id: number }[]> = { [REF]: [], [OURS]: [] };
+	const rest = async (base: string, method: string, path: string, data?: unknown) => ((await (await fetch_retry(`${base}/wp-json${path}`, {
+		method, headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) },
+		body: data === undefined ? undefined : JSON.stringify(data),
+	})).json()) as { id: number }).id;
+	try {
+		const menus: Record<string, number> = {};
+		for (const base of [REF, OURS]) {
+			for (const [i, title] of COMPUTED_PROJECTS.entries()) {
+				made[base].push({ type: 'project', id: await rest(base, 'POST', '/wp/v2/project', { title, content: `<p>${title}.</p>`, status: 'publish', date_gmt: `2026-11-0${i + 1}T10:00:00` }) });
+			}
+			menus[base] = await rest(base, 'POST', '/wp/v2/menus', { name: `${COMPUTED_SLUG} menu` });
+			made[base].push({ type: 'menus', id: menus[base] });
+			const item = await rest(base, 'POST', '/wp/v2/menu-items', { menus: menus[base], title: 'A link', url: 'https://example.com/', status: 'publish', menu_order: 1 });
+			await rest(base, 'POST', '/wp/v2/menu-items', { menus: menus[base], title: 'A sub link', url: 'https://example.com/sub', parent: item, status: 'publish', menu_order: 2 });
+			ids[base] = await rest(base, 'POST', '/wp/v2/pages', { title: COMPUTED_SLUG, slug: COMPUTED_SLUG, content: CONTENT, status: 'publish', date_gmt: '2026-12-01T10:00:00' });
+			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
+		}
+		const answers: Record<string, string[]> = { [REF]: [], [OURS]: [] };
+		for (const base of [REF, OURS]) {
+			const html = await (await fetch_retry(base + COMPUTED_PATH, { headers: { cookie: sessions[base].cookie } })).text();
+			const json = html.match(/var ETBuilderBackendDynamic = (\{.*\});\n/)?.[1];
+			expect(json, `${base}: ETBuilderBackendDynamic`).toBeTruthy();
+			const d = JSON.parse(json!) as { nonces: Record<string, string>; conditionalTags: unknown; currentPage: unknown; postType: string; requestType: string };
+			for (const [module_type, computed_property, depends_on] of COMPUTED_CALLS) {
+				const body = computed_param({
+					action: 'et_pb_process_computed_property', et_pb_process_computed_property_nonce: d.nonces.computedProperty, conditional_tags: d.conditionalTags,
+					current_page: d.currentPage, post_type: d.postType, request_type: d.requestType, computed_property, module_type,
+					depends_on: Object.fromEntries(Object.entries(depends_on).map(([k, v]) => [k, v.replace('{{menu}}', String(menus[base]))])),
+				});
+				const res = await fetch_retry(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie } });
+				answers[base].push(`${res.status} ${await res.text()}`);
+			}
+		}
+		// What differs per site and is not a difference: the hosts, the ids this test made (numbered), the page's id.
+		const n = (base: string) => answers[base].map(a => {
+			let out = a.replaceAll(base.replace(/^https?:\/\//, ''), 'SITE').replaceAll(JSON.stringify(base.replace(/^https?:\/\//, '')).slice(1, -1).replaceAll('/', '\\/'), 'SITE');
+			for (const [i, m] of [{ type: 'page', id: ids[base] }, ...made[base]].entries()) out = out.replace(new RegExp(`(?<![\\w.])${m.id}(?![\\w]|\\.\\d)`, 'g'), `#${i}`);
+			return out;
+		});
+		const [ours, ref] = [n(OURS), n(REF)];
+		for (const [i, [module_type, computed_property]] of COMPUTED_CALLS.entries()) {
+			if (ours[i] !== ref[i]) writeFileSync(`tests/out/divi-vb-computed-${i}.json`, JSON.stringify({ module_type, computed_property, ref: ref[i], ours: ours[i] }, null, 1));
+		}
+		expect(ours.map((a, i) => `${COMPUTED_CALLS[i][0]} ${COMPUTED_CALLS[i][1]}: ${a}`)).toEqual(ref.map((a, i) => `${COMPUTED_CALLS[i][0]} ${COMPUTED_CALLS[i][1]}: ${a}`));
+	} finally {
+		for (const base of [REF, OURS]) {
+			if (ids[base]) await fetch_retry(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			for (const m of made[base]) await fetch_retry(`${base}/wp-json/wp/v2/${m.type}/${m.id}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
 			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
 		}
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
