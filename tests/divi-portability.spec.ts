@@ -284,12 +284,12 @@ const LIBRARY_FIXTURE = JSON.stringify({
 	thumbnails: { 777: { [`${EXAMPLE}/featured.png`]: { encoded: png([90, 120, 30]), url: `${EXAMPLE}/featured.png`, id: 777 } } },
 });
 
-// The rows the imports make: posts past `after` (their dates when they are not attachments, which are dated now; `dated`
+// The rows the imports make: posts past `after` (their dates when they are not attachments or revisions, dated now; `dated`
 // false: none, all made now), their meta
 // (not the attachments' metadata: image libraries write their sizes' file sizes differently), their terms.
 const POST_COLUMNS = 'ID, post_title, post_name, post_content, post_excerpt, post_status, comment_status, ping_status, post_password, post_parent, menu_order, post_type, post_mime_type, guid';
 function same_posts(label: string, after: number, dated = true) {
-	const date = (column: string) => (dated ? `CASE WHEN post_type = 'attachment' THEN '' ELSE ${column} END` : "''");
+	const date = (column: string) => (dated ? `CASE WHEN post_type IN ('attachment', 'revision') THEN '' ELSE ${column} END` : "''");
 	same_rows(`${label}: posts`, `SELECT ${POST_COLUMNS}, ${date('post_date')} AS d, ${date('post_date_gmt')} AS dg FROM wp_posts WHERE ID > ${after} ORDER BY ID`);
 	same_rows(`${label}: meta`, `SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id > ${after} AND meta_key NOT IN ('_wp_attachment_metadata', '_edit_lock') ORDER BY post_id, meta_key, meta_value`);
 	same_rows(`${label}: terms`, `SELECT r.object_id, tt.term_taxonomy_id, t.term_id, t.name, t.slug, tt.taxonomy, tt.description, tt.parent, tt.count FROM wp_term_relationships r
