@@ -636,29 +636,35 @@ later_hook(add_action, 'wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic
 	if (!folder) return;
 	const deps = [await style_css_handle(wp)];
 	let critical = '', has_critical = false, version = '4.27.6';
+	// The files linked from the head (the page's and the late one), by handle; the critical ones print inline.
+	const head = new Map<string, string>();
 	for (const file of await dynamic_assets_files(wp, folder)) {
 		if (file.size === 0) continue;
-		version = String(Math.floor(file.uploaded.getTime() / 1000)); // filemtime(); the last file's is the critical style's
+		version = String(Math.floor(file.uploaded.getTime() / 1000)); // filemtime(); the last file's is the version of them all
 		if (file.key.endsWith('-critical.css')) { has_critical = true; critical += await (await wp.env.UPLOADS.get(file.key))!.text(); }
-		else if (file.key.includes('-late')) {
-			wp_register_style(wp, 'divi-dynamic-late', `${wp.siteurl}/${file.key}`, deps, version);
-			wp_enqueue_style(wp, 'divi-dynamic-late');
-		} else {
-			wp_register_style(wp, 'divi-dynamic', `${wp.siteurl}/${file.key}`, deps, version);
-			wp_enqueue_style(wp, 'divi-dynamic');
+		else {
+			const handle = file.key.includes('-late') ? 'divi-dynamic-late' : 'divi-dynamic';
+			if (!head.has(handle)) head.set(handle, `${wp.siteurl}/${file.key}`);
 		}
 	}
+	// Enqueue inline styles (first), then the head's, deferred when there is critical CSS.
 	if (has_critical) {
-		deferred.add(wp);
+		deferred.set(wp, new Set(head.keys()));
 		wp_register_style(wp, 'divi-dynamic-critical', false, deps, version);
 		wp_enqueue_style(wp, 'divi-dynamic-critical');
 		wp_add_inline_style(wp, 'divi-dynamic-critical', critical);
 	}
+	for (const [handle, src] of head) {
+		wp_register_style(wp, handle, src, deps, version);
+		wp_enqueue_style(wp, handle);
+	}
 }, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::defer_head_style 4.27.6
-const deferred = new WeakSet<WP>();
+// (the head's handles of _enqueued_assets, set when there is critical CSS)
+const deferred = new WeakMap<WP, Set<string>>();
 later_hook(add_filter, 'style_loader_tag', 'ET_Dynamic_Assets::defer_head_style', (wp: WP, tag: string, handle: string, href: string, media: string) => {
-	if (!deferred.has(wp) || handle !== 'divi-dynamic') return tag;
+	// Ignore assets not enqueued by this class.
+	if (!deferred.get(wp)?.has(handle)) return tag;
 	return `<link rel='preload' id='${handle}-css' href='${href}' as='style' media='${media}' onload="this.onload=null;this.rel='stylesheet'" />\n`;
 }, 10, THEME);
