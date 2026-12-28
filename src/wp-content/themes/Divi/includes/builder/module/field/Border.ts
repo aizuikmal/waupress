@@ -33,7 +33,10 @@ export function get_radii_style(definition: ModuleDefinition, atts: Props, suffi
 	let important = '';
 	// Backward compatibility. Use `border` settings as default if exists.
 	const borders_fields = (advanced_fields.borders ?? { default: advanced_fields.border ?? [] }) as { css?: { important?: unknown } };
-	if (borders_fields && typeof borders_fields === 'object' && borders_fields.css?.important !== undefined && borders_fields.css?.important !== null) important = '!important';
+	if (borders_fields && typeof borders_fields === 'object' && borders_fields.css?.important !== undefined && borders_fields.css?.important !== null) {
+		// 'plugin_only': et_builder_has_limitation( 'force_use_global_important' ), false for the theme (not the limited builder).
+		important = borders_fields.css.important === 'plugin_only' ? '' : '!important';
+	}
 	const is_desktop = device === 'desktop';
 	const value_suffix = is_sticky ? '__sticky' : is_hover ? '__hover' : !is_desktop ? `_${device}` : '';
 	const settings_default = definition.fields[`border_radii${suffix}`]?.default;
@@ -67,7 +70,9 @@ export function get_borders_style(wp: WP, definition: ModuleDefinition, attrs: P
 	const device_suffix = !is_desktop ? `_${device}` : '';
 	const defaults: string[] = [];
 	is_default_lists.set(wp, defaults);
-	const important = !php_empty(border_important(advanced_fields, `border${suffix}`)) ? '!important' : '';
+	const important_setting = border_important(advanced_fields, `border${suffix}`);
+	// 'plugin_only': et_builder_has_limitation( 'force_use_global_important' ), false for the theme (not the limited builder).
+	const important = !php_empty(important_setting) && important_setting !== 'plugin_only' ? '!important' : '';
 	// The border's styles: a composite field (the rebuilt option template's border_styles{suffix}).
 	if (definition.fields[`border_styles${suffix}`]?.type !== 'composite') return '';
 	const styles: Record<string, Record<string, string>> = {};
