@@ -181,7 +181,14 @@ export const wp_generator = () => `<meta name="generator" content="WordPress ${W
 export function rel_canonical_and_shortlink(wp: WP, q: WP_Query): string {
 	if (!q.is_singular || !q.posts[0]) return '';
 	const post = q.posts[0];
-	let out = post.post_status === 'publish' ? `<link rel="canonical" href="${get_permalink(wp, post)}" />\n` : '';
+	// @ports wp-includes/link-template.php wp_get_canonical_url 7.2 (the post's page, for a post split into pages; no comment pages)
+	let canonical = get_permalink(wp, post);
+	const page = Math.trunc(Number(q.query_vars.page)) || 0;
+	if (page >= 2) {
+		const structure = wp.options.get('permalink_structure') ?? '';
+		canonical = !structure ? `${canonical}${canonical.includes('?') ? '&' : '?'}page=${page}` : `${canonical.replace(/[/\\]+$/, '')}/${page}${structure.endsWith('/') ? '/' : ''}`;
+	}
+	let out = post.post_status === 'publish' ? `<link rel="canonical" href="${canonical}" />\n` : '';
 	// @ports wp-includes/link-template.php wp_get_shortlink 7.2
 	const front = post.post_type === 'page' && wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front')) === post.ID;
 	// (`?p=` for public post types only)
