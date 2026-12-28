@@ -1330,11 +1330,11 @@ async function library_global_module_data(wp: WP, render_slug: string, function_
 	global_atts = await maybe_override_shortcode_attributes(wp, global_atts, Object.fromEntries(atts), this_slug, atts.get('_address') ?? '', content) as Record<string, string>;
 	if (Object.values(global_atts).some(v => typeof v === 'string' && v.includes('@ET-DC@'))) throw new Error("BINA's dynamic content in a global module's settings in the Visual Builder is not ported yet.");
 	let unsynced: string[] | undefined = unsynced_global_attributes.length ? unsynced_global_attributes[0] as string[] : undefined;
-	// $this->props in its order: get_default_props()'s keys (module-fields.json), then what the element's attributes and the
-	// migrations added
+	// $this->props in its order: get_default_props()'s keys (module-fields.json; a composite field's controls, not the field),
+	// then what the migrations added (here: the element's attributes, migrated, that are not default props)
 	const default_props = module_definition(this_slug)?.default_props;
 	if (!default_props) throw new Error(`BINA's [${this_slug}] default props are not dumped (npm run upstream bina-fields).`);
-	const keys = [...Object.keys(default_props), ...[...props.keys()].filter(k => !(k in default_props))];
+	const keys = [...Object.keys(default_props), ...[...atts.keys()].filter(k => !(k in default_props) && k !== '_i' && k !== '_address')];
 	for (const single_attr of keys) {
 		const value = props.get(single_attr) ?? default_props[single_attr];
 		if (single_attr in global_atts && !unsynced_options.includes(single_attr)) {
