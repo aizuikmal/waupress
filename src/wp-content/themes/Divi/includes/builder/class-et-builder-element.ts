@@ -1972,7 +1972,11 @@ function is_field_applicable(el: Element, field: BorderSettings | null | undefin
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_borders_options 4.27.6
 // (no et_builder_process_advanced_borders_options_radii_overflow_enabled filters; official modules only: the et_pb_with_border class)
 function process_advanced_borders_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
-	if (!border_field.has_any_border_attrs(wp, el.props)) return;
+	// ($this->props as shortcode_atts() made them: the rendering module's own settings and the variant attributes, not another
+	// module's: an Email Optin field rendered by the contact field has no focus borders)
+	const own = module_definition(el.slug)?.fields;
+	const props = own ? Object.fromEntries(Object.entries(el.props).filter(([k]) => k in own || /(__hover|__hover_enabled|__sticky|__sticky_enabled|_last_edited|_tablet|_phone)$/.test(k))) : el.props;
+	if (!border_field.has_any_border_attrs(wp, props)) return;
 	const borders = (definition.advanced_fields.borders ?? { default: [] }) as Record<string, BorderSettings | false>;
 	const main = definition.main_css_element;
 	const priority = el.style_priority;
@@ -2026,7 +2030,7 @@ function process_advanced_borders_options(wp: WP, el: Element, function_name: st
 			set(css_main(border, 'border_styles_sticky', m), border_field.get_borders_style(wp, definition, el.props, suffix, false, 'desktop', true));
 		}
 	}
-	if (border_field.needs_border_reset_class(wp, function_name, el.props)) add_classname(el, 'et_pb_with_border');
+	if (border_field.needs_border_reset_class(wp, function_name, props)) add_classname(el, 'et_pb_with_border');
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::are_filters_used 4.27.6
