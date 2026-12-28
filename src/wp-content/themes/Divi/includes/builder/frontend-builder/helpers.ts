@@ -11,7 +11,7 @@ import { esc_html } from '../../../../../../html';
 import type { Post } from '../../../../../../wp-includes/class-wp-query';
 import { get_terms_query } from '../../../../../../wp-includes/taxonomy';
 import { et_get_option, strval } from '../../../epanel/custom_functions';
-import { get_post_meta } from '../../../../../../wp-includes/post';
+import { get_post_meta, get_post_type_object } from '../../../../../../wp-includes/post';
 import { fill_dumped } from '../../../core/dumped-assets';
 import { wp_localize_script } from '../../../../../../wp-includes/class-wp-scripts';
 import { et_fb_disable_product_tour, et_fb_get_builder_shortcode_object } from '../functions';
@@ -171,6 +171,15 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	const has_valid_body_layout = !theme_builder_layouts || et_theme_builder_is_layout_post_type(post.post_type) || tb_body_has_post_content || is_bfb;
 	Object.assign(helpers.themeBuilder as Record<string, unknown>, { hasValidBodyLayout: has_valid_body_layout, themeBuilderAreas: theme_builder_layouts ?? [] });
 	if (!tb) helpers.pageSettingsValues = await et_builder_settings_get_settings_values(wp, helpers.pageSettingsValues as Record<string, unknown>, theme_builder_layouts);
+	// @ports wp-content/themes/Divi/includes/builder/class-et-builder-settings.php ET_Builder_Settings::get_title 4.27.6 (the page's
+	// title as the dump has it; no et_builder_page_settings_modal_title filters)
+	// Add titles for Theme Builder Layouts, so they can be used by Visual Theme Builder Editor.
+	const page_settings = ((helpers.i18n as Record<string, Record<string, Record<string, unknown>>>).modals.pageSettings);
+	if (theme_builder_layouts && !tb) {
+		const titles = { ...(page_settings.title as Record<string, string>) };
+		for (const key of ['et_header_layout', 'et_body_layout', 'et_footer_layout']) titles[key] = `${esc_html(get_post_type_object(wp, key)!.labels.singular_name)} Settings`;
+		page_settings.title = titles;
+	}
 	const { get_tb_template_id_by_current_page_id } = await import('../module/helpers/WoocommerceModules');
 	(helpers.wooCommerce as Record<string, unknown>).themeBuilderCheckoutTemplatePageId = await get_tb_template_id_by_current_page_id(wp, post.ID);
 	Object.assign(helpers.conditionalTags as Record<string, unknown>, { is_limited_mode: et_builder_is_limited_mode(wp), is_bfb: bfb });
