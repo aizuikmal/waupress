@@ -6,6 +6,7 @@ import { home_url, type WP } from '../../wp-settings';
 import type { Post } from '../../wp-includes/class-wp-query';
 import { add_query_arg, remove_query_arg, wp_get_admin_notice } from '../../wp-includes/functions';
 import { paginate_links } from '../../wp-includes/general-template';
+import { esc_url } from '../../wp-includes/formatting';
 import { get_option, update_option } from '../../wp-includes/option';
 import { do_action } from '../../wp-includes/plugin';
 import { get_post, theme_post_types, wp_delete_post } from '../../wp-includes/post';
@@ -278,21 +279,21 @@ async function wp_nav_menu_item_post_type_meta_box(wp: WP, type: ObjectInfo): Pr
 			<li ${li('most-recent')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-posttype-${esc_attr(name)}-most-recent"
-					href="${esc_attr(`${url('most-recent')}#tabs-panel-posttype-${name}-most-recent`)}"
+					href="${esc_url(`${url('most-recent')}#tabs-panel-posttype-${name}-most-recent`)}"
 				>
 					Most Recent				</a>
 			</li>
 			<li ${li('all')}>
 				<a class="nav-tab-link"
 					data-type="${esc_attr(`${name}-all`)}"
-					href="${esc_attr(`${url('all')}#${name}-all`)}"
+					href="${esc_url(`${url('all')}#${name}-all`)}"
 				>
 					View All				</a>
 			</li>
 			<li ${li('search')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-posttype-${esc_attr(name)}-search"
-					href="${esc_attr(`${url('search')}#tabs-panel-posttype-${name}-search`)}"
+					href="${esc_url(`${url('search')}#tabs-panel-posttype-${name}-search`)}"
 				>
 					Search				</a>
 			</li>
@@ -399,21 +400,21 @@ async function wp_nav_menu_item_taxonomy_meta_box(wp: WP, tax: ObjectInfo): Prom
 			<li ${li('most-used')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-${esc_attr(name)}-pop"
-					href="${esc_attr(`${url('most-used')}#tabs-panel-${name}-pop`)}"
+					href="${esc_url(`${url('most-used')}#tabs-panel-${name}-pop`)}"
 				>
 					${esc_html(tax.most_used)}				</a>
 			</li>
 			<li ${li('all')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-${esc_attr(name)}-all"
-					href="${esc_attr(`${url('all')}#tabs-panel-${name}-all`)}"
+					href="${esc_url(`${url('all')}#tabs-panel-${name}-all`)}"
 				>
 					View All				</a>
 			</li>
 			<li ${li('search')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-search-taxonomy-${esc_attr(name)}"
-					href="${esc_attr(`${url('search')}#tabs-panel-search-taxonomy-${name}`)}"
+					href="${esc_url(`${url('search')}#tabs-panel-search-taxonomy-${name}`)}"
 				>
 					Search				</a>
 			</li>
