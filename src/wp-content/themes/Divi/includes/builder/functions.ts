@@ -5,7 +5,7 @@ import { admin_url, is_admin } from '../../../../../wp-settings';
 import { add_action, add_filter, apply_filters, do_action } from '../../../../../wp-includes/plugin';
 import { delete_post_meta, get_post, get_post_meta, update_post_meta, wp_delete_post_revision, wp_get_post_autosave, wp_update_post } from '../../../../../wp-includes/post';
 import { esc_attr, esc_html } from '../../../../../html';
-import { do_shortcode, get_shortcode_regex, shortcode_callback, shortcode_parse_atts, shortcode_tag_names } from '../../../../../wp-includes/shortcodes';
+import { do_shortcode, get_shortcode_regex, has_shortcode, shortcode_callback, shortcode_parse_atts, shortcode_tag_names } from '../../../../../wp-includes/shortcodes';
 import type { Post, QueryVars, WP_Query } from '../../../../../wp-includes/class-wp-query';
 import { get_post_author, get_the_author } from '../../../../../wp-includes/author-template';
 import { comments_open, get_comments_number } from '../../../../../wp-includes/comment-template';
@@ -1328,13 +1328,39 @@ function et_fb_add_additional_attrs(processed_attrs: Map<string, string>, output
 	return output;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_get_builder_shortcode_object 4.27.6 (a page or post, not a
-// library layout; no Theme Builder layouts; no et_fb_load_raw_post_content filters; a newer autosave throws)
-export async function et_fb_get_builder_shortcode_object(wp: WP, post: Post): Promise<{ shortcode_object: BuilderData[] | string }> {
-	if (post.post_type === 'et_pb_layout') throw new Error("BINA's library layouts in the Visual Builder are not ported yet.");
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_get_builder_shortcode_object 4.27.6 (a page, a post or a
+// Divi Library item (its layout type: a module or a row wrapped in a section); no Theme Builder layouts; no
+// et_fb_load_raw_post_content filters; a newer autosave throws)
+export async function et_fb_get_builder_shortcode_object(wp: WP, post: Post, layout_type = ''): Promise<{ shortcode_object: BuilderData[] | string }> {
 	if (fb_processing(wp)) throw new Error('et_fb_get_builder_shortcode_object while a shortcode object is being built.');
 	if (await wp_get_post_autosave(wp, post.ID, wp.user?.ID ?? 0)) throw new Error("BINA's autosaves in the Visual Builder (has_newer_autosave) are not ported yet.");
-	return { shortcode_object: await et_fb_process_shortcode(wp, post.post_content) };
+	let post_content = post.post_content;
+	switch (layout_type) {
+		case 'module': {
+			const use_fullwidth_section = post_content.includes('[et_pb_fullwidth_');
+			// Remove module placeholders.
+			if (post_content.includes('et_pb_fullwidth_module_placeholder') || post_content.includes('et_pb_module_placeholder')) post_content = '';
+			if (!use_fullwidth_section) post_content = `[et_pb_row][et_pb_column type="4_4"]${post_content}[/et_pb_column][/et_pb_row]`;
+			post_content = `[et_pb_section${use_fullwidth_section ? ' fullwidth="on"' : ''}]${post_content}[/et_pb_section]`;
+			break;
+		}
+		case 'row':
+			post_content = `[et_pb_section]${post_content}[/et_pb_section]`;
+			break;
+	}
+	post_content = await et_fb_maybe_get_bfb_initial_content(wp, post_content);
+	return { shortcode_object: await et_fb_process_shortcode(wp, post_content) };
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_maybe_get_bfb_initial_content 4.27.6 (content with a section;
+// a page created from another one (?from_post) and the backend builder's first activation throw)
+async function et_fb_maybe_get_bfb_initial_content(wp: WP, content: string): Promise<string> {
+	const from_post = sanitize_text_field(wp.url.searchParams.get('from_post') ?? '');
+	if (from_post && from_post !== 'empty') throw new Error("BINA's Visual Builder for a page made from another one (?from_post) is not ported yet.");
+	const { et_builder_bfb_enabled } = await import('./core');
+	if (!(await et_builder_bfb_enabled(wp))) return content;
+	if (has_shortcode(wp, content, 'et_pb_section')) return content;
+	throw new Error("BINA's backend builder activated on content without a section (its old content kept) is not ported yet.");
 }
 
 // ---- The Visual Builder's ajax: render, save, load (10h2) ----
@@ -1732,13 +1758,14 @@ add_action('wp_ajax_et_fb_retrieve_builder_data', 'et_fb_retrieve_builder_data',
 	const post = /^\d+$/.test(post_id) ? await get_post(wp, Number(post_id)) : null;
 	if (!(await current_user_can(wp, 'edit_posts')) || !post || !(await can_post(wp, post, 'edit'))) return die('-1');
 	const post_type = str_of(r.post.et_post_type) ? sanitize_text_field(str_of(r.post.et_post_type)) : 'post';
-	if (sanitize_text_field(str_of(r.post.et_layout_type))) throw new Error("BINA's library layouts in the Visual Builder are not ported yet.");
-	const file = vb_dump().files[post_type]?.definitions;
+	const layout_type = sanitize_text_field(str_of(r.post.et_layout_type));
+	// (a Divi Library item's definitions are the page's: visual-builder-library.json's dump checks)
+	const file = vb_dump().files[post_type === 'et_pb_layout' ? 'page' : post_type]?.definitions;
 	if (!file) throw new Error(`BINA's Visual Builder definitions for the post type "${post_type}" are not ported yet (not in the dump).`);
 	// et_fb_get_builder_definitions( $post_type ) as JSON: the cached file's object, the site URL with its protocol again.
 	const definitions = file.slice('window.ETBuilderBackend=jQuery.extend(true,'.length, -',window.ETBuilderBackend)'.length)
 		.replaceAll('{{siteurl_noproto}}', wp.siteurl.replaceAll('/', '\\/'));
-	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post);
+	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post, layout_type);
 	return die(`${definitions.slice(0, -1)},"shortcode_object":${wp_json_encode(shortcode_object)}}`);
 }, 10, THEME);
 

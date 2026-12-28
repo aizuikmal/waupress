@@ -170,7 +170,9 @@ export async function et_fb_backend_helpers(wp: WP, boot = true) {
 	if (!post) throw new Error("BINA's Visual Builder without a post is not ported yet.");
 	const helpers = await et_fb_get_dynamic_backend_helpers(wp, post);
 	// array_merge( dynamic helpers, et_fb_get_builder_shortcode_object() ): the dump's helpers keep the key in its place.
-	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post);
+	// (a Divi Library item's layout type: et_fb_get_layout_type)
+	const layout_type = post.post_type === 'et_pb_layout' ? (await get_the_terms(wp, [post.ID], 'layout_type')).get(post.ID)?.[0]?.slug ?? '' : '';
+	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post, layout_type);
 	if (!('shortcode_object' in helpers)) throw new Error('The Visual Builder dump has no shortcode_object.');
 	helpers.shortcode_object = shortcode_object;
 	if (!boot) delete helpers.boot;
