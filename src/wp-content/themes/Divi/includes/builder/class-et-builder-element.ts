@@ -515,9 +515,6 @@ function version_compare(a: string, b: string): number {
 // (after its children rendered) reads its last child's.
 export const is_inside_sticky_module = (wp: WP) => !!(builder_state(wp).globals as { is_inside_sticky_module?: boolean }).is_inside_sticky_module;
 
-// The last settings migration (ET_Builder_Module_Settings_Migration::$max_version, SocialMediaFollowNetworkTwitterToX): the
-// Visual Builder's data of content saved by an older builder is not migrated here yet.
-const LAST_MIGRATION = '4.22.2';
 
 // The attributes every element may carry with their default (no-op) values; each element adds its own.
 const COMMON_DEFAULTS: Record<string, string[] | null> = {
@@ -852,12 +849,27 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		attrs = dynamic.attrs;
 		content = await _resolve_value(wp, get_the_ID(wp), 'content', _encode_legacy_dynamic_content_value('content', content, dynamic.enabled_dynamic_attributes), dynamic.enabled_dynamic_attributes, true);
 		// (no presets merged in the Visual Builder: render_as_builder_data leaves out the values that are the preset's)
-		await check_default_settings(wp, render_slug, new Map([...attrs].filter(([k]) => k !== '_i' && k !== '_address')), options.allowed, options);
-		const version = attrs.get('_builder_version') ?? '';
-		if (!/^\d+(\.\d+)*$/.test(version) || version_compare(version, LAST_MIGRATION) < 0) {
-			throw new Error(`BINA's settings migrations in the Visual Builder ([${render_slug}] saved by builder version "${version}") are not ported yet.`);
+		const checked = new Map([...attrs].filter(([k]) => k !== '_i' && k !== '_address'));
+		const migrates = _should_handle_render(render_slug) && get_migrations(attrs.get('_builder_version') || '3.0.47').length > 0;
+		if (!migrates) {
+			await check_default_settings(wp, render_slug, checked, options.allowed, options);
+			return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug) as unknown as string;
 		}
-		return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug) as unknown as string;
+		// apply_filters( 'et_pb_module_shortcode_attributes' ) on $this->props, and 'et_pb_module_content': the settings migrations,
+		// as on the front end (below). render_as_builder_data reads the migrated props: the values a migration changed or added
+		// go to it with the element's attributes. (A module item inheriting its parent's values is not ported here.)
+		if (options.maybe_inherit_values) throw new Error(`BINA's settings migrations of a module item ([${render_slug}]) in the Visual Builder are not ported yet.`);
+		const before: Record<string, string> = { ...resolve_conditional_defaults(options.slug ?? render_slug, render_slug, checked), ...options.defaults, ...Object.fromEntries(checked) };
+		const consumed = new Set<string>();
+		const migrated = Object.fromEntries(Object.entries(await maybe_override_shortcode_attributes(wp, before, Object.fromEntries(checked), render_slug, attrs.get('_address') ?? '', content, false, consumed))
+			.filter((e): e is [string, string] => e[1] !== undefined));
+		await check_default_settings(wp, render_slug, migrated_attrs_to_check(render_slug, checked, before, migrated, consumed), options.allowed, options);
+		check_legacy_version(render_slug, migrated);
+		for (const key of Object.keys(before)) if (!(key in migrated) && attrs.has(key)) throw new Error(`BINA's settings migrations removing a setting ([${render_slug}] ${key}) in the Visual Builder are not ported yet.`);
+		const migrated_attrs: ShortcodeAtts = new Map(attrs);
+		for (const [key, value] of Object.entries(migrated)) if (before[key] !== value || attrs.has(key)) migrated_attrs.set(key, value);
+		content = await maybe_override_content(wp, content, migrated, Object.fromEntries(checked), render_slug, attrs.get('_address') ?? '');
+		return render_as_builder_data(wp, render_slug, migrated_attrs, content, fb, options.slug ?? render_slug) as unknown as string;
 	}
 	attrs = await maybe_add_global_presets_settings(wp, render_slug, attrs);
 	// Dynamic content (feature/dynamic-content.ts): the values resolved; the element keeps them unresolved ($this->attrs_unprocessed).
