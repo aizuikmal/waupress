@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/core/components/PageResource.php: ET_Core_PageResource, CSS Divi generates for a page and
 // serves as a static file in et-cache (here in R2), or inline when it cannot (previews, protected posts): the Customizer's
 // CSS (et-divi-customizer-global) and a singular page's unified styles (et-core-unified-<id>: the builder's styles, and
-// on a builder page the Customizer's CSS too).
+// on a builder page the Customizer's CSS too); the builder's styles managers (a page's, with its Theme Builder layouts' styles,
+// or off a singular page each layout's own).
 import type { WP } from '../../../../../wp-settings';
 import type { Post } from '../../../../../wp-includes/class-wp-query';
 import { esc_attr } from '../../../../../html';
@@ -38,24 +39,127 @@ export async function et_cache_file(wp: WP, key: string, contents: string): Prom
 	return Math.floor(put!.uploaded.getTime() / 1000);
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_page_custom_css 4.27.6 (the page settings that print
-// CSS, when they differ from their defaults: not ported yet)
-async function et_pb_get_page_custom_css(wp: WP, post_id: number): Promise<string> {
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_page_custom_css 4.27.6 (the page's custom CSS; the
+// other page settings that print CSS, when they differ from their defaults, are not ported yet)
+export async function et_pb_get_page_custom_css(wp: WP, post_id: number): Promise<string> {
 	const defaults: Record<string, string> = {
-		_et_pb_custom_css: '', _et_pb_light_text_color: '#ffffff', _et_pb_dark_text_color: '#666666', _et_pb_content_area_background_color: 'rgba(255,255,255,0)',
+		_et_pb_light_text_color: '#ffffff', _et_pb_dark_text_color: '#666666', _et_pb_content_area_background_color: 'rgba(255,255,255,0)',
 		_et_pb_section_background_color: '#ffffff', _et_pb_page_z_index: '', '_et_pb_overflow-x': '', '_et_pb_overflow-y': '',
 	};
 	for (const [key, value] of Object.entries(defaults)) {
 		const saved = strval(await get_post_meta(wp, post_id, key));
 		if (saved !== '' && saved !== value) throw new Error(`BINA's page settings CSS (${key}) is not ported yet.`);
 	}
-	return '';
+	return strval(await get_post_meta(wp, post_id, '_et_pb_custom_css'));
+}
+
+// ---- The builder's styles managers (ET_Builder_Element::setup_advanced_styles_manager) ----
+
+// A styles manager (the `core` owner's unified resource of a post, its slug decorated with the Theme Builder's layouts) and,
+// with Critical CSS, its deferred part: their files in et-cache, whether each was there when the manager was made (a file
+// written for an older version of the post, another post_modified_gmt, is not), and what set_data() gave each (priority 40).
+export type StylesManager = { post_id: number; slugs: [string, string]; keys: [string, string]; stamp: string; exists: [boolean, boolean]; data: [string[], string[]] };
+// The request's managers (et_core_page_resource_get keeps one per slug), in the order they were made, and the one the Critical
+// CSS feature last saw (ET_Builder_Critical_CSS::enable_builder on et_builder_module_style_manager: $_builder_styles).
+type Managers = { by_slug: Map<string, StylesManager>; builder_styles: StylesManager | null };
+const managers = new WeakMap<WP, Managers>();
+const request_managers = (wp: WP) => { let m = managers.get(wp); if (!m) managers.set(wp, m = { by_slug: new Map(), builder_styles: null }); return m; };
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_advanced_styles_manager 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_decorate_page_resource_slug 4.27.6
+// (a post's static unified files with Critical CSS on; previews, the styles in the footer, static CSS files off, password
+// protected posts (forced inline: the module-design resource) and post 0 off a singular page are not ported yet; no WP Editor
+// templates; not a layout edited in the Visual Builder: -tb-for-)
+export async function setup_advanced_styles_manager(wp: WP, post_id = 0): Promise<StylesManager> {
+	const q = wp.globals.wp_query!;
+	// It doesn't matter if post id is 0 because we're going to force inline styles.
+	if (post_id === 0 && q.is_singular) post_id = q.queried_object_id || (wp.globals.post?.ID ?? 0); // et_core_page_resource_get_the_ID()
+	const { get_post } = await import('../../../../../wp-includes/post');
+	const post = post_id ? await get_post(wp, post_id) : null;
+	const is_preview = q.is_preview || wp.url.searchParams.has('et_pb_preview');
+	const setting = async (name: string) => { const v = strval(await get_post_meta(wp, post_id, `_${name}`)); return v !== '' ? v : strval(await et_get_option(wp, name, '')); }; // et_builder_setting_is_on/off
+	if (!post || is_preview || (await setting('et_pb_css_in_footer')) === 'on' || (await setting('et_pb_static_css_file')) === 'off' || post_password_required(wp, post)) {
+		throw new Error("BINA's builder styles printed inline (the module-design resource: previews, post 0, styles in the footer, static CSS off, protected posts) are not ported yet.");
+	}
+	if (!(await et_builder_is_critical_enabled(wp))) throw new Error("BINA's builder styles without Critical CSS are not ported yet.");
+	const { et_builder_post_is_of_custom_post_type } = await import('../../includes/builder/core');
+	let resource_slug = `unified${await et_builder_post_is_of_custom_post_type(wp, post_id) ? '-cpt' : ''}`;
+	// et_theme_builder_decorate_page_resource_slug(): on a singular page, the layouts in use.
+	const { et_theme_builder_decorate_page_resource_slug, et_theme_builder_is_layout_post_type } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
+	if (q.is_singular && et_theme_builder_is_layout_post_type(post.post_type)) throw new Error("BINA's styles manager of a Theme Builder layout edited for a post (-tb-for-) is not ported yet.");
+	resource_slug = await et_theme_builder_decorate_page_resource_slug(wp, post_id, resource_slug);
+	const m = request_managers(wp);
+	let manager = m.by_slug.get(`${resource_slug}-${post_id}`);
+	if (!manager) {
+		const files = [`et-core-${resource_slug}-${post_id}`, `et-core-${resource_slug}-deferred-${post_id}`];
+		const keys = files.map(f => `wp-content/et-cache/${post_id}/${f}.min.css`) as [string, string];
+		const stamp = post.post_modified_gmt;
+		const exists = await Promise.all(keys.map(async key => (await wp.env.UPLOADS.head(key))?.customMetadata?.stamp === stamp)) as [boolean, boolean];
+		manager = { post_id, slugs: files.map(f => `${f}-cached-inline-styles`) as [string, string], keys, stamp, exists, data: [[], []] };
+		m.by_slug.set(`${resource_slug}-${post_id}`, manager);
+	}
+	m.builder_styles = manager; // apply_filters( 'et_builder_module_style_manager' )
+	return manager;
+}
+
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::set_data 4.27.6 (the manager, or its deferred part)
+export const styles_manager_set_data = (manager: StylesManager, deferred: boolean, data: string) => { manager.data[deferred ? 1 : 0].push(set_data(data)); };
+
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::_maybe_enqueue_static_resources 4.27.6 (the
+// styles managers' files that exist, head-late)
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::_enqueue_style 4.27.6 (after wp_print_scripts)
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::builder_style_tag 4.27.6
+// The managers' files that exist: the Critical CSS feature's manager prints its file inline and preloads its deferred part
+// (none when empty); any other manager's files are linked. In the Customizer's preview there are no dynamic assets, so the
+// feature is off (ET_Builder_Critical_CSS::enable_builder): every file links.
+const critical_feature_manager = (wp: WP) => (is_customize_preview(wp) ? null : request_managers(wp).builder_styles);
+async function styles_managers_head_output(wp: WP): Promise<string> {
+	const m = request_managers(wp), feature = critical_feature_manager(wp);
+	let out = '';
+	for (const manager of m.by_slug.values()) {
+		for (const [i, key] of manager.keys.entries()) {
+			if (!manager.exists[i]) continue;
+			const head = (await wp.env.UPLOADS.head(key))!;
+			const href = esc_url(`${wp.siteurl}/${key}?ver=${Math.floor(head.uploaded.getTime() / 1000)}`);
+			if (manager !== feature) out += `<link rel="stylesheet" id="${esc_attr(manager.slugs[i])}" href="${href}" />`;
+			else if (i === 0) out += `<style id="et-critical-inline-css">${await (await wp.env.UPLOADS.get(key))!.text()}</style>\n`;
+			else if (head.size) out += `<link rel="preload" as="style" id="${esc_attr(manager.slugs[i])}" href="${href}" onload="this.onload=null;this.rel='stylesheet';" />`;
+		}
+	}
+	return out;
+}
+
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::footer_output_cb 4.27.6 (the styles managers)
+// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::force_resource_write 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::filter_page_resource_data 4.27.6
+// The managers' files that were not there: written with their data (the Critical CSS feature's manager's even empty), and the
+// data printed inline under the resource's id with "-2" (their output location is still head-late's).
+async function styles_managers_footer_output(wp: WP): Promise<string> {
+	const m = request_managers(wp), feature = critical_feature_manager(wp);
+	let out = '';
+	for (const manager of m.by_slug.values()) {
+		for (const [i, key] of manager.keys.entries()) {
+			if (manager.exists[i]) continue;
+			const data = manager.data[i].join('');
+			if (manager !== feature && !data) continue;
+			await wp.env.UPLOADS.put(key, data, { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp: manager.stamp } });
+		}
+	}
+	for (const manager of m.by_slug.values()) {
+		for (const i of [0, 1]) {
+			const data = manager.data[i].join('');
+			if (!manager.exists[i] && data) out += `<style id="${esc_attr(`${manager.slugs[i]}-2`)}">${data.replace(/<[^>]*>/g, '')}</style>`;
+		}
+	}
+	return out;
 }
 
 // The unified resources of a builder page's first view, whose files the footer writes (per request).
 const first_views = new WeakMap<WP, { post: Post; keys: string[][]; customizer: string; builder: string }>();
 // The views whose unified files exist (the builder's styles are not written again).
 const cached_views = new WeakSet<WP>();
+// A singular page's own styles manager (not a builder page's unified styles above), made in the head.
+const page_managers = new WeakMap<WP, StylesManager>();
 
 // @ports wp-content/themes/Divi/functions.php et_divi_add_customizer_css 4.27.6 (a builder page: the unified resource)
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_advanced_styles_manager 4.27.6
@@ -96,15 +200,16 @@ async function unified_styles_output(wp: WP, post: Post): Promise<string> {
 // Customizer's CSS only: the builder's own styles manager is not set up there (ET_Builder_Element::set_style skips it when
 // et_fb_is_enabled()). Its file is written in the head and linked from the first view on.
 // A custom post type's (a Theme Builder layout's) is "unified-cpt-vb", its selectors wrapped (customizer-css.ts); a layout's slug
-// names the main post it is edited for (et_theme_builder_decorate_page_resource_slug: "-tb-for-<id>", here the layout itself).
+// names the main post it is edited for (et_theme_builder_decorate_page_resource_slug: "-tb-for-<id>", here the layout itself); a
+// page's names the Theme Builder layouts it has ("-tb-<id>" for each area the template overrides).
 async function unified_vb_styles_output(wp: WP, post: Post): Promise<string> {
 	const cpt = await et_builder_should_wrap_styles(wp);
 	const { et_theme_builder_is_layout_post_type } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
 	if (cpt && !et_theme_builder_is_layout_post_type(post.post_type)) throw new Error("BINA's unified styles of a custom post type (unified-cpt-vb) are not ported yet.");
 	const data = await customizer_css_resource_data(wp);
 	if (!data) return ''; // no data: moved on to the footer, empty there too
-	const main_post_id = wp.globals.wp_query?.posts[0]?.ID ?? post.ID; // ET_Post_Stack::get_main_post_id()
-	const filename = `et-core-unified${cpt ? '-cpt' : ''}-vb${et_theme_builder_is_layout_post_type(post.post_type) ? `-tb-for-${main_post_id}` : ''}-${post.ID}`;
+	const { et_theme_builder_decorate_page_resource_slug } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
+	const filename = `et-core-${await et_theme_builder_decorate_page_resource_slug(wp, post.ID, `unified${cpt ? '-cpt' : ''}-vb`)}-${post.ID}`;
 	const key = `wp-content/et-cache/${post.ID}/${filename}.min.css`;
 	const version = await et_cache_file(wp, key, data);
 	return `<link rel="stylesheet" id="${esc_attr(`${filename}-cached-inline-styles`)}" href="${esc_url(`${wp.siteurl}/${key}?ver=${version}`)}" />`;
@@ -120,12 +225,19 @@ async function unified_vb_styles_output(wp: WP, post: Post): Promise<string> {
 add_action('wp_footer', 'ET_Core_PageResource::footer_output_cb', async (wp: WP) => {
 	const first = first_views.get(wp);
 	if (!first) {
-		// The other places Divi prints the builder's styles (the module-design resource: previews, protected posts, static
-		// CSS off, a page that is not a builder page) are not ported yet.
-		if (!cached_views.has(wp) && (get_style(wp) || get_style(wp, true))) {
+		// ET_Builder_Element::set_advanced_styles (wp_footer 19): the page's styles go to its manager, made in the head on a
+		// singular page (not a builder page: no page custom CSS), when its file is not there.
+		const own = page_managers.get(wp);
+		if (own && !(own.exists[0] && own.exists[1])) {
+			const critical = get_style(wp, true), styles = get_style(wp);
+			if (!critical) { if (styles) styles_manager_set_data(own, true, styles); }
+			else { styles_manager_set_data(own, false, critical); if (styles) styles_manager_set_data(own, true, styles); }
+		} else if (!own && !cached_views.has(wp) && (get_style(wp) || get_style(wp, true))) {
+			// The other places Divi prints the builder's styles (the module-design resource: previews, protected posts, static
+			// CSS off, off a singular page) are not ported yet.
 			throw new Error("BINA's builder styles outside a builder page's unified styles (et-builder-module-design) are not ported yet.");
 		}
-		return '';
+		return styles_managers_footer_output(wp);
 	}
 	const critical = get_style(wp, true), styles = get_style(wp);
 	// set_advanced_styles(): no critical styles: everything is deferred.
@@ -168,9 +280,9 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	const { et_theme_builder_get_template_layouts } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
 	const layouts = await et_theme_builder_get_template_layouts(wp);
 	const tb_layouts = layouts ? (['et_header_layout', 'et_body_layout', 'et_footer_layout'] as const).filter(type => layouts[type].override).map(type => layouts[type].id) : [];
-	const { et_theme_builder_is_layout_post_type } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
-	const editing_layout = !!post && et_theme_builder_is_layout_post_type(post.post_type); // the Visual Builder of the Theme Builder
-	if (unified_styles && tb_layouts.length && !(in_vb && editing_layout)) throw new Error("BINA's unified styles of a builder page with Theme Builder layouts are not ported yet.");
+	// (in the Visual Builder the resource is the Customizer's CSS alone, its slug decorated: unified_vb_styles_output; on the site
+	// the page's unified file would also take the layouts' styles: not ported)
+	if (unified_styles && tb_layouts.length && !in_vb) throw new Error("BINA's unified styles of a builder page with Theme Builder layouts are not ported yet.");
 	if (unified_styles && in_vb) return unified_vb_styles_output(wp, post!);
 	if (unified_styles) return unified_styles_output(wp, post!);
 	const filename = `et-divi-customizer${is_preview ? '-preview' : ''}${in_vb ? '-vb' : ''}-global`; // et-{owner}-{slug}-{post_id}
@@ -186,48 +298,23 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 		// _enqueue_style(): wp_print_scripts has run, so the link prints here.
 		out += `<link rel="stylesheet" id="${esc_attr(slug)}" href="${esc_attr(`${wp.siteurl}/${key}?ver=${version}`)}" />`;
 	}
-	// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::setup_advanced_styles_manager 4.27.6
-	// @ports wp-content/themes/Divi/includes/builder/feature/CriticalCSS.php ET_Builder_Critical_CSS::builder_style_tag 4.27.6
-	// A singular page's builder styles (et-core-unified-<id>, priority 40), with Critical CSS on: the above-the-fold
-	// part printed inline, the deferred part (empty) left out. Divi prints them once their et-cache files exist,
-	// from a page's second view on; without builder modules both are empty.
+	// A singular page's builder styles: its styles manager (et-core-unified-<id>, with Theme Builder layouts -tb-<id>… in the
+	// slug, priority 40), made where the builder loads its modules; with Critical CSS on, the above-the-fold part prints inline,
+	// the deferred part is preloaded when not empty. The files are made on the first view (in the footer, with the styles of
+	// the layouts and the page), printed from the next one on, and gone when Divi clears the page's files: everything
+	// (switch_theme, customize_save_after), or the post's own when it is saved (save_post_cb: another post_modified_gmt).
 	// (not in the Visual Builder: its builder styles manager is not set up there)
 	if (is_singular && post && !in_vb && !builder_inline && !builder_in_footer && await et_builder_is_critical_enabled(wp)) {
-		// The page's unified style files in et-cache (the styles and their deferred part): made (empty) on the first view,
-		// printed from the next one on, and gone when Divi clears the page's files: everything (switch_theme,
-		// customize_save_after), or the post's own when it is saved (save_post_cb: another post_modified_gmt).
-		// With Theme Builder layouts the slug names them (et_theme_builder_decorate_page_resource_slug: unified-tb-<id>…).
-		const slug = `unified${tb_layouts.map(id => `-tb-${id}`).join('')}`;
-		const keys = [`et-core-${slug}-${post.ID}`, `et-core-${slug}-deferred-${post.ID}`].map(f => [f, `wp-content/et-cache/${post.ID}/${f}.min.css`]);
-		const stamp = post.post_modified_gmt;
-		const file = await wp.env.UPLOADS.head(keys[0][1]);
-		if (file?.customMetadata?.stamp !== stamp) {
-			// (not written by the Customizer's preview: no dynamic assets there)
-			if (!is_customize_preview(wp)) for (const [, key] of keys) await wp.env.UPLOADS.put(key, '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
-		} else if (!is_customize_preview(wp)) out += '<style id="et-critical-inline-css"></style>\n';
-		else {
-			// ET_Builder_Critical_CSS::enable_builder: no dynamic assets in the preview, so Critical CSS is off and both files
-			// link (?ver=: when the file was written).
-			for (const [f, key] of keys) {
-				const at = (await wp.env.UPLOADS.head(key))?.uploaded ?? file.uploaded;
-				out += `<link rel="stylesheet" id="${f}-cached-inline-styles" href="${esc_attr(`${wp.siteurl}/${key}?ver=${Math.floor(at.getTime() / 1000)}`)}" />`;
-			}
-		}
+		page_managers.set(wp, await setup_advanced_styles_manager(wp, post.ID));
 	}
-	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_enqueue_styles 4.27.6
-	// Off a singular page, each Theme Builder layout's own styles manager (unified-cpt-<layout id>, made at template_include):
-	// its (empty: a layout's module styles are not ported) files are written on the first view, printed from the next one on.
+	// Off a singular page, each Theme Builder layout's own styles manager (unified-cpt-<layout id>), made at template_include
+	// (et_theme_builder_frontend_enqueue_styles).
 	const { layout_styles_managers } = await import('../../includes/builder/frontend-builder/theme-builder/frontend');
 	for (const layout_id of layout_styles_managers.get(wp) ?? []) {
 		if (builder_inline || builder_in_footer || !(await et_builder_is_critical_enabled(wp))) throw new Error("BINA's Theme Builder layout styles without Critical CSS are not ported yet.");
-		const keys = [`et-core-unified-cpt-${layout_id}`, `et-core-unified-cpt-deferred-${layout_id}`].map(f => `wp-content/et-cache/${layout_id}/${f}.min.css`);
-		const { get_post } = await import('../../../../../wp-includes/post');
-		const stamp = (await get_post(wp, layout_id))?.post_modified_gmt ?? '';
-		const file = await wp.env.UPLOADS.head(keys[0]);
-		const deferred = await wp.env.UPLOADS.head(keys[1]);
-		if (file?.customMetadata?.stamp === stamp && deferred?.customMetadata?.stamp === stamp) out += `<style id="et-critical-inline-css">${await (await wp.env.UPLOADS.get(keys[0]))!.text()}</style>\n`;
-		else for (const key of keys) await wp.env.UPLOADS.put(key, '', { httpMetadata: { contentType: 'text/css' }, customMetadata: { stamp } });
+		await setup_advanced_styles_manager(wp, layout_id);
 	}
+	out += await styles_managers_head_output(wp);
 	return out + inline;
 }, 103, THEME);
 

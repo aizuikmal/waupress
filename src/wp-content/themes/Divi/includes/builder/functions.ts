@@ -1599,11 +1599,11 @@ for (const action of ['et_fb_save_layout', 'et_fb_update_layout']) {
 // global $fb_processing_counter: et_fb_process_shortcode() calls running (they nest: a section's builder data processes its rows).
 const fb_counters = new WeakMap<WP, number>();
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_process_shortcode 4.27.6 (no global modules or Theme
-// Builder areas; responsive or hover content attributes throw)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_process_shortcode 4.27.6 (no global modules; responsive or
+// hover content attributes throw)
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_reset_shortcode_object_processing 4.27.6
 // The content's shortcodes as the builder's data, each through its callback while the shortcode object is being built.
-export async function et_fb_process_shortcode(wp: WP, content: string, parent_address = '', parent_type = ''): Promise<BuilderData[] | string> {
+export async function et_fb_process_shortcode(wp: WP, content: string, parent_address = '', parent_type = '', theme_builder_area = ''): Promise<BuilderData[] | string> {
 	if (!content.includes('[')) return content;
 	fb_counters.set(wp, (fb_counters.get(wp) ?? 0) + 1);
 	const unique_matches = [...new Set([...content.matchAll(/\[([^<>&/\[\]\x00-\x20=]+)/g)].map(m => m[1]))];
@@ -1626,7 +1626,7 @@ export async function et_fb_process_shortcode(wp: WP, content: string, parent_ad
 			out.push({ _i: i, _order: i, address, vb_support: 'off', component_path: 'et-fb-removed-component', type: tag, attrs: { ...Object.fromEntries(attr), _i: i } });
 			continue;
 		}
-		set_fb_processing(wp, { parent_address, parent_type });
+		set_fb_processing(wp, { parent_address, parent_type, theme_builder_area });
 		const output = await callback(wp, attr, match[5] ?? '', tag) as unknown as BuilderData;
 		out.push(et_fb_add_additional_attrs(attr, output));
 	}
@@ -1646,13 +1646,131 @@ function et_fb_add_additional_attrs(processed_attrs: Map<string, string>, output
 	return output;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_get_builder_shortcode_object 4.27.6 (a page or post, not a
-// library layout; no Theme Builder layouts; no et_fb_load_raw_post_content filters; a newer autosave throws)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_get_builder_shortcode_object 4.27.6 (a page or post, or a Theme
+// Builder layout, not a library layout; no et_fb_load_raw_post_content filters; a newer autosave throws). In the Visual Builder
+// of a page with Theme Builder layouts the object is the areas' (header, the body with the post in its Post Content module, footer).
 export async function et_fb_get_builder_shortcode_object(wp: WP, post: Post): Promise<{ shortcode_object: BuilderData[] | string }> {
 	if (post.post_type === 'et_pb_layout') throw new Error("BINA's library layouts in the Visual Builder are not ported yet.");
 	if (fb_processing(wp)) throw new Error('et_fb_get_builder_shortcode_object while a shortcode object is being built.');
+	const { et_builder_tb_enabled } = await import('./frontend-builder/init');
+	const { et_builder_bfb_enabled } = await import('./core');
+	const { et_theme_builder_get_template_layouts } = await import('./frontend-builder/theme-builder/theme-builder');
+	const is_theme_builder = await et_builder_tb_enabled(wp);
+	const is_backend_builder = await et_builder_bfb_enabled(wp);
+	const theme_builder_layouts = await et_theme_builder_get_template_layouts(wp);
+	// Get the content for all theme builder posts.
+	const area_content: Record<string, string> = {};
+	for (const key of ['et_header_layout', 'et_body_layout', 'et_footer_layout'] as const) {
+		const layout = theme_builder_layouts?.[key];
+		if (layout && layout.id !== 0 && layout.enabled && layout.override) area_content[key] = (await get_post(wp, layout.id))?.post_content ?? '';
+	}
 	if (await wp_get_post_autosave(wp, post.ID, wp.user?.ID ?? 0)) throw new Error("BINA's autosaves in the Visual Builder (has_newer_autosave) are not ported yet.");
-	return { shortcode_object: await et_fb_process_shortcode(wp, post.post_content) };
+	const post_content = post.post_content;
+	// Process main post content fields data.
+	const post_fields_data = await et_fb_process_shortcode(wp, post_content);
+	// In Visual Builder get All Theme Builder Areas.
+	if (!(await et_pb_is_allowed(wp, 'theme_builder')) || is_theme_builder || is_backend_builder || !theme_builder_layouts) {
+		// In Theme Builder and Backend Builder show only main post.
+		return { shortcode_object: post_fields_data };
+	}
+	const q = wp.globals.wp_query!;
+	const processed_fields_data: (BuilderData[] | string)[] = [];
+	// Process Theme Builder Header area fields data.
+	if ('et_header_layout' in area_content) processed_fields_data.push(await et_fb_process_shortcode(wp, area_content.et_header_layout, '', '', 'et_header_layout'));
+	// Process Theme Builder Body area.
+	if ('et_body_layout' in area_content) {
+		const tb_body_fields_data = await et_fb_process_shortcode(wp, area_content.et_body_layout, '', '', 'et_body_layout');
+		if (typeof tb_body_fields_data === 'string') throw new Error("BINA's Theme Builder body layout without shortcodes in the Visual Builder (a PHP TypeError) is not ported.");
+		const theme_builder_post_content_selector = et_fb_generate_post_content_module_selector(wp, tb_body_fields_data, 'theme_builder_content');
+		if (theme_builder_post_content_selector && !q.is_home && !q.is_archive && !q.is_404) {
+			// If Theme Builder Body contains Post Content Module, replace it with real post content.
+			const post_content_fields_data = await et_fb_process_shortcode(wp, post_content, '', '', 'post_content');
+			processed_fields_data.push(et_fb_generate_tb_body_area_with_post_content(tb_body_fields_data, theme_builder_post_content_selector, post_content_fields_data));
+		} else {
+			// if not, just add Theme Builder Body area content.
+			processed_fields_data.push(tb_body_fields_data);
+			// Add Post content too, so it can be loaded when post content module is added.
+			if (!q.is_home && !q.is_archive && !q.is_404) processed_fields_data.push(await et_fb_process_shortcode(wp, post_content, '', '', 'initial_post_content'));
+		}
+	} else if (!q.is_home && await et_pb_is_pagebuilder_used(wp, post.ID)) {
+		// If there is no Theme Builder Body, load post content.
+		processed_fields_data.push(post_fields_data);
+	}
+	// Process Theme Builder Header area fields data.
+	if ('et_footer_layout' in area_content) processed_fields_data.push(await et_fb_process_shortcode(wp, area_content.et_footer_layout, '', '', 'et_footer_layout'));
+	// Build the shortcode_object from Theme Builder Areas.
+	const shortcode_object: BuilderData[] = [];
+	for (const processed_field_data of processed_fields_data) if (Array.isArray(processed_field_data)) shortcode_object.push(...processed_field_data);
+	return { shortcode_object };
+}
+
+// The globals et_fb_generate_post_content_module_selector() keeps its place in (they outlive the call, as in PHP).
+type SelectorState = { section?: number; row?: number; row_inner?: number; column?: number; column_inner?: number; module?: number; selector?: Record<string, number | undefined> };
+const selector_states = new WeakMap<WP, SelectorState>();
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_generate_post_content_module_selector 4.27.6
+function et_fb_generate_post_content_module_selector(wp: WP, array: BuilderData[], element_type: string): Record<string, number | undefined> | undefined {
+	let g = selector_states.get(wp);
+	if (!g) selector_states.set(wp, g = {});
+	const children = (v: BuilderData) => (Array.isArray(v.content) ? v.content as BuilderData[] : null);
+	if (element_type === 'theme_builder_content') {
+		// Loop through Theme Builder Area sections.
+		for (const [key, value] of array.entries()) {
+			const content = children(value);
+			if (content) { g.section = key; et_fb_generate_post_content_module_selector(wp, content, String(value.type)); }
+		}
+	} else if (element_type === 'et_pb_section') {
+		// Loop through rows.
+		for (const [key, value] of array.entries()) {
+			const content = children(value);
+			if (value.type === 'et_pb_fullwidth_post_content') et_fb_generate_post_content_module_selector(wp, array, 'et_pb_column');
+			else if (content) { g.row = key; et_fb_generate_post_content_module_selector(wp, content, String(value.type)); }
+		}
+	} else if (element_type === 'et_pb_row') {
+		// Loop through columns.
+		for (const [key, value] of array.entries()) {
+			const content = children(value);
+			if (content) { g.column = key; et_fb_generate_post_content_module_selector(wp, content, String(value.type)); }
+		}
+	} else if (element_type === 'et_pb_row_inner') {
+		// Loop through columns.
+		for (const [key, value] of array.entries()) {
+			const content = children(value);
+			if (content) { g.column_inner = key; et_fb_generate_post_content_module_selector(wp, content, String(value.type)); }
+		}
+	} else if (element_type === 'et_pb_column' || element_type === 'et_pb_column_inner') {
+		// Loop through modules.
+		for (const [key, value] of array.entries()) {
+			if (value.type === 'et_pb_row_inner') {
+				for (const [inner_key, inner] of array.entries()) {
+					const content = children(inner);
+					if (content) { g.row_inner = inner_key; et_fb_generate_post_content_module_selector(wp, content, String(inner.type)); }
+				}
+			} else if (value.type === 'et_pb_post_content') {
+				// If Post Content Module is Found build the selector from current Section, Row, and Column.
+				g.module = key;
+				g.selector = value.parent_slug === 'et_pb_column_inner'
+					? { section: g.section, row_inner: g.row_inner, column: g.row, column_inner: g.column_inner, module: g.module }
+					: { section: g.section, row: g.row, column: g.column, module: g.module };
+			} else if (value.type === 'et_pb_fullwidth_post_content') {
+				// If Post Content Module is FullWidth create selector with section and module id.
+				g.module = key;
+				g.selector = { section: g.section, module: g.module };
+			}
+		}
+	}
+	return g.selector;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_generate_tb_body_area_with_post_content 4.27.6 (the column's
+// selector: the regular case; a fullwidth section's or an inner column's throws)
+function et_fb_generate_tb_body_area_with_post_content(theme_builder_body_fields: BuilderData[], selector: Record<string, number | undefined>, post_content_fields: BuilderData[] | string): BuilderData[] {
+	if (!('row' in selector) || 'row_inner' in selector || selector.column === undefined) throw new Error("BINA's Theme Builder body layout with a fullwidth or inner-column Post Content module in the Visual Builder is not ported yet.");
+	const at = (v: BuilderData, i: number) => (v.content as BuilderData[])[i];
+	const column = at(at(theme_builder_body_fields[selector.section!], selector.row!), selector.column);
+	const original_post_content_module = at(column, selector.module!);
+	column.attrs = { ...(column.attrs as Record<string, unknown>), post_content_module_attrs: original_post_content_module.attrs };
+	original_post_content_module.content = post_content_fields;
+	return theme_builder_body_fields;
 }
 
 // ---- The Visual Builder's ajax: render, save, load (10h2) ----

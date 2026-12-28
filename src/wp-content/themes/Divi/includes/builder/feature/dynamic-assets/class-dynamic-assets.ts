@@ -51,23 +51,28 @@ const states = new WeakMap<WP, State>();
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::initial_setup 4.27.6
 // (what the scripts need: the page's content with its Theme Builder layouts', whether the builder made it, the layouts in use)
 // @ports wp-content/themes/Divi/includes/builder/feature/content-retriever/retrievers/PageContentRetriever.php ET_Builder_Page_Content_Retriever::get_entire_page_content 4.27.6
-// (the global post: the header, body, the post's content and footer, of the layouts that are on)
+// (the current post (ET_Builder_Element::get_current_post_id(): the global post), passed: the header, body, the post's content and
+// footer of the layouts that are on for that post (ET_Theme_Builder_Request::from_post), which on an archive need not be the
+// page's own; no current post, as on the 404: '')
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_theme_builder_template_ids 4.27.6
+// (the current request's layouts)
 async function state(wp: WP): Promise<State> {
 	if (!states.has(wp)) {
 		const q = wp.globals.wp_query!;
 		const post = wp.globals.post;
-		const { et_theme_builder_get_template_layouts } = await import('../../frontend-builder/theme-builder/theme-builder');
+		const { et_theme_builder_get_template_layouts, et_theme_builder_request_from_post } = await import('../../frontend-builder/theme-builder/theme-builder');
+		const enabled = (layouts: Awaited<ReturnType<typeof et_theme_builder_get_template_layouts>>, key: 'et_header_layout' | 'et_body_layout' | 'et_footer_layout') =>
+			(layouts?.[key].override && layouts[key].enabled ? layouts[key].id : 0);
 		const layouts = await et_theme_builder_get_template_layouts(wp);
-		const tb_template_ids: number[] = [];
+		const tb_template_ids = (['et_header_layout', 'et_body_layout', 'et_footer_layout'] as const).map(key => enabled(layouts, key)).filter(id => id);
 		let all_content = '';
-		for (const key of ['et_header_layout', 'et_body_layout', 'content', 'et_footer_layout'] as const) {
-			if (key === 'content') { all_content += post?.post_content ?? ''; continue; }
-			const layout = layouts?.[key];
-			if (!layout?.override || !layout.enabled) continue;
-			tb_template_ids.push(layout.id);
-			// (no global post, as on the 404: the retriever returns '' before looking at the layouts)
-			if (layout.id && post) all_content += (await get_post(wp, layout.id))?.post_content ?? '';
+		if (post) {
+			const post_layouts = await et_theme_builder_get_template_layouts(wp, et_theme_builder_request_from_post(wp, post));
+			for (const key of ['et_header_layout', 'et_body_layout', 'content', 'et_footer_layout'] as const) {
+				if (key === 'content') { all_content += post.post_content; continue; }
+				const id = enabled(post_layouts, key);
+				if (id) all_content += (await get_post(wp, id))?.post_content ?? '';
+			}
 		}
 		// If cached shortcodes exist, grab them from the post meta; if there are none, parse the content to retrieve used
 		// shortcodes, and cache the found shortcodes.
@@ -76,7 +81,6 @@ async function state(wp: WP): Promise<State> {
 			early_shortcodes = get_early_shortcodes(all_content);
 			await metadata_set(wp, '_et_dynamic_cached_shortcodes', early_shortcodes);
 		}
-		// (get_theme_builder_template_ids() lists them header, body, footer: the same order)
 		states.set(wp, {
 			all_content,
 			page_builder_used: q.is_singular && !!post && await et_pb_is_pagebuilder_used(wp, post.ID),

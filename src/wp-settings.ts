@@ -75,6 +75,8 @@ export type WP = {
 	// `partials`: a render-partials request's posted partials
 	loaded_theme?: string;                       // the theme whose code this request runs, when not the active one (plugin.ts)
 	hooks_removed?: Map<string, Set<string>>;     // remove_action / remove_filter on this request (plugin.ts)
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	hooks_added?: Map<string, { name: string; fn: (wp: WP, ...args: any[]) => unknown; priority: number; theme: string; order: number }[]>; // add_request_filter (plugin.ts)
 	hooks_unset?: Set<string>;                    // hooks taken out whole on this request: unset( $wp_filter[ $hook ] ) (plugin.ts)
 	actions_done?: Map<string, number>;          // did_action()
 	// Options a Customizer preview filters (WP_Customize_Setting::_multidimensional_preview_filter on option_{name}): get_option()
