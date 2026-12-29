@@ -835,3 +835,14 @@ add_action('wp', 'et_builder_on_wp', async (wp: WP) => {
 	const post_threshold = Math.abs(Math.trunc(Number(await get_post_meta(wp, post.ID, '_et_builder_dynamic_assets_loading_attr_threshold'))) || 0); // absint()
 	if (post_threshold > 1) wp.globals.omit_loading_attr_threshold = post_threshold;
 }, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_multiply_value_has_unit 4.27.6
+// ((float) $value: its leading number; the unit: the value with that number's string form removed, as str_replace does)
+export function et_builder_multiply_value_has_unit(value: string, multiplier: number, min_value: number | false = false): string {
+	const m = /^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?/.exec(value);
+	const number = m ? Number(m[0].trim()) : 0;
+	const unit = value.split(String(number)).join('');
+	const should_calculate = min_value === false || min_value < number;
+	const product = should_calculate ? number * multiplier : min_value;
+	return `${String(product)}${unit}`;
+}

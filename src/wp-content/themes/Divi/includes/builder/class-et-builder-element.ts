@@ -36,7 +36,7 @@ import * as sticky_options from './module/helpers/StickyOptions';
 import { get_background_style, get_gradient_mode_properties, get_gradient_properties, get_gradient_style, main_post_featured_image, process_advanced_background_options, type Gradient } from './module/helpers/Background';
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../wp-includes/class-wp-scripts';
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
-import { process_extended_icon } from './module/helpers/StyleProcessor';
+import { process_extended_icon, process_social_media_icon_font_size } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { vb_dump } from './frontend-builder/dump';
 import { et_get_option } from '../../epanel/custom_functions';
@@ -494,12 +494,18 @@ export const background_pattern = (el: Element, props?: Record<string, string>, 
 export const background_mask = (el: Element, props?: Record<string, string>, base_name?: string) => background_layer(el, 'mask', props, base_name);
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_text_orientation_classname 4.27.6
-// (one orientation for every device)
 export function get_text_orientation_classname(el: Element, print_default = false): string {
-	let text_orientation = el.props.text_orientation ?? '';
-	text_orientation = text_orientation === 'justify' ? 'justified' : text_orientation;
-	const classname = text_orientation !== '' ? ` et_pb_text_align_${text_orientation}` : '';
-	return classname !== '' ? classname : (print_default ? ' et_pb_text_align_left' : '');
+	// Should be `justified` instead of justify in classname.
+	const [text_orientation, text_orientation_tablet, text_orientation_phone] = ['desktop', 'tablet', 'phone'].map(device => {
+		const value = get_text_orientation(el, device);
+		return value === 'justify' ? 'justified' : value;
+	});
+	const default_classname = print_default ? ' et_pb_text_align_left' : '';
+	let text_orientation_classname = '';
+	if (text_orientation !== '') text_orientation_classname += ` et_pb_text_align_${text_orientation}`;
+	if (text_orientation_tablet !== '') text_orientation_classname += ` et_pb_text_align_${text_orientation_tablet}-tablet`;
+	if (text_orientation_phone !== '') text_orientation_classname += ` et_pb_text_align_${text_orientation_phone}-phone`;
+	return text_orientation_classname !== '' ? text_orientation_classname : default_classname;
 }
 
 // version_compare( $a, $b ) for dotted numbers.
@@ -1549,22 +1555,25 @@ export function generate_declaration(css_property: string | string[], value = ''
 export type GenerateStylesArgs = {
 	render_slug: string; base_attr_name: string; css_property?: string | string[]; selector?: string; important?: boolean; additional_css?: string;
 	type?: string; priority?: number | string; responsive?: boolean; hover?: boolean; sticky?: boolean; utility_arg?: string;
-	processor?: 'process_extended_icon';
+	processor?: 'process_extended_icon' | 'process_social_media_icon_font_size'; selector_wrapper?: string;
 	hover_selector?: string; hover_pseudo_selector_location?: string; sticky_pseudo_selector_location?: string; is_sticky_module?: boolean | null;
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_styles 4.27.6
-// (the one processor of the ported modules: process_extended_icon)
+// (the processors of the ported modules: process_extended_icon, process_social_media_icon_font_size)
 export async function generate_styles(wp: WP, el: Element, args: GenerateStylesArgs): Promise<void> {
 	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, hover: true, css_property: '',
 		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null, ...args };
 	// (what a processor reads of $args)
-	const processor_args = { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '', base_attr_name: a.base_attr_name, attrs: el.props };
+	const processor_args = { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '', base_attr_name: a.base_attr_name, attrs: el.props,
+		selector_wrapper: a.selector_wrapper ?? '', is_sticky_module: a.is_sticky_module };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
 		if (a.processor === 'process_extended_icon') {
 			await process_extended_icon(wp, a.selector, values, processor_args, 'responsive');
+		} else if (a.processor === 'process_social_media_icon_font_size') {
+			process_social_media_icon_font_size(wp, a.selector, values, processor_args, 'responsive');
 		} else {
 			// Append important tag to responsive's additional css.
 			const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
@@ -1577,6 +1586,7 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const hover_selector = a.hover_selector !== '' ? a.hover_selector
 			: a.hover_pseudo_selector_location === 'order_class' ? hover_options.add_hover_to_order_class(a.selector) : hover_options.add_hover_to_selectors(a.selector);
 		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, hover_selector, hover_value, processor_args, 'hover');
+		else if (a.processor === 'process_social_media_icon_font_size') process_social_media_icon_font_size(wp, hover_selector, hover_value, processor_args, 'hover');
 		else if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
 	}
 	// Sticky Option.
@@ -1588,6 +1598,7 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		// Generate sticky selector.
 		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
 		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, sticky_selector, sticky_value, processor_args, 'sticky');
+		else if (a.processor === 'process_social_media_icon_font_size') process_social_media_icon_font_size(wp, sticky_selector, sticky_value, processor_args, 'sticky');
 		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
 	}
 }

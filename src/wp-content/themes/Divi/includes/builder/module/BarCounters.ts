@@ -83,7 +83,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // color, read per request).
 add_shortcode('et_pb_counters', async (wp, atts, content) => _render(wp, 'et_pb_counters', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { use_percentages: ['on', 'off'] },
+	allowed: { use_percentages: ['on', 'off'], bar_bg_color: null },
+	responsive: ['bar_bg_color', 'use_percentages'], hover: ['bar_bg_color', 'use_percentages'], sticky: ['bar_bg_color'],
 	defaults: {
 		bar_bg_color: await et_builder_accent_color(wp), use_percentages: 'on', background_color: '', background_enable_color: 'on', use_background_color_gradient: 'off',
 		background_image: '', text_orientation: '', background_layout: 'light', module_id: '',
