@@ -83,7 +83,9 @@ async function ajax(s: Session, data: Record<string, unknown>, file?: { name: st
 }
 const json = (answer: [number, string, string]) => JSON.parse(answer[2]) as Record<string, unknown> & { data?: Record<string, unknown> };
 // An answer as both sites' can be compared: no host, no timestamp.
-const norm = (s: string, base: string) => s.replaceAll(base, 'SITE').replaceAll(base.replaceAll('/', '\\/'), 'SITE').replace(/\d{16,}/g, 'TS');
+const norm = (s: string, base: string) => s.replaceAll(base, 'SITE').replaceAll(base.replaceAll('/', '\\/'), 'SITE').replace(/\d{16,}/g, 'TS')
+	// (the answers' timestamp, hrtime's nanoseconds: fewer than 16 digits on a reference up less than 11.6 days)
+	.replace(/(timestamp\\*":\\*")\d+/g, '$1TS');
 // Each site's answers to the same steps, identical.
 function same(label: string, answers: Map<string, string>) {
 	const [a, o] = [norm(answers.get(REF)!, REF), norm(answers.get(OURS)!, OURS)];
