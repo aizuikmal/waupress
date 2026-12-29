@@ -601,6 +601,9 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 		// A sticky position on a module without sticky options (its advanced fields' sticky off: a module item): shortcode_atts() leaves
 		// it out of the props, as _render does here.
 		if (name === 'sticky_position' && !has_sticky_options(slug)) continue;
+		// A positional attribute (shortcode_parse_atts' numbered values: what is left of a broken attribute, as when a "]" in a value
+		// ends the shortcode early): shortcode_atts() keeps only the module's own names.
+		if (/^\d+$/.test(name)) continue;
 		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover|__sticky_enabled|__sticky)$/.exec(name);
 		const mode = !variant ? '' : variant[2].startsWith('__hover') ? 'hover' : variant[2].startsWith('__sticky') ? 'sticky' : 'responsive';
 		if (variant && options[mode as 'responsive' | 'hover' | 'sticky']?.includes(variant[1])) continue;
