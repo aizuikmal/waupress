@@ -254,6 +254,17 @@ add_action('wp_footer', 'ET_Core_PageResource::footer_output_cb', async (wp: WP)
 	return out;
 }, 20, THEME);
 
+// @ports wp-content/themes/Divi/core/functions.php et_core_is_builder_used_on_current_request 4.27.6 (a post of the main query with
+// the builder switched on: _et_pb_use_builder, which a Divi Library item made in its list does not have)
+// @ports wp-content/themes/Divi/functions.php et_divi_filter_et_core_is_builder_used_on_current_request 4.27.6
+async function et_core_is_builder_used_on_current_request(wp: WP): Promise<boolean> {
+	const q = wp.globals.wp_query!;
+	let used = false;
+	for (const p of q.posts) if (strval(await get_post_meta(wp, p.ID, '_et_pb_use_builder')) === 'on') { used = true; break; }
+	if (used && !q.is_singular) used = (await et_get_option(wp, 'divi_blog_style', 'false')) === 'on';
+	return used;
+}
+
 // @ports wp-content/themes/Divi/functions.php et_divi_add_customizer_css 4.27.6 (the resource: global, inline in previews)
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::head_late_output_cb 4.27.6 (create
 // the file, link it, or print it inline)
@@ -274,8 +285,8 @@ add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP
 	// ET_Builder_Element::setup_advanced_styles_manager: the builder's styles, forced inline by a post preview only.
 	const builder_inline = post_preview || disabled_global || disabled_post || protected_post;
 	const builder_in_footer = (await et_get_option(wp, 'et_pb_css_in_footer', 'off')) === 'on';
-	// et_divi_add_customizer_css: a builder page's Customizer CSS goes in its unified styles (et_core_is_builder_used_on_current_request).
-	const unified_styles = is_singular && !!post && !forced_inline && !builder_in_footer && await et_pb_is_pagebuilder_used(wp, post.ID);
+	// et_divi_add_customizer_css: a builder page's Customizer CSS goes in its unified styles.
+	const unified_styles = is_singular && !!post && !forced_inline && !builder_in_footer && await et_core_is_builder_used_on_current_request(wp);
 	// The Theme Builder's layouts in use (their resource slugs: et_theme_builder_decorate_page_resource_slug).
 	const { et_theme_builder_get_template_layouts } = await import('../../includes/builder/frontend-builder/theme-builder/theme-builder');
 	const layouts = await et_theme_builder_get_template_layouts(wp);

@@ -19,14 +19,17 @@ import { get_option } from '../../../../../../../wp-includes/option';
 import { parse_blocks } from '../../../../../../../wp-includes/class-wp-block-parser';
 import { et_core_is_inline_stylesheet_enabled } from '../../../../core/functions';
 import { et_divi_get_top_nav_items } from '../../../../functions';
-import { et_get_option, php_empty, strval } from '../../../../epanel/custom_functions';
+import { et_get_option, et_get_product_setting, php_empty, strval } from '../../../../epanel/custom_functions';
 import { comments_open } from '../../../../../../../wp-includes/comment-template';
 import { THEME } from '../../../../theme';
 import { ET_CORE_VERSION } from '../../../../core/functions';
 import { et_pb_is_pagebuilder_used } from '../../core';
 import { et_builder_is_critical_enabled } from '../../framework';
 import { extract, type FoldContent } from '../CriticalCSS';
-import { et_pb_get_social_net_fa_icons } from '../../module/SocialMediaFollowItem';
+import { et_pb_get_social_net_divi_icons, et_pb_get_social_net_fa_icons } from '../../module/SocialMediaFollowItem';
+import { et_pb_get_font_icon_field_names, et_pb_get_font_icon_modules, et_pb_maybe_divi_font_icon, et_pb_maybe_fa_font_icon } from '../icon-manager/ExtendedFontIcons';
+import { GLOBAL_PRESETS_OPTION, std_class } from '../global-presets/Settings';
+import type { PhpValue } from '../../../../../../../php';
 import {
 	et_disable_js_on_demand, et_get_dynamic_assets_path, et_is_media_embedded_in_content, et_should_generate_dynamic_assets, et_use_dynamic_css,
 } from './dynamic-assets';
@@ -42,7 +45,7 @@ type State = {
 	all_content: string; page_builder_used: boolean; early_shortcodes: string[]; tb_template_ids: number[];
 	processed_files: Set<string>;  // $_processed_files: the files the early generation read for its (non-critical) file on this request
 	early_global_assets: string[]; // $_early_global_asset_list's keys
-	presets_attributes: Record<string, string>; // $_presets_attributes (get_preset_attributes(): every preset's settings)
+	presets_attributes: Record<string, PhpValue>; // $_presets_attributes: get_preset_attributes()
 	default_gutters: number[];     // $_default_gutters (set by get_global_assets_list(): the page's and the Customizer's)
 };
 const states = new WeakMap<WP, State>();
@@ -195,6 +198,8 @@ async function enqueue_dynamic_scripts(wp: WP, shortcodes: string[]) {
 	}
 	const comments = has(['et_pb_comments']) || !(await et_use_dynamic_css(wp));
 	if ((comments && wp.globals.post && comments_open(wp, wp.globals.post)) || disable_js) wp_enqueue_script(wp, 'comment-reply');
+	// (magnific popup also for a show_in_lightbox attribute in the content, whatever its value)
+	const show_in_lightbox = check_if_attribute_exits('show_in_lightbox', s.all_content, s.presets_attributes);
 	const scripts: [string, string[], string[]][] = [
 		['jquery-mobile', ['et_pb_portfolio', 'et_pb_slider', 'et_pb_post_slider', 'et_pb_fullwidth_slider', 'et_pb_fullwidth_post_slider', 'et_pb_video_slider', 'et_slide', 'et_tabs'], ['jquery']],
 		['magnific-popup', ['et_pb_gallery', 'gallery', 'et_pb_wc_gallery'], ['jquery']],
@@ -203,7 +208,7 @@ async function enqueue_dynamic_scripts(wp: WP, shortcodes: string[]) {
 	];
 	const files: Record<string, string> = { 'jquery-mobile': 'jquery.mobile.js', 'magnific-popup': 'magnific-popup.js', easypiechart: 'easypiechart.js', salvattore: 'salvattore.js' };
 	for (const [handle, needles, deps] of scripts) {
-		if (!has(needles) && !disable_js) continue;
+		if (!has(needles) && !(handle === 'magnific-popup' && show_in_lightbox) && !disable_js) continue;
 		wp_register_script(wp, handle, js(files[handle]), deps, ET_CORE_VERSION, true);
 		wp_enqueue_script(wp, handle);
 	}
@@ -215,98 +220,26 @@ later_hook(add_action, 'wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic
 }, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_preset_attributes 4.27.6
-// Every preset's settings on the site (et_divi_builder_global_presets_ng), merged: Divi reads them all, used or not.
-async function get_preset_attributes(wp: WP): Promise<Record<string, string>> {
-	const all_builder_presets = await get_option(wp, 'et_divi_builder_global_presets_ng', {});
-	let presets_attributes: Record<string, string> = {};
-	if (!all_builder_presets || typeof all_builder_presets !== 'object') return presets_attributes;
-	for (const module_presets of Object.values(all_builder_presets as Record<string, unknown>)) {
+// Every global preset's settings, merged (a later preset's value of a setting replaces an earlier one's).
+async function get_preset_attributes(wp: WP): Promise<Record<string, PhpValue>> {
+	const all_builder_presets = await et_get_product_setting(wp, GLOBAL_PRESETS_OPTION, std_class(), true);
+	const presets_attributes: Record<string, PhpValue> = {};
+	for (const module_presets of Object.values((all_builder_presets && typeof all_builder_presets === 'object' ? all_builder_presets : {}) as Record<string, PhpValue>)) {
 		if (!module_presets || typeof module_presets !== 'object') continue;
-		const presets = (module_presets as Record<string, unknown>).presets;
-		for (const value of Object.values(presets && typeof presets === 'object' ? presets as Record<string, unknown> : {})) {
-			const settings = value && typeof value === 'object' ? (value as Record<string, unknown>).settings : undefined;
-			if (!settings || (Array.isArray(settings) && !settings.length)) continue; // empty( $value->settings )
-			presets_attributes = { ...presets_attributes, ...(settings as Record<string, string>) };
+		const presets = (module_presets as Record<string, PhpValue>).presets;
+		for (const value of Object.values((presets && typeof presets === 'object' ? presets : {}) as Record<string, PhpValue>)) {
+			const settings = value && typeof value === 'object' ? (value as Record<string, PhpValue>).settings : undefined;
+			if (php_empty(settings ?? '')) continue;
+			Object.assign(presets_attributes, settings as Record<string, PhpValue>);
 		}
 	}
 	return presets_attributes;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::check_if_attribute_exits 4.27.6
-// (as Divi does it: with any preset on the site, an attribute counts only when a preset's settings have it too)
-function check_if_attribute_exits(s: State, attribute: string, content: string): boolean {
-	const has_attribute = new RegExp(`${attribute}=".+"`).test(content);
-	if (Object.keys(s.presets_attributes).length) return has_attribute && attribute in s.presets_attributes;
-	return has_attribute;
-}
-
-// The late detection's flags (ET_Dynamic_Assets' $_late_* properties).
-type Late = { animation_style: boolean; custom_gutters: string[]; gutter_width: number[]; use_specialty: boolean; use_sticky: boolean; use_motion_effect: boolean;
-	custom_icon: boolean; social_icon: boolean; fa_icon: boolean; show_in_lightbox: boolean; is_fullwidth: boolean; show_content: boolean };
-const lates = new WeakMap<WP, Late>();
-
-// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_attributes 4.27.6
-// (no cached early attributes: the attribute values the modules logged with the presets' settings, as a first view reads them;
-// not written to _et_dynamic_cached_attributes; no password-protected posts)
-async function get_late_attributes(wp: WP): Promise<Late> {
-	if (lates.has(wp)) return lates.get(wp)!;
-	const s = await state(wp);
-	const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
-	const attributes: Record<string, string | string[]> = { ...Object.fromEntries(builder_state(wp).module_attr_values_used), ...s.presets_attributes };
-	const late: Late = { animation_style: false, custom_gutters: [], gutter_width: [], use_specialty: false, use_sticky: false, use_motion_effect: false,
-		custom_icon: false, social_icon: false, fa_icon: false, show_in_lightbox: false, is_fullwidth: false, show_content: false };
-	const { et_pb_maybe_fa_font_icon, et_pb_maybe_divi_font_icon, et_pb_get_social_net_divi_icons } = await import('../icon-manager/ExtendedFontIcons');
-	const icon_fields = ['font_icon', 'button_icon', 'hover_icon', 'scroll_down_icon', 'open_toggle_icon', 'toggle_icon', 'button_one_icon', 'button_two_icon']; // et_pb_get_font_icon_field_names()
-	const not_empty = (v: string[]) => v.length > 0; // ! empty( (array) $value )
-	for (const [attribute, raw] of Object.entries(attributes)) {
-		const value = Array.isArray(raw) ? raw : [raw];
-		// Determine whether we need to load the FA resources for the font icon options.
-		if (icon_fields.includes(attribute)) {
-			if (value.some(v => et_pb_maybe_fa_font_icon(v))) late.fa_icon = true;
-			for (const v of value) if (await et_pb_maybe_divi_font_icon(wp, v)) { late.custom_icon = true; break; }
-		}
-		switch (attribute) {
-			case 'gutter_width': late.gutter_width = value.map(v => Number.parseInt(v, 10) || 0); break;
-			case 'animation_style': late.animation_style = not_empty(value); break;
-			case 'sticky_position': late.use_sticky = not_empty(value); break;
-			case 'specialty': late.use_specialty = value.includes('on'); break;
-			case 'use_custom_gutter': late.custom_gutters = value; break;
-			case 'show_in_lightbox': late.show_in_lightbox = value.includes('on'); break;
-			case 'fullwidth': late.is_fullwidth = value.includes('on'); break;
-			case 'show_content': late.show_content = value.includes('on'); break;
-			case 'social_network':
-				if (value.some(v => et_pb_get_social_net_fa_icons().includes(v))) late.fa_icon = true;
-				if (value.some(v => et_pb_get_social_net_divi_icons().includes(v))) late.social_icon = true;
-				break;
-			case 'scroll_vertical_motion_enable': case 'scroll_horizontal_motion_enable': case 'scroll_fade_enable': case 'scroll_scaling_enable': case 'scroll_rotating_enable': case 'scroll_blur_enable':
-				late.use_motion_effect = not_empty(value);
-				break;
-		}
-	}
-	lates.set(wp, late);
-	return late;
-}
-
-// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_global_assets_list 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_unique_array_values 4.27.6
-// (no et_late_global_assets_list filters)
-async function get_late_global_assets_list(wp: WP, late: Late, processed_shortcodes: string[]): Promise<Assets> {
-	const s = await state(wp);
-	const prefix = et_get_dynamic_assets_path(wp);
-	const css = (...files: string[]) => ({ css: files.map(f => `${prefix}/css/${f}.css`) });
-	const list: Assets = new Map();
-	if (late.custom_icon) list.set('et_icons_all', css('icons_all'));
-	else if (late.social_icon) list.set('et_icons_social', css('icons_base_social'));
-	if (late.fa_icon) list.set('et_icons_fa', css('icons_fa_all'));
-	const gutter_widths = [...new Set([...late.gutter_width, ...s.default_gutters])];
-	const grid_items_used = ['et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_portfolio', 'et_pb_gallery', 'et_pb_wc_gallery', 'et_pb_blog', 'et_pb_sidebar', 'et_pb_shop']
-		.some(d => processed_shortcodes.includes(d));
-	if (gutter_widths.length) for (const [key, asset] of get_gutters_asset_list(wp, gutter_widths, late.use_specialty, grid_items_used)) list.set(key, asset);
-	if (late.show_in_lightbox) list.set('et_jquery_magnific_popup', css('magnific_popup'));
-	if (late.animation_style) list.set('animations', css('animations'));
-	if (late.use_sticky) list.set('sticky', css('sticky_elements'));
-	return list;
-}
+// (with presets, only an attribute that one of them sets as well)
+const check_if_attribute_exits = (attribute: string, content: string, presets_attributes: Record<string, PhpValue>) =>
+	new RegExp(`${attribute}=".+"`).test(content) && (!Object.keys(presets_attributes).length || Object.hasOwn(presets_attributes, attribute));
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::process_late_detection_and_output 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_shortcodes 4.27.6
@@ -314,8 +247,8 @@ async function get_late_global_assets_list(wp: WP, late: Late, processed_shortco
 // The late file: the modules that rendered but were not in the page's content (a Theme Builder layout's on a page with no
 // global post: the 404), their CSS less the files the early file read on this request. Written once; with CSS in it, a script
 // puts it in the head on every view (late generation runs each time: the late attributes are always looked at), and it is
-// linked from the next view on. Late attributes and the late global assets (icons, gutters' grid items, animations) are
-// not ported: modules that would need them throw.
+// linked from the next view on. Of the late attributes and the late global assets: the icons, the lightbox's magnific popup,
+// animations, sticky elements and the gutters (gutters' grid items: modules that would need them throw).
 later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_and_output', async (wp: WP) => {
 	if (!(await et_use_dynamic_css(wp)) || !(await et_should_generate_dynamic_assets(wp))) return '';
 	const folder = await folder_name(wp);
@@ -329,12 +262,9 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_a
 		const missed = [...builder_state(wp).modules_used].filter(tag => !s.early_shortcodes.includes(tag));
 		const needs_globals = ['et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_portfolio', 'et_pb_gallery', 'et_pb_blog', 'et_pb_sidebar', 'et_pb_circle_counter', 'et_pb_social_media_follow', 'et_pb_team_member'];
 		if (missed.some(tag => needs_globals.includes(tag))) throw new Error(`BINA's late detected assets of ${missed.join(', ')} (the late global assets) are not ported yet.`);
-		// get_late_attributes(), then generate_dynamic_assets() for the late file: the late global assets the early file has not
-		// (get_new_array_values), then the missed modules'.
-		const late_attributes = await get_late_attributes(wp);
-		const late_global = new Map([...(await get_late_global_assets_list(wp, late_attributes, missed))].filter(([key]) => !s.early_global_assets.includes(key)));
-		const assets = new Map([...late_global, ...(missed.length ? get_shortcode_assets_list(wp, missed, false) : [])]);
-		const css = assets.size ? await assets_css(wp, assets, s.processed_files) : '';
+		// The late global assets the early list does not have (get_new_array_values()).
+		const late_global = new Map([...(await get_late_global_assets_list(wp, await get_late_attributes(wp), missed))].filter(([key]) => !s.early_global_assets.includes(key)));
+		const css = missed.length || late_global.size ? await assets_css(wp, new Map([...late_global, ...get_shortcode_assets_list(wp, missed, false)]), s.processed_files) : '';
 		size = (await wp.env.UPLOADS.put(late.key, css, { httpMetadata: { contentType: 'text/css' }, customMetadata: { ...late.customMetadata, late: '1' } }))!.size;
 	}
 	// et_dynamic_late_assets_generated: on every view (the late attributes always ask for late generation; the file, once
@@ -347,24 +277,91 @@ later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::process_late_detection_a
 		+ "\t\t\t\t\tlink.rel  = 'stylesheet';\n\t\t\t\t\tlink.id   = 'et-dynamic-late-css';\n\t\t\t\t\tlink.href = file;\n\n\t\t\t\t\tlocation.insertBefore(link, handle.nextSibling);\n\t\t\t\t}\n\t\t\t})();\n\t\t</script>\n\t\t";
 }, 10, THEME);
 
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_attributes 4.27.6
+// (no cached attributes: the modules' attribute values logged as they rendered, with the presets', looked at once in the footer;
+// not written to _et_dynamic_cached_attributes)
+type LateFlags = { fa_icon: boolean; custom_icon: boolean; social_icon: boolean; animation_style: boolean; use_sticky: boolean; show_in_lightbox: boolean; use_motion_effect: boolean;
+	gutter_width: number[]; custom_gutters: string[]; use_specialty: boolean; is_fullwidth: boolean; show_content: boolean };
+const late_flags = new WeakMap<WP, Promise<LateFlags>>();
+function get_late_attributes(wp: WP): Promise<LateFlags> {
+	if (!late_flags.has(wp)) late_flags.set(wp, (async () => {
+		const { builder_state } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
+		const s = await state(wp);
+		// (a password protected post's content is not run again here, as Divi does: the early detection read that content)
+		const attributes: Record<string, PhpValue> = { ...Object.fromEntries([...builder_state(wp).module_attr_values_used].map(([k, v]) => [k, [...v]])), ...s.presets_attributes };
+		const late: LateFlags = { fa_icon: false, custom_icon: false, social_icon: false, animation_style: false, use_sticky: false, show_in_lightbox: false, use_motion_effect: false,
+			gutter_width: [], custom_gutters: [], use_specialty: false, is_fullwidth: false, show_content: false };
+		for (const [attribute, raw] of Object.entries(attributes)) {
+			const value = (Array.isArray(raw) ? raw : [raw]).map(v => strval(v));
+			// Determine whether we need to load the FA resources for the font icon options.
+			if (et_pb_get_font_icon_field_names().includes(attribute)) {
+				if (value.some(font_icon_value => et_pb_maybe_fa_font_icon(font_icon_value))) late.fa_icon = true;
+				for (const font_icon_value of value) if (await et_pb_maybe_divi_font_icon(wp, font_icon_value)) { late.custom_icon = true; break; }
+			}
+			switch (attribute) {
+				case 'gutter_width': late.gutter_width = value.map(v => Number.parseInt(v, 10) || 0); break;
+				case 'specialty': late.use_specialty = value.includes('on'); break;
+				case 'use_custom_gutter': late.custom_gutters = value; break;
+				case 'fullwidth': late.is_fullwidth = value.includes('on'); break;
+				case 'show_content': late.show_content = value.includes('on'); break;
+				case 'animation_style': late.animation_style = value.length > 0; break;
+				case 'sticky_position': late.use_sticky = value.length > 0; break;
+				case 'show_in_lightbox': late.show_in_lightbox = value.length > 0 && value.includes('on'); break;
+				case 'social_network':
+					if (value.some(v => et_pb_get_social_net_fa_icons().includes(v))) late.fa_icon = true;
+					if (value.some(v => et_pb_get_social_net_divi_icons().includes(v))) late.social_icon = true;
+					break;
+				case 'scroll_vertical_motion_enable': case 'scroll_horizontal_motion_enable': case 'scroll_fade_enable': case 'scroll_scaling_enable':
+				case 'scroll_rotating_enable': case 'scroll_blur_enable':
+					late.use_motion_effect = value.length > 0; break;
+			}
+		}
+		return late;
+	})());
+	return late_flags.get(wp)!;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_late_global_assets_list 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_unique_array_values 4.27.6
+// (the icons, the gutters, the lightbox, animations and sticky elements; no et_late_global_assets_list filters)
+async function get_late_global_assets_list(wp: WP, late: LateFlags, processed_shortcodes: string[]): Promise<Assets> {
+	const s = await state(wp);
+	const assets_prefix = et_get_dynamic_assets_path(wp);
+	const list: Assets = new Map();
+	if (late.custom_icon) list.set('et_icons_all', { css: [`${assets_prefix}/css/icons_all.css`] });
+	else if (late.social_icon) list.set('et_icons_social', { css: [`${assets_prefix}/css/icons_base_social.css`] });
+	if (late.fa_icon) list.set('et_icons_fa', { css: [`${assets_prefix}/css/icons_fa_all.css`] });
+	const gutter_widths = [...new Set([...late.gutter_width, ...s.default_gutters])];
+	const grid_items_used = ['et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_portfolio', 'et_pb_gallery', 'et_pb_wc_gallery', 'et_pb_blog', 'et_pb_sidebar', 'et_pb_shop']
+		.some(d => processed_shortcodes.includes(d));
+	if (gutter_widths.length) for (const [key, asset] of get_gutters_asset_list(wp, gutter_widths, late.use_specialty, grid_items_used)) list.set(key, asset);
+	if (late.show_in_lightbox) list.set('et_jquery_magnific_popup', { css: [`${assets_prefix}/css/magnific_popup.css`] });
+	if (late.animation_style) list.set('animations', { css: [`${assets_prefix}/css/animations.css`] });
+	if (late.use_sticky) list.set('sticky', { css: [`${assets_prefix}/css/sticky_elements.css`] });
+	return list;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::enqueue_dynamic_scripts_late 4.27.6
 // The late request (wp_footer): motion effects and sticky elements, with what the modules collected (ET_Builder_Element's
-// $_scroll_effects_fields and $sticky_elements: none until the modules render, 10f). The early scripts the late request
-// would add for missed shortcodes are queued already.
+// $_scroll_effects_fields and $sticky_elements: none until the modules render, 10f), and magnific popup for a lightbox
+// (_late_show_in_lightbox). The other early scripts the late request would add for missed shortcodes are queued already.
 later_hook(add_action, 'wp_footer', 'ET_Dynamic_Assets::enqueue_dynamic_scripts_late', async (wp: WP) => {
 	const s = await state(wp);
 	const disable_js = await et_disable_js_on_demand(wp);
 	const js = (file: string) => `${et_get_dynamic_assets_path(wp)}/js/${file}`;
+	if ((await get_late_attributes(wp)).show_in_lightbox) {
+		wp_register_script(wp, 'magnific-popup', js('magnific-popup.js'), ['jquery'], ET_CORE_VERSION, true);
+		wp_enqueue_script(wp, 'magnific-popup');
+	}
 	const motion = ['scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable', 'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable']
-		.some(dep => check_if_attribute_exits(s, dep, s.all_content));
-	const late = await get_late_attributes(wp);
-	if (motion || late.use_motion_effect || disable_js) {
+		.some(dep => check_if_attribute_exits(dep, s.all_content, s.presets_attributes)) || (await get_late_attributes(wp)).use_motion_effect;
+	if (motion || disable_js) {
 		wp_register_script(wp, 'et-builder-modules-script-motion', js('motion-effects.js'), ['jquery'], ET_CORE_VERSION, true);
 		wp_enqueue_script(wp, 'et-builder-modules-script-motion');
 		const { scroll_effects_fields } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
 		wp_localize_script(wp, 'et-builder-modules-script-motion', 'et_pb_motion_elements', scroll_effects_fields(wp));
 	}
-	if (check_if_attribute_exits(s, 'sticky_position', s.all_content) || late.use_sticky || disable_js) {
+	if (check_if_attribute_exits('sticky_position', s.all_content, s.presets_attributes) || (await get_late_attributes(wp)).use_sticky || disable_js) {
 		wp_register_script(wp, 'et-builder-modules-script-sticky', js('sticky-elements.js'), ['jquery'], ET_CORE_VERSION, true);
 		wp_enqueue_script(wp, 'et-builder-modules-script-sticky');
 		const { sticky_elements } = await import('../../class-et-builder-element'); // (loaded late: this module loads early)
@@ -412,10 +409,14 @@ async function folder_name(wp: WP): Promise<string | null> {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_check_if_post_contains_divi_font_icon 4.27.6
-const FONT_ICON_FIELDS = ['font_icon', 'button_icon', 'hover_icon', 'scroll_down_icon', 'open_toggle_icon', 'toggle_icon', 'button_one_icon', 'button_two_icon']
+const FONT_ICON_FIELDS = et_pb_get_font_icon_field_names()
 	.flatMap(n => [n, `${n}_tablet`, `${n}_phone`, `${n}__hover`, `${n}__sticky`]).join('|');
 const contains_divi_font_icon = (content: string) => /="([^"]*)\|\|(divi)\|\|(400|900)"/mi.test(content) || /="%%([^"]*)%%"/mi.test(content)
 	|| new RegExp(`(${FONT_ICON_FIELDS})="[\\s\\S]"`, 'miu').test(content);
+
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_check_if_post_contains_fa_font_icon 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_font_icon_names_regex 4.27.6 (any field)
+const et_pb_check_if_post_contains_fa_font_icon = (content: string) => /="([^"]*)\|\|(fa)\|\|(400|900)"/mi.test(content);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_check_if_post_contains_network_with_fa_icon 4.27.6
 const et_pb_check_if_post_contains_network_with_fa_icon = (content: string) => new RegExp(`social_network="(${et_pb_get_social_net_fa_icons().join('|')})"`, 'mi').test(content);
@@ -446,8 +447,8 @@ async function et_pb_are_widgets_used(wp: WP): Promise<boolean> {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::get_global_assets_list 4.27.6
-// (no WooCommerce or PageNavi, no lightbox attributes: the icons, the post formats, the posts, the gutters
-// (with grid items, the specialty files when a section of the page is one), the Circle Counter's animations)
+// (no WooCommerce or PageNavi: the icons, the post formats, the posts, the gutters
+// (with grid items, the specialty files when a section of the page is one), the lightbox's magnific popup, the Circle Counter's animations)
 async function get_global_assets_list(wp: WP, content: string): Promise<Assets> {
 	const q = wp.globals.wp_query!;
 	const post = wp.globals.post;
@@ -457,19 +458,29 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 	const dynamic_icons = strval(await et_get_option(wp, 'divi_dynamic_icons', 'on')); // et_use_dynamic_icons()
 	const s = await state(wp);
 	// Check for icons existence in presets.
-	const { et_pb_maybe_fa_font_icon, et_pb_maybe_divi_font_icon } = await import('../icon-manager/ExtendedFontIcons');
-	let presets_divi_icon = false, presets_fa_icon = false;
-	for (const field of ['font_icon', 'button_icon', 'hover_icon', 'scroll_down_icon', 'open_toggle_icon', 'toggle_icon', 'button_one_icon', 'button_two_icon']) {
-		const icon = s.presets_attributes[field];
-		if (icon === undefined) continue;
-		if (await et_pb_maybe_divi_font_icon(wp, String(icon))) presets_divi_icon = true;
-		else if (et_pb_maybe_fa_font_icon(String(icon))) presets_fa_icon = true;
+	const icon_fields_in_presets = et_pb_get_font_icon_field_names().filter(name => Object.hasOwn(s.presets_attributes, name));
+	let maybe_presets_contain_divi_icon = false, maybe_presets_contain_fa_icon = false;
+	for (const icon_field_in_presets of icon_fields_in_presets) {
+		const value = strval(s.presets_attributes[icon_field_in_presets]);
+		if (await et_pb_maybe_divi_font_icon(wp, value)) {
+			maybe_presets_contain_divi_icon = true;
+			if (maybe_presets_contain_fa_icon) break;
+			continue;
+		}
+		if (et_pb_maybe_fa_font_icon(value)) {
+			maybe_presets_contain_fa_icon = true;
+			if (maybe_presets_contain_divi_icon) break;
+		}
 	}
-	const use_divi_icons = dynamic_icons !== 'on' || presets_divi_icon || contains_divi_font_icon(content) || /class=".*et-pb-icon/.test(content);
+	// Load the icon font needed based on the icons being used.
+	const use_divi_icons = dynamic_icons !== 'on' || maybe_presets_contain_divi_icon || contains_divi_font_icon(content) || /class=".*et-pb-icon/.test(content);
 	// The social icons and Font Awesome icons: Divi keeps them once found (its first call looks at the whole page), so the
 	// page's shortcodes and content decide.
 	const use_social_icons = ['et_pb_social_media_follow', 'et_pb_team_member'].some(d => s.early_shortcodes.includes(d));
-	const use_fa_icons = presets_fa_icon || (use_social_icons && et_pb_check_if_post_contains_network_with_fa_icon(s.all_content));
+	// Font Awesome in a preset, or in the icon settings of a module with one (et_pb_get_font_icon_modules()), as the Divi icons:
+	// by the content looked at; else a social network with a Font Awesome icon.
+	let use_fa_icons = maybe_presets_contain_fa_icon || ((et_pb_get_font_icon_modules() ?? []).some(d => s.early_shortcodes.includes(d)) && et_pb_check_if_post_contains_fa_font_icon(content));
+	if (use_social_icons && !use_fa_icons) use_fa_icons = et_pb_check_if_post_contains_network_with_fa_icon(s.all_content);
 	if (use_divi_icons) list.set('et_icons_all', css('icons_all'));
 	else if (use_social_icons) list.set('et_icons_social', css('icons_base_social'));
 	else list.set('et_icons_base', css('icons_base'));
@@ -489,16 +500,18 @@ async function get_global_assets_list(wp: WP, content: string): Promise<Assets> 
 	if (content.split('use_custom_gutter').length - 1 > content_gutters.length && !content_gutters.includes(3)) content_gutters.push(3);
 	// (a preset's custom gutter)
 	const p = s.presets_attributes;
-	const preset_gutter_val = !php_empty(p.use_custom_gutter) && p.use_custom_gutter === 'on' && !php_empty(p.gutter_width) ? [p.gutter_width] : [];
+	const preset_gutter_val = !php_empty(p.use_custom_gutter ?? '') && p.use_custom_gutter === 'on' && !php_empty(p.gutter_width ?? '') ? [strval(p.gutter_width)] : [];
 	const widths = [...new Set([...content_gutters, ...defaults, ...preset_gutter_val].map(String))];
 	// get_gutters_asset_list(): with grid items (a Sidebar module), each gutter's grid items file after it; specialty sections
 	// anywhere on the page (et_check_if_particular_value_is_on) use the _specialty files.
 	const grid_items_used = ['et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_portfolio', 'et_pb_gallery', 'et_pb_wc_gallery', 'et_pb_blog', 'et_pb_sidebar', 'et_pb_shop']
 		.some(d => s.early_shortcodes.includes(d));
 	for (const [key, asset] of get_gutters_asset_list(wp, widths, et_check_if_particular_value_is_on(s.all_content), grid_items_used)) list.set(key, asset);
+	// (of the content asked about: get_custom_global_assets_list() gives the part above the fold as _all_content)
+	if (check_if_attribute_exits('show_in_lightbox', content, s.presets_attributes)) list.set('et_jquery_magnific_popup', css('magnific_popup'));
 	// Load animation assets if any module uses animations.
-	if (check_if_attribute_exits(s, 'animation_style', s.all_content) || s.early_shortcodes.includes('et_pb_circle_counter')) list.set('animations', css('animations'));
-	if (check_if_attribute_exits(s, 'sticky_position', s.all_content)) list.set('sticky', css('sticky_elements'));
+	if (check_if_attribute_exits('animation_style', s.all_content, s.presets_attributes) || s.early_shortcodes.includes('et_pb_circle_counter')) list.set('animations', css('animations'));
+	if (check_if_attribute_exits('sticky_position', s.all_content, s.presets_attributes)) list.set('sticky', css('sticky_elements'));
 	return et_divi_get_global_assets_list(wp, list);
 }
 
@@ -736,30 +749,34 @@ later_hook(add_action, 'wp_enqueue_scripts', 'ET_Dynamic_Assets::enqueue_dynamic
 	if (!folder) return;
 	const deps = [await style_css_handle(wp)];
 	let critical = '', has_critical = false, version = '4.27.6';
+	// The files by handle: the critical one's CSS printed inline (body), the others linked (head).
+	const head = new Map<string, string>();
 	for (const file of await dynamic_assets_files(wp, folder)) {
 		if (file.size === 0) continue;
-		version = String(Math.floor(file.uploaded.getTime() / 1000)); // filemtime(); the last file's is the critical style's
-		if (file.key.endsWith('-critical.css')) { has_critical = true; critical += await (await wp.env.UPLOADS.get(file.key))!.text(); }
-		else if (file.key.includes('-late')) {
-			wp_register_style(wp, 'divi-dynamic-late', `${wp.siteurl}/${file.key}`, deps, version);
-			wp_enqueue_style(wp, 'divi-dynamic-late');
-		} else {
-			wp_register_style(wp, 'divi-dynamic', `${wp.siteurl}/${file.key}`, deps, version);
-			wp_enqueue_style(wp, 'divi-dynamic');
-		}
+		version = String(Math.floor(file.uploaded.getTime() / 1000)); // filemtime(); the last file's is every style's
+		const handle = `divi-dynamic${file.key.includes('late') ? '-late' : ''}`;
+		if (file.key.includes('critical')) { has_critical = true; critical += await (await wp.env.UPLOADS.get(file.key))!.text(); }
+		else if (!head.has(handle)) head.set(handle, `${wp.siteurl}/${file.key}`);
 	}
+	// Enqueue inline styles.
 	if (has_critical) {
-		deferred.add(wp);
+		deferred.set(wp, new Set(head.keys()));
 		wp_register_style(wp, 'divi-dynamic-critical', false, deps, version);
 		wp_enqueue_style(wp, 'divi-dynamic-critical');
 		wp_add_inline_style(wp, 'divi-dynamic-critical', critical);
 	}
+	// Enqueue styles.
+	for (const [handle, src] of head) {
+		wp_register_style(wp, handle, src, deps, version);
+		wp_enqueue_style(wp, handle);
+	}
 }, 10, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/class-dynamic-assets.php ET_Dynamic_Assets::defer_head_style 4.27.6
-const deferred = new WeakSet<WP>();
+// (the head styles enqueued with critical CSS: $this->_enqueued_assets->head)
+const deferred = new WeakMap<WP, Set<string>>();
 later_hook(add_filter, 'style_loader_tag', 'ET_Dynamic_Assets::defer_head_style', (wp: WP, tag: string, handle: string, href: string, media: string) => {
-	// (the assets this class enqueued in the head: the dynamic file and the late one)
-	if (!deferred.has(wp) || (handle !== 'divi-dynamic' && handle !== 'divi-dynamic-late')) return tag;
+	// Ignore assets not enqueued by this class.
+	if (!deferred.get(wp)?.has(handle)) return tag;
 	return `<link rel='preload' id='${handle}-css' href='${href}' as='style' media='${media}' onload="this.onload=null;this.rel='stylesheet'" />\n`;
 }, 10, THEME);

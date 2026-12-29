@@ -1,5 +1,5 @@
 // ← wp-content/themes/Divi/includes/builder/module/Image.php: ET_Builder_Module_Image, the Image module. Ported with its
-// default settings and its main attributes (src, alt, title_text, url, url_new_window, align): no lightbox, overlay,
+// default settings, its main attributes (src, alt, title_text, url, url_new_window, align) and the lightbox: no overlay,
 // force fullwidth, bottom space or animation; a media library image gets its wp-image class and srcset.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
@@ -97,7 +97,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (image_attachment_class) image_attrs.class = esc_attr(image_attachment_class);
 	const image_html = await render_element(wp, multi_view, { tag: 'img', attrs: image_attrs, required: 'src' });
 	let output = `<span class="et_pb_image_wrap ${box_shadow_overlay_wrap_class}">${box_shadow_overlay_element}${image_html}${''}</span>`;
-	if (url !== '') output = `<a href="${esc_url(url)}"${url_new_window === 'on' ? ' target="_blank"' : ''}>${output}</a>`;
+	if (show_in_lightbox === 'on') output = `<a href="${esc_attr(src)}" class="et_pb_lightbox_image" title="${esc_attr(alt)}">${output}</a>`;
+	else if (url !== '') output = `<a href="${esc_url(url)}"${url_new_window === 'on' ? ' target="_blank"' : ''}>${output}</a>`;
 	// Module classnames
 	if (!['', 'none'].includes(animation_style)) add_classname(el, 'et-waypoint');
 	if (show_bottom_space !== 'on') add_classname(el, 'et_pb_image_sticky');
@@ -108,7 +109,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_image', (wp, atts, content) => _render(wp, 'et_pb_image', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { src: null, alt: null, title_text: null, url: null, url_new_window: ['on', 'off'], align: ['left', 'center', 'right'], show_in_lightbox: ['off'],
+	allowed: { src: null, alt: null, title_text: null, url: null, url_new_window: ['on', 'off'], align: ['left', 'center', 'right'], show_in_lightbox: ['on', 'off'],
 		use_overlay: ['off'], show_bottom_space: ['on'], force_fullwidth: ['off'] },
 	responsive: ['align'],
 	defaults: {

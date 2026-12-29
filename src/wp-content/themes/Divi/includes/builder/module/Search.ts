@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/Search.php: ET_Builder_Module_Search, the Search module. Ported with its
 // default settings (overflow hidden, the field's 0.715em padding and 1em line height, left aligned, light background
-// layout) and its main attributes (placeholder, show_button, exclude_pages, exclude_posts, include_categories): no
-// button or placeholder colors, fonts or borders, one value for every device.
+// layout), its main attributes (placeholder, show_button, exclude_pages, exclude_posts, include_categories) and its button
+// and placeholder colors: no fonts or borders, one value for every device.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { home_url } from '../../../../../../wp-settings';
@@ -10,11 +10,14 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname, module_classname,
-	module_id, set_style, video_background, type Element,
+	module_id, port_setting, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_replace_code_content_entities } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, render_attrs, render_element } from './helpers/MultiViewOptions';
+
+// The button and placeholder colors (every device, hover and sticky).
+port_setting((name, _field, slug) => slug === 'et_pb_search' && ['button_color', 'placeholder_color'].includes(name));
 
 // @ports wp-content/themes/Divi/includes/builder/module/Search.php ET_Builder_Module_Search::render 4.27.6 (default settings and
 // the main attributes: see the top of this file)
@@ -26,11 +29,25 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	el.content = et_builder_replace_code_content_entities(el.content);
-	// Button Color (no value with default settings).
-	await generate_styles(wp, el, { base_attr_name: 'button_color', selector: '%%order_class%% input.et_pb_searchsubmit', css_property: ['background-color', 'border-color'], important: true, render_slug, type: 'color' });
-	await generate_styles(wp, el, { base_attr_name: 'button_color', selector: '%%order_class%% input.et_pb_s', css_property: 'border-color', important: true, render_slug, type: 'color' });
-	// Placeholder Color (no value with default settings: the selectors are not split).
-	if (el.props.placeholder_color) throw new Error("BINA's Search placeholder color is not ported yet.");
+	// Button Color.
+	await generate_styles(wp, el, {
+		base_attr_name: 'button_color', selector: '%%order_class%% input.et_pb_searchsubmit', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: ['background-color', 'border-color'], important: true, render_slug, type: 'color',
+	});
+	await generate_styles(wp, el, {
+		base_attr_name: 'button_color', selector: '%%order_class%% input.et_pb_s', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: 'border-color', important: true, render_slug, type: 'color',
+	});
+	// Placeholder Color.
+	const placeholder_selectors = [
+		'%%order_class%% form input.et_pb_s::-webkit-input-placeholder',
+		'%%order_class%% form input.et_pb_s::-moz-placeholder',
+		'%%order_class%% form input.et_pb_s:-ms-input-placeholder',
+	];
+	await generate_styles(wp, el, {
+		base_attr_name: 'placeholder_color', selector: placeholder_selectors.join(', '), hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: 'color', important: true, render_slug, type: 'color',
+	});
 	if (input_line_height !== '') set_style(wp, render_slug, { selector: '%%order_class%% input.et_pb_s', declaration: 'height: auto; min-height: 0;' });
 	// Module classnames
 	add_classname(el, [get_text_orientation_classname(el, true)]);

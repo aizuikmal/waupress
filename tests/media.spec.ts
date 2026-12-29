@@ -2,17 +2,11 @@
 // reference; tools/clone-ref.ts copies its files into our R2), so screenshots compare without masking data.
 import { expect, firefox, test, type Page } from '@playwright/test';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 
 test.setTimeout(120_000);
 const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`, { waitUntil: 'load' });
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 async function settle(page: Page) {
 	await page.mouse.move(0, 790);
 	await page.waitForTimeout(500);

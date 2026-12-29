@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php: ET_Builder_Module_Fullwidth_Portfolio, the Fullwidth
 // Portfolio module: the site's projects (Divi's `project` post type) in a carousel or a grid. Ported with its default settings
 // and its main attributes: the query, each project (its thumbnail at 510x382, the overlay, its title and date, linked) or the
-// "No Results" template. Project categories and a custom hover icon are not ported yet.
+// "No Results" template; a module limited to some project categories (include_categories). A custom hover icon is not ported
+// yet.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { new_wp_query, type QV } from '../../../../../../wp-includes/class-wp-query';
@@ -27,16 +28,18 @@ import { get_background_layout_attrs, get_background_layout_class } from './help
 import { et_pb_multi_view_options, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
 import { render_image } from './Gallery';
+import { filter_include_categories } from './Blog';
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php ET_Builder_Module_Fullwidth_Portfolio::get_portfolio_item 4.27.6
-// (the query: no project categories given; the data it appends to each project (permalink, thumbnail, date, classes) is for the
+// (the query; the data it appends to each project (permalink, thumbnail, date, classes) is for the
 // Visual Builder, which render() does not read, so it is left out)
 async function get_portfolio_item(wp: WP, args: { posts_number: string; include_categories: string }) {
-	if (args.include_categories !== '') throw new Error("BINA's Fullwidth Portfolio module with project categories (project_category) is not ported yet.");
 	const query_args: QV = { post_type: 'project', post_status: ['publish', 'private'], perm: 'readable' };
 	// is_numeric( $posts_number ) && $posts_number > 0
 	if (/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(args.posts_number) && Number(args.posts_number) > 0) query_args.posts_per_page = args.posts_number;
 	else query_args.nopaging = true;
+	const include_categories = await filter_include_categories(wp, args.include_categories, 'project_category');
+	if (include_categories.length) query_args.tax_query = [{ taxonomy: 'project_category', field: 'id', terms: include_categories, operator: 'IN', hierarchical: true }];
 	// Get portfolio query
 	return new_wp_query(wp, query_args);
 }
@@ -139,7 +142,7 @@ const ON_OFF = ['on', 'off'];
 add_shortcode('et_pb_fullwidth_portfolio', (wp, atts, content) => _render(wp, 'et_pb_fullwidth_portfolio', atts, content ?? '', render, {
 	is_structure_element: false,
 	allowed: {
-		title: null, fullwidth: ON_OFF, posts_number: null, show_title: ON_OFF, show_date: ON_OFF, portfolio_header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+		title: null, fullwidth: ON_OFF, posts_number: null, include_categories: null, show_title: ON_OFF, show_date: ON_OFF, portfolio_header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
 		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], background_layout: ['light', 'dark'], auto: ON_OFF, auto_speed: null,
 	},
 	defaults: {
