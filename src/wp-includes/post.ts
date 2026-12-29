@@ -509,12 +509,20 @@ export type PostInsert = {
 	post_author?: number; post_parent?: number; menu_order?: number; comment_status?: string; ping_status?: string;
 	tax_input?: Record<string, string | string[]>;  // taxonomy -> term names (created when new)
 	meta_input?: Record<string, PhpValue>;
+	// The post's own dates (else now: the modified dates are the post date's), other columns as given, and import_id: the ID
+	// to take when no post has it.
+	post_date?: string; post_date_gmt?: string; post_password?: string; post_content_filtered?: string; to_ping?: string; pinged?: string;
+	post_mime_type?: string; import_id?: number;
 };
 // @ports wp-includes/post.php wp_insert_post 7.2 (a new post of any type: dates, slug, guid, terms by name, meta)
 export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 	const status = p.post_status ?? 'draft';
-	const now = current_time_mysql();
-	const date_gmt = FLOATING.includes(status) ? ZERO_DATE : now;
+	const given_date = p.post_date && p.post_date !== ZERO_DATE ? p.post_date : '';
+	const now = given_date || current_time_mysql();
+	// get_gmt_from_date(): the site's offset taken off.
+	const gmt_of = (local: string) => new Date(Date.parse(local.replace(' ', 'T') + 'Z') - Number(wp.options.get('gmt_offset') ?? 0) * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+	const date_gmt = p.post_date_gmt && p.post_date_gmt !== ZERO_DATE ? p.post_date_gmt : FLOATING.includes(status) ? ZERO_DATE : given_date ? gmt_of(given_date) : now;
+	const modified_gmt = given_date ? (date_gmt === ZERO_DATE ? gmt_of(given_date) : date_gmt) : now;
 	// get_default_comment_status(): only posts take the site's settings; other types start closed.
 	const comment = p.comment_status ?? (p.post_type === 'post' ? wp.options.get('default_comment_status') ?? 'open' : 'closed');
 	const ping = p.ping_status ?? (p.post_type === 'post' ? wp.options.get('default_ping_status') ?? 'open' : 'closed');
@@ -526,18 +534,22 @@ export async function wp_insert_post(wp: WP, p: PostInsert): Promise<number> {
 			JOIN wp_terms t ON t.term_id = tt.term_id WHERE p.post_name = ? AND p.post_type = ? AND tt.taxonomy = 'wp_theme' AND t.name = ? LIMIT 1`).bind(s, p.post_type, String(theme)).first());
 		if (await taken(name)) { let n = 2; while (await taken(`${name}-${n}`)) n++; name = `${name}-${n}`; }
 	} else if (name) name = await wp_unique_post_slug(wp, name, 0, status, p.post_type);
-	const res = await wp.db.prepare(`INSERT INTO wp_posts (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status,
-		post_name, post_modified, post_modified_gmt, post_parent, menu_order, post_type, to_ping, pinged, post_content_filtered, guid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '')`)
-		.bind(p.post_author ?? wp.user?.ID ?? 0, now, date_gmt, p.post_content ?? '', p.post_title ?? '', p.post_excerpt ?? '', status, comment, ping,
-			name, now, now, p.post_parent ?? 0, p.menu_order ?? 0, p.post_type).run();
-	const id = res.meta.last_row_id;
+	const import_id = p.import_id && !(await wp.db.prepare('SELECT ID FROM wp_posts WHERE ID = ?').bind(p.import_id).first()) ? p.import_id : null;
+	const res = await wp.db.prepare(`INSERT INTO wp_posts (${import_id ? 'ID, ' : ''}post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status,
+		post_password, post_name, post_modified, post_modified_gmt, post_parent, menu_order, post_type, post_mime_type, to_ping, pinged, post_content_filtered, guid)
+		VALUES (${import_id ? '?, ' : ''}?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`)
+		.bind(...(import_id ? [import_id] : []), p.post_author ?? wp.user?.ID ?? 0, now, date_gmt, p.post_content ?? '', p.post_title ?? '', p.post_excerpt ?? '', status, comment, ping,
+			p.post_password ?? '', name, now, modified_gmt, p.post_parent ?? 0, p.menu_order ?? 0, p.post_type, p.post_mime_type ?? '', p.to_ping ?? '', p.pinged ?? '', p.post_content_filtered ?? '').run();
+	const id = import_id ?? res.meta.last_row_id;
 	if (p.post_type === 'page') wp.pages.set(id, { name, parent: p.post_parent ?? 0 });
 	// The guid is get_permalink(): a post's or page's (a published page's pretty URL, a draft's ?page_id= / ?p=), a theme's post
-	// type's permalink (get_post_permalink), as WordPress stores it; other types as before.
+	// type's permalink (get_post_permalink), as WordPress stores it; Additional CSS (custom_css, a built-in type: the posts'
+	// permalink structure); other types as before.
 	let guid = `${wp.siteurl}/?p=${id}`;
-	if (p.post_type === 'post' || p.post_type === 'page' || theme_post_types(wp).some(t => t.name === p.post_type)) {
+	const as_post = ['post', 'page', 'custom_css'].includes(p.post_type);
+	if (as_post || theme_post_types(wp).some(t => t.name === p.post_type)) {
 		const { get_permalink } = await import('./link-template'); // (link-template.ts imports this file)
-		const row = p.post_type === 'post' || p.post_type === 'page' ? await get_post(wp, id) : null;
+		const row = as_post ? await get_post(wp, id) : null;
 		guid = row ? get_permalink(wp, row)
 			: get_permalink(wp, { ID: id, post_name: name, post_type: p.post_type, post_status: status, post_date: now, post_author: p.post_author ?? wp.user?.ID ?? 0, post_parent: p.post_parent ?? 0 });
 	}

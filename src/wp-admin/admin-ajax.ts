@@ -31,10 +31,11 @@ import { client_ip, nocache_headers, home_url } from '../wp-settings';
 import { customize_dismiss_autosave_or_lock, customize_save, set_theme_mod } from '../wp-includes/class-wp-customize-manager';
 import { _wp_ajax_menu_quick_search, add_menu_item, menu_get_metabox } from './includes/nav-menu';
 
-type Req = { post: Record<string, PhpValue>; get: URLSearchParams };
+// `files`: $_FILES, the uploaded files by field name.
+type Req = { post: Record<string, PhpValue>; get: URLSearchParams; files?: Record<string, File> };
 // What a theme's wp_ajax_<action> callback is given: the request, and `died` to set when it ends the request (die(): 200;
-// `json`: wp_send_json's, what it printed is JSON).
-export type ThemeAjaxRequest = Req & { died: { status: number; json?: boolean } | null };
+// `json`: wp_send_json's, what it printed is JSON; `headers`: the headers it sent itself, a download's).
+export type ThemeAjaxRequest = Req & { died: { status: number; json?: boolean; headers?: Record<string, string> } | null };
 type Handler = (wp: WP, r: Req) => Promise<Response>;
 
 const text = (body: string, status = 200) =>
@@ -659,7 +660,13 @@ const NOPRIV: Record<string, Handler> = { 'heartbeat': nopriv_heartbeat };
 
 // @ports wp-admin/admin-ajax.php 7.2
 export async function admin_ajax(c: Context, wp: WP): Promise<Response> {
-	const post = c.req.method === 'POST' ? parse_request(await c.req.parseBody({ all: true }) as Record<string, string>) : {};
+	const body = c.req.method === 'POST' ? await c.req.parseBody({ all: true }) as Record<string, string | File | (string | File)[]> : {};
+	const post = parse_request(body);
+	const files: Record<string, File> = {};
+	for (const [name, raw] of Object.entries(body)) {
+		const file = [raw].flat().filter((v): v is File => typeof v !== 'string').pop();
+		if (file) files[name] = file;
+	}
 	const get = wp.url.searchParams;
 	const action = str(post.action) || get.get('action') || '';
 	if (!action) return text('0', 400);
@@ -668,8 +675,9 @@ export async function admin_ajax(c: Context, wp: WP): Promise<Response> {
 	// A theme's own actions (do_action( "wp_ajax_{$action}" )): what they print, then wp_die( '0' ), unless a callback ended
 	// the request itself (die(), wp_die( '-1', 403 )): it sets `died`.
 	if (!handler && wp.user && has_action(wp, `wp_ajax_${action}`)) {
-		const r: ThemeAjaxRequest = { post, get, died: null };
+		const r: ThemeAjaxRequest = { post, get, files, died: null };
 		const out = await do_action(wp, `wp_ajax_${action}`, r);
+		if (r.died?.headers) return new Response(out, { status: r.died.status, headers: r.died.headers });
 		if (r.died?.json) return new Response(out, { status: r.died.status, headers: { ...nocache_headers, 'Content-Type': 'application/json; charset=UTF-8', 'X-Robots-Tag': 'noindex' } });
 		return r.died ? text(out, r.died.status) : text(`${out}0`);
 	}

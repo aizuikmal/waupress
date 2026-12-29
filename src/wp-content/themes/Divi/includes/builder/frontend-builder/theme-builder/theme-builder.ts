@@ -478,7 +478,7 @@ export async function et_theme_builder_get_template_settings_options_for_preload
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_load_template_setting_options 4.27.6
-async function et_theme_builder_load_template_setting_options(wp: WP, setting_ids: string[]): Promise<Record<string, Assoc>> {
+export async function et_theme_builder_load_template_setting_options(wp: WP, setting_ids: string[]): Promise<Record<string, Assoc>> {
 	const flat_parent_settings = et_theme_builder_get_flat_template_settings_options();
 	const groups = new Map<string, { parent: TemplateSetting; settings: Record<string, string> }>();
 	for (const setting_id of setting_ids) {
@@ -653,13 +653,13 @@ export async function et_theme_builder_update_layout_title(wp: WP, template: Php
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_insert_layout 4.27.6
-// (a new layout of the type, published, with no content)
+// (a new layout of the type: published, titled "Theme Builder Layout", no content, unless `options` say otherwise)
 // @ports wp-includes/taxonomy.php wp_set_object_terms 7.2 (the layout's layout_type term "layout", made when the taxonomy has
 // none: term slugs are unique per taxonomy; its count is of et_pb_layout posts, the taxonomy's object type)
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_enable_for_post 4.27.6
-export async function et_theme_builder_insert_layout(wp: WP, post_type: string): Promise<number> {
+export async function et_theme_builder_insert_layout(wp: WP, post_type: string, options: Partial<PostInsert> = {}): Promise<number> {
 	if (!(await current_user_can(wp, 'edit_others_posts'))) throw new Error("BINA's Theme Builder: et_theme_builder_insert_layout's wp_die() is not ported yet.");
-	const post_id = await tb_insert_post(wp, { post_type, post_status: 'publish', post_title: 'Theme Builder Layout' });
+	const post_id = await tb_insert_post(wp, { post_status: 'publish', post_title: 'Theme Builder Layout', ...options, post_type });
 	const find = (column: 'slug' | 'name') => wp.db.prepare(`SELECT tt.term_taxonomy_id tt FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = 'layout_type' AND t.${column} = 'layout'`).first<{ tt: number }>();
 	let tt = (await find('slug') ?? await find('name'))?.tt;
 	if (!tt) {

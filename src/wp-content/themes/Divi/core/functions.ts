@@ -16,7 +16,7 @@ import { et_pb_is_pagebuilder_used } from '../includes/builder/core';
 import { THEME } from '../theme';
 import { current_user_can } from '../../../../wp-includes/capabilities';
 import { wp_verify_nonce } from '../../../../wp-includes/pluggable';
-import type { PhpValue } from '../../../../php';
+import { PhpObject, type PhpValue } from '../../../../php';
 import type { ThemeAjaxRequest } from '../../../../wp-admin/admin-ajax';
 import { apply_dumped_assets } from './dumped-assets';
 import EPANEL_DUMP from '../epanel/epanel.json' with { type: 'json' };
@@ -390,12 +390,13 @@ export async function et_core_get_et_account(wp: WP): Promise<{ et_username: Php
 // ---- Ajax answers ----
 
 // wp_json_encode() of PHP values: a Map is a PHP array (a list when its keys are 0..n-1 in order, else an object in its key order,
-// which a JavaScript object would not keep for integer keys), an array a list, a plain object a stdClass; slashes and non-ASCII
+// which a JavaScript object would not keep for integer keys), an array a list, a plain object or a PhpObject a stdClass; slashes and non-ASCII
 // escaped as PHP does.
 export function php_json(v: unknown): string {
 	if (v === null || v === undefined) return 'null';
 	if (typeof v === 'string') return JSON.stringify(v).replace(/\//g, '\\/').replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 	if (typeof v === 'number' || typeof v === 'boolean') return JSON.stringify(v);
+	if (v instanceof PhpObject) return `{${[...v.entries()].map(([k, x]) => `${php_json(String(k))}:${php_json(x)}`).join(',')}}`;
 	if (v instanceof Map) {
 		const entries = [...v.entries()];
 		if (entries.every(([k], i) => k === i || k === String(i))) return `[${entries.map(([, x]) => php_json(x)).join(',')}]`;
