@@ -589,15 +589,16 @@ const multi_view_fields = (slug: string, kind: 'responsive' | 'hover'): string[]
 // What BINA renders: an attribute the module lists in `allowed` (or a common one), a setting of the module (its fields, from
 // module-fields.json) left at its default (or a variant left empty / off), or a setting whose processing is ported. Anything
 // else is a feature not ported yet, named.
-async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts, allowed: Record<string, string[] | null>, options: Pick<ModuleOptions, 'responsive' | 'hover'> = {}) {
+async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts, allowed: Record<string, string[] | null>, options: Pick<ModuleOptions, 'responsive' | 'hover' | 'sticky'> = {}) {
 	const definition = module_definition(slug);
 	const enabled_dynamic_attributes = _get_enabled_dynamic_attributes(attrs);
 	for (const [name, value] of attrs) {
 		// A dynamic content value ("@ET-DC@…@", in the Visual Builder: the public site checks the resolved value).
 		if (_is_dynamic_value(name, value, enabled_dynamic_attributes)) continue;
-		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover)$/.exec(name);
-		if (variant && (variant[2].startsWith('__') ? options.hover : options.responsive)?.includes(variant[1])) continue;
-		if (variant && multi_view_fields(slug, variant[2].startsWith('__') ? 'hover' : 'responsive').includes(variant[1])) continue;
+		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover|__sticky_enabled|__sticky)$/.exec(name);
+		const mode = !variant ? '' : variant[2].startsWith('__hover') ? 'hover' : variant[2].startsWith('__sticky') ? 'sticky' : 'responsive';
+		if (variant && options[mode as 'responsive' | 'hover' | 'sticky']?.includes(variant[1])) continue;
+		if (variant && mode !== 'sticky' && multi_view_fields(slug, mode as 'responsive' | 'hover').includes(variant[1])) continue;
 		const values = name in allowed ? allowed[name] : name in COMMON_DEFAULTS ? COMMON_DEFAULTS[name] : undefined;
 		if (values === null || (values !== undefined && values.includes(value))) continue;
 		const { base, variant: suffix } = field_base_name(name);
@@ -807,10 +808,11 @@ export type ModuleOptions = {
 	slug?: string;              // $this->slug, when it differs from the shortcode's (another module's callback)
 	child?: boolean;            // $this->type === 'child'
 	use_raw_content?: boolean;  // $this->use_raw_content (the Code module)
-	// The settings whose tablet and phone values (_tablet, _phone, _last_edited) and hover values (__hover, __hover_enabled)
-	// the module renders (through generate_styles): their attributes take any value.
+	// The settings whose tablet and phone values (_tablet, _phone, _last_edited), hover values (__hover, __hover_enabled) and
+	// sticky values (__sticky, __sticky_enabled) the module renders (through generate_styles): their attributes take any value.
 	responsive?: string[];
 	hover?: string[];
+	sticky?: string[];
 	maybe_inherit_values?: (wp: WP, el: Element) => void | Promise<void>; // the values a module item inherits from its module (before the migrations)
 	before_render?: (wp: WP, el: Element) => void | Promise<void>;
 };
@@ -836,24 +838,28 @@ function decode_double_quotes(el: Element) {
 	}
 }
 
-// ET_Builder_Module_Use_Detection::log_slug_used's $interested_attrs_and_values.
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-module-use-detection.php ET_Builder_Module_Use_Detection::log_slug_used 4.27.6
+// (the et_builder_module_attrs_values_used list, unfiltered: $interested_attrs_and_values; every module that renders here is a
+// valid slug)
 const MODULE_ATTRS_VALUES_USED = ['gutter_width', 'animation_style', 'sticky_position', 'specialty', 'use_custom_gutter', 'font_icon', 'button_icon', 'hover_icon',
 	'scroll_down_icon', 'social_network', 'show_in_lightbox', 'fullwidth', 'scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable',
 	'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable', 'show_content'];
+function log_slug_used(wp: WP, tag: string, attrs: ShortcodeAtts) {
+	const s = builder_state(wp);
+	s.modules_used.add(tag);
+	for (const attr_name of MODULE_ATTRS_VALUES_USED) {
+		const value = attrs.get(attr_name);
+		if (value === undefined) continue;
+		if (!s.module_attr_values_used.has(attr_name)) s.module_attr_values_used.set(attr_name, new Set());
+		s.module_attr_values_used.get(attr_name)!.add(value);
+	}
+}
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_render 4.27.6
 // (front end, default settings: see the top of this file)
 export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts, content: string, render: Render, options: ModuleOptions): Promise<string> {
-	// ET_Builder_Module_Use_Detection::log_slug_used (pre_do_shortcode_tag): the late detection's modules, and the values of
-	// the attributes it is interested in (no et_builder_module_attrs_values_used filters)
-	builder_state(wp).modules_used.add(render_slug);
-	for (const attr_name of MODULE_ATTRS_VALUES_USED) {
-		const value = attrs.get(attr_name);
-		if (value === undefined) continue;
-		const used = builder_state(wp).module_attr_values_used;
-		if (!used.has(attr_name)) used.set(attr_name, new Set());
-		used.get(attr_name)!.add(value);
-	}
+	// ET_Builder_Module_Use_Detection::log_slug_used (pre_do_shortcode_tag): the late detection's modules and attribute values
+	log_slug_used(wp, render_slug, attrs);
 	set_order_class(wp, render_slug);
 	// The Visual Builder's shortcode object (et_fb_process_shortcode): the element as builder data instead of HTML.
 	const fb = fb_processing(wp);
@@ -948,12 +954,16 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 	}
 	el.props.content = el.content;
 	await process_global_colors(wp, el);
-	await process_additional_options(wp, el, render_slug);
+	const other_classname = await process_additional_options(wp, el, render_slug);
 	const definition = element_definition(el, render_slug);
 	if (definition) process_custom_css_fields(wp, el, render_slug, definition);
 	if (el.props.inline_fonts !== undefined && el.props.inline_fonts !== '') throw new Error("BINA's inline fonts (process_inline_fonts_option) are not ported yet.");
-	// Automatically add slug as classname for module that uses other module's shortcode callback.
-	if (el.slug !== render_slug) add_classname(el, el.slug);
+	// Automatically add slug as classname for module that uses other module's shortcode callback; and the classnames
+	// process_additional_options() added to that module.
+	if (el.slug !== render_slug) {
+		add_classname(el, el.slug);
+		add_classname(el, other_classname);
+	}
 	// Automatically add default classnames.
 	add_classname(el, ['et_pb_module', render_slug, get_module_order_class(wp, render_slug)]);
 	await render_classes_and_options(wp, el, render_slug);
@@ -1514,15 +1524,17 @@ export type GenerateStylesArgs = {
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_styles 4.27.6
-// (the one processor of the ported modules, process_extended_icon, for the responsive values)
+// (the one processor of the ported modules: process_extended_icon)
 export async function generate_styles(wp: WP, el: Element, args: GenerateStylesArgs): Promise<void> {
 	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, hover: true, css_property: '',
 		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null, ...args };
+	// (what a processor reads of $args)
+	const processor_args = { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '', base_attr_name: a.base_attr_name, attrs: el.props };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
 		if (a.processor === 'process_extended_icon') {
-			await process_extended_icon(wp, a.selector, values, { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '' });
+			await process_extended_icon(wp, a.selector, values, processor_args, 'responsive');
 		} else {
 			// Append important tag to responsive's additional css.
 			const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
@@ -1534,8 +1546,8 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const hover_value = hover_options.get_value(a.base_attr_name, el.props);
 		const hover_selector = a.hover_selector !== '' ? a.hover_selector
 			: a.hover_pseudo_selector_location === 'order_class' ? hover_options.add_hover_to_order_class(a.selector) : hover_options.add_hover_to_selectors(a.selector);
-		if (a.processor && hover_value) throw new Error(`BINA's hover values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
-		if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
+		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, hover_selector, hover_value, processor_args, 'hover');
+		else if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
 	}
 	// Sticky Option.
 	if (a.sticky) {
@@ -1545,23 +1557,23 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const is_sticky_module = a.is_sticky_module === null || a.is_sticky_module === undefined ? sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp)) : a.is_sticky_module;
 		// Generate sticky selector.
 		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
-		if (a.processor && sticky_value) throw new Error(`BINA's sticky values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet.`);
-		if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
+		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, sticky_selector, sticky_value, processor_args, 'sticky');
+		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
 	}
 }
 
 // ---- The design settings (process_additional_options) ----
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_additional_options 4.27.6
-// (each advanced field group in Divi's order)
-async function process_additional_options(wp: WP, el: Element, function_name: string) {
+// (each advanced field group in Divi's order; the classnames the other module ended with, for _render)
+async function process_additional_options(wp: WP, el: Element, function_name: string): Promise<string[]> {
 	// Another module's callback (et_pb_toggle rendering et_pb_accordion_item): that module ($module) processes most groups, with
 	// its props and classnames copied and its own style priority (a child module's is 11); the rest stay $this's.
 	let module = el;
 	const other = function_name && function_name !== el.slug ? module_definition(function_name) : undefined;
 	if (other) module = { ...el, props: { ...el.props }, classname: [...el.classname], style_priority: DEFAULT_PRIORITY + (other.type === 'child' ? 1 : 0) };
 	const definition = element_definition(el, function_name);
-	if (!definition || definition.advanced_fields === (false as unknown)) return;
+	if (!definition || definition.advanced_fields === (false as unknown)) return other ? module.classname : [];
 	await process_advanced_fonts_options(wp, module, function_name);
 	process_text_shadow(wp, el, function_name, definition);
 	await process_advanced_background_options(wp, module, function_name, definition);
@@ -1579,6 +1591,7 @@ async function process_additional_options(wp: WP, el: Element, function_name: st
 	process_transform(wp, el, function_name, definition);
 	process_margin_padding_advanced_css(wp, el, function_name, definition);
 	process_hover_transitions(wp, el, function_name);
+	return other ? module.classname : [];
 }
 
 // The settings the generic processors above print (any value, any variant): text shadows, borders, filters (not a module's own
@@ -2053,7 +2066,11 @@ function is_field_applicable(el: Element, field: BorderSettings | null | undefin
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_advanced_borders_options 4.27.6
 // (no et_builder_process_advanced_borders_options_radii_overflow_enabled filters; official modules only: the et_pb_with_border class)
 function process_advanced_borders_options(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
-	if (!border_field.has_any_border_attrs(wp, el.props)) return;
+	// ($this->props as shortcode_atts() made them: the rendering module's own settings and the variant attributes, not another
+	// module's: an Email Optin field rendered by the contact field has no focus borders)
+	const own = module_definition(el.slug)?.fields;
+	const props = own ? Object.fromEntries(Object.entries(el.props).filter(([k]) => k in own || /(__hover|__hover_enabled|__sticky|__sticky_enabled|_last_edited|_tablet|_phone)$/.test(k))) : el.props;
+	if (!border_field.has_any_border_attrs(wp, props)) return;
 	const borders = (definition.advanced_fields.borders ?? { default: [] }) as Record<string, BorderSettings | false>;
 	const main = definition.main_css_element;
 	const priority = el.style_priority;
@@ -2107,7 +2124,7 @@ function process_advanced_borders_options(wp: WP, el: Element, function_name: st
 			set(css_main(border, 'border_styles_sticky', m), border_field.get_borders_style(wp, definition, el.props, suffix, false, 'desktop', true));
 		}
 	}
-	if (border_field.needs_border_reset_class(wp, function_name, el.props)) add_classname(el, 'et_pb_with_border');
+	if (border_field.needs_border_reset_class(wp, function_name, props)) add_classname(el, 'et_pb_with_border');
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::are_filters_used 4.27.6
