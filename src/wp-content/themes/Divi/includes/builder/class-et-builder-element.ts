@@ -1556,7 +1556,7 @@ export function generate_declaration(css_property: string | string[], value = ''
 }
 
 export type GenerateStylesArgs = {
-	render_slug: string; base_attr_name: string; css_property?: string | string[]; selector?: string; important?: boolean; additional_css?: string;
+	render_slug: string; base_attr_name: string; css_property?: string | string[]; selector?: string; important?: boolean | ('responsive' | 'hover' | 'sticky')[]; additional_css?: string;
 	type?: string; priority?: number | string; responsive?: boolean; hover?: boolean; sticky?: boolean; utility_arg?: string;
 	processor?: StyleProcessorName; processor_declaration_format?: string; selector_wrapper?: string;
 	hover_selector?: string; hover_pseudo_selector_location?: string; sticky_pseudo_selector_location?: string; is_sticky_module?: boolean | null;
@@ -1571,7 +1571,9 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null,
 		processor_declaration_format: '', utility_arg: '', ...args };
 	const processor = a.processor ? STYLE_PROCESSORS[a.processor] : undefined;
-	const processor_args: ProcessorArgs = { ...a, attrs: el.props };
+	// (important: for every option type, or the option types listed)
+	const important_for = (option_type: 'responsive' | 'hover' | 'sticky') => (Array.isArray(a.important) ? a.important.includes(option_type) : a.important);
+	const processor_args: ProcessorArgs = { ...a, important: Array.isArray(a.important) ? a.important.length > 0 : a.important, attrs: el.props };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
@@ -1579,7 +1581,7 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 			await processor(wp, a.selector, values, processor_args, 'responsive');
 		} else {
 			// Append important tag to responsive's additional css.
-			const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
+			const additional_css = important_for('responsive') ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
 			generate_responsive_css(wp, values, a.selector, a.css_property, a.render_slug, additional_css, a.type, a.priority);
 		}
 	}
@@ -1589,7 +1591,7 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const hover_selector = a.hover_selector !== '' ? a.hover_selector
 			: a.hover_pseudo_selector_location === 'order_class' ? hover_options.add_hover_to_order_class(a.selector) : hover_options.add_hover_to_selectors(a.selector);
 		if (processor) await processor(wp, hover_selector, hover_value, processor_args, 'hover');
-		else if (!php_empty_value(hover_value)) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value!, a.important, a.additional_css) });
+		else if (!php_empty_value(hover_value)) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value!, important_for('hover'), a.additional_css) });
 	}
 	// Sticky Option.
 	if (a.sticky) {
@@ -1600,7 +1602,7 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		// Generate sticky selector.
 		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
 		if (processor) await processor(wp, sticky_selector as string, sticky_value, processor_args, 'sticky');
-		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value!, a.important, a.additional_css) });
+		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value!, important_for('sticky'), a.additional_css) });
 	}
 }
 
@@ -2789,15 +2791,15 @@ function is_field_default(el: Element, definition: ModuleDefinition, name: strin
 	return d === value;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (the default symbols function only)
-export async function et_pb_process_font_icon(wp: WP, font_icon: string): Promise<string> {
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6
+export async function et_pb_process_font_icon(wp: WP, font_icon: string, symbols_function: 'default' | (() => string[]) = 'default'): Promise<string> {
 	// Do it if $font_icon is an extended icon.
 	if (et_pb_maybe_extended_icon(font_icon)) return et_pb_get_extended_font_icon_value(wp, font_icon);
 	// the exact font icon value is saved.
 	if (!/^%%/.test(font_icon.trim())) return font_icon;
 	// the font icon value is saved in the following format: %%index_number%%.
 	const icon_index = php_intval(font_icon.replaceAll('%', ''));
-	const icon_symbols = et_pb_get_font_icon_symbols();
+	const icon_symbols = symbols_function === 'default' ? et_pb_get_font_icon_symbols() : symbols_function();
 	return icon_symbols[icon_index] ?? '';
 }
 
@@ -3179,9 +3181,13 @@ function process_margin_padding_advanced_css(wp: WP, el: Element, function_name:
 	margin_padding.process_advanced_css(wp, el, definition, function_name);
 }
 
+// An element class's own process_box_shadow(), run before ET_Builder_Element's (parent::process_box_shadow()), by its slug.
+export const box_shadow_overrides = new Map<string, (wp: WP, el: Element, function_name: string) => void>();
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_box_shadow 4.27.6
 // (no video background: $atts is undefined there)
 function process_box_shadow(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	box_shadow_overrides.get(el.slug)?.(wp, el, function_name);
 	const advanced_fields = (definition.advanced_fields.box_shadow ?? { default: [] }) as Record<string, unknown> | false;
 	const is_sticky_module_without_wrapper = definition.wrapper_settings?.order_class_wrapper ? false : el.is_sticky_module;
 	if (!advanced_fields || (typeof advanced_fields === 'object' && !Object.keys(advanced_fields).length)) return;

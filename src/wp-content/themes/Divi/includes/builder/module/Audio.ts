@@ -1,7 +1,5 @@
 // ← wp-content/themes/Divi/includes/builder/module/Audio.php: ET_Builder_Module_Audio, the Audio module: WordPress's [audio]
-// player (wp_audio_shortcode) with a title, the artist and album, and a cover image. Ported with its default settings (the
-// accent color background, light text, centered) and its main attributes (audio, title, artist_name, album_name, image_url,
-// background_layout): one value for every device.
+// player (wp_audio_shortcode) with a title, the artist and album, and a cover image (its filters), per device and on hover.
 import type { WP } from '../../../../../../wp-settings';
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includes/class-wp-scripts';
 import { add_shortcode, do_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -75,11 +73,16 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 			</div>`;
 }
 
-// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders (the background color's default is the
+// The settings render() prints (any value, every device, hover and sticky).
+const OWN = ['audio', 'title', 'artist_name', 'album_name', 'image_url', 'child_filter_hue_rotate', 'child_filter_saturate', 'child_filter_brightness', 'child_filter_contrast',
+	'child_filter_invert', 'child_filter_sepia', 'child_filter_opacity', 'child_filter_blur', 'child_mix_blend_mode'];
+
+// ET_Builder_Element::__construct: the shortcode, with the settings its render prints (the background color's default is the
 // accent color, read per request).
 add_shortcode('et_pb_audio', async (wp, atts, content) => _render(wp, 'et_pb_audio', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { audio: null, title: null, artist_name: null, album_name: null, image_url: null },
+	allowed: Object.fromEntries(OWN.map(name => [name, null])),
+	responsive: OWN, hover: OWN, sticky: OWN,
 	defaults: {
 		audio: '', title: '', artist_name: '', album_name: '', image_url: '', title_level: 'h2', background_color: await et_builder_accent_color(wp), use_background_color: 'on',
 		text_orientation: 'center', background_layout: 'dark', module_id: '',
