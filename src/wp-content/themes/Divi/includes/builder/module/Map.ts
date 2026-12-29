@@ -109,9 +109,8 @@ const map_options = {
 
 // ET_Builder_Element::__construct: the shortcodes, with the attributes BINA renders.
 add_shortcode('et_pb_map', (wp, atts, content) => _render(wp, 'et_pb_map', atts, content ?? '', render_for(false), map_options), THEME);
-// (the Fullwidth Map has no grayscale settings)
-const { use_grayscale_filter: _u, grayscale_filter_amount: _g, ...fullwidth_allowed } = map_options.allowed;
-add_shortcode('et_pb_fullwidth_map', (wp, atts, content) => _render(wp, 'et_pb_fullwidth_map', atts, content ?? '', render_for(true), { ...map_options, allowed: fullwidth_allowed }), THEME);
+// (the Fullwidth Map reads its grayscale settings too, saved by an older builder: no fields of their own)
+add_shortcode('et_pb_fullwidth_map', (wp, atts, content) => _render(wp, 'et_pb_fullwidth_map', atts, content ?? '', render_for(true), map_options), THEME);
 add_shortcode('et_pb_map_pin', (wp, atts, content) => _render(wp, 'et_pb_map_pin', atts, content ?? '', render_pin, {
 	is_structure_element: false, child: true,
 	allowed: { title: null, pin_address: null, pin_address_lat: null, pin_address_lng: null, zoom_level: null },
