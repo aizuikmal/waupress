@@ -847,3 +847,15 @@ add_action('wp', 'et_builder_on_wp', async (wp: WP) => {
 	const post_threshold = Math.abs(Math.trunc(Number(await get_post_meta(wp, post.ID, '_et_builder_dynamic_assets_loading_attr_threshold'))) || 0); // absint()
 	if (post_threshold > 1) wp.globals.omit_loading_attr_threshold = post_threshold;
 }, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_multiply_value_has_unit 4.27.6
+// A value with its unit multiplied ("24px" x 0.5: "12px"); min_value false: any number, else the min_value when the number is not above it.
+export function et_builder_multiply_value_has_unit(value: string, multiplier: number, min_value: number | false = false): string {
+	const number = Number(/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(value)?.[0] ?? 0); // (float) $value
+	// (a float as PHP prints it: precision 14)
+	const php_float_string = (n: number) => (!Number.isFinite(n) ? '0' : Number.isInteger(n) ? String(n) : String(Number(n.toPrecision(14))));
+	const unit = value.replaceAll(php_float_string(number), '');
+	const should_calculate = min_value === false || min_value < number;
+	const product = should_calculate ? number * multiplier : min_value;
+	return php_float_string(product) + unit;
+}

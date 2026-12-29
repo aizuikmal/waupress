@@ -18,6 +18,7 @@ import { et_builder_parse_dynamic_content, get_the_ID } from '../feature/dynamic
 import { et_builder_get_oembed, et_pb_check_oembed_provider, et_pb_normalize_youtube_url, et_pb_set_video_oembed_thumbnail_resolution, et_pb_validate_youtube_url } from '../functions';
 import { et_pb_multi_view_options, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
 
+
 // @ports wp-content/themes/Divi/includes/builder/module/Video.php ET_Builder_Module_Video::get_video 4.27.6
 // The video: an oEmbed provider's embed for its URL (false: none), or the browser's player for video files.
 export async function get_video(wp: WP, args: { src: string; src_webm: string }): Promise<string | false> {
@@ -74,12 +75,18 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video_src = await render_element(wp, multi_view, { tag: 'div', content: '{{video_srcs}}', attrs: { class: 'et_pb_video_box' } });
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
-	// Play Icon color, the play icon's font and size: no values with default settings (use_icon_font_size is off).
+	// Play Icon color, the play icon's font and size.
 	await generate_styles(wp, el, { base_attr_name: 'play_icon_color', selector: '%%order_class%% .et_pb_video_overlay .et_pb_video_play', css_property: 'color', render_slug, type: 'color' });
 	await generate_styles(wp, el, {
 		utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'font_icon', important: true, selector: '%%order_class%% .et_pb_video_overlay .et_pb_video_play:before',
 		processor: 'process_extended_icon',
 	});
+	// Icon Size.
+	if (el.props.use_icon_font_size !== 'off') {
+		// Icon Font Size.
+		await generate_styles(wp, el, { base_attr_name: 'icon_font_size', selector: '%%order_class%% .et_pb_video_overlay .et_pb_video_play', hover_pseudo_selector_location: 'suffix',
+			sticky_pseudo_selector_location: 'prefix', render_slug, type: 'range', processor: 'process_overlay_icon_font_size' });
+	}
 	// Thumbnail Overlay Color.
 	await generate_styles(wp, el, { base_attr_name: 'thumbnail_overlay_color', selector: '%%order_class%% .et_pb_video_overlay_hover:hover', css_property: 'background-color', render_slug, type: 'color' });
 	const muti_view_video_overlay = await render_element(wp, multi_view, {

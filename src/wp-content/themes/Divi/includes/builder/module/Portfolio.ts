@@ -2,8 +2,8 @@
 // Portfolio modules: the site's projects (Divi's `project` post type) in a list or a grid. Ported with their default settings
 // and their main attributes: the query, each project (its thumbnail, the overlay, its title and project categories, linked),
 // the Portfolio's pagination links and the Filterable Portfolio's category filters, or Divi's "No Results" template; a module
-// limited to some project categories (include_categories). The Portfolio's own pages (?et_portfolio), WP-PageNavi and a custom
-// hover icon are not ported yet.
+// limited to some project categories (include_categories). The Portfolio's own pages (?et_portfolio) and WP-PageNavi are not
+// ported yet.
 import { wp_doing_ajax, type WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { empty_wp_query, new_wp_query, wp_post_json, wp_query_json, type Post, type QV, type WP_Query } from '../../../../../../wp-includes/class-wp-query';
@@ -26,6 +26,8 @@ import { et_fb_conditional_tag, et_pb_process_header_level } from '../functions'
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_attrs, render_element } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
+import { get_property_values } from './helpers/ResponsiveOptions';
+import * as sticky_options from './helpers/StickyOptions';
 import { render_image } from './Gallery';
 import { filter_include_categories, get_no_results_template, is_processing_computed_prop } from './Blog';
 
@@ -144,7 +146,12 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// setup overlay
 	let overlay = '';
 	if (fullwidth !== 'on') {
-		overlay = render_overlay({ icon: el.props.hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
+		const hover_icon = el.props.hover_icon;
+		const hover_icon_values = get_property_values(el.props, 'hover_icon');
+		const hover_icon_tablet = hover_icon_values.tablet ?? '';
+		const hover_icon_phone = hover_icon_values.phone ?? '';
+		const hover_icon_sticky = sticky_options.get_value('hover_icon', el.props);
+		overlay = fullwidth === 'on' ? '' : await render_overlay(wp, { icon: hover_icon, icon_tablet: hover_icon_tablet, icon_phone: hover_icon_phone, icon_sticky: hover_icon_sticky });
 		// Overlay Icon Styles.
 		await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: '%%order_class%% .et_overlay:before', processor: 'process_extended_icon' });
 	}
@@ -370,7 +377,9 @@ async function render_filterable(wp: WP, el: Element, _attrs: ShortcodeAtts, _co
 	const projects = 'query' in result ? result.query : empty_wp_query();
 	const portfolio_order = builder_state(wp).module_order.get(render_slug) ?? 0;
 	let items_count = 0;
-	const overlay_output = fullwidth === 'on' ? '' : render_overlay({ icon: el.props.hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
+	const hover_icon = el.props.hover_icon;
+	const hover_icon_sticky = sticky_options.get_value('hover_icon', el.props);
+	const overlay_output = fullwidth === 'on' ? '' : await render_overlay(wp, { icon: hover_icon, icon_sticky: hover_icon_sticky });
 	if (fullwidth !== 'on') {
 		// Overlay Icon Styles.
 		await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: '%%order_class%% .et_overlay:before', processor: 'process_extended_icon' });
