@@ -37,7 +37,9 @@ async function request(s: Pick<Session, 'base' | 'cookie'>, path: string, init: 
 	return go().catch(() => go());
 }
 async function session(base: string): Promise<Session> {
-	const res = await fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	// (a kept-alive socket the server closed as it is reused: tried once more, as request() does)
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const res = await login().catch(() => login());
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
 	const s: Session = { base, cookie, nonces: {}, tb: {} };
 	await request(s, '/wp-admin/themes.php?activated=true'); // Divi's one-time migrations, as after an activation
@@ -300,7 +302,7 @@ test.beforeAll(async () => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	// The request after an activation finishes the switch and goes on to Divi's Dashboard (et_onboarding_trigger_redirect):
 	// a request of its own, so the logins that follow are not that one.
-	for (const base of SITES) await fetch(`${base}/wp-login.php`, { redirect: 'manual' });
+	for (const base of SITES) await fetch(`${base}/wp-login.php`, { redirect: 'manual' }).catch(() => fetch(`${base}/wp-login.php`, { redirect: 'manual' }));
 });
 test.afterAll(() => execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' }));
 
