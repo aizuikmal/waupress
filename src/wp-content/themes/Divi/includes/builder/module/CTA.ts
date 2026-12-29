@@ -59,7 +59,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // accent color, read per request).
 add_shortcode('et_pb_cta', async (wp, atts, content) => _render(wp, 'et_pb_cta', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { title: null, button_text: null, button_url: null, url_new_window: ['on', 'off'], background_color: null },
+	allowed: { title: null, button_text: null, button_url: null, url_new_window: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
 	defaults: {
 		title: '', button_url: '', button_rel: '', button_text: '', url_new_window: 'off', custom_button: 'off', header_level: 'h2', background_color: await et_builder_accent_color(wp),
 		use_background_color: 'on', text_orientation: 'center', background_layout: 'dark', module_id: '',

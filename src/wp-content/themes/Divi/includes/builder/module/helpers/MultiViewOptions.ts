@@ -15,7 +15,7 @@ import { is_enabled as responsive_is_enabled } from './ResponsiveOptions';
 import { is_enabled as hover_is_enabled } from './HoverOptions';
 
 export type Mode = 'desktop' | 'tablet' | 'phone' | 'hover';
-type Values = Partial<Record<Mode, string>>;
+export type Values = Partial<Record<Mode, string>>;
 // What a module's multi_view_filter_value() is given.
 export type FilterArgs = { context: 'content' | 'attrs' | 'styles' | 'classes' | 'visibility'; name?: string; mode: Mode; attr_key?: string; style_key?: string };
 // The populated data: per context, per mode.
@@ -43,6 +43,8 @@ export const et_pb_multi_view_options = (el: Element, filter_value?: MultiView['
 // $this->pattern: greedy, as Divi's.
 const PATTERN = /\{\{(.+)\}\}/g;
 const MODES: Mode[] = ['desktop', 'tablet', 'phone', 'hover'];
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::get_modes 4.27.6
+export const get_modes = (): Mode[] => [...MODES];
 const DATA_ATTR_KEY = 'data-et-multi-view';
 const php_empty = (v: unknown) => v === undefined || v === null || v === '' || v === '0' || v === false;
 
@@ -158,7 +160,8 @@ export function has_value(mv: MultiView, name: string, value_compare: string | s
 	}
 	return false;
 }
-const get_inherit_value = (mv: MultiView, name: string, mode: Mode) => get_values(mv, name, false)[mode] ?? '';
+// @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::get_inherit_value 4.27.6
+export const get_inherit_value = (mv: MultiView, name: string, mode: Mode) => get_values(mv, name, false)[mode] ?? '';
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/MultiViewOptions.php ET_Builder_Module_Helper_MultiViewOptions::filter_value 4.27.6
 // (null: the module's filter refused the value, a WP_Error)

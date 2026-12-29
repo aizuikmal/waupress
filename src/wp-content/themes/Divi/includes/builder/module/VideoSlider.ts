@@ -1,8 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/VideoSlider.php and VideoSliderItem.php: the Video Slider module and its videos
-// (et_pb_video_slider_item). Ported with their default settings and main attributes for video files (src, src_webm: the
-// browser's own <video> player, Divi's markup) or a YouTube / Vimeo URL (the provider's oEmbed iframe and its thumbnail,
-// et_builder_get_oembed), an overlay image_src, and the slider's show_arrows, show_thumbnails, show_image_overlay; one value
-// for every device. Custom play icons and the controls' colors throw.
+// (et_pb_video_slider_item): video files (src, src_webm: the browser's own <video> player, Divi's markup) or a YouTube / Vimeo
+// URL (the provider's oEmbed iframe and its thumbnail, et_builder_get_oembed) and an overlay image_src per view, the slider's
+// arrows, thumbnails, image overlay and controls' color, the play icons, their colors and sizes and the thumbnails' overlay
+// color.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -18,15 +18,18 @@ import {
 	remove_et_pb_video_oembed_data_parse,
 } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_value, render_attrs, render_element, set_custom_prop } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_modes, get_value, get_values, render_attrs, render_element, set_custom_prop, type Values } from './helpers/MultiViewOptions';
+
+// PHP's truthiness of a view's value (null: none).
+const php_truthy = (v: string | undefined) => v !== undefined && v !== '' && v !== '0';
 import * as sticky_options from './helpers/StickyOptions';
 
-// What the slider passes its videos (global $et_pb_slider_image_overlay: the desktop value; $et_pb_video_slider_sticky).
-const video_slider_globals = (wp: WP) => builder_state(wp).globals as { et_pb_slider_image_overlay?: string; et_pb_video_slider_sticky?: boolean };
+// What the slider passes its videos (global $et_pb_slider_image_overlay: its values per view; $et_pb_video_slider_sticky).
+const video_slider_globals = (wp: WP) => builder_state(wp).globals as { et_pb_slider_image_overlay?: Values; et_pb_video_slider_sticky?: boolean };
 
 // @ports wp-content/themes/Divi/includes/builder/module/VideoSlider.php ET_Builder_Module_Video_Slider::before_render 4.27.6
 function before_render(wp: WP, el: Element) {
-	video_slider_globals(wp).et_pb_slider_image_overlay = el.props.show_image_overlay;
+	video_slider_globals(wp).et_pb_slider_image_overlay = get_values(et_pb_multi_view_options(el), 'show_image_overlay');
 	video_slider_globals(wp).et_pb_video_slider_sticky = sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp));
 }
 
@@ -36,10 +39,10 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const { show_arrows, show_thumbnails, controls_color } = el.props;
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
-	// Play Icon color, the play icon's font and size, Thumbnail Overlay Color: no values with default settings.
+	// Play Icon color.
 	await generate_styles(wp, el, {
-		base_attr_name: 'play_icon_color', selector: '%%order_class%% .et_pb_video_play, %%order_class%% .et_pb_carousel .et_pb_video_play', css_property: 'color', important: true,
-		render_slug, type: 'color',
+		base_attr_name: 'play_icon_color', selector: '%%order_class%% .et_pb_video_play, %%order_class%% .et_pb_carousel .et_pb_video_play', hover_pseudo_selector_location: 'suffix',
+		sticky_pseudo_selector_location: 'prefix', css_property: 'color', important: true, render_slug, type: 'color',
 	});
 	await generate_styles(wp, el, {
 		utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'font_icon', important: true,
@@ -56,7 +59,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	await generate_styles(wp, el, {
 		hover: false, base_attr_name: 'thumbnail_overlay_color',
 		selector: '%%order_class%% .et_pb_carousel_item .et_pb_video_overlay_hover:hover, %%order_class%%.et_pb_video_slider .et_pb_slider:hover .et_pb_video_overlay_hover, %%order_class%% .et_pb_carousel_item.et-pb-active-control .et_pb_video_overlay_hover',
-		css_property: 'background-color', render_slug, type: 'color',
+		sticky_pseudo_selector_location: 'prefix', css_property: 'background-color', render_slug, type: 'color',
 	});
 	const multi_view = et_pb_multi_view_options(el);
 	let slider_classname = '';
@@ -84,7 +87,9 @@ const ON_OFF = ['on', 'off'];
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_video_slider', (wp, atts, content) => _render(wp, 'et_pb_video_slider', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { show_image_overlay: ON_OFF, show_arrows: ON_OFF, show_thumbnails: ON_OFF },
+	allowed: { show_image_overlay: ON_OFF, show_arrows: ON_OFF, show_thumbnails: ON_OFF, play_icon_color: null, thumbnail_overlay_color: null, controls_color: ['light', 'dark'] },
+	// The colors through generate_styles: their tablet, phone, hover and sticky values print (the overlay color: no hover).
+	responsive: ['play_icon_color', 'thumbnail_overlay_color'], hover: ['play_icon_color'], sticky: ['play_icon_color', 'thumbnail_overlay_color'],
 	defaults: {
 		show_image_overlay: 'off', show_arrows: 'on', show_thumbnails: 'on', play_icon_color: '', font_icon: '', use_icon_font_size: 'off', icon_font_size: '',
 		thumbnail_overlay_color: '', controls_color: '', module_id: '',
@@ -155,16 +160,24 @@ async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content:
 			is_sticky_module: !!video_slider_globals(wp).et_pb_video_slider_sticky, processor: 'process_overlay_icon_font_size',
 		});
 	}
-	// Every mode has the desktop values.
-	let { src } = el.props;
-	const { src_webm, image_src } = el.props;
+	// (each view's values: a view without its own has none, null in PHP; the loop leaves the last view's, hover, for below)
+	let src: string | undefined, src_webm: string | undefined, image_src: string | undefined;
+	const video_srcs: Values = {}, image_srcs: Values = {};
 	// (false: the provider gave none; the multi view's value is then false, which prints as '' but is not '')
-	let image_srcs: string | false | undefined;
-	if (src || src_webm) set_custom_prop(multi_view, 'video_srcs', (await get_video(wp, { src, src_webm })) || '');
-	if (src || image_src) {
-		image_srcs = await get_oembed_thumbnail(wp, { src, image_src });
-		set_custom_prop(multi_view, 'image_srcs', image_srcs || '');
+	let image_srcs_desktop: string | false | undefined;
+	for (const mode of get_modes()) {
+		src = get_values(multi_view, 'src')[mode];
+		src_webm = get_values(multi_view, 'src_webm')[mode];
+		image_src = get_values(multi_view, 'image_src')[mode];
+		if (php_truthy(src) || php_truthy(src_webm)) video_srcs[mode] = (await get_video(wp, { src: src ?? '', src_webm: src_webm ?? '' })) || '';
+		if (php_truthy(src) || php_truthy(image_src)) {
+			const thumbnail = await get_oembed_thumbnail(wp, { src: src ?? '', image_src: image_src ?? '' });
+			if (mode === 'desktop') image_srcs_desktop = thumbnail;
+			image_srcs[mode] = thumbnail || '';
+		}
 	}
+	if (Object.keys(video_srcs).length) set_custom_prop(multi_view, 'video_srcs', video_srcs);
+	if (Object.keys(image_srcs).length) set_custom_prop(multi_view, 'image_srcs', image_srcs);
 	const video_src = await render_element(wp, multi_view, { tag: 'div', content: '{{video_srcs}}', attrs: { class: 'et_pb_video_box' } });
 	const video_overlay = await render_element(wp, multi_view, {
 		tag: 'div', content: '<div class="et_pb_video_overlay_hover"><a href="#" class="et_pb_video_play"></a></div>', attrs: { class: 'et_pb_video_overlay' },
@@ -173,11 +186,11 @@ async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content:
 	const video_output = await render_element(wp, multi_view, { tag: 'div', content: `${video_src}${video_overlay}`, attrs: { class: 'et_pb_video_wrap' }, required: 'video_srcs' });
 	// (the thumbnail track's and the overlay's image, which the output does not use: the same calls, answered from the caches)
 	if (image_src !== '') {
-		await et_pb_set_video_oembed_thumbnail_resolution(wp, image_src, 'high');
-	} else if (et_pb_check_oembed_provider(wp, esc_url(src)) !== false) {
-		await oembed_image(wp, src);
-	} else if (et_pb_validate_youtube_url(esc_url(src)) !== false) {
-		src = et_pb_normalize_youtube_url(esc_url(src));
+		if (image_src !== undefined) await et_pb_set_video_oembed_thumbnail_resolution(wp, image_src, 'high');
+	} else if (et_pb_check_oembed_provider(wp, esc_url(src ?? '')) !== false) {
+		await oembed_image(wp, src ?? '');
+	} else if (et_pb_validate_youtube_url(esc_url(src ?? '')) !== false) {
+		src = et_pb_normalize_youtube_url(esc_url(src ?? ''));
 		await oembed_image(wp, src);
 	}
 	// Module classnames
@@ -188,7 +201,7 @@ async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content:
 	remove_classname(el, ['et_pb_module', render_slug]);
 	const data_background_layout = get_background_layout_attrs(el.props);
 	const multi_view_image_srcs_data_attr = await render_attrs(wp, multi_view, { attrs: { 'data-image': '{{image_srcs}}' } });
-	const image_srcs_value = image_srcs === false ? false : get_value(multi_view, 'image_srcs');
+	const image_srcs_value = image_srcs_desktop === false ? false : get_value(multi_view, 'image_srcs');
 	return `<div class="${module_classname(el)}"${image_srcs_value !== '' ? ` data-image="${esc_attr(image_srcs_value || '')}"` : ''}${data_background_layout}${multi_view_image_srcs_data_attr}>
 				${video_output !== '' ? video_output : ''}
 			</div>
@@ -200,6 +213,7 @@ async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content:
 add_shortcode('et_pb_video_slider_item', (wp, atts, content) => _render(wp, 'et_pb_video_slider_item', atts, content ?? '', render_item, {
 	is_structure_element: false, child: true,
 	allowed: { admin_title: null, src: null, src_webm: null, image_src: null, play_icon_color: null },
+	// (the sources per view: the multi view data, MULTI_VIEW_FIELDS)
 	responsive: ['play_icon_color'], hover: ['play_icon_color'], sticky: ['play_icon_color'],
 	defaults: { admin_title: '', src: '', src_webm: '', image_src: '', play_icon_color: '', use_icon_font_size: 'off', icon_font_size: '', font_icon: '', background_layout: 'dark' },
 }), THEME);

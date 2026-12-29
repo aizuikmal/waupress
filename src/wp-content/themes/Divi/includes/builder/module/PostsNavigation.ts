@@ -1,7 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/module/PostsNavigation.php: ET_Builder_Module_Posts_Navigation, the Post Navigation
-// module: links to the previous and next post (or page) of the same type (get_adjacent_post). Ported with its default settings
-// and its main attributes (show_prev, show_next, prev_text, next_text with %title, %date and %link): the links within the
-// same term (in_same_term) and the Theme Builder's preview are not ported yet.
+// module: links to the previous and next post (or page) of the same type (get_adjacent_post), within the same term or not, with
+// their texts (%title, %date and %link). The Theme Builder's preview is not ported yet.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -18,8 +17,15 @@ import { et_pb_multi_view_options, has_value, render_attrs } from './helpers/Mul
 type Link = { title: string; permalink: string } | null;
 
 // @ports wp-content/themes/Divi/includes/builder/module/PostsNavigation.php ET_Builder_Module_Posts_Navigation::get_posts_navigation 4.27.6
-// (the global post; not in the same term)
-async function get_posts_navigation(wp: WP, args: { prev_text: string; next_text: string }): Promise<{ next: Link; prev: Link }> {
+// (the global post: no Visual Builder request or current page passed)
+async function get_posts_navigation(wp: WP, args: { in_same_term: string; taxonomy_name: string; prev_text: string; next_text: string }): Promise<{ next: Link; prev: Link }> {
+	// taxonomy name overwrite if in_same_term option is set to off and no taxonomy name defined
+	if (args.taxonomy_name === '' || args.in_same_term !== 'on') {
+		const q = wp.globals.wp_query;
+		const is_singular_project = !!q?.is_singular && (q.queried_object as { post_type?: string } | null)?.post_type === 'project'; // is_singular( 'project' )
+		args.taxonomy_name = is_singular_project ? 'project_category' : 'category';
+	}
+	const in_same_term = !(!args.in_same_term || args.in_same_term === 'off');
 	const post = wp.globals.post;
 	if (!post) return { next: null, prev: null };
 	const link = async (adjacent_post: Awaited<ReturnType<typeof get_adjacent_post>>, text: string, fallback: string): Promise<Link> => {
@@ -32,8 +38,8 @@ async function get_posts_navigation(wp: WP, args: { prev_text: string; next_text
 		return { title: processed_title, permalink };
 	};
 	return {
-		next: await link(await get_adjacent_post(wp, post, false), args.next_text, 'Next Post'), // get_next_post()
-		prev: await link(await get_adjacent_post(wp, post, true), args.prev_text, 'Previous Post'), // get_previous_post()
+		next: await link(await get_adjacent_post(wp, post, false, in_same_term, args.taxonomy_name), args.next_text, 'Next Post'), // get_next_post()
+		prev: await link(await get_adjacent_post(wp, post, true, in_same_term, args.taxonomy_name), args.prev_text, 'Previous Post'), // get_previous_post()
 	};
 }
 
@@ -45,7 +51,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (!has_value(multi_view, 'show_prev', 'on') && !has_value(multi_view, 'show_next', 'on')) return '';
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
-	const posts_navigation = await get_posts_navigation(wp, { prev_text: el.props.prev_text, next_text: el.props.next_text });
+	const posts_navigation = await get_posts_navigation(wp, { in_same_term: el.props.in_same_term, taxonomy_name: el.props.taxonomy_name, prev_text: el.props.prev_text, next_text: el.props.next_text });
 	const background_classname = [...(video !== '' ? ['et_pb_section_video', 'et_pb_preload'] : []), ...(parallax_image_background !== '' ? ['et_pb_section_parallax'] : [])];
 	const background_class_attr = background_classname.length ? ` class="${background_classname.join(' ')}"` : '';
 	const backgrounds = `${parallax_image_background}${video}${background_pattern(el)}${background_mask(el)}`;
@@ -68,6 +74,6 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_post_nav', (wp, atts, content) => _render(wp, 'et_pb_post_nav', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { in_same_term: ['off'], show_prev: ['on', 'off'], show_next: ['on', 'off'], prev_text: null, next_text: null },
+	allowed: { in_same_term: ['on', 'off'], taxonomy_name: null, show_prev: ['on', 'off'], show_next: ['on', 'off'], prev_text: null, next_text: null },
 	defaults: { in_same_term: 'off', taxonomy_name: '', show_prev: 'on', show_next: 'on', prev_text: '', next_text: '', module_id: '' },
 }), THEME);

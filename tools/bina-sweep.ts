@@ -42,6 +42,7 @@ const TEXT = '<h2>Heading two</h2><h3>Heading three</h3><p>A paragraph with a <a
 const BASE: Record<string, string> = {
 	et_pb_section: `[et_pb_section fb_built="1" {A} ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}][et_pb_text ${V}]${TEXT}[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`,
 	et_pb_row: `[et_pb_section fb_built="1" ${V}][et_pb_row {A} ${V}][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>Left.</p>[/et_pb_text][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>Right.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`,
+	et_pb_row_inner: `[et_pb_section fb_built="1" specialty="on" ${V}][et_pb_column type="1_2" specialty_columns="2" ${V}][et_pb_row_inner {A} ${V}][et_pb_column_inner type="1_2" saved_specialty_column_type="1_2" ${V}][et_pb_text ${V}]<p>Left.</p>[/et_pb_text][/et_pb_column_inner][et_pb_column_inner type="1_2" saved_specialty_column_type="1_2" ${V}][et_pb_text ${V}]<p>Right.</p>[/et_pb_text][/et_pb_column_inner][/et_pb_row_inner][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>Side.</p>[/et_pb_text][/et_pb_column][/et_pb_section]`,
 	et_pb_column: `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column type="1_2" {A} ${V}][et_pb_text ${V}]<p>Left.</p>[/et_pb_text][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>Right.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`,
 	et_pb_text: wrap(`[et_pb_text {A} ${V}]${TEXT}[/et_pb_text]`),
 	et_pb_image: wrap(`[et_pb_image src="${LOGO}" alt="Logo" {A} ${V}][/et_pb_image]`),
@@ -98,6 +99,7 @@ const BASE: Record<string, string> = {
 	et_pb_post_content: wrap(`[et_pb_post_content {A} ${V}][/et_pb_post_content]`),
 	et_pb_signup: wrap(`[et_pb_signup title="Subscribe" mailchimp_list="Main|abc123" {A} ${V}][/et_pb_signup]`),
 	et_pb_signup_custom_field: wrap(`[et_pb_signup title="Subscribe" mailchimp_list="Main|abc123" use_custom_fields="on" ${V}][et_pb_signup_custom_field field_id="Phone" field_title="Phone" {A} ${V}][/et_pb_signup_custom_field][/et_pb_signup]`),
+	et_pb_video_slider: wrap(`[et_pb_video_slider {A} ${V}][et_pb_video_slider_item src="https://example.com/video.mp4" image_src="${LOGO}" ${V}][/et_pb_video_slider_item][et_pb_video_slider_item src="https://example.com/video2.mp4" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
 	et_pb_video_slider_item: wrap(`[et_pb_video_slider ${V}][et_pb_video_slider_item src="https://example.com/video.mp4" {A} ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
 };
 
