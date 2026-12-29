@@ -31,9 +31,7 @@ export const ET_CORE_VERSION = '4.27.6';
 // Order on that request in PHP: et_setup_theme (after_setup_theme 10: et_core_maybe_set_updated), et_core_init
 // (after_setup_theme 9999999), the builder's loading (init PHP_INT_MIN: framework.php's one-time migrations) and its init 1
 // and 9 callbacks, then check_theme_switched (init 99: after_switch_theme), wp_loaded (wp-admin) or wp (the public site), and
-// admin_init. Our bootstrap has no init before it finishes a theme switch, so it fires after_setup_theme right before, and
-// the init callbacks that come before check_theme_switched run at the end of after_setup_theme, at ET_INIT( <their init
-// priority> ) (theme.ts), in the same order.
+// admin_init. Our bootstrap fires them in that order on every request (wp-settings.ts).
 
 // defined( 'ET_CORE_UPDATED' ): this request is the first with a new core version (or the first one at all).
 const core_updated = new WeakSet<WP>();
