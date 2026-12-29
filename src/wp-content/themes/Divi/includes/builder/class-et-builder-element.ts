@@ -12,7 +12,7 @@
 // completion, the styles) is kept per request.
 import type { WP } from '../../../../../wp-settings';
 import { add_filter } from '../../../../../wp-includes/plugin';
-import { THEME } from '../../theme';
+import { BUILDER_FRAMEWORK, THEME } from '../../theme';
 import { php_class, type PhpValue } from '../../../../../php';
 import { esc_attr, esc_html } from '../../../../../html';
 import { get_option } from '../../../../../wp-includes/option';
@@ -3330,7 +3330,7 @@ export function _esc_attr(el: Element, attribute: string, html: 'none' | 'limite
 // (not the fr_FR locale)
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::disable_wptexturize 4.27.6
 // (added once, when the first element is made: "Disable wptexturize for code modules because it break things.")
-add_filter('no_texturize_shortcodes', 'ET_Builder_Element::disable_wptexturize', (_wp: WP, shortcodes: string[]) => [...shortcodes, 'et_pb_code', 'et_pb_fullwidth_code'], 10, THEME);
+add_filter('no_texturize_shortcodes', 'ET_Builder_Element::disable_wptexturize', (_wp: WP, shortcodes: string[]) => [...shortcodes, 'et_pb_code', 'et_pb_fullwidth_code'], 10, BUILDER_FRAMEWORK);
 
 export const convert_smart_quotes_and_amp = (text: string) => text.replaceAll('&#8220;', '&quot;').replaceAll('&#8221;', '&quot;').replaceAll('&#8243;', '&quot;')
 	.replaceAll('&#8216;', '&#39;').replaceAll('&#8217;', '&#39;').replaceAll('&#x27;', '&#39;').replaceAll('&amp;', '&');
