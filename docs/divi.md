@@ -653,6 +653,9 @@ so the side-by-side proofs keep comparing against the reference's "Divi" until i
   modal, the posts lists' "Divi" post state, "Edit With Divi" and the Add New entry, the welcome notice, the generator meta,
   the footer credits (and the Customizer's copy of them), the public site's default logo (`header.ts`), and BINA's marks
   over Divi's glyphs (admin menu icon, Theme Options and Theme Builder headers: `brand_theme_admin_css` on admin_head).
+- **What it hides:** the Divi Dashboard (onboarding) and Support Center menus, and the Theme Options' "Updates" tab (the vendor
+  account's username and API key, Divi 5 updates, version rollback: `et_load_core_options` leaves the tab out, so those options
+  are neither shown nor saved; checked by `tests/divi-epanel.spec.ts`, which lists the tabs both ways through `tests/epanel-tabs.ts`).
 - **Divi's own JS/CSS/JSON:** `theme_assets` writes them through the same function into `public/` (the zip and
   `vendor/themes/` stay original). Same function on both sides matters: the apps look phrases up in the localized data
   (`i18n["Log In To Divi Cloud"]`) and compare labels (`menu_fix.js`: `"Divi" === first submenu item`), so both get
