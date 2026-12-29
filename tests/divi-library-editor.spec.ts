@@ -66,7 +66,9 @@ function html_identical(path: Record<string, string>, ids: Record<string, number
 		{ encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, OURS_PATH: path[OURS] } });
 	if (out.startsWith('identical:')) return;
 	// (the post lock's time: the second each site's view took it)
-	const lines = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => normalise(l.slice(1)).replace(/(id="active_post_lock" value=")\d+(:\d+")/, '$1TIME$2'));
+	const lines = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => normalise(l.slice(1)).replace(/(id="active_post_lock" value=")\d+(:\d+")/, '$1TIME$2')
+		// (the screen's current time, touch_time()'s cur_* fields: a minute apart when the two requests straddle one)
+		.replace(/(id="cur_(?:mn|hh|jj|mm|aa)" name="cur_\w+" value=")\d+"/, '$1NOW"'));
 	expect(lines('+'), `${path[REF]}\n${out.slice(0, 20_000)}`).toEqual(lines('-'));
 }
 // (divi-editor.spec's normalise_vb: nonces under the app's keys, the cached files' write times, the modules cache id, the
