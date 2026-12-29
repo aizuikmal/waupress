@@ -102,6 +102,11 @@ async function get_fullwidth_menu(wp: WP, menu_slug: string, args: { submenu_dir
 	return menu;
 }
 
+// get_fullwidth_menu() as the Visual Builder's computed field: the module class's own slug (self::$menu_slug), its settings through
+// wp_parse_args().
+export const get_fullwidth_menu_computed = (wp: WP, menu_slug: string, args: Record<string, unknown>) =>
+	get_fullwidth_menu(wp, menu_slug, { submenu_direction: '', menu_id: '', ...args } as { submenu_direction: string; menu_id: string });
+
 // @ports wp-content/themes/Divi/includes/builder/module/Menu.php ET_Builder_Module_Menu::apply_logo_styles 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthMenu.php ET_Builder_Module_Fullwidth_Menu::apply_logo_styles 4.27.6
 async function apply_logo_styles(wp: WP, el: Element, render_slug: string, inner: string) {

@@ -5,7 +5,7 @@
 // yet.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
-import { new_wp_query, type QV } from '../../../../../../wp-includes/class-wp-query';
+import { empty_wp_query, new_wp_query, wp_post_json, wp_query_json, type Post, type QV, type WP_Query } from '../../../../../../wp-includes/class-wp-query';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { get_the_date } from '../../../../../../wp-includes/general-template';
 import { get_permalink } from '../../../../../../wp-includes/link-template';
@@ -16,7 +16,7 @@ import { get_the_title } from '../../../../../../wp-includes/post-template';
 import { get_post_thumbnail_id, get_the_post_thumbnail_url } from '../../../../../../wp-includes/post-thumbnail-template';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
-import { post_class } from '../../../post-class';
+import { get_post_class_filtered, post_class } from '../../../post-class';
 import { no_results_php } from '../../navigation';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_styles, get_parallax_image_background, module_classname,
@@ -28,20 +28,59 @@ import { get_background_layout_attrs, get_background_layout_class } from './help
 import { et_pb_multi_view_options, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
 import { render_image } from './Gallery';
-import { filter_include_categories } from './Blog';
+import { filter_include_categories, get_no_results_template, is_processing_computed_prop } from './Blog';
+
+// What get_portfolio_item() appends to each project, for the Visual Builder.
+type FullwidthPortfolioPost = { post: Post; post_permalink: string; post_thumbnail: string | false; post_thumbnail_orientation: string | false; post_date_readable: string; post_class_name: string[] };
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php ET_Builder_Module_Fullwidth_Portfolio::get_portfolio_item 4.27.6
-// (the query; the data it appends to each project (permalink, thumbnail, date, classes) is for the
-// Visual Builder, which render() does not read, so it is left out)
-async function get_portfolio_item(wp: WP, args: { posts_number: string; include_categories: string }) {
+// Get portfolio objects for portfolio module: the query, and what the Visual Builder shows of each project; without projects,
+// there, the "No Results" template.
+async function get_portfolio_item(wp: WP, args: Record<string, unknown> = {}): Promise<{ query: WP_Query; items: FullwidthPortfolioPost[] } | { posts: string }> {
+	const a = { posts_number: '', include_categories: '', ...args } as Record<string, string>; // wp_parse_args()
 	const query_args: QV = { post_type: 'project', post_status: ['publish', 'private'], perm: 'readable' };
 	// is_numeric( $posts_number ) && $posts_number > 0
-	if (/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(args.posts_number) && Number(args.posts_number) > 0) query_args.posts_per_page = args.posts_number;
+	if (/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(a.posts_number) && Number(a.posts_number) > 0) query_args.posts_per_page = a.posts_number;
 	else query_args.nopaging = true;
-	const include_categories = await filter_include_categories(wp, args.include_categories, 'project_category');
+	const include_categories = await filter_include_categories(wp, String(a.include_categories), 'project_category');
 	if (include_categories.length) query_args.tax_query = [{ taxonomy: 'project_category', field: 'id', terms: include_categories, operator: 'IN', hierarchical: true }];
 	// Get portfolio query
-	return new_wp_query(wp, query_args);
+	const query = await new_wp_query(wp, query_args);
+	// Format portfolio output, add supplementary data
+	const width = Math.trunc(Number(await apply_filters(wp, 'et_pb_portfolio_image_width', 510)));
+	const height = Math.trunc(Number(await apply_filters(wp, 'et_pb_portfolio_image_height', 382)));
+	const items: FullwidthPortfolioPost[] = [];
+	if (query.post_count > 0) {
+		const stash_post = wp.globals.post;
+		try {
+			for (const post of query.posts) {
+				wp.globals.post = post; // $query->the_post(), ET_Post_Stack::replace()
+				// Get thumbnail
+				const attachment = await get_post(wp, await get_post_thumbnail_id(wp, post.ID));
+				const thumbnail = attachment ? await wp_get_attachment_image_src(wp, attachment, [width, height]) : false;
+				const orientation = thumbnail ? (thumbnail[2] > thumbnail[1] ? 'portrait' : 'landscape') : false;
+				// Append value to query post
+				items.push({
+					post, post_permalink: get_permalink(wp, post), post_thumbnail: thumbnail ? thumbnail[0] : false, post_thumbnail_orientation: orientation,
+					post_date_readable: get_the_date(wp, '', post), post_class_name: await get_post_class_filtered(wp, post, 'et_pb_portfolio_item et_pb_grid_item '),
+				});
+			}
+		} finally {
+			wp.globals.post = stash_post; // ET_Post_Stack::reset()
+		}
+	} else if (is_processing_computed_prop(wp)) {
+		// This is for the VB
+		return { posts: `<div class="et_pb_row et_pb_no_results">${await get_no_results_template()}</div>` };
+	}
+	return { query, items };
+}
+
+// get_portfolio_item() as the Visual Builder's computed field: the query as json_encode() prints the WP_Query, or the "No
+// Results" array.
+export async function get_portfolio_item_computed(wp: WP, args: Record<string, unknown>) {
+	const result = await get_portfolio_item(wp, args);
+	if (!('query' in result)) return result;
+	return wp_query_json(wp, result.query, { posts: result.items.map(({ post, ...added }) => ({ ...wp_post_json(post), ...added })), global_query: false });
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php ET_Builder_Module_Fullwidth_Portfolio::multi_view_filter_value 4.27.6
@@ -66,7 +105,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const overlay = render_overlay({ icon: el.props.hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
 	// Overlay Icon Styles.
 	await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: `${zoom_and_hover_selector} .et_overlay:before`, processor: 'process_extended_icon' });
-	const projects = await get_portfolio_item(wp, { posts_number, include_categories });
+	const result = await get_portfolio_item(wp, { posts_number, include_categories });
+	const projects = 'query' in result ? result.query : empty_wp_query();
 	const portfolio_order = builder_state(wp).module_order.get(render_slug) ?? 0;
 	let items_count = 0;
 	const header_level = el.props.title_level;

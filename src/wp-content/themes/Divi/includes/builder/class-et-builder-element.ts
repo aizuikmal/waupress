@@ -253,6 +253,16 @@ export async function get_video_background(wp: WP, args: VideoBackgroundArgs = {
 			</video>`);
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_column_video_background 4.27.6
+// A specialty section's or a row's column video, the Visual Builder's computed field: its settings carry the column's number
+// (background_video_mp4_1, …), taken off for get_video_background().
+export async function get_column_video_background(wp: WP, args: Record<string, unknown> = {}): Promise<string | false> {
+	if (!Object.keys(args).length) return false;
+	const formatted_args: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(args)) formatted_args[key.slice(0, key.length - 2)] = value;
+	return get_video_background(wp, formatted_args);
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::video_background 4.27.6
 // The background video's element per mode (desktop, hover, tablet, phone), each only where it differs from the wider mode's;
 // with `args` (a module item's or a specialty column's own video settings), the desktop video of those.
@@ -873,7 +883,7 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		const migrates = _should_handle_render(render_slug) && get_migrations(attrs.get('_builder_version') || '3.0.47').length > 0;
 		if (!migrates) {
 			await check_default_settings(wp, render_slug, checked, options.allowed, options);
-			return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug) as unknown as string;
+			return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug, options) as unknown as string;
 		}
 		// apply_filters( 'et_pb_module_shortcode_attributes' ) on $this->props, and 'et_pb_module_content': the settings migrations,
 		// as on the front end (below). render_as_builder_data reads the migrated props: the values a migration changed or added
@@ -889,7 +899,7 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		const migrated_attrs: ShortcodeAtts = new Map(attrs);
 		for (const [key, value] of Object.entries(migrated)) if (before[key] !== value || attrs.has(key)) migrated_attrs.set(key, value);
 		content = await maybe_override_content(wp, content, migrated, Object.fromEntries(checked), render_slug, attrs.get('_address') ?? '');
-		return render_as_builder_data(wp, render_slug, migrated_attrs, content, fb, options.slug ?? render_slug) as unknown as string;
+		return render_as_builder_data(wp, render_slug, migrated_attrs, content, fb, options.slug ?? render_slug, options) as unknown as string;
 	}
 	attrs = await maybe_add_global_presets_settings(wp, render_slug, attrs);
 	// Dynamic content (feature/dynamic-content.ts): the values resolved; the element keeps them unresolved ($this->attrs_unprocessed).
@@ -1193,8 +1203,8 @@ export function php_html_entity_decode(s: string, quotes: 'quotes' | 'compat' = 
 	});
 }
 
-// The parents' props their items read in the Visual Builder (see render_as_builder_data), per request.
-const vb_parent_props = new WeakMap<WP, Map<string, string>>();
+// The modules whose before_render() render_as_builder_data() runs: those whose items' maybe_inherit_values() read what it keeps.
+const VB_BEFORE_RENDER = ['et_pb_slider', 'et_pb_pricing_tables'];
 const php_str_value = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : String(v));
 
 // get_default_props()'s values every element has besides its fields (in its order).
@@ -1214,7 +1224,7 @@ const FB_TAG_ALIASES: Record<string, string> = { et_pb_accordion_item: 'et_pb_to
 // (the module class's properties and fields from the dump, frontend-builder/dump.ts; no global modules (their attributes are
 // refused by _render's check), presets or Theme Builder areas. In PHP _render also runs the module's option processing first,
 // whose styles are not output in the Visual Builder: left out here.)
-async function render_as_builder_data(wp: WP, render_slug: string, atts: ShortcodeAtts, content: string, fb: FbContext, this_slug: string): Promise<BuilderData> {
+async function render_as_builder_data(wp: WP, render_slug: string, atts: ShortcodeAtts, content: string, fb: FbContext, this_slug: string, options: ModuleOptions): Promise<BuilderData> {
 	const dump = vb_dump();
 	const module = dump.modules[this_slug]; // $this
 	if (!module) throw new Error(`BINA's [${this_slug}] in the Visual Builder is not ported yet (not in the dump).`);
@@ -1251,14 +1261,17 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	}
 	for (const [key, value] of atts) if (/(__hover|__hover_enabled|__sticky|__sticky_enabled|_last_edited|_tablet|_phone)$/.test(key)) props.set(key, value);
 	for (const key of props.keys()) if (atts.has(key)) props.set(key, atts.get(key)!);
-	// What the modules' before_render() writes into the props that the builder data shows: the Pricing Tables' and the Slider's
-	// sticky_transition handed to their items (PricingTables::before_render / PricingTablesItem::before_render, Slider's
-	// $et_pb_slider / SliderItem::before_render).
-	const parents = vb_parent_props.get(wp) ?? new Map<string, string>();
-	vb_parent_props.set(wp, parents);
-	if (render_slug === 'et_pb_pricing_tables' || render_slug === 'et_pb_slider') parents.set(render_slug, php_str_value(props.get('sticky_transition') ?? 'on'));
-	if (render_slug === 'et_pb_pricing_table') props.set('sticky_transition', parents.get('et_pb_pricing_tables') ?? 'on');
-	if (render_slug === 'et_pb_slide' && parents.get('et_pb_slider')) props.set('sticky_transition', parents.get('et_pb_slider'));
+	// _render() runs before this in the Visual Builder too: a module item's maybe_inherit_values() (what it takes from its module,
+	// from what the module's before_render() kept: the Pricing Tables' sticky transition, the Slider's colors and sticky
+	// transition), then every element's before_render(). Their props show in the builder data. Run here: the items'
+	// maybe_inherit_values(), and the before_render() of the modules whose items inherit (VB_BEFORE_RENDER: theirs only keep
+	// what their items read).
+	if (options.maybe_inherit_values || VB_BEFORE_RENDER.includes(render_slug)) {
+		const el = { slug: this_slug, props: Object.fromEntries([...props].map(([k, v]) => [k, php_str_value(v)])) } as Element;
+		await options.maybe_inherit_values?.(wp, el);
+		if (VB_BEFORE_RENDER.includes(render_slug)) await options.before_render?.(wp, el);
+		for (const [key, value] of Object.entries(el.props)) if (php_str_value(props.get(key)) !== value) props.set(key, value);
+	}
 	const php_str = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : typeof v === 'object' ? v : String(v));
 	// A global module of the Divi Library opened in its own builder (the item's layout type a module, its scope global): each
 	// element is the global module, its synced and unsynced settings shown (selective sync).
@@ -1687,7 +1700,7 @@ port_setting(name => /^scroll_(vertical_motion|horizontal_motion|fade|scaling|ro
 export const element_definition = (el: Element, function_name: string): ModuleDefinition | undefined => module_definition(function_name) ?? module_definition(el.slug);
 // PHP's empty() and intval() for setting values.
 const php_empty_value = (v: unknown) => v === undefined || v === null || v === '' || v === '0' || v === false || (Array.isArray(v) && !v.length);
-const php_intval = (v: unknown) => { const m = /^\s*([+-]?\d+)/.exec(String(v ?? '')); return m ? Number(m[1]) : 0; };
+export const php_intval = (v: unknown) => { const m = /^\s*([+-]?\d+)/.exec(String(v ?? '')); return m ? Number(m[1]) : 0; };
 const rtrim = (s: string) => s.replace(/[ \t\n\r\0\x0B]+$/, '');
 const php_trim = (s: string) => s.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
 // et_()->array_get( $array, 'a.b', $default ) on an advanced field's settings.
@@ -2556,7 +2569,8 @@ function process_scroll_effects(wp: WP, el: Element, function_name: string) {
 				if (grid_motion === 'on') {
 					const grid_modules = ['et_pb_gallery', 'et_pb_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_filterable_portfolio', 'et_pb_shop', 'et_pb_blog'];
 					item.grid_motion = grid_motion;
-					item.children_count = grid_modules.includes(function_name) ? module_prop(props, 'posts_number', '10') : 0;
+					// ($this->prop( 'posts_number', 10 ): the int 10 when the setting is empty, as the Fullwidth Portfolio's default is)
+					item.children_count = grid_modules.includes(function_name) ? (props.posts_number === undefined || props.posts_number === '' ? 10 : props.posts_number) : 0;
 					item.module_index = builder_state(wp).module_order.get(function_name) ?? -1;
 				}
 				if (child_slug && grid_motion === 'on') {
