@@ -609,6 +609,10 @@ export const et_builder_get_or = <T, D>(value: T, default_value: D) => (et_build
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_module_prop 4.27.6
 export const et_builder_module_prop = (prop: string, props: Record<string, string | undefined>, default_value: string): string => et_builder_get_or(props[prop], default_value) as string;
 
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_font_down_icon_symbols 4.27.6
+// The old scroll down icons by their index (the Fullwidth Header's "%%index%%" values).
+export const et_pb_get_font_down_icon_symbols = (): string[] => ['&amp;#x22;', '&amp;#x33;', '&amp;#x37;', '&amp;#x3b;', '&amp;#x3f;', '&amp;#x43;', '&amp;#x47;', '&amp;#xe03a;', '&amp;#xe044;', '&amp;#xe048;', '&amp;#xe04c;'];
+
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_font_icon_symbols 4.27.6 (no et_pb_font_icon_symbols filters)
 // The old font icons by their index ("%%index%%" values).
 export const et_pb_get_font_icon_symbols = (): string[] => [
