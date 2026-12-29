@@ -9,6 +9,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { d1, sql, wpcli } from './sites';
 
 test.setTimeout(1_800_000);
@@ -21,14 +22,6 @@ const TB_TYPES_SQL = ['et_theme_builder', 'et_template', 'et_header_layout', 'et
 const DEFAULTS = '_builder_version="4.27.6" _module_preset="default" global_colors_info="{}"';
 const HEADER = `[et_pb_section fb_built="1" ${DEFAULTS}][et_pb_row ${DEFAULTS}][et_pb_column type="4_4" ${DEFAULTS}][et_pb_text ${DEFAULTS}]<p>Hello from the header</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`;
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // The admin page Divi lands on after an activation, loaded logged in (its one-time migrations and onboarding redirect).
 async function migrated(base: string) {
 	// (a socket the test process kept alive from an earlier spec can be closed by the server as it is reused: tried once more)

@@ -4,23 +4,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 
 test.setTimeout(900_000);
 test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
 const mask = ['#wp-admin-bar-wp-logo'];
 
-// Now and then the reference's login form comes back with the password emptied and no error (seen in
-// admin-email.spec too, not understood yet): one more try.
-async function login(page: Page, base: string, again = true) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	const ok = await page.waitForURL(/wp-admin/, { timeout: 20_000 }).then(() => true, () => false);
-	if (!ok && again) return login(page, base, false);
-	if (!ok) throw new Error(`${base}: the login did not go through`);
-}
 // The Customizer, once its controls and the preview frame have loaded.
 async function customizer(page: Page, base: string) {
 	await login(page, base);

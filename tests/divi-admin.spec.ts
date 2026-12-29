@@ -3,6 +3,7 @@
 // links, the Themes screen's buttons and the builder's import/export dialog. Ipsum is put back.
 import { test, type Browser, type Page } from '@playwright/test';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { resetDashboard } from './sites';
 
 test.setTimeout(600_000);
@@ -12,14 +13,6 @@ const BRAND = ['#wp-admin-bar-wp-logo', '.welcome-panel-header h2', '#wp-version
 const LIVE = ['#published-posts li span', '.wordpress-news', '.community-events-results', '#community-events-location-message', '.drafts time'];
 const mask = [...BRAND, ...LIVE];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // Activate a theme from the Themes screen on both sites, unless it is active (no screenshot).
 async function activate(browser: Browser, slug: string) {
 	for (const base of [REF, OURS]) {
