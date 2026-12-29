@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php: ET_Builder_Module_Fullwidth_Portfolio, the Fullwidth
 // Portfolio module: the site's projects (Divi's `project` post type) in a carousel or a grid. Ported with its default settings
 // and its main attributes: the query, each project (its thumbnail at 510x382, the overlay, its title and date, linked) or the
-// "No Results" template. Project categories and a custom hover icon are not ported yet.
+// "No Results" template; a module limited to some project categories (include_categories). A custom hover icon is not ported
+// yet.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { empty_wp_query, new_wp_query, wp_post_json, wp_query_json, type Post, type QV, type WP_Query } from '../../../../../../wp-includes/class-wp-query';
@@ -33,7 +34,6 @@ import { filter_include_categories, get_no_results_template, is_processing_compu
 type FullwidthPortfolioPost = { post: Post; post_permalink: string; post_thumbnail: string | false; post_thumbnail_orientation: string | false; post_date_readable: string; post_class_name: string[] };
 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php ET_Builder_Module_Fullwidth_Portfolio::get_portfolio_item 4.27.6
-// (no project categories given)
 // Get portfolio objects for portfolio module: the query, and what the Visual Builder shows of each project; without projects,
 // there, the "No Results" template.
 async function get_portfolio_item(wp: WP, args: Record<string, unknown> = {}): Promise<{ query: WP_Query; items: FullwidthPortfolioPost[] } | { posts: string }> {
@@ -42,7 +42,8 @@ async function get_portfolio_item(wp: WP, args: Record<string, unknown> = {}): P
 	// is_numeric( $posts_number ) && $posts_number > 0
 	if (/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(a.posts_number) && Number(a.posts_number) > 0) query_args.posts_per_page = a.posts_number;
 	else query_args.nopaging = true;
-	if ((await filter_include_categories(wp, a.include_categories, 'project_category')).length) throw new Error("BINA's Fullwidth Portfolio module with project categories (project_category) is not ported yet.");
+	const include_categories = await filter_include_categories(wp, String(a.include_categories), 'project_category');
+	if (include_categories.length) query_args.tax_query = [{ taxonomy: 'project_category', field: 'id', terms: include_categories, operator: 'IN', hierarchical: true }];
 	// Get portfolio query
 	const query = await new_wp_query(wp, query_args);
 	// Format portfolio output, add supplementary data
@@ -181,7 +182,7 @@ const ON_OFF = ['on', 'off'];
 add_shortcode('et_pb_fullwidth_portfolio', (wp, atts, content) => _render(wp, 'et_pb_fullwidth_portfolio', atts, content ?? '', render, {
 	is_structure_element: false,
 	allowed: {
-		title: null, fullwidth: ON_OFF, posts_number: null, show_title: ON_OFF, show_date: ON_OFF, portfolio_header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+		title: null, fullwidth: ON_OFF, posts_number: null, include_categories: null, show_title: ON_OFF, show_date: ON_OFF, portfolio_header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
 		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], background_layout: ['light', 'dark'], auto: ON_OFF, auto_speed: null,
 	},
 	defaults: {

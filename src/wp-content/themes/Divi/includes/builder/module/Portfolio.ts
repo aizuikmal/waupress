@@ -1,8 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/Portfolio.php and FilterablePortfolio.php: the Portfolio and Filterable
 // Portfolio modules: the site's projects (Divi's `project` post type) in a list or a grid. Ported with their default settings
 // and their main attributes: the query, each project (its thumbnail, the overlay, its title and project categories, linked),
-// the Portfolio's pagination links and the Filterable Portfolio's category filters, or Divi's "No Results" template. A module
-// limited to some project categories (include_categories), the Portfolio's own pages (?et_portfolio), WP-PageNavi and a custom
+// the Portfolio's pagination links and the Filterable Portfolio's category filters, or Divi's "No Results" template; a module
+// limited to some project categories (include_categories). The Portfolio's own pages (?et_portfolio), WP-PageNavi and a custom
 // hover icon are not ported yet.
 import { wp_doing_ajax, type WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
@@ -13,7 +13,7 @@ import { get_pagenum_link, get_permalink } from '../../../../../../wp-includes/l
 import { apply_filters } from '../../../../../../wp-includes/plugin';
 import { get_the_title } from '../../../../../../wp-includes/post-template';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
-import { get_term_link, get_the_term_list, get_the_terms, type Term } from '../../../../../../wp-includes/taxonomy';
+import { get_term, get_term_link, get_the_term_list, get_the_terms, type Term } from '../../../../../../wp-includes/taxonomy';
 import { THEME } from '../../../theme';
 import { get_thumbnail, php_empty, print_thumbnail } from '../../../epanel/custom_functions';
 import { get_post_class_filtered, post_class } from '../../../post-class';
@@ -38,8 +38,8 @@ type PortfolioPost = {
 	post_class_name: string[];
 };
 
-// @ports wp-content/themes/Divi/includes/builder/module/Portfolio.php ET_Builder_Module_Portfolio::get_portfolio_item 4.27.6 (no
-// project categories given; not a module page (?et_portfolio); no WP-PageNavi)
+// @ports wp-content/themes/Divi/includes/builder/module/Portfolio.php ET_Builder_Module_Portfolio::get_portfolio_item 4.27.6 (not a
+// module page (?et_portfolio); no WP-PageNavi)
 // Get portfolio objects for portfolio module: the query and what each project shows; for the Visual Builder's computed field
 // (conditional tags and the current page given), its page (__page), and without projects the "No Results" template.
 async function get_portfolio_item(wp: WP, args: Record<string, unknown> = {}, conditional_tags: Record<string, unknown> = {}, current_page: Record<string, unknown> = {}):
@@ -59,7 +59,8 @@ async function get_portfolio_item(wp: WP, args: Record<string, unknown> = {}, co
 	if ('__page' in a) et_paged = a.__page;
 	if (!main_query.is_search) query_args.paged = et_paged;
 	// Passed categories parameter
-	if ((await filter_include_categories(wp, String(a.include_categories), 'project_category')).length) throw new Error("BINA's Portfolio module with project categories (project_category) is not ported yet.");
+	const include_categories = await filter_include_categories(wp, String(a.include_categories), 'project_category');
+	if (include_categories.length) query_args.tax_query = [{ taxonomy: 'project_category', field: 'id', terms: include_categories, operator: 'IN', hierarchical: true }];
 	// Get portfolio query
 	const query = await new_wp_query(wp, query_args);
 	// Format portfolio output, and add supplementary data
@@ -256,7 +257,7 @@ const ON_OFF = ['on', 'off'];
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_portfolio', (wp, atts, content) => _render(wp, 'et_pb_portfolio', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { fullwidth: ON_OFF, posts_number: null, show_title: ON_OFF, show_categories: ON_OFF, show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
+	allowed: { fullwidth: ON_OFF, posts_number: null, include_categories: null, show_title: ON_OFF, show_categories: ON_OFF, show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
 	defaults: {
 		fullwidth: 'on', posts_number: '10', include_categories: '', show_title: 'on', show_categories: 'on', show_pagination: 'on', zoom_icon_color: '', hover_overlay_color: '',
 		hover_icon: '', title_level: 'h2', text_orientation: '', background_layout: 'light', module_id: '',
@@ -266,21 +267,32 @@ add_shortcode('et_pb_portfolio', (wp, atts, content) => _render(wp, 'et_pb_portf
 	},
 }), THEME);
 
+// @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::filter_invalid_term_ids 4.27.6
+export async function filter_invalid_term_ids(wp: WP, term_ids: string[], taxonomy: string): Promise<number[]> {
+	const valid_term_ids: number[] = [];
+	for (const raw of term_ids) {
+		const term_id = Math.trunc(Number.parseInt(raw, 10)) || 0; // intval()
+		if (term_id && await get_term(wp, term_id, taxonomy)) valid_term_ids.push(term_id); // term_exists()
+	}
+	return valid_term_ids;
+}
+
 // What the Filterable Portfolio's get_portfolio_item() appends to each project.
 type FilterablePost = {
 	post: Post; post_permalink: string; post_thumbnail: string; post_categories: { id: number; slug: string; label: string; permalink: string }[]; post_class_name: string[];
 };
 
 // @ports wp-content/themes/Divi/includes/builder/module/FilterablePortfolio.php ET_Builder_Module_Filterable_Portfolio::get_portfolio_item 4.27.6
-// (no project categories given)
 // Every project, with what the Visual Builder shows of each (and get_portfolio_terms() reads); without projects, there, the "No
 // Results" template.
 async function get_filterable_portfolio_item(wp: WP, args: Record<string, unknown> = {}): Promise<{ query: WP_Query; items: FilterablePost[] } | { posts: string }> {
 	const a: Record<string, unknown> = { show_pagination: 'on', include_categories: '', fullwidth: 'on', nopaging: true, ...args }; // wp_parse_args()
 	// (filter_invalid_term_ids( explode( ',', … ) ): the valid term ids)
-	if ((await filter_include_categories(wp, String(a.include_categories), 'project_category')).length) throw new Error("BINA's Filterable Portfolio module with project categories (project_category) is not ported yet.");
+	const include_categories = await filter_invalid_term_ids(wp, String(a.include_categories).split(','), 'project_category');
+	const query_args: QV = { post_type: 'project', post_status: ['publish', 'private'], perm: 'readable', posts_per_page: -1 };
+	if (include_categories.length) query_args.tax_query = [{ taxonomy: 'project_category', field: 'id', terms: include_categories, operator: 'IN', hierarchical: true }];
 	// Get portfolio query
-	const query = await new_wp_query(wp, { post_type: 'project', post_status: ['publish', 'private'], perm: 'readable', posts_per_page: -1 });
+	const query = await new_wp_query(wp, query_args);
 	// Format portfolio output, and add supplementary data
 	const width = Math.trunc(Number(await apply_filters(wp, 'et_pb_portfolio_image_width', a.fullwidth === 'on' ? 1080 : 400)));
 	const height = Math.trunc(Number(await apply_filters(wp, 'et_pb_portfolio_image_height', a.fullwidth === 'on' ? 9999 : 284)));
@@ -335,13 +347,15 @@ export async function get_portfolio_terms(wp: WP, args: Record<string, unknown> 
 }
 
 // @ports wp-includes/class-wp-term-query.php WP_Term_Query::get_terms 7.2 (get_terms( 'project_category', array( 'include' =>
-// array( '' ), 'orderby' => 'name', 'order' => 'ASC' ) ): no inclusions (the ids parse to "0"), hide_empty: an empty term of
-// the hierarchical taxonomy stays when a descendant has projects)
-async function get_project_category_terms(wp: WP): Promise<Term[]> {
+// explode( ',', $include_categories ), 'orderby' => 'name', 'order' => 'ASC' ) ): the ids given (none when they parse to 0),
+// hide_empty: an empty term of the hierarchical taxonomy stays when a descendant has projects)
+async function get_project_category_terms(wp: WP, include_categories: string): Promise<Term[]> {
 	const { results } = await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count FROM wp_terms t
 		JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = 'project_category' ORDER BY t.name ASC`).all<Term>();
 	const has_posts = (term: Term): boolean => term.count > 0 || results.some(child => child.parent === term.term_id && has_posts(child));
-	return results.filter(has_posts);
+	// wp_parse_id_list(): absint() of each, duplicates out; [0] is no inclusion
+	const include = [...new Set(include_categories.split(',').map(v => Math.abs(Math.trunc(Number.parseInt(v, 10)) || 0)))].filter(Boolean);
+	return results.filter(term => (!include.length || include.includes(term.term_id)) && has_posts(term));
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/FilterablePortfolio.php ET_Builder_Module_Filterable_Portfolio::render 4.27.6
@@ -405,7 +419,7 @@ async function render_filterable(wp: WP, el: Element, _attrs: ShortcodeAtts, _co
 	} else {
 		category_filters = '<ul class="clearfix">';
 		category_filters += `<li class="et_pb_portfolio_filter et_pb_portfolio_filter_all"><a href="#" class="active" data-category-slug="all">${esc_html('All')}</a></li>`;
-		for (const term of await get_project_category_terms(wp)) {
+		for (const term of await get_project_category_terms(wp, include_categories)) {
 			category_filters += `<li class="et_pb_portfolio_filter"><a href="#" data-category-slug="${esc_attr(urldecode(term.slug))}">${esc_html(term.name)}</a></li>`;
 		}
 		category_filters += '</ul>';
@@ -438,7 +452,7 @@ async function render_filterable(wp: WP, el: Element, _attrs: ShortcodeAtts, _co
 
 add_shortcode('et_pb_filterable_portfolio', (wp, atts, content) => _render(wp, 'et_pb_filterable_portfolio', atts, content ?? '', render_filterable, {
 	is_structure_element: false,
-	allowed: { fullwidth: ON_OFF, posts_number: null, show_title: ON_OFF, show_categories: ON_OFF, show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
+	allowed: { fullwidth: ON_OFF, posts_number: null, include_categories: null, show_title: ON_OFF, show_categories: ON_OFF, show_pagination: ON_OFF, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
 	defaults: {
 		fullwidth: 'on', posts_number: '10', include_categories: '', show_title: 'on', show_categories: 'on', show_pagination: 'on', zoom_icon_color: '', hover_overlay_color: '',
 		hover_icon: '', title_level: 'h2', text_orientation: '', background_layout: 'light', module_id: '',

@@ -9,6 +9,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { d1, sql, wpcli } from './sites';
 
 test.setTimeout(900_000);
@@ -19,14 +20,6 @@ const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou'];
 const TB_TYPES = ['et_theme_builder', 'et_template', 'et_header_layout', 'et_body_layout', 'et_footer_layout'];
 const TB_TYPES_SQL = TB_TYPES.map(t => `'${t}'`).join(', ');
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // The page, once the app has mounted into #et-theme-builder and drawn its template cards.
 async function open(page: Page, base: string) {
 	await login(page, base);

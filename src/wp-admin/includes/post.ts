@@ -85,7 +85,7 @@ export async function edit_post_form(wp: WP, d: Fields): Promise<number> {
 	const post = await get_post(wp, id);
 	if (!post) throw new Error(`edit_post: no post ${id}.`);
 	if (!(await can_post(wp, post, 'edit'))) throw new Error(post.post_type === 'page' ? 'Sorry, you are not allowed to edit this page.' : 'Sorry, you are not allowed to edit this post.');
-	for (const k of ['post_format', 'meta', 'deletemeta', 'metakeyinput', 'metakeyselect', 'tax_input', 'post_category', 'newcategory']) {
+	for (const k of ['post_format', 'meta', 'deletemeta', 'metakeyinput', 'metakeyselect', 'post_category', 'newcategory']) {
 		// (add_meta: the Custom Fields box's key list left at "— Select —" adds nothing)
 		if (k === 'metakeyselect' && String(d[k] ?? '').trim() === '#NONE#') continue;
 		if (d[k] !== undefined && d[k] !== '' && d[k] !== null) throw new Error(`edit_post with ${k} from a form is not ported yet.`);
@@ -115,6 +115,28 @@ export async function edit_post_form(wp: WP, d: Fields): Promise<number> {
 	if (d.post_author_override) fields.post_author = Number(d.post_author_override);
 	const update = await translate_postdata(wp, post, fields);
 	if (typeof update === 'string') throw new Error(update);
+	// Convert taxonomy input to term IDs, to avoid ambiguity (each taxonomy's meta_box_sanitize_cb: a checkbox list's ids, a tag box's
+	// names, as the ids of the terms that exist)
+	// @ports wp-admin/includes/post.php edit_post 7.2 (tax_input)
+	// @ports wp-admin/includes/meta-boxes.php taxonomy_meta_box_sanitize_cb_checkboxes 7.2
+	// @ports wp-admin/includes/meta-boxes.php taxonomy_meta_box_sanitize_cb_input 7.2
+	if (d.tax_input !== undefined && d.tax_input !== '' && d.tax_input !== null) {
+		const { get_taxonomy, get_terms_query } = await import('../../wp-includes/taxonomy');
+		update.tax_input = {};
+		for (const [taxonomy, given] of Object.entries(d.tax_input as Record<string, PhpValue>)) {
+			const tax = get_taxonomy(wp, taxonomy);
+			const list = Array.isArray(given) ? given : given && typeof given === 'object' ? Object.values(given) : null;
+			if (tax?.hierarchical) { update.tax_input[taxonomy] = (list ?? [given]).map(t => parseInt(String(t), 10) || 0); continue; }
+			const names = list ? list.map(String) : String(given ?? '').replace(/^[ \n\t\r\0\x0B,]+|[ \n\t\r\0\x0B,]+$/g, '').split(',');
+			const clean: (number | string)[] = [];
+			for (const term of names) {
+				if (!term || term === '0') continue; // empty()
+				const found = await get_terms_query(wp, { taxonomy, name: term });
+				clean.push(found.length ? found[0].term_id : term);
+			}
+			update.tax_input[taxonomy] = clean;
+		}
+	}
 	if (fields.post_content !== undefined) update.post_content = str(fields.post_content);
 	if (fields.post_excerpt !== undefined) update.post_excerpt = str(fields.post_excerpt);
 	await update_post_meta(wp, id, '_edit_last', wp.user!.ID);

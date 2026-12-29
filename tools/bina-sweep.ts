@@ -97,6 +97,8 @@ const BASE: Record<string, string> = {
 	et_pb_fullwidth_post_content: wrap_fullwidth(`[et_pb_fullwidth_post_content {A} ${V}][/et_pb_fullwidth_post_content]`),
 	et_pb_post_content: wrap(`[et_pb_post_content {A} ${V}][/et_pb_post_content]`),
 	et_pb_signup: wrap(`[et_pb_signup title="Subscribe" mailchimp_list="Main|abc123" {A} ${V}][/et_pb_signup]`),
+	et_pb_signup_custom_field: wrap(`[et_pb_signup title="Subscribe" mailchimp_list="Main|abc123" use_custom_fields="on" ${V}][et_pb_signup_custom_field field_id="Phone" field_title="Phone" {A} ${V}][/et_pb_signup_custom_field][/et_pb_signup]`),
+	et_pb_video_slider_item: wrap(`[et_pb_video_slider ${V}][et_pb_video_slider_item src="https://example.com/video.mp4" {A} ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
 };
 
 // The data a module needs on both sites, made before it is swept and removed after: `tokens` replace their {NAME} in its pages
@@ -173,13 +175,13 @@ function samples(name: string, f: Field): string[] {
 		case 'gradient-stops': return ['#2b87da 0%|#29c4a9 100%'];
 		case 'position': return ['center'];
 		case 'multiple_checkboxes': return ['on|off|off'];
-		case 'select_icon': return ['&#xe03c;||divi||400'];
+		case 'select_icon': return ['&#xe03c;||divi||400', '&#xf0f4;||fa||900']; // (a Divi icon, a Font Awesome one: its stylesheet too)
 		case 'motion': return ['10|30|70|90|2||-2']; // (an empty part takes the default's; the effect is switched on in cases_of)
 		default: return [];
 	}
 }
 
-type Case = { field: string; attrs: string };
+type Case = { field: string; attrs: string; parent?: string }; // (parent: the attributes of a child module's parent)
 function cases_of(slug: string): { cases: Case[]; skipped: string[] } {
 	const cases: Case[] = [], skipped: string[] = [];
 	for (const [name, f] of Object.entries(MODULES[slug].fields)) {
@@ -197,7 +199,9 @@ function cases_of(slug: string): { cases: Case[]; skipped: string[] } {
 			const [a, b = a] = values;
 			if (f.mobile_options) cases.push({ field: `${name}_tablet`, attrs: `${name}="${a}" ${name}_tablet="${b}" ${name}_phone="${a}" ${name}_last_edited="on|phone"${on}` });
 			if (f.hover === 'tabs') cases.push({ field: `${name}__hover`, attrs: `${name}="${a}" ${name}__hover="${b}" ${name}__hover_enabled="on|hover"` });
-			if (f.sticky) cases.push({ field: `${name}__sticky`, attrs: `sticky_position="top" ${name}="${a}" ${name}__sticky="${b}" ${name}__sticky_enabled="on|sticky"` });
+			// (a child module has no sticky_position of its own: it is in a sticky parent)
+			const own = 'sticky_position' in MODULES[slug].fields;
+			if (f.sticky) cases.push({ field: `${name}__sticky`, attrs: `${own ? 'sticky_position="top" ' : ''}${name}="${a}" ${name}__sticky="${b}" ${name}__sticky_enabled="on|sticky"`, ...(own ? {} : { parent: 'sticky_position="top"' }) });
 		}
 	}
 	return { cases, skipped };
@@ -303,7 +307,12 @@ type Result = { field: string; attrs: string; status: 'identical' | 'differs' | 
 async function sweep_module(slug: string, sessions: Record<string, Session>): Promise<{ results: Result[]; skipped: string[] }> {
 	const { cases, skipped } = cases_of(slug);
 	const results: Result[] = [];
-	const content = (cs: Case[]) => cs.map(c => BASE[slug].replace('{M}', /^menu_id="/.test(c.attrs) ? '' : '{M}').replace('{A}', c.attrs)).join('');
+	// (a child module's parent: the first module of its page that is not a section, row or column)
+	const instance = (c: Case) => {
+		const m = BASE[slug].replace('{M}', /^menu_id="/.test(c.attrs) ? '' : '{M}').replace('{A}', c.attrs);
+		return c.parent ? m.replace(/\[(et_pb_(?!section|row|column)\w+) /, `[$1 ${c.parent} `) : m;
+	};
+	const content = (cs: Case[]) => cs.map(instance).join('');
 	// 1. What ours does not render yet: a page with every case, ours listing instead of stopping; a page that still stops (a
 	// throw past the settings check) is split in halves until the case that stops it stands alone.
 	const sort = async (group: Case[]): Promise<void> => {

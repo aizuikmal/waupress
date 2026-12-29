@@ -4,6 +4,8 @@ import { esc_attr, esc_html } from '../../html';
 import type { Post } from '../../wp-includes/class-wp-query';
 import { current_time_mysql, mysql2date } from '../../wp-includes/functions';
 import { get_preview_post_link } from '../../wp-includes/link-template';
+import { esc_url } from '../../wp-includes/formatting';
+import { is_post_type_viewable } from '../../wp-includes/post';
 import { wp_create_nonce } from '../../wp-includes/pluggable';
 import { apply_filters } from '../../wp-includes/plugin';
 import { wp_dropdown_pages } from '../../wp-includes/post-template';
@@ -39,8 +41,8 @@ ${([['mm', mm, cur_mm], ['jj', jj, cur_jj], ['aa', aa, cur_aa], ['hh', hh, cur_h
 }
 
 // @ports wp-admin/includes/meta-boxes.php post_submit_meta_box 7.2 (a published page or post with no password, not sticky, by
-// a user who can publish; one revision or none)
-export async function post_submit_meta_box(wp: WP, post: Post): Promise<string> {
+// a user who can publish; its revisions' row where it has more than one; no Preview button for a type that is not viewable)
+export async function post_submit_meta_box(wp: WP, post: Post, box?: { args?: Record<string, unknown> | null }): Promise<string> {
 	if (post.post_status !== 'publish') throw new Error(`The classic editor's Publish box for a ${post.post_status} post is not ported yet.`);
 	if (post.post_password) throw new Error("The classic editor's Publish box for a password-protected post is not ported yet.");
 	if (post.post_type === 'post') throw new Error("The classic editor's Publish box for a post (sticky) is not ported yet.");
@@ -49,6 +51,8 @@ export async function post_submit_meta_box(wp: WP, post: Post): Promise<string> 
 	if (!(await current_user_can(wp, post.post_type === 'page' ? 'publish_pages' : 'publish_posts'))) throw new Error("The classic editor's Publish box for a user who cannot publish is not ported yet.");
 	const can_delete = await current_user_can(wp, post.post_type === 'page' ? 'delete_pages' : 'delete_posts');
 	const date = `${mysql2date('M j, Y', post.post_date)} at ${mysql2date('H:i', post.post_date)}`;
+	// (more than one revision: register_and_do_post_meta_boxes hands their count and the latest's id; number_format_i18n)
+	const revisions_count = box?.args?.revisions_count ? Number(box.args.revisions_count).toLocaleString('en-US') : '';
 	return `<div class="submitbox" id="submitpost">
 
 <div id="minor-publishing">
@@ -60,11 +64,11 @@ export async function post_submit_meta_box(wp: WP, post: Post): Promise<string> 
 		<div id="save-action">
 					</div>
 
-					<div id="preview-action">
+					${is_post_type_viewable(wp, post.post_type) ? `<div id="preview-action">
 								<a class="preview button" href="${esc_attr(get_preview_post_link(wp, post))}" target="wp-preview-${id}" id="post-preview">Preview Changes<span class="screen-reader-text"> (opens in a new tab)</span></a>
 				<input type="hidden" name="wp-preview" id="wp-preview" value="" />
 			</div>
-				</div>
+				` : ''}</div>
 
 	<div id="misc-publishing-actions">
 		<div class="misc-pub-section misc-pub-post-status">
@@ -114,7 +118,11 @@ export async function post_submit_meta_box(wp: WP, post: Post): Promise<string> 
 				</div>
 					</div>
 
-					<div class="misc-pub-section curtime misc-pub-curtime">
+		${revisions_count ? `			<div class="misc-pub-section misc-pub-revisions">
+				Revisions: <b>${revisions_count}</b>				<a class="hide-if-no-js" href="${esc_url(admin_url(wp, `revision.php?revision=${Number(box!.args!.revision_id)}`))}"><span aria-hidden="true">Browse</span> <span class="screen-reader-text">
+					Browse revisions				</span></a>
+			</div>
+					` : ''}<div class="misc-pub-section curtime misc-pub-curtime">
 				<span id="timestamp">
 					Published on: <b>${date}</b>				</span>
 				<a href="#edit_timestamp" class="edit-timestamp hide-if-no-js" role="button">
@@ -167,6 +175,129 @@ ${templates.map(([file, name]) => `\t<option value='${esc_attr(file)}' ${file ==
 <input name="menu_order" type="text" size="4" id="menu_order" value="${esc_attr(String(post.menu_order ?? 0))}" />
 				<p class="post-attributes-help-text">Need help? Use the Help tab above the screen title.</p>
 			`;
+}
+
+// @ports wp-admin/includes/meta-boxes.php post_revisions_meta_box 7.2
+// @ports wp-includes/post-template.php wp_list_post_revisions 7.2 (all of them, newest first: wp_get_post_revisions)
+// @ports wp-includes/post-template.php wp_post_revision_title_expanded 7.2 (a revision or an autosave; no
+// wp_post_revision_title_expanded filters)
+export async function post_revisions_meta_box(wp: WP, post: Post): Promise<string> {
+	const { results } = await wp.db.prepare("SELECT ID, post_author, post_modified, post_modified_gmt, post_name FROM wp_posts WHERE post_parent = ? AND post_type = 'revision' AND post_status = 'inherit' ORDER BY post_date DESC, ID DESC")
+		.bind(post.ID).all<{ ID: number; post_author: number; post_modified: string; post_modified_gmt: string; post_name: string }>();
+	if (!results.length) return '';
+	const { get_avatar } = await import('../../wp-includes/admin-bar');
+	const { get_user_by } = await import('../../wp-includes/user');
+	const { human_time_diff } = await import('../../wp-includes/functions');
+	let rows = '';
+	for (const revision of results) {
+		const author = await get_user_by(wp.db, 'id', revision.post_author);
+		const gravatar = await get_avatar(wp, author?.user_email ?? '', 24);
+		// (the revision's edit link: revision.php; the user may edit it as they may the post)
+		const date = `<a href='${admin_url(wp, `revision.php?revision=${revision.ID}`)}'>${mysql2date('F j, Y @ H:i:s', revision.post_modified)}</a>`;
+		const ago = human_time_diff(Math.floor(Date.parse(`${revision.post_modified_gmt.replace(' ', 'T')}Z`) / 1000));
+		let title = `${gravatar} ${author ? esc_html(author.display_name) : ''}, ${ago} ago (${date})`;
+		if (revision.post_name.startsWith(`${post.ID}-autosave`)) title = `${title} [Autosave]`; // wp_is_post_autosave()
+		rows += `\t<li>${title}</li>\n`;
+	}
+	return `<div class='hide-if-js'><p>JavaScript must be enabled to use this feature.</p></div>\n<ul class='post-revisions hide-if-no-js'>\n${rows}</ul>`;
+}
+
+// @ports wp-admin/includes/meta-boxes.php post_tags_meta_box 7.2 (a user who can assign terms)
+// @ports wp-admin/includes/taxonomy.php get_terms_to_edit 7.2
+export async function post_tags_meta_box(wp: WP, post: Post, box: { args?: Record<string, unknown> | null }): Promise<string> {
+	const { get_taxonomy, get_the_terms } = await import('../../wp-includes/taxonomy');
+	const { current_user_can } = await import('../../wp-includes/capabilities');
+	const tax_name = esc_attr(String(box.args?.taxonomy ?? 'post_tag'));
+	const taxonomy = get_taxonomy(wp, String(box.args?.taxonomy ?? 'post_tag'))!;
+	if (!(await current_user_can(wp, taxonomy.cap.assign_terms))) throw new Error("The classic editor's tags box for a user who cannot assign terms is not ported yet.");
+	// get_terms_to_edit(): the post's terms' names, comma-separated (esc_attr)
+	const terms = (await get_the_terms(wp, [post.ID], tax_name)).get(post.ID) ?? [];
+	const terms_to_edit = terms.map(t => t.name).join(',');
+	return `<div class="tagsdiv" id="${tax_name}">
+	<div class="jaxtag">
+	<div class="nojs-tags hide-if-js">
+		<label for="tax-input-${tax_name}">${taxonomy.labels.add_or_remove_items}</label>
+		<p><textarea name="tax_input[${tax_name}]" rows="3" cols="20" class="the-tags" id="tax-input-${tax_name}"  aria-describedby="new-tag-${tax_name}-desc">${esc_attr(terms_to_edit).replaceAll(',', ', ')}</textarea></p>
+	</div>
+		<div class="ajaxtag hide-if-no-js">
+		<label class="screen-reader-text" for="new-tag-${tax_name}">${taxonomy.labels.add_new_item}</label>
+		<input data-wp-taxonomy="${tax_name}" type="text" id="new-tag-${tax_name}" name="newtag[${tax_name}]" class="newtag form-input-tip" size="16" autocomplete="off" aria-describedby="new-tag-${tax_name}-desc" value="" />
+		<input type="button" class="button tagadd" value="Add" />
+	</div>
+	<p class="howto" id="new-tag-${tax_name}-desc">${taxonomy.labels.separate_items_with_commas}</p>
+		</div>
+	<ul class="tagchecklist" role="list"></ul>
+</div>
+	<p class="hide-if-no-js"><button type="button" class="button-link tagcloud-link" id="link-${tax_name}" aria-expanded="false">${taxonomy.labels.choose_from_most_used}</button></p>
+	`;
+}
+
+// @ports wp-admin/includes/meta-boxes.php post_categories_meta_box 7.2 (a user who can edit terms; no
+// post_edit_category_parent_dropdown_args filters)
+// @ports wp-admin/includes/template.php wp_popular_terms_checklist 7.2 (the ten most used, count order)
+// @ports wp-admin/includes/template.php wp_terms_checklist 7.2 (the post's terms checked and on top; no child terms: they throw)
+// @ports wp-admin/includes/class-walker-category-checklist.php Walker_Category_Checklist::start_el 7.2 (not list_only)
+export async function post_categories_meta_box(wp: WP, post: Post, box: { args?: Record<string, unknown> | null }): Promise<string> {
+	const { get_taxonomy, get_terms_query, get_the_terms, wp_dropdown_categories_args } = await import('../../wp-includes/taxonomy');
+	const { current_user_can } = await import('../../wp-includes/capabilities');
+	const tax_name = esc_attr(String(box.args?.taxonomy ?? 'category'));
+	const taxonomy = get_taxonomy(wp, tax_name)!;
+	if (!(await current_user_can(wp, taxonomy.cap.edit_terms))) throw new Error("The classic editor's categories box for a user who cannot edit terms is not ported yet.");
+	const disabled = (await current_user_can(wp, taxonomy.cap.assign_terms)) ? '' : " disabled='disabled'";
+	const all = await get_terms_query(wp, { taxonomy: tax_name, orderby: 'name' });
+	if (all.some(t => t.parent)) throw new Error("The classic editor's categories box with child terms is not ported yet.");
+	const checked = new Set(((await get_the_terms(wp, [post.ID], tax_name)).get(post.ID) ?? []).map(t => t.term_id));
+	const name = tax_name === 'category' ? 'post_category' : `tax_input[${tax_name}]`;
+	// The Most Used tab: the ten terms with the highest count (empty ones left out); the walker marks them too.
+	const popular = all.filter(t => t.count > 0).sort((a, b) => b.count - a.count).slice(0, 10);
+	const popular_ids = new Set(popular.map(t => t.term_id));
+	const popular_list = popular.map(t => `
+
+		<li id="popular-${tax_name}-${t.term_id}" class="popular-category">
+			<label class="selectit">
+				<input id="in-popular-${tax_name}-${t.term_id}" type="checkbox" ${checked.has(t.term_id) ? 'checked="checked"' : ''} value="${t.term_id}" ${disabled} />
+				${esc_html(t.name)}			</label>
+		</li>
+
+		`).join('');
+	// (the element ids: wp_unique_prefixed_id(), counted per prefix through the request)
+	const { wp_unique_prefixed_id } = await import('../../wp-includes/functions');
+	const li = (t: { term_id: number; name: string }) => {
+		const li_id = wp_unique_prefixed_id(wp, `in-${tax_name}-${t.term_id}-`), checkbox_id = wp_unique_prefixed_id(wp, `in-${tax_name}-${t.term_id}-`);
+		return `\n<li id='${esc_attr(li_id)}'${popular_ids.has(t.term_id) ? ' class="popular-category"' : ''}><label class="selectit"><input value="${t.term_id}" type="checkbox" name="${name}[]" id="${esc_attr(checkbox_id)}"${checked.has(t.term_id) ? " checked='checked'" : ''}${disabled} /> ${esc_html(t.name)}</label></li>\n`;
+	};
+	// checked_ontop: the post's terms first, then the rest
+	const checklist = [...all.filter(t => checked.has(t.term_id)), ...all.filter(t => !checked.has(t.term_id))].map(li).join('');
+	const dropdown = await wp_dropdown_categories_args(wp, { taxonomy: tax_name, name: `new${tax_name}_parent`, orderby: 'name', show_option_none: `&mdash; ${taxonomy.labels.parent_item} &mdash;` });
+	return `	<div id="taxonomy-${tax_name}" class="categorydiv">
+		<ul id="${tax_name}-tabs" class="category-tabs" role="tablist">
+			<li class="tabs"><a href="#${tax_name}-all" role="tab" aria-selected="true" aria-controls="${tax_name}-all">${taxonomy.labels.all_items}</a></li>
+			<li class="hide-if-no-js"><a href="#${tax_name}-pop" role="tab" aria-controls="${tax_name}-pop">${esc_html(taxonomy.labels.most_used)}</a></li>
+		</ul>
+
+		<div id="${tax_name}-pop" class="tabs-panel" style="display: none;" role="tabpanel">
+			<ul id="${tax_name}checklist-pop" class="categorychecklist form-no-clear" >
+				${popular_list}			</ul>
+		</div>
+
+		<div id="${tax_name}-all" class="tabs-panel" role="tabpanel">
+			<input type='hidden' name='${name}[]' value='0' />			<ul id="${tax_name}checklist" data-wp-lists="list:${tax_name}" class="categorychecklist form-no-clear">
+				${checklist}			</ul>
+		</div>
+				<div id="${tax_name}-adder" class="wp-hidden-children">
+				<a id="${tax_name}-add-toggle" href="#${tax_name}-add" class="hide-if-no-js taxonomy-add-new">
+					+ ${taxonomy.labels.add_new_item}				</a>
+				<p id="${tax_name}-add" class="category-add wp-hidden-child">
+					<label class="screen-reader-text" for="new${tax_name}">${taxonomy.labels.add_new_item}</label>
+					<input type="text" name="new${tax_name}" id="new${tax_name}" class="form-required form-input-tip" value="${esc_attr(taxonomy.labels.new_item_name)}" aria-required="true" />
+					<label class="screen-reader-text" for="new${tax_name}_parent">
+						${taxonomy.labels.parent_item_colon}					</label>
+					${dropdown}					<input type="button" id="${tax_name}-add-submit" data-wp-lists="add:${tax_name}checklist:${tax_name}-add" class="button category-add-submit" value="${esc_attr(taxonomy.labels.add_new_item)}" />
+					<input type="hidden" id="_ajax_nonce-add-${tax_name}" name="_ajax_nonce-add-${tax_name}" value="${wp_create_nonce(wp, `add-${tax_name}`)}" />					<span id="${tax_name}-ajax-response"></span>
+				</p>
+			</div>
+			</div>
+	`;
 }
 
 // @ports wp-admin/includes/meta-boxes.php post_thumbnail_meta_box 7.2

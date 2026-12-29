@@ -5,10 +5,12 @@
 // newer than the element's version over its props (the 'et_pb_module_shortcode_attributes' filter in _render, and on the
 // global presets), maybe_override_content() over its content (the 'et_pb_module_content' filter).
 //
-// Not ported: the field name migrations (maybe_override_processed_fields, handle_field_name_migrations): the old attribute
-// names they add as skip fields are already in module-fields.json's default_props (it was dumped with the filter on), and
-// the name and value changes they record ($migrated) are only read by the builders.
+// The field name migrations (maybe_override_processed_fields, handle_field_name_migrations): the old attribute names they add
+// as skip fields are already in module-fields.json's default_props (it was dumped with the filter on); the field name changes
+// they record ($migrated, which only the builders read) are kept for the portability's import, which answers them. The name
+// and value changes of older content are not recorded.
 import type { WP } from '../../../../../../../wp-settings';
+import type { Php } from '../../../../../../../php';
 import { module_slugs } from '../../class-et-builder-element';
 import BackgroundUI from './migration/BackgroundUI';
 import Animation from './migration/Animation';
@@ -224,4 +226,55 @@ export async function maybe_override_content(wp: WP, content: string, attrs: Att
 // did_action() does not count.
 export function _should_handle_render(slug: string): boolean {
 	return module_slugs.includes(slug);
+}
+
+// ---- The field name changes the builders read: $migrated ----
+
+// ET_Builder_Module_Settings_Migration::$migrated and $field_name_migrations, per request (PHP arrays: Maps in their order).
+type FieldNameState = { migrated: Map<string, Php>; field_name_migrations: Map<string, Map<string, string[]>> };
+const field_name_states = new WeakMap<WP, FieldNameState>();
+function field_name_state(wp: WP): FieldNameState {
+	let s = field_name_states.get(wp);
+	if (!s) field_name_states.set(wp, s = { migrated: new Map(), field_name_migrations: new Map() });
+	return s;
+}
+// @ports wp-content/themes/Divi/includes/builder/module/settings/Migration.php ET_Builder_Module_Settings_Migration::$migrated 4.27.6
+// (its field_name_changes; the name and value changes of older content are not recorded)
+export const settings_migrated = (wp: WP): Map<string, Php> => field_name_state(wp).migrated;
+
+// $_bb_excluded_name_changes: what BorderOptions' and OptionsHarmony's constructors add (get_migrations( 'all' ) made them all).
+const BB_EXCLUDED_NAME_CHANGES = ['use_border_color', 'use_focus_border_color', 'text_orientation'];
+
+// @ports wp-content/themes/Divi/includes/builder/module/settings/Migration.php ET_Builder_Module_Settings_Migration::maybe_override_processed_fields 4.27.6
+// (what it records as a module's fields are processed: the fields themselves are module-fields.json's)
+// @ports wp-content/themes/Divi/includes/builder/module/settings/Migration.php ET_Builder_Module_Settings_Migration::handle_field_name_migrations 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/module/settings/Migration.php ET_Builder_Module_Settings_Migration::_migrate_field_names 4.27.6
+export function maybe_override_processed_fields(wp: WP, module_slug: string) {
+	const { migrated, field_name_migrations } = field_name_state(wp);
+	for (const migration of get_migrations('all')) {
+		if (!modules_of(migration).includes(module_slug)) continue;
+		for (const [field_name, field_info] of Object.entries(fields_of(wp, migration))) {
+			for (const [affected_field, affected_modules] of Object.entries(field_info.affected_fields)) {
+				if (affected_field === field_name || !affected_modules.includes(module_slug)) continue;
+				for (const affected_module of affected_modules) {
+					if (!field_name_migrations.has(affected_module)) field_name_migrations.set(affected_module, new Map());
+					const by_field = field_name_migrations.get(affected_module)!;
+					if (!by_field.has(field_name)) by_field.set(field_name, []);
+					by_field.get(field_name)!.push(affected_field);
+				}
+			}
+		}
+		const for_module = field_name_migrations.get(module_slug);
+		if (!for_module) continue;
+		for (const [new_name, old_names] of for_module) {
+			for (const old_name of old_names) {
+				// For the BB...
+				if (BB_EXCLUDED_NAME_CHANGES.includes(old_name)) continue;
+				if (!migrated.has('field_name_changes')) migrated.set('field_name_changes', new Map());
+				const changes = migrated.get('field_name_changes') as Map<string, Php>;
+				if (!changes.has(module_slug)) changes.set(module_slug, new Map());
+				(changes.get(module_slug) as Map<string, Php>).set(old_name, new Map<string, Php>([['new_name', new_name], ['version', migration.version]]));
+			}
+		}
+	}
 }
