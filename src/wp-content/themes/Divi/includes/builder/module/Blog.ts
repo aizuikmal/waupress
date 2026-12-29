@@ -16,7 +16,7 @@ import { apply_the_content, get_the_content, get_the_title, post_password_requir
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { get_term } from '../../../../../../wp-includes/taxonomy';
 import { THEME } from '../../../theme';
-import { get_thumbnail, php_empty, print_thumbnail, truncate_post } from '../../../epanel/custom_functions';
+import { et_comment_count, get_thumbnail, php_empty, print_thumbnail, truncate_post } from '../../../epanel/custom_functions';
 import { et_get_safe_localization } from '../../../core/functions';
 import { et_divi_post_format_content } from '../../../functions';
 import { navigation_php, no_results_php } from '../../navigation';
@@ -116,7 +116,7 @@ function filter_value(wp: WP, el: Element) {
 			if (keys.has('show_date')) post_meta_datas.push(et_get_safe_localization(`<span class="published">${esc_html(get_the_date(wp, el.props.meta_date ?? '', post))}</span>`));
 			if (keys.has('show_categories')) post_meta_datas.push(await et_builder_get_the_term_list(wp, post, ', '));
 			if (keys.has('show_comments')) {
-				const count = Number(post.comment_count) || 0;
+				const count = await et_comment_count(wp, post); // (get_comments_number(), Divi's filter on it)
 				post_meta_datas.push(esc_html(count === 1 ? '%s Comment' : '%s Comments').replace('%s', number_format_i18n(count))); // _nx()
 			}
 			return post_meta_datas.join(' | ');
@@ -287,7 +287,7 @@ export async function get_blog_posts(wp: WP, args: Record<string, unknown> = {},
 						const date_separator = (a.show_author === 'on' || a.show_date === 'on') && a.show_categories === 'on' ? ' | ' : '';
 						const categories = a.show_categories === 'on' ? await et_builder_get_the_term_list(wp, post, ', ') : '';
 						const categories_separator = (a.show_author === 'on' || a.show_date === 'on' || a.show_categories === 'on') && a.show_comments === 'on' ? ' | ' : '';
-						const count = Number(post.comment_count) || 0;
+						const count = await et_comment_count(wp, post); // (get_comments_number(), Divi's filter on it)
 						const comments = a.show_comments === 'on' ? esc_html(count === 1 ? '%s Comment' : '%s Comments').replace('%s', number_format_i18n(count)) : '';
 						posts += `<p class="post-meta">${author} ${author_separator} ${date} ${date_separator} ${categories} ${categories_separator} ${comments}</p>`;
 					}

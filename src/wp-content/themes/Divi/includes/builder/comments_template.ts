@@ -9,6 +9,7 @@ import { post_password_required } from '../../../../../wp-includes/post-template
 import { et_get_safe_localization } from '../../core/functions';
 import { et_custom_comments_display } from '../../comments';
 import { et_pb_process_header_level } from './functions';
+import { et_comment_count } from '../../epanel/custom_functions';
 
 // @ports wp-content/themes/Divi/includes/builder/comments_template.php 4.27.6 (no trackbacks or pingbacks are listed here: they are
 // never received)
@@ -23,7 +24,8 @@ export async function builder_comments_template(wp: WP, header_level: string, fo
 	const navigation = (where: string) => `\t\t\t<div class="comment_navigation_${where} clearfix">\n`
 		+ `\t\t\t\t<div class="nav-previous">${get_previous_comments_link(wp, et_get_safe_localization('<span class="meta-nav">&larr;</span> Older Comments'), null, '') ?? ''}</div>\n`
 		+ `\t\t\t\t<div class="nav-next">${get_next_comments_link(wp, et_get_safe_localization('Newer Comments <span class="meta-nav">&rarr;</span>'), state.max_pages, null, '') ?? ''}</div>\n\t\t\t</div>\n\t\t`;
-	let out = `\n\n<section id="comment-wrap">\n\t<${header} id="comments" class="page_title">${comments_number(post, esc_html('0 Comments'), esc_html('1 Comment'), `% ${esc_html('Comments')}`)}</${header}>\n\t`;
+	// (comments_number() counts with Divi's filter on get_comments_number: et_comment_count)
+	let out = `\n\n<section id="comment-wrap">\n\t<${header} id="comments" class="page_title">${comments_number({ ...post, comment_count: await et_comment_count(wp, post) }, esc_html('0 Comments'), esc_html('1 Comment'), `% ${esc_html('Comments')}`)}</${header}>\n\t`;
 	if (have_comments(wp)) {
 		out += '\t\t';
 		if (paged) out += navigation('top');

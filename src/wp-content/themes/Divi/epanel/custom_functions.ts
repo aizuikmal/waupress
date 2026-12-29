@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/epanel/custom_functions.php: Divi's options (all in the one `et_divi` option), its fallback
 // menus, the blog excerpts and the post thumbnails of its templates.
 import { esc_attr, esc_html } from '../../../../html';
-import { home_url, type WP } from '../../../../wp-settings';
+import { home_url, is_admin, wp_doing_ajax, type WP } from '../../../../wp-settings';
 import { wp_list_categories, get_categories } from '../../../../wp-includes/category-template';
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
@@ -13,7 +13,8 @@ import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_sc
 import { brand_theme } from '../../../../brand';
 import { add_post_type_support, get_post, get_post_meta } from '../../../../wp-includes/post';
 import { apply_the_content, get_the_password_form, post_password_required, wp_list_pages } from '../../../../wp-includes/post-template';
-import type { WP_Query } from '../../../../wp-includes/class-wp-query';
+import type { Post, WP_Query } from '../../../../wp-includes/class-wp-query';
+import { get_comments_number } from '../../../../wp-includes/comment-template';
 import { is_customize_preview } from '../../../../wp-includes/customize-preview';
 import { et_strip_shortcodes } from '../includes/builder/functions';
 import { et_image_add_srcset_and_sizes, et_is_responsive_images_enabled } from '../core/functions';
@@ -25,6 +26,16 @@ add_post_type_support(THEME, 'page', 'excerpt');
 // by default on the editing screens)
 add_filter('default_hidden_meta_boxes', 'et_show_hidden_metaboxes', (_wp: WP, hidden: string[], screen: { base: string }) =>
 	(screen.base === 'post' || screen.base === 'page' ? ['slugdiv', 'trackbacksdiv', 'commentstatusdiv', 'commentsdiv', 'authordiv', 'revisionsdiv'] : hidden), 10, THEME);
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_comment_count 4.27.6
+// Divi's get_comments_number filter: outside wp-admin, and in ajax calls, a post's number is its approved comments of the comment
+// type (get_comments( 'status' => 'approve' ) through separate_comments(): no pings), not its comment_count column. Our
+// get_comments_number() is sync and unfiltered, so Divi's callers ask this for the number.
+export async function et_comment_count(wp: WP, post: Post): Promise<number> {
+	if (is_admin(wp) && !wp_doing_ajax(wp)) return get_comments_number(post);
+	const { results } = await wp.db.prepare("SELECT comment_type FROM wp_comments WHERE comment_post_ID = ? AND comment_approved = '1'").bind(post.ID).all<{ comment_type: string }>();
+	return results.filter(c => (c.comment_type || 'comment') === 'comment').length;
+}
 
 // PHP's empty() and (string) of an option value.
 export const php_empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === '0' || v === 0

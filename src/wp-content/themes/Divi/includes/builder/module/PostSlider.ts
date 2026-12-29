@@ -9,7 +9,6 @@ import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { empty_wp_query, new_wp_query, wp_post_json, wp_query_json, type Post, type QV, type WP_Query } from '../../../../../../wp-includes/class-wp-query';
 import { get_the_category_list } from '../../../../../../wp-includes/category-template';
-import { get_comments_number } from '../../../../../../wp-includes/comment-template';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { number_format_i18n } from '../../../../../../wp-includes/functions';
 import { get_the_date } from '../../../../../../wp-includes/general-template';
@@ -22,7 +21,7 @@ import { get_post, wp_get_attachment_url } from '../../../../../../wp-includes/p
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import { et_get_safe_localization } from '../../../core/functions';
-import { php_empty, truncate_post } from '../../../epanel/custom_functions';
+import { et_comment_count, php_empty, truncate_post } from '../../../epanel/custom_functions';
 import { no_results_php } from '../../navigation';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, generate_image_css_filters, generate_styles, get_parallax_image_background, module_classname,
@@ -106,7 +105,7 @@ export async function get_blog_posts(wp: WP, fullwidth: boolean, args: Record<st
 			const has_thumbnail = await has_post_thumbnail(wp, post.ID);
 			const thumbnail = has_thumbnail ? await get_post(wp, await get_post_thumbnail_id(wp, post.ID)) : null;
 			const author = await get_user_by(wp.db, 'id', Number(post.post_author));
-			const count = get_comments_number(post);
+			const count = await et_comment_count(wp, post); // (get_comments_number(), Divi's filter on it)
 			// has_excerpt(): a manual excerpt, through the_content (not the Divi Builder plugin)
 			const post_content = !php_empty(post.post_excerpt) && a.use_manual_excerpt !== 'off'
 				? await apply_the_content(wp, et_strip_shortcodes(wp, await get_the_excerpt(wp, post), true))
@@ -231,7 +230,7 @@ function make_render(fullwidth: boolean) {
 				const level = et_pb_process_header_level(header_level, 'h2');
 				let meta = '';
 				if (is_show_meta) {
-					const count = get_comments_number(post);
+					const count = await et_comment_count(wp, post); // (get_comments_number(), Divi's filter on it)
 					meta = `<p class="post-meta"${multi_view_attrs_show_meta}>${et_get_safe_localization(`by <span class="author vcard">${await et_pb_get_the_author_posts_link(wp, post)}</span>`)} | `
 						+ `${et_get_safe_localization(`<span class="published">${esc_html(get_the_date(wp, '', post))}</span>`)} | ${await get_the_category_list(wp, post.ID, ', ')} | `
 						+ `${esc_html((count === 1 ? '%s Comment' : '%s Comments').replace('%s', number_format_i18n(count)))}</p>`;
