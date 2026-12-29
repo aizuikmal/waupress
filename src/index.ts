@@ -53,6 +53,7 @@ const admin = (page: (c: Context, wp: WP) => Promise<Response>) => async (c: Con
 	if (login) return login;
 	await wp_user_settings(wp);
 	await do_action(wp, 'admin_init');
+	if (wp.exit) return wp.exit;
 	return (await set_screen_options(c, wp)) ?? page(c, wp);
 };
 

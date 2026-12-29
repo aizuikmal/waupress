@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/single.php: a single post (title, meta, featured image, content, comments, the sidebar).
 import { esc_attr, esc_html } from '../../../html';
 import type { WP } from '../../../wp-settings';
-import { generate_postdata, have_posts, the_post } from '../../../wp-includes/class-wp-query';
+import { have_posts, the_post } from '../../../wp-includes/class-wp-query';
 import { comments_open, get_comments_number } from '../../../wp-includes/comment-template';
 import { comments_template } from '../../../wp-includes/class-walker-comment';
 import { esc_url } from '../../../wp-includes/formatting';
@@ -77,9 +77,8 @@ export async function single_php(wp: WP): Promise<string> {
 		}
 		out += '\n\t\t\t\t\t<div class="entry-content">\n\t\t\t\t\t';
 		out += await do_action(wp, 'et_before_content');
-		const elements = await generate_postdata(wp, wp.globals.wp_query!, post); // the_post()'s setup_postdata()
-		out += await the_content(wp, post, elements);
-		out += await wp_link_pages(wp, post, elements, { before: `<div class="page-links">${esc_html('Pages:')}`, after: '</div>' });
+		out += await the_content(wp, post);
+		out += await wp_link_pages(wp, post, { before: `<div class="page-links">${esc_html('Pages:')}`, after: '</div>' });
 		out += '\t\t\t\t\t</div>\n\t\t\t\t\t<div class="et_post_meta_wrapper">\n\t\t\t\t\t';
 		if ((await et_get_option(wp, 'divi_468_enable')) === 'on') {
 			out += '<div class="et-single-post-ad">';

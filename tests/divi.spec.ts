@@ -9,20 +9,13 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
 import { d1, getRawOption, putRawOption, sql, wpcli } from './sites';
+import { login } from './login';
 
 test.setTimeout(900_000);
 test.use({ actionTimeout: 30_000 });
 // The toolbar logo (our brand).
 const mask = ['#wp-admin-bar-wp-logo'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // Activate a theme from the Themes screen on both sites, unless it is active (no screenshot).
 async function activate(browser: Browser, slug: string) {
 	for (const base of [REF, OURS]) {

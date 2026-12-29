@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/page.php: a page (with the sidebar, or the builder's full width layout).
-import type { WP } from '../../../wp-settings';
 import { esc_html } from '../../../html';
-import { generate_postdata, have_posts, the_post } from '../../../wp-includes/class-wp-query';
+import type { WP } from '../../../wp-settings';
+import { have_posts, the_post } from '../../../wp-includes/class-wp-query';
 import { comments_open } from '../../../wp-includes/comment-template';
 import { get_the_title, the_content, wp_link_pages } from '../../../wp-includes/post-template';
 import { apply_filters } from '../../../wp-includes/plugin';
@@ -34,9 +34,8 @@ export async function page_php(wp: WP): Promise<string> {
 			out += '\n\t\t\t\t';
 		}
 		out += '\n\t\t\t\t\t<div class="entry-content">\n\t\t\t\t\t';
-		const elements = await generate_postdata(wp, wp.globals.wp_query!, post); // the_post()'s setup_postdata()
-		out += await the_content(wp, post, elements);
-		if (!is_page_builder_used) out += await wp_link_pages(wp, post, elements, { before: `<div class="page-links">${esc_html('Pages:')}`, after: '</div>' });
+		out += await the_content(wp, post);
+		if (!is_page_builder_used) out += await wp_link_pages(wp, post, { before: `<div class="page-links">${esc_html('Pages:')}`, after: '</div>' });
 		out += '\t\t\t\t\t</div>\n\n\t\t\t\t';
 		if (!is_page_builder_used && comments_open(wp, post) && (await et_get_option(wp, 'divi_show_pagescomments', 'false')) === 'on') out += await comments_template(wp, post);
 		out += '\n\t\t\t\t</article>\n\n\t\t\t';

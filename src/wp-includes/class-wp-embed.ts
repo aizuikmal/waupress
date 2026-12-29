@@ -1,8 +1,8 @@
 // ← wp-includes/class-wp-embed.php: WP_Embed, the [embed] shortcode and auto-embeds (a URL on a line or in a paragraph of its
 // own, on the_content and widget_block_content at 8: run_shortcode, then autoembed), the embed handlers (embed.php registers
 // WordPress's: a YouTube embed URL, an audio or a video file) and the cache of oEmbed results in the meta of the post being
-// shown. Not ported: the Ajax caching on the edit screen (maybe_run_ajax_cache), cache_oembed and delete_oembed_caches (when a
-// post is saved, WP_Embed::$usecache false).
+// shown. Not ported: cache_oembed (the edit screen's Ajax call from maybe_run_ajax_cache, wp_ajax_oembed_cache, throws on a
+// post with embeds) and delete_oembed_caches (when a post is saved, WP_Embed::$usecache false).
 //
 // The cache: per URL and embed arguments ($attr: wp_embed_defaults() with the shortcode's attributes over them), the HTML
 // under `_oembed_<md5( $url . serialize( $attr ) )>` and the time it was fetched under `_oembed_time_<same>`; a failed
@@ -14,10 +14,25 @@ import type { WP } from '../wp-settings';
 import { serialize, type PhpValue } from '../php';
 import { esc_html } from '../html';
 import { esc_url, wp_replace_in_html_tags } from './formatting';
-import { add_filter, apply_filters } from './plugin';
+import { add_action, add_filter, apply_filters } from './plugin';
 import { get_post, get_post_meta, update_post_meta, wp_insert_post, wp_update_post } from './post';
 import { add_shortcode, do_shortcode, with_shortcode_tags, type ShortcodeAtts, type ShortcodeCallback } from './shortcodes';
 import { embed_handlers, wp_embed_defaults, wp_oembed_get } from './embed';
+
+// @ports wp-includes/class-wp-embed.php WP_Embed::maybe_run_ajax_cache 7.2 (added by WP_Embed's constructor, on the classic
+// screen's edit_form_advanced and edit_page_form)
+// If a post/page was saved, then output JavaScript to make an Ajax request that will call WP_Embed::cache_oembed().
+for (const hook of ['edit_form_advanced', 'edit_page_form']) {
+	add_action(hook, 'WP_Embed::maybe_run_ajax_cache', (wp: WP, post: { ID: number } | null) => {
+		if (!post || !wp.url.searchParams.get('message')) return ''; // empty( $_GET['message'] )
+		return `<script>
+	jQuery( function($) {
+		$.get("/wp-admin/admin-ajax.php?action=oembed-cache&post=${post.ID}");
+	} );
+</script>
+		`;
+	});
+}
 
 const DAY_IN_SECONDS = 86400;
 

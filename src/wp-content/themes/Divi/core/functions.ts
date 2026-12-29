@@ -2,6 +2,7 @@
 // and Google Fonts switches).
 import { admin_url, site_url, type WP } from '../../../../wp-settings';
 import { esc_url } from '../../../../wp-includes/formatting';
+import { wp_kses, type AllowedHtml } from '../../../../wp-includes/kses';
 import { wp_upload_dir } from '../../../../wp-includes/functions';
 import { wp_get_attachment_image_sizes, wp_get_attachment_image_srcset, wp_image_add_srcset_and_sizes } from '../../../../wp-includes/media';
 import { get_post, wp_get_attachment_metadata } from '../../../../wp-includes/post';
@@ -16,7 +17,7 @@ import { et_pb_is_pagebuilder_used } from '../includes/builder/core';
 import { THEME } from '../theme';
 import { current_user_can } from '../../../../wp-includes/capabilities';
 import { wp_verify_nonce } from '../../../../wp-includes/pluggable';
-import type { PhpValue } from '../../../../php';
+import { PhpObject, type PhpValue } from '../../../../php';
 import type { ThemeAjaxRequest } from '../../../../wp-admin/admin-ajax';
 import { apply_dumped_assets } from './dumped-assets';
 import EPANEL_DUMP from '../epanel/epanel.json' with { type: 'json' };
@@ -322,55 +323,37 @@ export async function et_get_image_srcset_sizes(wp: WP, url: string): Promise<{ 
 // @ports wp-content/themes/Divi/core/functions.php et_get_src_from_img_tag 4.27.6
 const et_get_src_from_img_tag = (image: string) => /^<img.+src=['"](.+?)['"].*>/.exec(image)?.[1] ?? '';
 
-// @ports wp-content/themes/Divi/core/functions.php et_image_add_srcset_and_sizes 4.27.6 (returned; no per-request cache: the
-// same image gives the same markup)
+// @ports wp-content/themes/Divi/core/functions.php et_image_add_srcset_and_sizes 4.27.6 (returned)
+// Its static cache is the request's, keyed by the src: a later image with the same src comes back as the first one did.
+const srcset_and_sizes_cached = new WeakMap<WP, Map<string, string>>();
 export async function et_image_add_srcset_and_sizes(wp: WP, image: string): Promise<string> {
 	// Check if option is enabled.
 	if (!(await et_is_responsive_images_enabled(wp))) return image;
 	const src = et_get_src_from_img_tag(image);
+	const cache_key = src ? src : 'empty-src';
+	if (!srcset_and_sizes_cached.has(wp)) srcset_and_sizes_cached.set(wp, new Map());
+	const cached = srcset_and_sizes_cached.get(wp)!;
+	if (cached.has(cache_key)) return cached.get(cache_key)!;
 	// Only process if src attribute is not empty.
-	if (!src) return image;
-	const attachment_id = await et_get_attachment_id_by_url(wp, src);
-	const image_meta = attachment_id ? await wp_get_attachment_metadata(wp, attachment_id) : false;
-	return image_meta ? wp_image_add_srcset_and_sizes(wp, image, image_meta) : image;
+	if (src) {
+		const attachment_id = await et_get_attachment_id_by_url(wp, src);
+		const image_meta = attachment_id ? await wp_get_attachment_metadata(wp, attachment_id) : false;
+		if (image_meta) image = wp_image_add_srcset_and_sizes(wp, image, image_meta);
+	}
+	cached.set(cache_key, image);
+	return image;
 }
 
 // @ports wp-content/themes/Divi/core/functions.php et_is_responsive_images_enabled 4.27.6
 export const et_is_responsive_images_enabled = async (wp: WP) => (await et_get_option(wp, 'divi_enable_responsive_images', 'on')) === 'on';
 
 // @ports wp-content/themes/Divi/core/functions.php et_get_allowed_localization_html_elements 4.27.6 (no filters)
-const LOCALIZATION_HTML: Record<string, string[]> = Object.fromEntries(Object.entries({
+const LOCALIZATION_HTML: AllowedHtml = Object.fromEntries(Object.entries({
 	a: ['href', 'title', 'target', 'rel'], b: [], br: [], em: [], p: [], span: [], div: [], strong: [], code: [],
-}).map(([tag, attrs]) => [tag, [...attrs, 'id', 'class', 'style']]));
+}).map(([tag, attrs]) => [tag, Object.fromEntries([...attrs, 'id', 'class', 'style'].map(a => [a, {}]))]));
 
 // @ports wp-content/themes/Divi/core/functions.php et_get_safe_localization 4.27.6 (no et_get_safe_localization filters)
-// wp_kses() with the allowed localization elements: a string already in kses's own form (allowed tags and attributes,
-// double-quoted values, http(s) links, no bare ampersands) comes back with each tag's attributes in sorted order, as 7.2's
-// HTML API sanitizer rebuilds them (wp_sanitize_html_kses: the updates at one place are ordered by their text); anything
-// else wp_kses would change throws.
-export function et_get_safe_localization(string: string): string {
-	const not_ported = () => new Error(`Divi's et_get_safe_localization (wp_kses) of "${string}" is not ported yet.`);
-	const tag = /<(\/?)([a-z0-9]+)((?:\s+[a-z-]+="[^"<>]*")*)\s*(\/?)>/gi;
-	let last = 0, out = '';
-	for (const m of string.matchAll(tag)) {
-		const text = string.slice(last, m.index);
-		if (/[<>]|&(?![a-z][a-z0-9]*;|#\d+;|#x[0-9a-f]+;)/i.test(text)) throw not_ported();
-		out += text;
-		last = m.index! + m[0].length;
-		const allowed = LOCALIZATION_HTML[m[2].toLowerCase()];
-		if (!allowed || m[2] !== m[2].toLowerCase()) throw not_ported();
-		for (const [, name, value] of m[3].matchAll(/\s+([a-z-]+)="([^"]*)"/g)) {
-			if (!allowed.includes(name) || /&(?![a-z][a-z0-9]*;|#\d+;|#x[0-9a-f]+;)/i.test(value)) throw not_ported();
-			if (name === 'href' && !/^(https?:\/\/|\/|#)/.test(value)) throw not_ported();
-			if (name === 'style') throw not_ported();
-		}
-		if (m[4]) throw not_ported();
-		const attrs = [...m[3].matchAll(/\s+([a-z-]+="[^"]*")/g)].map(a => ` ${a[1]}`).sort();
-		out += m[1] ? `</${m[2]}>` : `<${m[2]}${attrs.join('')}>`;
-	}
-	if (/[<>]|&(?![a-z][a-z0-9]*;|#\d+;|#x[0-9a-f]+;)/i.test(string.slice(last))) throw not_ported();
-	return out + string.slice(last);
-}
+export const et_get_safe_localization = (string: string): string => wp_kses(string, LOCALIZATION_HTML);
 
 // @ports wp-content/themes/Divi/core/functions.php et_core_get_et_account 4.27.6 (get_site_option: a single site's options)
 export async function et_core_get_et_account(wp: WP): Promise<{ et_username: PhpValue; et_api_key: PhpValue; status: PhpValue }> {
@@ -382,12 +365,13 @@ export async function et_core_get_et_account(wp: WP): Promise<{ et_username: Php
 // ---- Ajax answers ----
 
 // wp_json_encode() of PHP values: a Map is a PHP array (a list when its keys are 0..n-1 in order, else an object in its key order,
-// which a JavaScript object would not keep for integer keys), an array a list, a plain object a stdClass; slashes and non-ASCII
+// which a JavaScript object would not keep for integer keys), an array a list, a plain object or a PhpObject a stdClass; slashes and non-ASCII
 // escaped as PHP does.
 export function php_json(v: unknown): string {
 	if (v === null || v === undefined) return 'null';
 	if (typeof v === 'string') return JSON.stringify(v).replace(/\//g, '\\/').replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 	if (typeof v === 'number' || typeof v === 'boolean') return JSON.stringify(v);
+	if (v instanceof PhpObject) return `{${[...v.entries()].map(([k, x]) => `${php_json(String(k))}:${php_json(x)}`).join(',')}}`;
 	if (v instanceof Map) {
 		const entries = [...v.entries()];
 		if (entries.every(([k], i) => k === i || k === String(i))) return `[${entries.map(([, x]) => php_json(x)).join(',')}]`;

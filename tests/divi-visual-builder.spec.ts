@@ -10,6 +10,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { d1, getRawOption, putRawOption, sql, wpcli } from './sites';
 
 test.setTimeout(600_000);
@@ -71,11 +72,7 @@ async function cached_files(base: string, s: Session): Promise<Record<string, st
 }
 
 async function open(page: Page, base: string, path = PATH) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
+	await login(page, base);
 	await page.goto(base + path);
 	// boot.js makes the app's frame, moves the page into it and the app removes its preloader once it has mounted.
 	await page.waitForSelector('iframe#et-fb-app-frame', { timeout: 90_000 });

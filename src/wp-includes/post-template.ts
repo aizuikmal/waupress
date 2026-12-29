@@ -3,7 +3,7 @@
 import { wp_is_block_theme } from '../wp-content/themes';
 import type { Post, PostData } from './class-wp-query';
 import type { Term } from './taxonomy';
-import { force_balance_tags, wpautop, wptexturize } from './formatting';
+import { esc_url, force_balance_tags, wpautop, wptexturize } from './formatting';
 import { wp_kses_no_null } from './kses';
 import { do_shortcode, shortcode_tag_names, shortcode_unautop } from './shortcodes';
 import { add_filter, add_late_action, apply_filters } from './plugin';
@@ -14,7 +14,6 @@ import { has_blocks, parse_blocks, type ParsedBlock } from './class-wp-block-par
 import { wp_enqueue_style } from './class-wp-scripts';
 import { get_permalink } from './link-template';
 import { add_query_arg } from './functions';
-import { esc_url } from './formatting';
 import { COOKIEHASH, getCookie, phpass_check } from './pluggable';
 
 // @ports wp-includes/post-template.php get_post_class 7.2
@@ -367,17 +366,28 @@ export async function walk_page_tree(wp: WP, pages: Post[], depth: number, curre
 	return new Walker_Page(wp).walk(pages, depth, { __array: true, item_spacing: a.item_spacing, link_before: a.link_before, link_after: a.link_after, show_date: a.show_date, date_format: a.date_format, pages_with_children }, current_page);
 }
 
-// @ports wp-includes/post-template.php the_content 7.2 (what it prints; `elements`: what setup_postdata() set up, else the
-// content whole, see get_the_content)
-export const the_content = async (wp: WP, post: Post, elements?: PostData) => (await apply_the_content(wp, await get_the_content(wp, post, null, false, elements))).replaceAll(']]>', ']]&gt;');
+// The content globals setup_postdata() made for the global post in the loop ($page, $more, $pages, $multipage): the main
+// query's (WP_Query::generate_postdata), for the_content and wp_link_pages.
+const postdata = async (wp: WP, post: Post): Promise<PostData | undefined> => {
+	const q = wp.globals.wp_query;
+	if (!q) return undefined;
+	const { generate_postdata } = await import('./class-wp-query');
+	return generate_postdata(wp, q, post);
+};
+
+// @ports wp-includes/post-template.php the_content 7.2 (what it prints; the post's pages and its more tag as setup_postdata()
+// set them up: `elements` when the caller has them, else the main query's)
+export const the_content = async (wp: WP, post: Post, elements?: PostData) => (await apply_the_content(wp, await get_the_content(wp, post, null, false, elements ?? await postdata(wp, post)))).replaceAll(']]>', ']]&gt;');
 
 export type LinkPagesArgs = {
 	before: string; after: string; link_before: string; link_after: string; aria_current: string; next_or_number: string;
 	separator: string; nextpagelink: string; previouspagelink: string; pagelink: string; echo: number;
 };
-// @ports wp-includes/post-template.php wp_link_pages 7.2 (what it returns; $page, $numpages, $multipage and $more are the
-// post's `elements`, generate_postdata())
-export async function wp_link_pages(wp: WP, post: Post, elements: PostData, args: Partial<LinkPagesArgs> = {}): Promise<string> {
+// @ports wp-includes/post-template.php wp_link_pages 7.2 (what it returns; $page, $numpages, $multipage and $more are what
+// setup_postdata() set up for the post, generate_postdata())
+export async function wp_link_pages(wp: WP, post: Post, args: Partial<LinkPagesArgs> = {}): Promise<string> {
+	const elements = await postdata(wp, post);
+	if (!elements) return '';
 	const { page, multipage, more } = elements;
 	const numpages = elements.pages.length;
 	const defaults: LinkPagesArgs = {

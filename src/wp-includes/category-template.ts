@@ -1,10 +1,11 @@
 // ← wp-includes/category-template.php and class-walker-category.php: lists of terms (wp_list_categories), as the
 // Categories block and widget and Divi's fallback menu print them.
-import { esc_attr } from '../html';
+import { esc_attr, esc_html } from '../html';
 import { home_url, type WP } from '../wp-settings';
 import { get_queried_object } from './class-wp-query';
 import { Walker, type Out } from './class-wp-walker';
 import { esc_url } from './formatting';
+import { number_format_i18n } from './functions';
 import { get_permalink } from './link-template';
 import { get_post } from './post';
 import { get_object_taxonomies, get_term, get_term_link, get_the_terms, term_description_display, type FullTerm, type Term } from './taxonomy';
@@ -141,18 +142,19 @@ export class Walker_Category extends Walker<FullTerm, [ListCategoriesArgs]> {
 	}
 }
 
-// @ports wp-includes/category-template.php get_the_category_list 7.2 (a separator given, no parents;
-// no the_category_list or the_category filters)
+// @ports wp-includes/category-template.php get_the_category_list 7.2 (no parents; no the_category_list or the_category filters)
 export async function get_the_category_list(wp: WP, post_id: number, separator: string): Promise<string> {
-	if (separator === '') throw new Error('get_the_category_list() without a separator (its list markup) is not ported yet.');
-	// is_object_in_taxonomy( get_post_type( $post_id ), 'category' ): a page's list is empty (no the_category filters)
+	const { get_object_taxonomies } = await import('./taxonomy');
 	const post = await get_post(wp, post_id);
+	// is_object_in_taxonomy( get_post_type( $post_id ), 'category' )
 	if (!post || !get_object_taxonomies(wp, post.post_type).includes('category')) return '';
 	const categories = (await get_the_terms(wp, [post_id], 'category')).get(post_id) ?? []; // get_the_category()
 	if (!categories.length) return 'Uncategorized';
 	const rel = wp.options.get('permalink_structure') ? 'rel="category tag"' : 'rel="category"';
 	const links: string[] = [];
 	for (const category of categories) links.push(`<a href="${esc_url(await get_term_link(wp, category))}" ${rel}>${category.name}</a>`);
+	// No separator: a list.
+	if (separator === '') return `<ul class="post-categories">${links.map(link => `\n\t<li>${link}</li>`).join('')}</ul>`;
 	return links.join(separator);
 }
 
@@ -166,4 +168,92 @@ export async function term_description(wp: WP, term = 0): Promise<string> {
 	}
 	const found = await get_term(wp, term);
 	return found ? term_description_display(found.description ?? '') : '';
+}
+
+// PHP's string of a float (precision 14): 15.333333333333, 22.
+const php_float = (n: number) => String(Number(n.toPrecision(14)));
+// strnatcasecmp(): natural order, ignoring case.
+const strnatcasecmp = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
+
+type TagCloudArgs = { smallest: number; largest: number; unit: string; number: number; format: string; separator: string; orderby: string; order: string; taxonomy: string; show_count: boolean | number };
+// @ports wp-includes/category-template.php wp_tag_cloud 7.2 (returned; links to the terms' archives; no include, exclude, post_type
+// or wp_tag_cloud filters)
+export async function wp_tag_cloud(wp: WP, given: Partial<TagCloudArgs> = {}): Promise<string | null> {
+	const args: TagCloudArgs = { smallest: 8, largest: 22, unit: 'pt', number: 45, format: 'flat', separator: '\n', orderby: 'name', order: 'ASC', taxonomy: 'post_tag', show_count: 0, ...given };
+	// Always query top tags (get_terms: orderby count DESC, hide_empty).
+	const tags = (await wp.db.prepare(`SELECT t.term_id, t.name, t.slug, tt.term_taxonomy_id, tt.taxonomy, tt.parent, tt.count FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id
+		WHERE tt.taxonomy = ? AND tt.count > 0 ORDER BY tt.count DESC, t.term_id ASC${args.number ? ' LIMIT ?' : ''}`).bind(args.taxonomy, ...(args.number ? [args.number] : [])).all<Term>()).results;
+	if (!tags.length) return null;
+	const linked: (Term & { link: string; id: number })[] = [];
+	for (const tag of tags) linked.push({ ...tag, link: await get_term_link(wp, tag), id: tag.term_id });
+	// Here's where those top tags get sorted according to $args.
+	return wp_generate_tag_cloud(linked, args);
+}
+
+// @ports wp-includes/category-template.php default_topic_count_scale 7.2
+const default_topic_count_scale = (count: number) => Math.round(Math.log10(count + 1) * 100);
+
+// @ports wp-includes/category-template.php wp_generate_tag_cloud 7.2 (the flat and list formats; the default count text; no RAND
+// order, tag_cloud_sort, wp_generate_tag_cloud_data or wp_generate_tag_cloud filters)
+export function wp_generate_tag_cloud(given_tags: (Term & { link: string; id: number })[], args: TagCloudArgs): string {
+	if (!given_tags.length) return '';
+	if (args.order === 'RAND') throw new Error('wp_generate_tag_cloud in a random order is not ported yet.');
+	// SQL cannot save you; this is a second (potentially different) sort on a subset of data.
+	let tags = [...given_tags].sort(args.orderby === 'name' ? (a, b) => strnatcasecmp(a.name, b.name) : (a, b) => a.count - b.count);
+	if (args.order === 'DESC') tags.reverse();
+	if (args.number > 0) tags = tags.slice(0, args.number);
+	const counts = tags.map(tag => default_topic_count_scale(tag.count));
+	const min_count = Math.min(...counts);
+	let spread = Math.max(...counts) - min_count;
+	if (spread <= 0) spread = 1;
+	let font_spread = args.largest - args.smallest;
+	if (font_spread < 0) font_spread = 1;
+	const font_step = font_spread / spread;
+	// Determine whether to output an 'aria-label' attribute with the tag name and count.
+	const aria_label = !!args.show_count || font_spread > 0;
+	const a = tags.map((tag, key) => {
+		const formatted_count = `${number_format_i18n(tag.count)} ${tag.count === 1 ? 'item' : 'items'}`;
+		const font_size = args.smallest + (counts[key] - min_count) * font_step;
+		const label = aria_label ? ` aria-label="${esc_attr(tag.name)} (${esc_attr(formatted_count)})"` : '';
+		const show_count = args.show_count ? `<span class="tag-link-count"> (${tag.count})</span>` : '';
+		return `<a href="${esc_url(tag.link)}"${tag.link !== '#' ? '' : ' role="button"'} class="${esc_attr(`tag-cloud-link tag-link-${tag.id} tag-link-position-${key + 1}`)}" style="font-size: ${esc_attr(php_float(font_size).replace(',', '.') + args.unit)};"${label}>${esc_html(tag.name)}${show_count}</a>`;
+	});
+	if (args.format === 'list') return `<ul class='wp-tag-cloud' role='list'>\n\t<li>${a.join('</li>\n\t<li>')}</li>\n</ul>\n`;
+	return a.join(args.separator);
+}
+
+type DropdownCategoriesArgs = { show_option_none: string; orderby: string; show_count: boolean; hierarchical: boolean; id: string; name: string; class: string; taxonomy: string; option_none_value: number; selected: number | string };
+// @ports wp-includes/class-walker-category-dropdown.php Walker_CategoryDropdown 7.2 (the term id as the value; no list_cats filters)
+class Walker_CategoryDropdown extends Walker<FullTerm, [DropdownCategoriesArgs]> {
+	override tree_type = 'category';
+	override db_fields = { parent: 'parent', id: 'term_id' };
+	override async start_el(out: Out, category: FullTerm, depth: number, args: DropdownCategoriesArgs) {
+		const pad = '&nbsp;'.repeat(depth * 3);
+		out.s += `\t<option class="level-${depth}" value="${esc_attr(String(category.term_id))}"`;
+		// Type-juggling causes false matches, so we force everything to a string.
+		if (String(category.term_id) === String(args.selected)) out.s += ' selected="selected"';
+		out.s += `>${pad}${category.name}`;
+		if (args.show_count) out.s += `&nbsp;&nbsp;(${number_format_i18n(category.count)})`;
+		out.s += '</option>\n';
+	}
+}
+
+// @ports wp-includes/category-template.php wp_dropdown_categories 7.2 (returned; a taxonomy's terms with their emptiness and
+// counts as the front end asks: hide_empty, pad_counts with show_count and hierarchical; no show_option_all, tab_index,
+// required or wp_dropdown_cats filters)
+export async function wp_dropdown_categories(wp: WP, given: Partial<DropdownCategoriesArgs>): Promise<string> {
+	const q = wp.globals.wp_query;
+	const args: DropdownCategoriesArgs = {
+		show_option_none: '', orderby: 'id', show_count: false, hierarchical: false, id: '', name: 'cat', class: 'postform', taxonomy: 'category', option_none_value: -1,
+		selected: q?.is_category ? String(q.query_vars.cat ?? '') : 0, ...given,
+	};
+	const categories = await get_categories(wp, { taxonomy: args.taxonomy, orderby: args.orderby, hide_empty: true, hierarchical: args.hierarchical, pad_counts: args.show_count && args.hierarchical });
+	const name = esc_attr(args.name), cls = esc_attr(args.class), id = args.id ? esc_attr(args.id) : name;
+	let output = `<select  name='${name}' id='${id}' class='${cls}'>\n`;
+	if (!categories.length && args.show_option_none) output += `\t<option value='${esc_attr(String(args.option_none_value))}' selected='selected'>${args.show_option_none}</option>\n`;
+	if (categories.length) {
+		if (args.show_option_none) output += `\t<option value='${esc_attr(String(args.option_none_value))}'${String(args.option_none_value) === String(args.selected) ? " selected='selected'" : ''}>${args.show_option_none}</option>\n`;
+		output += await new Walker_CategoryDropdown().walk(categories, args.hierarchical ? 0 : -1, args);
+	}
+	return `${output}</select>\n`;
 }

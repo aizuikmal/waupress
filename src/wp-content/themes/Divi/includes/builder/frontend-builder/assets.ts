@@ -29,7 +29,8 @@ const cache_url = (wp: WP) => `${wp.siteurl}/wp-content/et-cache`;
 
 // A cached file's contents, as et_fb_get_asset_helpers / et_fb_get_asset_definitions make them for this site.
 function asset_contents(wp: WP, prefix: 'helpers' | 'definitions', post_type: string): string {
-	const files = vb_dump().files[post_type];
+	// (a Divi Library item's are the page's: the dump of its Visual Builder checks)
+	const files = vb_dump().files[post_type === 'et_pb_layout' ? 'page' : post_type];
 	if (!files) throw new Error(`BINA's Visual Builder for the post type "${post_type}" is not ported yet (not in the dump).`);
 	// et_fb_remove_site_url_protocol(): the site URL without its protocol, inside JSON.
 	return files[prefix].replaceAll('{{siteurl_noproto}}', wp.siteurl.replace(/^\w+:/, '').replaceAll('/', '\\/'));
@@ -81,7 +82,20 @@ export async function et_fb_enqueue_assets(wp: WP) {
 	if (/[&<>"'\\/\u0080-\uffff]/.test(post.post_title + post.post_name)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
 	// The Theme Builder's Visual Builder (its own dump) boots in one window: the bundle itself, not boot.js and the app window's scripts.
 	const tb = await et_builder_tb_enabled(wp);
-	const step = JSON.parse(JSON.stringify((tb ? vb_tb_dump(post.post_type) : vb_dump()).steps.enqueue_assets).replaceAll('{{et_cache:helpers}}', urls.helpers).replaceAll('{{et_cache:definitions}}', urls.definitions)
+	let text = JSON.stringify((tb ? vb_tb_dump(post.post_type) : vb_dump()).steps.enqueue_assets);
+	// @ports wp-content/themes/Divi/ai-app/ai-app.php ET_AI_App::get_ai_app_helpers 4.27.6 (et_ai_data's site name, tagline and post
+	// type: the site's name and tagline only for a page; a name or tagline that needs escaping throws)
+	if (!tb) {
+		const ai = /\\"site_name\\":\\"(?:[^"\\]|\\\\.)*?\\",\\"site_description\\":\\"(?:[^"\\]|\\\\.)*?\\",\\"page_name\\":\\"\{\{page:title\}\}\\",\\"post_type\\":\\"page\\"/;
+		if (!ai.test(text)) throw new Error("The Visual Builder dump's AI app data is not where expected.");
+		const page = post.post_type === 'page';
+		const tagline = wp.options.get('blogdescription') ?? '';
+		const name = page ? wp.options.get('blogname') ?? '' : '';
+		const description = page && tagline !== 'Just another WordPress site' ? tagline : '';
+		if (/[&<>"'\\/\u0080-\uffff]/.test(name + description)) throw new Error("BINA's Visual Builder AI data for a site name or tagline that needs escaping is not ported yet.");
+		text = text.replace(ai, `\\"site_name\\":\\"${name}\\",\\"site_description\\":\\"${description}\\",\\"page_name\\":\\"{{page:title}}\\",\\"post_type\\":\\"${post.post_type}\\"`);
+	}
+	const step = JSON.parse(text.replaceAll('{{et_cache:helpers}}', urls.helpers).replaceAll('{{et_cache:definitions}}', urls.definitions)
 		.replaceAll('{{page:title}}', post.post_title).replaceAll('{{page:name}}', post.post_name)) as DumpedAssets;
 	const bfb = await et_builder_bfb_enabled(wp);
 	// et_fb_enqueue_bundle( 'et-frontend-builder', 'bundle.js', … ) in the backend builder's frame (the dump's is boot.js)

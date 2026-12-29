@@ -2,17 +2,11 @@
 // so screenshots compare without masking data.
 import { expect, test, type Page } from '@playwright/test';
 import { compare } from './compare';
+import { login } from './login';
 
 test.setTimeout(120_000);
 const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou', '#tab-panel-overview'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 async function open(page: Page, base: string, query = '') {
 	await login(page, base);
 	await page.goto(`${base}/wp-admin/edit.php${query}`);
