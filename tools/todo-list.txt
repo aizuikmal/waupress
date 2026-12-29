@@ -69,7 +69,7 @@ x | Posts list       | /wp-admin/edit.php?s=hello                      | search 
 x | Block editor     | /wp-admin/post-new.php                          | Add New Post
 x | Block editor     | /wp-admin/post.php?post=1&action=edit           | Edit Post
 - | Block editor     | /wp-admin/revision.php?revision=2               | Compare Revisions
-- | Block editor     | /wp-admin/post.php?post=1&action=edit&classic   | classic editor (edit-form-advanced, when blocks are off)
+~ | Block editor     | /wp-admin/post.php?post=1&action=edit&classic   | classic editor (edit-form-advanced, when blocks are off)
 x | Categories and tags | /wp-admin/edit-tags.php?taxonomy=category    | Categories
 x | Categories and tags | /wp-admin/term.php?taxonomy=category&tag_ID=1 | Edit Category
 x | Categories and tags | /wp-admin/edit-tags.php?taxonomy=post_tag    | Tags

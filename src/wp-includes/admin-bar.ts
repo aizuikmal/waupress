@@ -15,7 +15,7 @@ import { get_option } from './option';
 import { wp_create_nonce } from './pluggable';
 import { current_theme_supports } from './theme';
 import { do_action } from './plugin';
-import { theme_post_types } from './post';
+import { get_post_type_object, theme_post_types } from './post';
 import { wp_is_block_theme } from '../wp-content/themes';
 import { CUSTOMIZE_SUPPORT } from '../wp-admin/admin-header';
 
@@ -226,9 +226,11 @@ export async function wp_admin_bar_render(wp: WP, pending: number, editing?: Pos
 		for (const [link, title, id] of actions) bar.add_node({ parent: 'new-content', id, title, href: admin_url(wp, link) });
 	}
 
-	// @ports wp-includes/admin-bar.php wp_admin_bar_edit_menu 7.2 (the post screen: View or Preview)
-	if (editing) {
-		const title = editing.post_type === 'page' ? 'View Page' : editing.post_type === 'attachment' ? 'View Media File' : 'View Post';
+	// @ports wp-includes/admin-bar.php wp_admin_bar_edit_menu 7.2 (the post screen: View or Preview, for a public type shown in
+	// the toolbar)
+	const editing_type = editing ? get_post_type_object(wp, editing.post_type) : null;
+	if (editing && (editing.post_type === 'attachment' || (editing_type?.public && editing_type.show_in_admin_bar))) {
+		const title = editing.post_type === 'attachment' ? 'View Media File' : editing_type!.labels.view_item;
 		if (editing.post_type === 'attachment') bar.add_node({ id: 'view', title, href: await get_attachment_link(wp, editing) });
 		else if (editing.post_status === 'draft') bar.add_node({ id: 'preview', title, href: get_preview_post_link(wp, editing).replaceAll('&', '&#038;'), meta: { target: `wp-preview-${editing.ID}` } });
 		else bar.add_node({ id: 'view', title, href: get_permalink(wp, editing) });

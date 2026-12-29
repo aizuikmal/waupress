@@ -129,8 +129,10 @@ async function get_oembed_thumbnail(wp: WP, args: { src: string; image_src: stri
 async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el);
 	set_custom_prop(multi_view, 'show_image_overlay', video_slider_globals(wp).et_pb_slider_image_overlay ?? '');
-	// Play Icon color, the play icon's font and size: no values with default settings (use_icon_font_size is off).
-	await generate_styles(wp, el, { base_attr_name: 'play_icon_color', selector: '%%order_class%%.et_pb_slide .et_pb_video_play', css_property: 'color', important: true, render_slug, type: 'color' });
+	// Play Icon color.
+	await generate_styles(wp, el, { base_attr_name: 'play_icon_color', selector: '%%order_class%%.et_pb_slide .et_pb_video_play', hover_pseudo_selector_location: 'suffix',
+		sticky_pseudo_selector_location: 'prefix', css_property: 'color', important: true, render_slug, type: 'color' });
+	// The play icon's font and size: no values with default settings (use_icon_font_size is off).
 	await generate_styles(wp, el, {
 		utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'font_icon', important: true, selector: '%%order_class%%.et_pb_slide .et_pb_video_play:before',
 		processor: 'process_extended_icon',
@@ -179,6 +181,7 @@ async function render_item(wp: WP, el: Element, _attrs: ShortcodeAtts, _content:
 // its default on a child: default_on_child).
 add_shortcode('et_pb_video_slider_item', (wp, atts, content) => _render(wp, 'et_pb_video_slider_item', atts, content ?? '', render_item, {
 	is_structure_element: false, child: true,
-	allowed: { admin_title: null, src: null, src_webm: null, image_src: null, background_layout: ['light', 'dark'] },
+	allowed: { admin_title: null, src: null, src_webm: null, image_src: null, background_layout: ['light', 'dark'], play_icon_color: null },
+	responsive: ['play_icon_color'], hover: ['play_icon_color'], sticky: ['play_icon_color'],
 	defaults: { admin_title: '', src: '', src_webm: '', image_src: '', play_icon_color: '', use_icon_font_size: 'off', icon_font_size: '', font_icon: '', background_layout: 'dark' },
 }), THEME);

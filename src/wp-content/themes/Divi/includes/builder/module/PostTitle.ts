@@ -1,9 +1,9 @@
 // ← wp-content/themes/Divi/includes/builder/module/PostTitle.php and FullwidthPostTitle.php: ET_Builder_Module_Post_Title and
 // ET_Builder_Module_Fullwidth_Post_Title, the title, meta and featured image of the page (or post) they are on. Ported with
 // their default settings (the featured image below the title at full width, dark text) and their main attributes (the
-// elements shown, the date format, the title level, the image above or below, light text, the text background): the
-// categories of a post, the featured image as the background, its width and alignment (force_fullwidth off), the
-// builder's preview of an unsaved title and the Theme Builder are not ported yet.
+// elements shown, the date format, the title level, the image above or below, its size and alignment (force_fullwidth
+// off), light text, the text background): the categories of a post, the featured image as the background, the builder's
+// preview of an unsaved title and the Theme Builder are not ported yet.
 import type { WP } from '../../../../../../wp-settings';
 import type { Post } from '../../../../../../wp-includes/class-wp-query';
 import { get_post, get_post_meta } from '../../../../../../wp-includes/post';
@@ -14,10 +14,15 @@ import { wp_get_attachment_image_src } from '../../../../../../wp-includes/media
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname, module_classname,
-	module_id, remove_classname, video_background, type Element,
+	module_id, port_setting, remove_classname, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_pb_postinfo_meta, et_pb_process_header_level } from '../functions';
 import { et_pb_multi_view_options, get_value, has_value, render_attrs, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
+import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
+
+// The featured image's sizes and alignment (every device; no hover).
+port_setting((name, _field, slug) => ['et_pb_post_title', 'et_pb_fullwidth_post_title'].includes(slug)
+	&& ['image_width', 'image_max_width', 'image_height', 'image_max_height', 'image_alignment'].includes(name));
 
 // The post the module shows: the main query's (get_the_ID()); none outside a singular page.
 const current_post = (wp: WP): Post | null => (wp.globals.wp_query?.is_singular ? wp.globals.post ?? null : null);
@@ -58,7 +63,6 @@ function render_for(fullwidth: boolean) {
 			const post_thumbnail_id = Number(await get_post_meta(wp, post.ID, '_thumbnail_id')) || 0;
 			// The fullwidth module: 'large', or the largest size for a post on a full width layout (Divi's own size).
 			const featured_image_size = !fullwidth ? 'full' : post.post_type === 'post' && (await get_post_meta(wp, post.ID, '_et_pb_page_layout')) === 'et_full_width_page' ? 'et-pb-post-main-image-fullwidth-large' : 'large';
-			if (featured_image_size === 'et-pb-post-main-image-fullwidth-large') throw new Error(`BINA's [${render_slug}] on a full width post (Divi's et-pb-post-main-image-fullwidth-large image size) is not ported yet.`);
 			const attachment = post_thumbnail_id ? await get_post(wp, post_thumbnail_id) : null;
 			const src = attachment ? await wp_get_attachment_image_src(wp, attachment as Post, featured_image_size) : false;
 			// No featured image: no src, no alt, and get_the_title( 0 ) is the page's own title.
@@ -77,7 +81,21 @@ function render_for(fullwidth: boolean) {
 			await generate_styles(wp, el, { hover: false, base_attr_name: 'image_height', selector: '%%order_class%% .et_pb_title_featured_container img', css_property: 'height', render_slug, type: 'range' });
 			await generate_styles(wp, el, { hover: false, base_attr_name: 'image_max_height', selector: '%%order_class%% .et_pb_title_featured_container img', css_property: 'max-height', render_slug, type: 'range' });
 			if (el.props.force_fullwidth === 'off') {
-				throw new Error(`BINA's [${render_slug}] force_fullwidth="off" (the image's width and alignment) is not ported yet.`);
+				// (the fullwidth module sizes its .et_pb_title_featured_image)
+				const image_selector = fullwidth ? '%%order_class%% .et_pb_title_featured_image' : '%%order_class%% .et_pb_title_featured_container';
+				// Image width.
+				await generate_styles(wp, el, { hover: false, base_attr_name: 'image_width', selector: image_selector, css_property: 'width', render_slug, type: 'range' });
+				// Image max width.
+				await generate_styles(wp, el, { hover: false, base_attr_name: 'image_max_width', selector: image_selector, css_property: 'max-width', render_slug, type: 'range' });
+				// Image alignment style
+				const image_alignment_values = get_property_values(el.props, 'image_alignment', 'none');
+				generate_responsive_css(wp, image_alignment_values, image_selector, 'text-align', render_slug, '', 'align');
+				const image_alignments: Record<string, string> = { left: 'auto auto auto 0', center: 'auto', right: 'auto 0 auto auto' };
+				for (const breakpoint of Object.keys(image_alignment_values) as (keyof typeof image_alignment_values)[]) {
+					image_alignment_values[breakpoint] = image_alignments[image_alignment_values[breakpoint]] ?? '';
+				}
+				generate_responsive_css(wp, image_alignment_values, image_selector, 'margin', render_slug, '', 'align');
+				set_style(wp, render_slug, { selector: '%%order_class%% .et_pb_image_wrap', declaration: 'width: auto;' });
 			}
 		}
 		if (has_value(multi_view, 'title', 'on')) {
@@ -142,7 +160,7 @@ const options = (fullwidth: boolean) => ({
 	is_structure_element: false,
 	allowed: {
 		title: ON_OFF, meta: ON_OFF, author: ON_OFF, date: ON_OFF, date_format: null, categories: ON_OFF, comments: ON_OFF, featured_image: ON_OFF,
-		featured_placement: ['below', 'above', 'background'], force_fullwidth: ['on'], text_color: ['dark', 'light'], text_background: ON_OFF, text_bg_color: null,
+		featured_placement: ['below', 'above', 'background'], force_fullwidth: ON_OFF, text_color: ['dark', 'light'], text_background: ON_OFF, text_bg_color: null,
 		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], text_orientation: ['left', 'center', 'right'],
 	},
 	defaults: {

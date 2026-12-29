@@ -15,26 +15,51 @@ import { apply_filters } from './plugin';
 import { current_user_can } from './capabilities';
 import { wp_kses_post } from './kses';
 import registry from './widget-types.json' with { type: 'json' };
+import { WP_Widget_Archives } from './widgets/class-wp-widget-archives';
+import { WP_Widget_Categories } from './widgets/class-wp-widget-categories';
+import { WP_Widget_Meta } from './widgets/class-wp-widget-meta';
+import { WP_Widget_Pages } from './widgets/class-wp-widget-pages';
+import { recent_comments_style, WP_Widget_Recent_Comments } from './widgets/class-wp-widget-recent-comments';
+import { WP_Widget_Recent_Posts } from './widgets/class-wp-widget-recent-posts';
+import { WP_Widget_Search } from './widgets/class-wp-widget-search';
+import { WP_Nav_Menu_Widget } from './widgets/class-wp-nav-menu-widget';
+import { WP_Widget_Text } from './widgets/class-wp-widget-text';
+import { WP_Widget_Custom_HTML } from './widgets/class-wp-widget-custom-html';
+import { WP_Widget_Tag_Cloud } from './widgets/class-wp-widget-tag-cloud';
+import { WP_Widget_Calendar } from './widgets/class-wp-widget-calendar';
+import { add_late_action } from './plugin';
+import { is_customize_preview } from './customize-preview';
 
 export type Sidebar = {
 	name: string; id: string; description: string; class: string; before_widget: string; after_widget: string;
 	before_title: string; after_title: string; before_sidebar: string; after_sidebar: string; show_in_rest: boolean;
 };
-type WidgetArgs = Partial<Sidebar> & { widget_id: string; widget_name: string; before_widget: string; after_widget: string };
-type Instance = Record<string, PhpValue>;
+export type WidgetArgs = Partial<Sidebar> & { widget_id: string; widget_name: string; before_widget: string; after_widget: string };
+export type Instance = Record<string, PhpValue>;
 // A WP_Widget subclass: what WordPress registers (widget-types.json, npm run upstream widgets) and, where ported, what it does.
 export type WidgetType = {
 	id_base: string; name: string; description: string; classname: string; show_instance_in_rest: boolean;
 	theme: string; // the theme whose files register it ('' for WordPress's own)
 	widget?: (wp: WP, args: WidgetArgs, instance: Instance) => Promise<string>;   // WP_Widget::widget
-	form?: (field: (name: string) => { id: string; name: string }, instance: Instance) => string; // WP_Widget::form
+	form?: (field: (name: string) => { id: string; name: string }, instance: Instance, wp: WP) => string | Promise<string>; // WP_Widget::form
 	update?: (wp: WP, new_instance: Instance, old_instance: Instance) => Promise<Instance>; // WP_Widget::update
 };
+
+// What a ported widget class does (src/wp-includes/widgets/, a theme's widget files).
+export type WidgetImpl = Required<Pick<WidgetType, 'widget' | 'form' | 'update'>>;
 
 const sidebars_by_theme = new Map<string, Sidebar[]>();
 const widget_types = new Map<string, WidgetType>((registry.widget_types as WidgetType[]).map(t => [t.id_base, { ...t }]));
 // $wp_widget_factory->widgets: WordPress's types and the active theme's, in registration order.
 export const widget_factory = (wp: WP) => [...widget_types.values()].filter(t => !t.theme || t.theme === (wp.options.get('stylesheet') ?? ''));
+// wp-includes/default-widgets.php: WordPress's widget classes, where ported.
+const DEFAULT_WIDGETS: Record<string, WidgetImpl> = {
+	pages: WP_Widget_Pages, archives: WP_Widget_Archives, meta: WP_Widget_Meta, search: WP_Widget_Search, text: WP_Widget_Text, categories: WP_Widget_Categories,
+	'recent-posts': WP_Widget_Recent_Posts, 'recent-comments': WP_Widget_Recent_Comments, nav_menu: WP_Nav_Menu_Widget, custom_html: WP_Widget_Custom_HTML, tag_cloud: WP_Widget_Tag_Cloud, calendar: WP_Widget_Calendar,
+};
+for (const [id_base, impl] of Object.entries(DEFAULT_WIDGETS)) Object.assign(widget_types.get(id_base)!, impl);
+// A theme's widget class (register_widget): what it does, once ported.
+export const port_widget = (id_base: string, impl: WidgetImpl) => { Object.assign(widget_types.get(id_base)!, impl); };
 const get_widget_object = (wp: WP, id_base: string) => widget_factory(wp).find(t => t.id_base === id_base) ?? null;
 
 // @ports wp-includes/widgets.php register_sidebar 7.2 (`theme`: the theme whose functions.php registers it)
@@ -388,13 +413,13 @@ export async function wp_render_widget_control(wp: WP, widget_id: string): Promi
 	if (!w) return null;
 	if (!w.type.form) throw new Error(`The ${w.type.name} widget's form (${w.type.id_base}) is not ported yet.`);
 	const instance = (await get_settings(wp, w.type))[w.number];
-	return w.type.form(fields(w.type.id_base, w.number), (instance && typeof instance === 'object' ? instance : {}) as Instance);
+	return w.type.form(fields(w.type.id_base, w.number), (instance && typeof instance === 'object' ? instance : {}) as Instance, wp);
 }
 
 // The widget's form and its preview for a given instance (WP_REST_Widget_Types_Controller::encode_form_data).
-export function widget_form(type: WidgetType, number: number | string, instance: Instance): string {
+export async function widget_form(wp: WP, type: WidgetType, number: number | string, instance: Instance): Promise<string> {
 	if (!type.form) throw new Error(`The ${type.name} widget's form (${type.id_base}) is not ported yet.`);
-	return type.form(fields(type.id_base, number), instance);
+	return type.form(fields(type.id_base, number), instance, wp);
 }
 
 // @ports wp-includes/class-wp-widget.php WP_Widget::update_callback 7.2 (one instance from the request; widget_update_callback filter)
@@ -472,3 +497,9 @@ export const widget_instance_setting = (wp: WP, id: string): string | null => {
 	const m = /^widget_([^[]+)\[(\d+)\]$/.exec(id);
 	return m && get_widget_object(wp, m[1]) ? m[1] : null;
 };
+
+// @ports wp-includes/widgets/class-wp-widget-recent-comments.php WP_Widget_Recent_Comments::__construct 7.2 (its style in wp_head,
+// added at widgets_init, after the theme's functions.php. The constructor runs before _register_widgets fills
+// $wp_registered_widgets (widgets_init at 100), so is_active_widget() is false there: only the Customizer's preview has it)
+add_late_action('wp_head', 'WP_Widget_Recent_Comments::recent_comments_style', (wp: WP) =>
+	(is_customize_preview(wp) && current_theme_supports(wp, 'widgets') ? recent_comments_style : ''));

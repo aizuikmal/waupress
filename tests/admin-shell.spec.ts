@@ -1,6 +1,7 @@
 // Feature 2: the admin shell (dashboard, admin menu, admin bar). Same steps on the reference and on ours.
 import { expect, test, type Page } from '@playwright/test';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { resetDashboard } from './sites';
 
 test.setTimeout(120_000);
@@ -8,14 +9,6 @@ test.setTimeout(120_000);
 const BRAND = ['#wp-admin-bar-wp-logo', '.welcome-panel-header h2', '#wp-version', '#footer-thankyou', '#tab-panel-overview', '#tab-panel-help-navigation'];
 const LIVE = ['#published-posts li span', '.wordpress-news', '.community-events-results', '#community-events-location-message', '.drafts time'];
 const mask = [...BRAND, ...LIVE];
-
-async function login(page: Page, base: string, user = 'admin', pass = 'admin') {
-	await page.goto(`${base}/wp-login.php`);
-	await page.fill('#user_login', user);
-	await page.fill('#user_pass', pass);
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 
 // The dashboard once its News and Events boxes have loaded.
 async function dashboard(page: Page, base: string) {

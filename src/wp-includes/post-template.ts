@@ -3,7 +3,7 @@
 import { wp_is_block_theme } from '../wp-content/themes';
 import type { Post, PostData } from './class-wp-query';
 import type { Term } from './taxonomy';
-import { force_balance_tags, wpautop, wptexturize } from './formatting';
+import { esc_url, force_balance_tags, wpautop, wptexturize } from './formatting';
 import { wp_kses_no_null } from './kses';
 import { do_shortcode, shortcode_tag_names, shortcode_unautop } from './shortcodes';
 import { add_filter, apply_filters } from './plugin';
@@ -342,11 +342,72 @@ export async function walk_page_tree(wp: WP, pages: Post[], depth: number, curre
 	return new Walker_Page(wp).walk(pages, depth, { __array: true, item_spacing: a.item_spacing, link_before: a.link_before, link_after: a.link_after, show_date: a.show_date, date_format: a.date_format, pages_with_children }, current_page);
 }
 
-// @ports wp-includes/post-template.php the_content 7.2 (what it prints)
-export const the_content = async (wp: WP, post: Post) => (await apply_the_content(wp, await get_the_content(wp, post))).replaceAll(']]>', ']]&gt;');
+// The content globals setup_postdata() made for the global post in the loop ($page, $more, $pages, $multipage): the main
+// query's (WP_Query::generate_postdata), for the_content and wp_link_pages.
+const postdata = async (wp: WP, post: Post): Promise<PostData | undefined> => {
+	const q = wp.globals.wp_query;
+	if (!q) return undefined;
+	const { generate_postdata } = await import('./class-wp-query');
+	return generate_postdata(wp, q, post);
+};
 
-// @ports wp-includes/post-template.php wp_link_pages 7.2 (a post in one page: nothing; <!--nextpage--> is not ported yet)
-export function wp_link_pages(post: Post): string {
-	if (post.post_content.includes('<!--nextpage-->')) throw new Error('Posts split into pages (<!--nextpage-->) are not ported yet.');
-	return '';
+// @ports wp-includes/post-template.php the_content 7.2 (what it prints; the post's pages and its more tag as setup_postdata()
+// set them up)
+export const the_content = async (wp: WP, post: Post) => (await apply_the_content(wp, await get_the_content(wp, post, null, false, await postdata(wp, post)))).replaceAll(']]>', ']]&gt;');
+
+// @ports wp-includes/post-template.php _wp_link_page 7.2 (no preview links)
+function _wp_link_page(wp: WP, post: Post, i: number): string {
+	let url: string;
+	if (i === 1) url = get_permalink(wp, post);
+	else {
+		const structure = wp.options.get('permalink_structure') ?? '';
+		// user_trailingslashit( $i, 'single_paged' )
+		const paged = (s: string) => (structure.endsWith('/') ? `${s}/` : s);
+		if (!structure || ['draft', 'pending'].includes(post.post_status)) {
+			const link = get_permalink(wp, post);
+			url = `${link}${link.includes('?') ? '&' : '?'}page=${i}`; // add_query_arg( 'page', $i, get_permalink() )
+		} else if (wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front')) === post.ID) {
+			url = `${get_permalink(wp, post).replace(/[/\\]+$/, '')}/${paged(`page/${i}`)}`; // $wp_rewrite->pagination_base
+		} else url = `${get_permalink(wp, post).replace(/[/\\]+$/, '')}/${paged(String(i))}`;
+	}
+	return `<a href="${esc_url(url)}" class="post-page-numbers">`;
+}
+
+type LinkPagesArgs = { before?: string; after?: string; link_before?: string; link_after?: string; aria_current?: string; next_or_number?: string; separator?: string; nextpagelink?: string; previouspagelink?: string; pagelink?: string };
+// @ports wp-includes/post-template.php wp_link_pages 7.2 (returned, not echoed; no wp_link_pages_args, wp_link_pages_link or
+// wp_link_pages filters)
+export async function wp_link_pages(wp: WP, post: Post, args: LinkPagesArgs = {}): Promise<string> {
+	const elements = await postdata(wp, post);
+	if (!elements) return '';
+	const { page, more, multipage } = elements, numpages = elements.pages.length;
+	const a = {
+		before: '<p class="post-nav-links">Pages:', after: '</p>', link_before: '', link_after: '', aria_current: 'page', next_or_number: 'number',
+		separator: ' ', nextpagelink: 'Next page', previouspagelink: 'Previous page', pagelink: '%', ...args,
+	};
+	let output = '';
+	if (multipage) {
+		if (a.next_or_number === 'number') {
+			output += a.before;
+			for (let i = 1; i <= numpages; i++) {
+				let link = a.link_before + a.pagelink.replaceAll('%', String(i)) + a.link_after;
+				if (i !== page || (!more && page === 1)) link = `${_wp_link_page(wp, post, i)}${link}</a>`;
+				else if (i === page) link = `<span class="post-page-numbers current" aria-current="${esc_attr(a.aria_current)}">${link}</span>`;
+				// Use the custom links separator beginning with the second link.
+				output += i === 1 ? ' ' : a.separator;
+				output += link;
+			}
+			output += a.after;
+		} else if (more) {
+			output += a.before;
+			const prev = page - 1;
+			if (prev > 0) output += `${_wp_link_page(wp, post, prev)}${a.link_before}${a.previouspagelink}${a.link_after}</a>`;
+			const next = page + 1;
+			if (next <= numpages) {
+				if (prev) output += a.separator;
+				output += `${_wp_link_page(wp, post, next)}${a.link_before}${a.nextpagelink}${a.link_after}</a>`;
+			}
+			output += a.after;
+		}
+	}
+	return output;
 }

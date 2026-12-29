@@ -3,19 +3,13 @@
 // order, so new posts get the same IDs and the screens compare without masking data.
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { setUserMeta } from './sites';
 
 test.setTimeout(240_000);
 test.use({ actionTimeout: 30_000 });
 const mask = ['#wp-admin-bar-wp-logo'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // Open the editor and wait until the post is in the canvas.
 async function edit(page: Page, base: string, path = '/wp-admin/post-new.php') {
 	await login(page, base);

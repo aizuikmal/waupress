@@ -420,7 +420,12 @@ export async function wp_enqueue_media(wp: WP, args: { post?: Post; is_block_edi
 		const post = settings.post as Record<string, unknown>;
 		post.id = args.post.ID;
 		post.nonce = wp_create_nonce(wp, `update-post_${args.post.ID}`);
-		if (['post', 'page'].includes(args.post.post_type)) post.featuredImageId = String(await get_post_meta(wp, args.post.ID, '_thumbnail_id')) || -1; // the meta string, or -1
+		// (theme support for post thumbnails, and the type's: posts and pages as before, every theme here supporting them (a block
+		// theme by _add_default_theme_supports, not ported in current_theme_supports); a theme's type by its supports)
+		const { current_theme_supports } = await import('./theme');
+		const { post_type_supports } = await import('./post');
+		const thumbnails = ['post', 'page'].includes(args.post.post_type) || (current_theme_supports(wp, 'post-thumbnails') && post_type_supports(wp, args.post.post_type, 'thumbnail'));
+		if (thumbnails) post.featuredImageId = String(await get_post_meta(wp, args.post.ID, '_thumbnail_id')) || -1; // the meta string, or -1
 	}
 	wp_enqueue_script(wp, 'media-editor');
 	wp_enqueue_media_frame_upload(wp, args.is_block_editor);

@@ -1,6 +1,7 @@
 // Login part 2: the administration email check after login, and the interim (session expired) login.
 import { expect, test, type Page } from '@playwright/test';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { getOption, setOption } from './sites';
 
 test.setTimeout(90_000);
@@ -11,11 +12,7 @@ const now = () => Math.floor(Date.now() / 1000);
 // Make the check due, then log in as the administrator: lands on the verification screen.
 async function loginWithCheckDue(page: Page, base: string) {
 	setOption(base, 'admin_email_lifespan', '1');
-	await page.goto(`${base}/wp-login.php`);
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/action=confirm_admin_email/);
+	await login(page, base, 'admin', 'admin', /action=confirm_admin_email/);
 	await settle(page);
 }
 

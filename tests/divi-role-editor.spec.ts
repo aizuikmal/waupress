@@ -6,6 +6,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { d1, getRawOption, wpcli } from './sites';
 import { maybe_unserialize, type PhpValue } from '../src/php';
 
@@ -15,14 +16,6 @@ const PATH = '/wp-admin/admin.php?page=et_divi_role_editor';
 // Where WordPress names itself we print our brand.
 const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // The page, once roles_admin.js has set the switches (on document ready) and added its loading animations.
 async function open(page: Page, base: string) {
 	await login(page, base);
