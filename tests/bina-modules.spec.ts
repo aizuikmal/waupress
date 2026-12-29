@@ -233,11 +233,12 @@ async function session(base: string): Promise<Session> {
 function html_identical(path: string, login: boolean, made: Record<string, Record<string, number>>) {
 	const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, '--all', ...(login ? ['--login'] : [])], { encoding: 'utf8' });
 	if (out.startsWith('identical:')) return;
-	const lines = (sign: string, base: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => {
-		let line = l.slice(1);
-		Object.values(made).forEach((ids, i) => { line = line.replace(new RegExp(`(?<![\\d])${ids[base]}(?![\\d]|%|px|em|rem|vw|vh|ms|s\\b)`, 'g'), `#${i + 1}`); }); // (not a CSS length or time: width: 100%, 300ms)
-		return line;
-	});
+	// (in one pass: a number given to one id is not taken for another page's id, as a site's own ids reach the cases' count)
+	const lines = (sign: string, base: string) => {
+		const numbers = new Map(Object.values(made).map((ids, i) => [String(ids[base]), `#${i + 1}`]));
+		const ids = new RegExp(`(?<![\\d])(${[...numbers.keys()].join('|')})(?![\\d]|%|px|em|rem|vw|vh|ms|s\\b)`, 'g'); // (not a CSS length or time: width: 100%, 300ms)
+		return out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => l.slice(1).replace(ids, id => numbers.get(id) ?? id));
+	};
 	expect(lines('+', OURS), out).toEqual(lines('-', REF));
 }
 
