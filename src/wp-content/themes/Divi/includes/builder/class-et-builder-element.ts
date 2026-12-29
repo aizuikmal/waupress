@@ -546,6 +546,7 @@ export const port_setting = (predicate: PortedSetting) => { ported_settings.push
 // checks of its render, which have per-device or hover views): their tablet, phone and hover values render.
 type MultiViewFields = string[] | { responsive: string[]; hover: string[] };
 const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
+	et_pb_accordion_item: ['content', 'title'],
 	et_pb_audio: ['album_name', 'artist_name', 'image_url', 'title'],
 	et_pb_blog: ['show_content', 'show_excerpt', 'show_more', 'show_pagination', 'show_thumbnail'],
 	et_pb_blurb: ['content', 'font_icon', 'image', 'title'],
@@ -584,7 +585,7 @@ const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_slide: ['button_text', 'content', 'heading', 'image', 'video_url'],
 	et_pb_slider: ['show_arrows', 'show_pagination'],
 	et_pb_social_media_follow: ['follow_button'],
-	et_pb_tab: ['content'],
+	et_pb_tab: ['content', 'title'],
 	et_pb_team_member: ['content', 'image_url', 'name', 'position'],
 	et_pb_testimonial: ['author', 'company_name', 'content', 'job_title', 'portrait_url', 'quote_icon'],
 	et_pb_text: ['content'],
