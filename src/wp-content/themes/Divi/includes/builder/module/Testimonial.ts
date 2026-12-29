@@ -14,6 +14,7 @@ import {
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
+
 // @ports wp-content/themes/Divi/includes/builder/module/Testimonial.php ET_Builder_Module_Testimonial::multi_view_filter_value 4.27.6
 function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): string {
 	const el = mv.el;
@@ -42,7 +43,12 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	await generate_styles(wp, el, { base_attr_name: 'quote_icon_color', selector: '%%order_class%%.et_pb_testimonial:before', css_property: 'color', render_slug, type: 'color' });
 	await generate_styles(wp, el, { base_attr_name: 'quote_icon_background_color', selector: '%%order_class%%.et_pb_testimonial:before', css_property: 'background-color', render_slug, type: 'color' });
 	await generate_styles(wp, el, { utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'font_icon', important: true, selector: '%%order_class%%.et_pb_testimonial:before', processor: 'process_extended_icon' });
-	// Icon Size: use_icon_font_size is not ported yet (off).
+	// Icon Size.
+	if (el.props.quote_icon !== 'off' && el.props.use_icon_font_size !== 'off') {
+		// Icon Font Size.
+		await generate_styles(wp, el, { base_attr_name: 'icon_font_size', selector: '%%order_class%%:before', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+			render_slug, type: 'range', processor_declaration_format: 'font-size:%1$s; border-radius:%1$s; top:-%2$s; margin-left:-%2$s;', processor: 'process_overlay_icon_font_size' });
+	}
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const portrait_image = await render_element(wp, multi_view, { tag: 'div', attrs: { class: 'et_pb_testimonial_portrait' }, styles: { 'background-image': 'url({{portrait_url}})' }, required: 'portrait_url' });

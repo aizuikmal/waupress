@@ -2,7 +2,7 @@
 // Social Media Follow module's network (et_pb_social_media_follow_network): its link, follow button and the network's
 // color (saved with the network as its background_color). Ported with its default settings and its main attributes
 // (social_network, url, the Skype account and action, background_color, the content) and its icon color (per device, hover
-// and sticky: in a sticky Social Media Follow) and size.
+// and sticky: in a sticky Social Media Follow) and sizes: no padding.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { esc_url, sanitize_text_field, wp_strip_all_tags } from '../../../../../../wp-includes/formatting';
@@ -60,17 +60,20 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	if ((el.props.custom_padding ?? '') !== '' || (el.props.custom_padding_tablet ?? '') !== '' || (el.props.custom_padding_phone ?? '') !== '') {
 		set_style(wp, render_slug, { selector: '.et_pb_social_media_follow li%%order_class%% a', declaration: 'width: auto; height: auto;' });
 	}
-	const is_sticky_module = !!social_media_follow_globals(wp).et_pb_social_media_follow_sticky;
 	// Icon Color.
 	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon .icon:before',
 		hover_selector: '.et_pb_social_media_follow %%order_class%%.et_pb_social_icon:hover .icon:before', sticky_pseudo_selector_location: 'prefix', css_property: 'color', render_slug,
-		type: 'color', is_sticky_module });
+		type: 'color', is_sticky_module: !!social_media_follow_globals(wp).et_pb_social_media_follow_sticky });
 	// Icon Size.
 	if (el.props.use_icon_font_size !== 'off') {
-		// Calculate icon size + its wrapper dimension. (Processor required is 100% identical to social media follow module's.)
-		await generate_styles(wp, el, { base_attr_name: 'icon_font_size', selector: '.et_pb_social_media_follow %%order_class%% .icon:before',
-			selector_wrapper: '.et_pb_social_media_follow %%order_class%% .icon', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix', render_slug,
-			type: 'range', css_property: 'right', is_sticky_module, processor: 'process_social_media_icon_font_size' });
+		// Calculate icon size + its wrapper dimension.
+		await generate_styles(wp, el, {
+			base_attr_name: 'icon_font_size', selector: '.et_pb_social_media_follow %%order_class%% .icon:before', selector_wrapper: '.et_pb_social_media_follow %%order_class%% .icon',
+			hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix', render_slug, type: 'range', css_property: 'right',
+			is_sticky_module: !!social_media_follow_globals(wp).et_pb_social_media_follow_sticky,
+			// Processor required is 100% identical to social media follow module's. Thus it is being re-used.
+			processor: 'process_social_media_icon_font_size',
+		});
 	}
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);

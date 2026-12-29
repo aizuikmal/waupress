@@ -1,10 +1,12 @@
 // ← wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php: the icon picker's values
 // ("&#xe08e;||divi||400": the glyph, its font and its weight) and what they print. The older values ("%%index%%" or a
 // bare glyph, from the et_pb_get_font_icon_symbols list) are made extended by et_pb_build_extended_font_icon_value() (the
-// IconManager settings migration); printing one is not ported yet.
+// IconManager settings migration, and before their value is printed).
 import type { WP } from '../../../../../../../wp-settings';
+import { esc_attr } from '../../../../../../../html';
 import { html_entity_decode } from '../../../../../../../wp-includes/class-wp-scripts';
 import { et_pb_get_font_icon_symbols } from '../../functions';
+import { et_pb_process_font_icon, php_html_entity_decode } from '../../class-et-builder-element';
 
 type Icon = { unicode: string; decoded_unicode: string; is_divi_icon: boolean };
 
@@ -37,9 +39,8 @@ export function et_pb_get_extended_icon_data(icon_data: string, type: 'icon_valu
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_extended_font_icon_value 4.27.6
-// (an extended value)
 export async function et_pb_get_extended_font_icon_value(wp: WP, icon_data: string, do_decode = false, return_raw_unicode = false): Promise<string> {
-	if (!et_pb_maybe_extended_icon(icon_data)) throw new Error(`BINA's older font icon values ("${icon_data}") are not ported yet.`);
+	if (!et_pb_maybe_extended_icon(icon_data)) icon_data = await et_pb_build_extended_font_icon_value(wp, icon_data);
 	const icon_value = et_pb_get_extended_icon_data(icon_data, 'icon_value');
 	if (!icon_value) return '';
 	for (const font_icon of await et_pb_get_decoded_extended_font_icon_symbols(wp)) {
@@ -140,6 +141,12 @@ export const et_pb_get_icon_font_family = (icon: string) => (et_pb_maybe_fa_font
 
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_icon_font_weight 4.27.6
 export const et_pb_get_icon_font_weight = (icon: string) => (Math.trunc(Number(et_pb_get_extended_icon_data(icon, 'font_weight'))) === 900 ? 900 : 400);
+
+// @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_extended_process_font_icon 4.27.6
+// The icon as a data-icon attribute prints it: an extended icon's glyph decoded, an older value's (et_pb_process_font_icon) escaped.
+export async function et_pb_extended_process_font_icon(wp: WP, icon: string): Promise<string> {
+	return et_pb_maybe_extended_icon(icon) ? et_pb_get_extended_font_icon_value(wp, icon, true) : esc_attr(php_html_entity_decode(await et_pb_process_font_icon(wp, icon)));
+}
 
 // @ports wp-content/themes/Divi/includes/builder/feature/icon-manager/ExtendedFontIcons.php et_pb_get_extended_icon_value_for_css 4.27.6
 export async function et_pb_get_extended_icon_value_for_css(wp: WP, icon_data: string): Promise<string> {

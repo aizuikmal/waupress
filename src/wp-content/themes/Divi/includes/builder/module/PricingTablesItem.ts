@@ -127,9 +127,9 @@ add_shortcode('et_pb_pricing_table', (wp, atts, content) => _render(wp, 'et_pb_p
 		bullet_color: null, price_background_color: null, header_background_color: null,
 	},
 	responsive: [...COLORS, 'text_orientation'], hover: COLORS, sticky: COLORS,
-	maybe_inherit_values,
 	defaults: {
 		featured: 'off', title: '', subtitle: '', currency: '', per: '', sum: '', button_url: '', url_new_window: 'off', button_text: '', button_rel: '', custom_button: '',
 		button_icon: '', header_level: '', body_text_align: '', bullet_color: '', price_background_color: '', header_background_color: '', module_id: '',
 	},
+	maybe_inherit_values,
 }), THEME);

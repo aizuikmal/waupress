@@ -31,14 +31,12 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const multi_view = et_pb_multi_view_options(el);
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
-	const use_icon_font_size = el.props.use_icon_font_size;
-	// Icon Color.
-	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '%%order_class%% li.et_pb_social_icon a.icon:before', selector_wrapper: '%%order_class%% li a.icon',
-		hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix', css_property: 'color', render_slug, type: 'color' });
+	// Icon Color (no value with default settings).
+	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '%%order_class%% li.et_pb_social_icon a.icon:before', hover_pseudo_selector_location: 'suffix',
+		sticky_pseudo_selector_location: 'prefix', css_property: 'color', render_slug, type: 'color' });
 	// Icon Size.
-	if (use_icon_font_size !== 'off') {
-		// Calculate icon size + its wrapper dimension. (processed attr value can't be directly assigned to single css property so
-		// custom processor is needed to render this attr.)
+	if (el.props.use_icon_font_size !== 'off') {
+		// Calculate icon size + its wrapper dimension.
 		await generate_styles(wp, el, { base_attr_name: 'icon_font_size', selector: '%%order_class%% li a.icon:before', selector_wrapper: '%%order_class%% li a.icon',
 			hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix', render_slug, type: 'range', css_property: 'right',
 			processor: 'process_social_media_icon_font_size' });

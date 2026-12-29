@@ -84,7 +84,7 @@ const ON_OFF = ['on', 'off'];
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_comments', (wp, atts, content) => _render(wp, 'et_pb_comments', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { show_avatar: ON_OFF, show_reply: ON_OFF, show_count: ON_OFF, show_meta: ON_OFF, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], background_layout: ['light', 'dark'] },
+	allowed: { show_avatar: ON_OFF, show_reply: ON_OFF, show_count: ON_OFF, show_meta: ON_OFF, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
 	defaults: {
 		show_avatar: 'on', show_reply: 'on', show_count: 'on', show_meta: 'on', custom_button: 'off', header_level: 'h1', title_level: 'h3', background_layout: 'light',
 		text_orientation: '', module_id: '',
