@@ -5,6 +5,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { getRawOption, putRawOption, setUserMeta } from './sites';
 
 test.setTimeout(900_000);
@@ -14,16 +15,6 @@ const OPTIONS = ['sidebars_widgets', 'widget_block'];
 const PREFERENCES = { 'core/edit-post': { welcomeGuide: false }, _modified: '2026-12-20T00:00:00.000Z' }; // as global-setup leaves them
 const TEXT = 'Opening hours: 9am to 5pm, Monday to Friday.';
 
-async function login(page: Page, base: string) {
-	for (let i = 0; i < 2; i++) {
-		await page.goto(`${base}/wp-login.php`);
-		await page.fill('#user_login', 'admin');
-		await page.fill('#user_pass', 'admin');
-		await page.click('#wp-submit');
-		if (await page.waitForURL(/wp-admin/, { timeout: 20_000 }).then(() => true, () => false)) return;
-	}
-	throw new Error(`${base}: the login did not go through`);
-}
 // The Customizer with the Sidebar's block editor open (its Welcome Guide closed).
 async function sidebar(page: Page, base: string) {
 	await login(page, base);

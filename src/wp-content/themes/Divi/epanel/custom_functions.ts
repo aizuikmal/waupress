@@ -9,12 +9,14 @@ import { get_option, update_option } from '../../../../wp-includes/option';
 import { is_numeric, maybe_serialize, type PhpValue } from '../../../../php';
 import { add_action, add_filter, apply_filters } from '../../../../wp-includes/plugin';
 import { THEME } from '../theme';
+import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../wp-includes/class-wp-scripts';
 import { brand_theme } from '../../../../brand';
 import { add_post_type_support, get_post, get_post_meta } from '../../../../wp-includes/post';
 import { apply_the_content, get_the_password_form, post_password_required, wp_list_pages } from '../../../../wp-includes/post-template';
 import type { WP_Query } from '../../../../wp-includes/class-wp-query';
 import { is_customize_preview } from '../../../../wp-includes/customize-preview';
 import { et_strip_shortcodes } from '../includes/builder/functions';
+import { et_image_add_srcset_and_sizes, et_is_responsive_images_enabled } from '../core/functions';
 
 // add_post_type_support( 'page', 'excerpt' ), as this file loads
 add_post_type_support(THEME, 'page', 'excerpt');
@@ -298,29 +300,30 @@ export async function truncate_post(wp: WP, amount: Amount, strip_shortcodes = f
 	return truncate;
 }
 
-// @ports wp-content/themes/Divi/epanel/custom_functions.php print_thumbnail 4.27.6 (the featured image, or a local image no
-// larger than the box: et_resize_image's resizing is not ported yet; $forstyle: the image's URL alone)
+// @ports wp-content/themes/Divi/epanel/custom_functions.php print_thumbnail 4.27.6 (the featured image, a data: image, or a
+// local image no larger than the box: et_resize_image's resizing is not ported yet; $forstyle: the image's URL alone)
 export async function print_thumbnail(wp: WP, thumbnail: string, alttext: string, width: number, height: number, forstyle = false): Promise<string> {
 	const post = wp.globals.post!;
 	const thumbnail_id = Number(await get_post_meta(wp, post.ID, '_thumbnail_id')) || 0;
-	let thumb = '';
+	let thumb = '', raw = false;
 	if (thumbnail_id) {
 		const attachment = await get_post(wp, thumbnail_id);
 		const SIZES: Record<string, string> = { '400x250': 'et-pb-post-main-image', '1080x675': 'et-pb-post-main-image-fullwidth', '400x284': 'et-pb-portfolio-image', '510x382': 'et-pb-portfolio-module-image', '1080x9999': 'et-pb-portfolio-image-single', '400x516': 'et-pb-gallery-module-image-portrait', '2880x1800': 'et-pb-post-main-image-fullwidth-large' };
 		const src = attachment ? await wp_get_attachment_image_src(wp, attachment, SIZES[`${width}x${height}`] ?? [width, height]) : null;
 		thumb = src ? src[0] : '';
-	} else if (thumbnail) {
-		if (thumbnail.startsWith('data:image')) throw new Error("BINA's print_thumbnail of a data: image is not ported yet.");
-		thumb = thumbnail; // et_resize_image: an image no larger than the box comes back as it is
-	}
+	} else if (thumbnail.startsWith('data:image')) {
+		thumb = thumbnail;
+		raw = true;
+	} else if (thumbnail) thumb = thumbnail; // et_resize_image: an image no larger than the box comes back as it is
 	if (forstyle) return thumb;
 	const dims = ` width="${esc_attr(String(width))}" height="${esc_attr(String(height))}"`;
 	const alt = esc_attr(alttext.replace(/<[^>]*>/g, ''));
 	// A box narrower than 480px: the original image for phones (et_is_responsive_images_enabled).
-	if (width < 480 && (await et_get_option(wp, 'divi_enable_responsive_images', 'on')) === 'on') {
+	if (width < 480 && await et_is_responsive_images_enabled(wp) && !raw) {
 		return `<img src="${esc_url(thumb)}" alt="${alt}" class="" srcset="${thumbnail} 479w, ${thumb} 480w " sizes="(max-width:479px) 479px, 100vw " ${dims} />`;
 	}
-	return `<img src="${esc_url(thumb)}" alt="${alt}" class=""${dims} />`;
+	const output = `<img src="${raw ? thumb : esc_url(thumb)}" alt="${alt}" class=""${dims} />`;
+	return raw ? output : et_image_add_srcset_and_sizes(wp, output);
 }
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php head_addons 4.27.6 (no color scheme, child stylesheet or custom
@@ -359,3 +362,22 @@ add_action('pre_get_posts', 'et_custom_posts_per_page', async (wp: WP, query: WP
 		await per_page('divi_searchnum_posts');
 	} else if (query.is_archive) await per_page('divi_archivenum_posts');
 }, 10, THEME);
+
+// ET_SHORTCODES_DIR, ET_SHORTCODES_VERSION (et_divi_activate_features defines it as the theme's version)
+const et_shortcodes_dir = (wp: WP) => `${wp.siteurl}/wp-content/themes/Divi/epanel/shortcodes`;
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_add_legacy_shortcode_css 4.27.6
+export function et_add_legacy_shortcode_css(wp: WP) {
+	wp_register_style(wp, 'et-shortcodes-css', `${et_shortcodes_dir(wp)}/css/shortcodes-legacy.css`, [], '4.27.6', 'all');
+	wp_enqueue_style(wp, 'et-shortcodes-css');
+	wp_register_style(wp, 'et-shortcodes-responsive-css', `${et_shortcodes_dir(wp)}/css/shortcodes_responsive.css`, [], '4.27.6', 'all');
+	wp_enqueue_style(wp, 'et-shortcodes-responsive-css');
+	return '';
+}
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_add_legacy_shortcode_js 4.27.6
+export async function et_add_legacy_shortcode_js(wp: WP) {
+	const shortcode_strings_handle = await apply_filters(wp, 'et_shortcodes_strings_handle', 'et-shortcodes-js');
+	wp_register_script(wp, 'et-shortcodes-js', `${et_shortcodes_dir(wp)}/js/et_shortcodes_frontend.js`, ['jquery'], '4.27.6', false);
+	wp_enqueue_script(wp, 'et-shortcodes-js');
+	wp_localize_script(wp, String(shortcode_strings_handle), 'et_shortcodes_strings', { previous: esc_html('Previous'), next: esc_html('Next') });
+	return '';
+}

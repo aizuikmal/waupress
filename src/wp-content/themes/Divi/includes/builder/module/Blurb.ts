@@ -10,7 +10,7 @@ import {
 	module_id, set_style, video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
-import { et_pb_get_extended_font_icon_value, et_pb_maybe_fa_font_icon } from '../feature/icon-manager/ExtendedFontIcons';
+import { et_pb_get_extended_font_icon_value } from '../feature/icon-manager/ExtendedFontIcons';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, render_element, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
@@ -27,7 +27,6 @@ const filter_value = (icon_glyph: string) => (raw_value: string, args: { name?: 
 // the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const { url, image, url_new_window, use_icon, icon_placement } = el.props;
-	if (use_icon === 'on' && et_pb_maybe_fa_font_icon(el.props.font_icon)) throw new Error("BINA's Font Awesome icons (et_pb_blurb) are not ported yet.");
 	const glyph = use_icon === 'on' && el.props.font_icon ? await et_pb_get_extended_font_icon_value(wp, el.props.font_icon, true) : '';
 	const multi_view = et_pb_multi_view_options(el, filter_value(glyph));
 	const alt = _esc_attr(el, 'alt');

@@ -1,4 +1,5 @@
 // ← wp-content/themes/Divi/page.php: a page (with the sidebar, or the builder's full width layout).
+import { esc_html } from '../../../html';
 import type { WP } from '../../../wp-settings';
 import { have_posts, the_post } from '../../../wp-includes/class-wp-query';
 import { comments_open } from '../../../wp-includes/comment-template';
@@ -34,7 +35,7 @@ export async function page_php(wp: WP): Promise<string> {
 		}
 		out += '\n\t\t\t\t\t<div class="entry-content">\n\t\t\t\t\t';
 		out += await the_content(wp, post);
-		if (!is_page_builder_used) out += wp_link_pages(post);
+		if (!is_page_builder_used) out += await wp_link_pages(wp, post, { before: `<div class="page-links">${esc_html('Pages:')}`, after: '</div>' });
 		out += '\t\t\t\t\t</div>\n\n\t\t\t\t';
 		if (!is_page_builder_used && comments_open(wp, post) && (await et_get_option(wp, 'divi_show_pagescomments', 'false')) === 'on') out += await comments_template(wp, post);
 		out += '\n\t\t\t\t</article>\n\n\t\t\t';

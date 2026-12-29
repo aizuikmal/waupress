@@ -86,7 +86,7 @@ async function encode_form_data(wp: WP, req: WP_REST_Request) {
 	}
 	const serialized = serialize(instance);
 	const out: Record<string, unknown> = {
-		form: widget_form(type, number, instance).trim(),
+		form: (await widget_form(wp, type, number, instance)).trim(),
 		preview: (await the_widget(wp, type, instance)).trim(),
 		instance: { encoded: Buffer.from(serialized, 'utf8').toString('base64'), hash: wp_hash(wp, serialized) } as Record<string, unknown>,
 	};

@@ -14,6 +14,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { d1, sql, wpcli } from './sites';
 
 test.setTimeout(3_600_000);
@@ -38,14 +39,6 @@ const CONTENT = {
 const BODY_CSS = '.et-l--body .et_pb_text_inner { letter-spacing: 1px; }';
 type Area = keyof typeof CONTENT;
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // The admin page Divi lands on after an activation, loaded logged in (its one-time migrations and onboarding redirect).
 async function migrated(base: string) {
 	// (a socket the test process kept alive from an earlier spec can be closed by the server as it is reused: tried once more)

@@ -1,8 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/Map.php, FullwidthMap.php and MapItem.php: the Map modules and their pins. The
 // map itself is drawn in the browser by the Google Maps API script the module enqueues (with the site's API key: none is
 // set by default, as Divi's option leaves it). Ported with their default settings and their main attributes (the center,
-// zoom, mouse wheel and dragging switches, the grayscale filter; a pin's title, place and text): the API script turned
-// off in the theme options and the responsive grayscale amounts are not ported yet.
+// zoom, mouse wheel and dragging switches, the grayscale filter; a pin's title, place and text), with the API script on
+// or turned off in the theme options: the responsive grayscale amounts are not ported yet.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { wp_enqueue_script } from '../../../../../../wp-includes/class-wp-scripts';
@@ -34,7 +34,6 @@ function render_for(fullwidth: boolean) {
 	return async (wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> => {
 		const { address_lat, address_lng, zoom_level, mouse_wheel, mobile_dragging, use_grayscale_filter, grayscale_filter_amount } = el.props;
 		if (await et_pb_enqueue_google_maps_script(wp)) wp_enqueue_script(wp, 'google-maps-api');
-		else throw new Error(`BINA's [${render_slug}] with the Google Maps API script turned off is not ported yet.`);
 		const video = await video_background(wp, el);
 		const parallax_image_background = await get_parallax_image_background(wp, el);
 		const all_pins_content = el.content;

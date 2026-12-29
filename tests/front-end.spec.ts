@@ -2,6 +2,7 @@
 // Both sites start with the same posts, comments and navigation menu (tests/global-setup.ts).
 import { expect, test, type Page } from '@playwright/test';
 import { compare } from './compare';
+import { login } from './login';
 
 test.setTimeout(180_000);
 const PAGES: [string, string][] = [
@@ -9,14 +10,6 @@ const PAGES: [string, string][] = [
 	['front-category', '/category/news/'], ['front-tag', '/tag/coffee/'], ['front-author', '/author/admin/'], ['front-month', '/2026/12/'],
 	['front-search', '/?s=coffee'], ['front-search-none', '/?s=zzzz'], ['front-404', '/missing/'], ['front-password', '/2026/12/14/members-only/'],
 ];
-
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 
 // After load: the web fonts, then the text measured again with them. Fit-text headings size themselves on a resize
 // (ResizeObserver) and may have measured before the fonts came: a 1px nudge of the window makes them measure again.
