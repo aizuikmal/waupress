@@ -7,6 +7,7 @@
 // rotation. Throws: a random order, the current loop (use_current_loop), posts with builder modules in their content.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
+import { intval } from '../../../../../../php';
 import { empty_wp_query, generate_postdata, new_wp_query, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
 import { get_the_category_list } from '../../../../../../wp-includes/category-template';
 import { get_comments_number } from '../../../../../../wp-includes/comment-template';
@@ -37,8 +38,6 @@ import { get_arrows_selector, get_dots_selector } from './helpers/Slider';
 
 // ET_Builder_Element::HIDE_ON_MOBILE
 const HIDE_ON_MOBILE = 'et-hide-mobile';
-// PHP's (int) and intval() of a setting's value: a numeric string's number, else its leading integer.
-const php_intval = (v: string): number => (/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? Math.trunc(Number(v)) : parseInt(/^\s*[+-]?\d+/.exec(v)?.[0] ?? '0', 10));
 
 // A post of the slider's query, with what get_blog_posts() adds to it (its post_content and post_excerpt replaced by the slide's).
 type SlidePost = Post & { has_post_thumbnail: boolean; post_featured_image: string };
@@ -52,7 +51,7 @@ type BlogPostsArgs = {
 // (the front end, not the current loop's query vars; not an ajax request: no internal styles kept per post)
 async function get_blog_posts(wp: WP, args: BlogPostsArgs, fullwidth: boolean) {
 	// Include query args that we don't control (post__in, post__not_in).
-	const query_args: QV = { posts_per_page: php_intval(args.posts_number), post_status: ['publish', 'private'], perm: 'readable' };
+	const query_args: QV = { posts_per_page: intval(args.posts_number), post_status: ['publish', 'private'], perm: 'readable' };
 	if (args.post__in) query_args.post__in = args.post__in;
 	if (args.post__not_in) query_args.post__not_in = args.post__not_in;
 	if (args.include_categories !== '') query_args.cat = args.include_categories;
@@ -66,7 +65,7 @@ async function get_blog_posts(wp: WP, args: BlogPostsArgs, fullwidth: boolean) {
 		else if (args.orderby === 'rand') throw new Error(`BINA's Post Slider modules ordered by "${args.orderby}" are not ported yet.`);
 	}
 	// global $paged: 0 outside the main query's pages.
-	if (args.offset_number !== '' && args.offset_number !== '0') query_args.offset = php_intval(args.offset_number);
+	if (args.offset_number !== '' && args.offset_number !== '0') query_args.offset = intval(args.offset_number);
 	const query = await new_wp_query(wp, query_args);
 	// Turn page's $wp_query into this module's query (the loop below sets the global post).
 	const stash = { wp_query: wp.globals.wp_query, post: wp.globals.post };
@@ -104,7 +103,7 @@ async function get_blog_posts(wp: WP, args: BlogPostsArgs, fullwidth: boolean) {
 			// The excerpt: the manual one through the_content, else the post's content truncated.
 			const excerpt = async () => {
 				if (has_excerpt && args.use_manual_excerpt !== 'off') return apply_the_content(wp, et_strip_shortcodes(wp, await get_the_excerpt(wp, post), true));
-				return strip_shortcodes(wp, await truncate_post(wp, php_intval(args.excerpt_length), true));
+				return strip_shortcodes(wp, await truncate_post(wp, intval(args.excerpt_length), true));
 			};
 			if (args.content_source === 'both') {
 				slide.post_content = await the_content();
@@ -267,7 +266,7 @@ function make_render(fullwidth: boolean) {
 				const level = et_pb_process_header_level(header_level, 'h2');
 				let meta = '';
 				if (is_show_meta) {
-					const count = get_comments_number(post);
+					const count = await get_comments_number(wp, post);
 					meta = `<p class="post-meta"${multi_view_attrs_show_meta}>${et_get_safe_localization(`by <span class="author vcard">${await et_pb_get_the_author_posts_link(wp, post)}</span>`)} | `
 						+ `${et_get_safe_localization(`<span class="published">${esc_html(get_the_date(wp, '', post))}</span>`)} | ${await get_the_category_list(wp, post.ID, ', ')} | `
 						+ `${esc_html((count === 1 ? '%s Comment' : '%s Comments').replace('%s', number_format_i18n(count)))}</p>`;

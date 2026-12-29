@@ -168,6 +168,19 @@ const CASES: Record<string, string> = {
 	'bina-case-dynamic-1': wrap(`[et_pb_text ${V}]@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF90aXRsZSIsInNldHRpbmdzIjp7ImJlZm9yZSI6IlRpdGxlOiAiLCJhZnRlciI6IiJ9fQ==@[/et_pb_text][et_pb_heading title="@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50Ijoic2l0ZV90aXRsZSIsInNldHRpbmdzIjp7fX0=@" _dynamic_attributes="title" ${V}][/et_pb_heading]`),
 	'bina-case-dynamic-2': wrap(`[et_pb_blurb title="@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9kYXRlIiwic2V0dGluZ3MiOnsiZGF0ZV9mb3JtYXQiOiJjdXN0b20iLCJjdXN0b21fZGF0ZV9mb3JtYXQiOiJZLW0tZCJ9fQ==@" _dynamic_attributes="title" ${V}]@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50Ijoic2l0ZV90YWdsaW5lIiwic2V0dGluZ3MiOnt9fQ==@[/et_pb_blurb][et_pb_button button_text="Read" button_url="@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9saW5rX3VybCIsInNldHRpbmdzIjp7fX0=@" _dynamic_attributes="button_url" ${V}][/et_pb_button]`),
 	'bina-case-dynamic-3': wrap(`[et_pb_text ${V}]@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9hdXRob3IiLCJzZXR0aW5ncyI6eyJuYW1lX2Zvcm1hdCI6ImRpc3BsYXlfbmFtZSIsImxpbmsiOiJvbiIsImxpbmtfZGVzdGluYXRpb24iOiJhdXRob3JfYXJjaGl2ZSJ9fQ==@ @ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoiY3VycmVudF9kYXRlIiwic2V0dGluZ3MiOnsiZGF0ZV9mb3JtYXQiOiJjdXN0b20iLCJjdXN0b21fZGF0ZV9mb3JtYXQiOiJZIn19@ @ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9tZXRhX2tleSIsInNldHRpbmdzIjp7Im1ldGFfa2V5IjoiX3dwX3BhZ2VfdGVtcGxhdGUifX0=@[/et_pb_text]`),
+	// Settings typed by hand: Countdown Timer dates in other formats strtotime() reads (and a date given twice: false, the epoch);
+	// counts that are not plain numbers, read as PHP's (int) casts them (a Blog's excerpt length as PHP compares and adds to it,
+	// "12abc" as a string); an Audio
+	// file with a double quote (saved as %22) that ends the [audio] shortcode's attribute early, and a bracket that ends the
+	// module's own shortcode.
+	'bina-case-countdown-timer-3': wrap(`[et_pb_countdown_timer title="American" date_time="01/31/2020 18:30" ${V}][/et_pb_countdown_timer][et_pb_countdown_timer title="Words" date_time="January 31, 2020 6:30 pm" ${V}][/et_pb_countdown_timer][et_pb_countdown_timer title="Dots" date_time="31.12.2019" ${V}][/et_pb_countdown_timer][et_pb_countdown_timer title="Rolled over" date_time="2020-02-30 24:00" ${V}][/et_pb_countdown_timer][et_pb_countdown_timer title="Twice" date_time="2020-01-31 2020-02-01" ${V}][/et_pb_countdown_timer]`),
+	'bina-case-blog-4': wrap(`[et_pb_blog posts_number="3 posts" offset_number=" 1" excerpt_length="1e1" show_pagination="off" ${V}][/et_pb_blog]`),
+	'bina-case-blog-5': wrap(`[et_pb_blog fullwidth="off" posts_number="0" excerpt_length="2.5" show_pagination="off" ${V}][/et_pb_blog]`),
+	'bina-case-blog-6': wrap(`[et_pb_blog posts_number="4" excerpt_length="12abc" show_pagination="off" ${V}][/et_pb_blog]`),
+	'bina-case-post-slider-6': wrap(`[et_pb_post_slider posts_number="2.9" offset_number="1abc" excerpt_length=" 30" ${V}][/et_pb_post_slider]`),
+	'bina-case-portfolio-3': wrap(`[et_pb_portfolio posts_number="0" ${V}][/et_pb_portfolio][et_pb_filterable_portfolio posts_number="2 per page" ${V}][/et_pb_filterable_portfolio]`),
+	'bina-case-gallery-4': wrap(`[et_pb_gallery gallery_ids="32,36" posts_number="1x" ${V}][/et_pb_gallery]`),
+	'bina-case-audio-3': wrap(`[et_pb_audio title="A quote in the name" audio="/wp-content/uploads/a%22b.mp3" ${V}][/et_pb_audio][et_pb_audio title="Looped" audio="/wp-content/uploads/bina-sample.mp3%22 loop=%22on" ${V}][/et_pb_audio][et_pb_audio title="A bracket" audio="/wp-content/uploads/a]b.mp3" ${V}][/et_pb_audio]`),
 	'bina-case-preset-1': wrap(`[et_pb_button button_url="https://example.com/" button_text="From a preset" _builder_version="4.27.6" _module_preset="bina-preset-1"][/et_pb_button][et_pb_button button_url="https://example.com/" button_text="Default preset" ${V}][/et_pb_button]`),
 };
 

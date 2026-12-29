@@ -6,7 +6,9 @@
 // page, Theme Builder's loop, throw), the first page (the module's own pages, ?et_blog, throw).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
+import { intval } from '../../../../../../php';
 import { esc_url } from '../../../../../../wp-includes/formatting';
+import { get_comments_number } from '../../../../../../wp-includes/comment-template';
 import { empty_wp_query, generate_postdata, have_posts, new_wp_query, the_post, type Post, type QV } from '../../../../../../wp-includes/class-wp-query';
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includes/class-wp-scripts';
 import { number_format_i18n, add_query_arg } from '../../../../../../wp-includes/functions';
@@ -96,8 +98,8 @@ function filter_value(wp: WP, el: Element) {
 			const use_manual_excerpt = el.props.use_manual_excerpt ?? 'off';
 			const excerpt_length = el.props.excerpt_length ?? '270';
 			if (post.post_excerpt !== '' && use_manual_excerpt !== 'off') throw new Error("BINA's Blog module with a manual excerpt (the_excerpt filters) is not ported yet.");
-			// (int) $excerpt_length, as truncate_post() compares it.
-			const amount = Math.trunc(Number.parseInt(excerpt_length, 10)) || 0;
+			// truncate_post() takes the setting as it is, a string (compared and added to as PHP does).
+			const amount = excerpt_length;
 			return wpautop(await et_delete_post_first_video(wp, await strip_shortcodes(wp, await truncate_post(wp, amount, true))));
 		}
 		if (name === 'show_content' && args.context === 'visibility') return has_value(mv, name, 'on') ? 'on' : raw_value;
@@ -109,7 +111,7 @@ function filter_value(wp: WP, el: Element) {
 			if (keys.has('show_date')) post_meta_datas.push(et_get_safe_localization(`<span class="published">${esc_html(get_the_date(wp, el.props.meta_date ?? '', post))}</span>`));
 			if (keys.has('show_categories')) post_meta_datas.push(await et_builder_get_the_term_list(wp, post, ', '));
 			if (keys.has('show_comments')) {
-				const count = Number(post.comment_count) || 0;
+				const count = await get_comments_number(wp, post);
 				post_meta_datas.push(esc_html(count === 1 ? '%s Comment' : '%s Comments').replace('%s', number_format_i18n(count))); // _nx()
 			}
 			return post_meta_datas.join(' | ');
@@ -203,13 +205,13 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	}
 	// ($wp_query: an empty query when there is no main one, as on a REST request)
 	const main_query = wp.globals.wp_query ?? empty_wp_query();
-	const args: QV = { posts_per_page: Math.trunc(Number.parseInt(posts_number, 10)) || 0, post_status: ['publish', 'private', 'inherit'], perm: 'readable', post_type: 'post' };
+	const args: QV = { posts_per_page: intval(posts_number), post_status: ['publish', 'private', 'inherit'], perm: 'readable', post_type: 'post' };
 	const et_paged = Number(main_query.is_front_page ? main_query.query_vars.page : main_query.query_vars.paged) || 0;
 	args.cat = (await filter_include_categories(wp, include_categories)).join(',');
 	args.paged = et_paged;
 	if (offset_number !== '' && offset_number !== '0') {
 		if (et_paged > 1) throw new Error("BINA's Blog module pages with an offset are not ported yet.");
-		args.offset = Math.trunc(Number.parseInt(offset_number, 10)) || 0;
+		args.offset = intval(offset_number);
 	}
 	const main_query_post = main_query.post_count ? main_query.posts[0] : null; // ET_Post_Stack::get_main_post()
 	if (main_query_post && main_query.is_singular) args.post__not_in = [main_query_post.ID];
@@ -229,8 +231,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		wp.globals.in_the_loop = false;
 		// Manually set the max_num_pages to make the `next_posts_link` work
 		if (offset_number !== '' && offset_number !== '0') {
-			query.found_posts = Math.max(0, query.found_posts - (Math.trunc(Number.parseInt(offset_number, 10)) || 0));
-			const number = Math.trunc(Number.parseInt(posts_number, 10)) || 0;
+			query.found_posts = Math.max(0, query.found_posts - intval(offset_number));
+			const number = intval(posts_number);
 			query.max_num_pages = number > 1 ? Math.ceil(query.found_posts / number) : 1;
 		}
 		const blog_order = s.module_order.get(render_slug) ?? 0;
@@ -309,12 +311,5 @@ add_shortcode('et_pb_blog', (wp, atts, content) => _render(wp, 'et_pb_blog', att
 		show_content: 'off', use_manual_excerpt: 'on', excerpt_length: '270', show_more: 'off', show_author: 'on', show_date: 'on', show_categories: 'on',
 		show_comments: 'off', show_excerpt: 'on', show_pagination: 'on', offset_number: '0', use_overlay: 'off', overlay_icon_color: '', hover_overlay_color: '',
 		hover_icon: '', masonry_tile_background_color: '', header_level: 'h2', background_layout: 'light', text_orientation: '', module_id: '',
-	},
-	before_render: (_wp, el) => {
-		// (int) casts of the counts: a value PHP would read as another number is not ported.
-		for (const key of ['posts_number', 'offset_number', 'excerpt_length']) {
-			if (!/^\d+$/.test(el.props[key])) throw new Error(`BINA's [et_pb_blog] ${key}="${el.props[key]}" is not ported yet.`);
-		}
-		if (el.props.posts_number === '0') throw new Error('BINA\'s [et_pb_blog] posts_number="0" is not ported yet.');
 	},
 }), THEME);

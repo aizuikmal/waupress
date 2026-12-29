@@ -950,8 +950,8 @@ export async function et_pb_get_the_author_posts_link(wp: WP, post: Post): Promi
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_comments_popup_link 4.27.6 (no comments_number filters)
-export function et_pb_get_comments_popup_link(wp: WP, post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): string {
-	const number = get_comments_number(post);
+export async function et_pb_get_comments_popup_link(wp: WP, post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): Promise<string> {
+	const number = await get_comments_number(wp, post);
 	if (number === 0 && !comments_open(wp, post) && post.ping_status !== 'open') return ''; // pings_open()
 	let output: string;
 	if (number > 1) output = (more === false ? '% Comments' : more).replaceAll('%', number_format_i18n(number));
@@ -970,7 +970,7 @@ export async function et_pb_postinfo_meta(wp: WP, post: Post, postinfo: string[]
 		// do not output anything if no categories retrieved.
 		if (categories_list !== '') postinfo_meta.push(categories_list);
 	}
-	if (postinfo.includes('comments')) postinfo_meta.push(et_pb_get_comments_popup_link(wp, post, comment_zero, comment_one, comment_more));
+	if (postinfo.includes('comments')) postinfo_meta.push(await et_pb_get_comments_popup_link(wp, post, comment_zero, comment_one, comment_more));
 	return postinfo_meta.filter(Boolean).join(' | ');
 }
 

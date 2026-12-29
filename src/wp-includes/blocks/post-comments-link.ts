@@ -17,8 +17,8 @@ export async function render_block_core_post_comments_link(wp: WP, attributes: B
 	if (attributes.textAlign !== undefined) classes.push(`has-text-align-${attributes.textAlign}`);
 	if (attributes.style?.elements?.link?.color?.text !== undefined) classes.push('has-link-color');
 	const wrapper = get_block_wrapper_attributes(wp, { class: classes.join(' ') });
-	const n = get_comments_number(post), title = get_the_title(post, wp);
+	const n = await get_comments_number(wp, post), title = get_the_title(post, wp);
 	const html = n === 0 ? `No comments<span class="screen-reader-text"> on ${title}</span>` : `${n.toLocaleString('en-US')} comment${n === 1 ? '' : 's'}<span class="screen-reader-text"> on ${title}</span>`;
-	return `<div ${wrapper}><a href=${esc_url(get_comments_link(wp, post))}>${html}</a></div>`;
+	return `<div ${wrapper}><a href=${esc_url(await get_comments_link(wp, post))}>${html}</a></div>`;
 }
 register_block_type('core/post-comments-link', { render_callback: render_block_core_post_comments_link });
