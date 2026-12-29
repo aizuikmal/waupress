@@ -10,7 +10,7 @@
 // module whose advanced fields do print with their defaults (a background color) passes that part as
 // `process_additional_options`. The per-request state that shows (the order classes, the column settings and
 // completion, the styles) is kept per request.
-import type { WP } from '../../../../../wp-settings';
+import { wp_doing_ajax, type WP } from '../../../../../wp-settings';
 import { add_filter } from '../../../../../wp-includes/plugin';
 import { THEME } from '../../theme';
 import { php_class, type PhpValue } from '../../../../../php';
@@ -38,9 +38,10 @@ import { wp_enqueue_script, wp_enqueue_style } from '../../../../../wp-includes/
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
 import { STYLE_PROCESSORS, type ProcessorArgs, type StyleProcessorName } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
-import { vb_dump } from './frontend-builder/dump';
+import { vb_dump, type VbField } from './frontend-builder/dump';
 import { et_get_option } from '../../epanel/custom_functions';
-import { global_colors, load_global_colors, replace_global_colors } from './core';
+import { et_builder_get_all_global_colors, global_colors, load_global_colors, replace_global_colors } from './core';
+import { wp_json_encode } from '../../../../../wp-includes/functions';
 import { et_builder_wrap_css_selector } from '../../customizer-css'; // (no hooks)
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
@@ -523,20 +524,9 @@ export function get_text_orientation_classname(el: Element, print_default = fals
 	return text_orientation_classname !== '' ? text_orientation_classname : default_classname;
 }
 
-// version_compare( $a, $b ) for dotted numbers.
-function version_compare(a: string, b: string): number {
-	const x = a.split('.').map(Number), y = b.split('.').map(Number);
-	for (let i = 0; i < Math.max(x.length, y.length); i++) {
-		if (x[i] === undefined || y[i] === undefined) return x[i] === undefined ? -1 : 1;
-		if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
-	}
-	return 0;
-}
-
 // et_pb_sticky_options()->is_inside_sticky_module(): global $is_inside_sticky_module as it is now: set by the last module whose _render began, so a parent module's processing
 // (after its children rendered) reads its last child's.
 export const is_inside_sticky_module = (wp: WP) => !!(builder_state(wp).globals as { is_inside_sticky_module?: boolean }).is_inside_sticky_module;
-
 
 // The attributes every element may carry with their default (no-op) values; each element adds its own.
 const COMMON_DEFAULTS: Record<string, string[] | null> = {
@@ -624,7 +614,9 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 		const values = name in allowed ? allowed[name] : name in COMMON_DEFAULTS ? COMMON_DEFAULTS[name] : undefined;
 		if (values === null || (values !== undefined && values.includes(value))) continue;
 		const { base, variant: suffix } = field_base_name(name);
-		const field = definition?.fields[base] ?? (definition && base in definition.default_props ? { type: 'prop', default: definition.default_props[base] } : undefined);
+		// (the background's own hover / responsive / sticky toggles, background__hover_enabled and the like, have no field of their own)
+		const field = definition?.fields[base] ?? (definition && base in definition.default_props ? { type: 'prop', default: definition.default_props[base] } : undefined)
+			?? (definition && base === 'background' && suffix !== '' ? { type: 'background' } as ModuleField : undefined);
 		if (field && !(base in allowed)) {
 			if (suffix === '' && [field.default, field.default_on_front].some(d => typeof d === 'string' && d === value)) continue;
 			if (suffix === '' && value === '' && [field.default, field.default_on_front].every(d => d === undefined || d === null || d === '')) continue;
@@ -702,6 +694,85 @@ const presets_of = async (wp: WP): Promise<PresetTree> => {
 	return tree;
 };
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_global_presets 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::get_global_presets 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::get_temp_presets 4.27.6
+// The presets as the Visual Builder reads them (ETBuilderBackendDynamic.globalPresets): _normalize_global_presets()'s objects (each
+// preset's name, dates, version, whether it is a temporary one, its settings with the colors of global colors back as their ids),
+// then migrated (apply_attribute_migrations(): a migrated preset gets the migration's version). A preset without settings throws
+// (PHP writes to a property named after the preset object there).
+export async function get_global_presets(wp: WP): Promise<Record<string, unknown>> {
+	const v = await get_option(wp, 'et_divi_builder_global_presets_ng', {});
+	const temp = await et_get_option(wp, 'builder_global_presets_temp', [], true);
+	const result: Record<string, unknown> = {};
+	if (!v || typeof v !== 'object') return result;
+	const is_object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !!php_class(x as PhpValue);
+	const prop = (o: unknown, k: string): unknown => (is_object(o) ? o[k] : undefined); // ($object->property: an array has none)
+	for (const [module, structure] of Object.entries(v as Record<string, unknown>)) {
+		if (prop(structure, 'presets') === undefined || prop(structure, 'presets') === null) continue;
+		const presets: Record<string, Record<string, unknown>> = {};
+		const list = Object.entries((prop(structure, 'presets') ?? {}) as Record<string, unknown>);
+		for (const [preset_id, preset] of list) {
+			const temp_module = temp && typeof temp === 'object' ? (temp as Record<string, PhpValue>)[module] : undefined;
+			const temp_presets = temp_module && typeof temp_module === 'object' ? (temp_module as Record<string, PhpValue>).presets : undefined;
+			const out: Record<string, unknown> = {
+				name: prop(preset, 'name') ?? null, created: prop(preset, 'created') ?? null, updated: prop(preset, 'updated') ?? null, version: prop(preset, 'version') ?? null,
+				is_temp: !!temp_presets && typeof temp_presets === 'object' && preset_id in (temp_presets as Record<string, unknown>) && (temp_presets as Record<string, unknown>)[preset_id] !== null,
+			};
+			presets[preset_id] = out;
+			const raw = prop(preset, 'settings');
+			if (raw === undefined || raw === null) throw new Error(`BINA's global preset ${module}/${preset_id} without settings is not ported yet.`);
+			const settings_filtered = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([, x]) => !(x && typeof x === 'object')));
+			// Since we still support PHP 5.2 we can't use `array_filter` with array keys, so use this to skip any empty key that's found.
+			if ('' in settings_filtered) continue;
+			const settings: Record<string, unknown> = { ...settings_filtered };
+			out.settings = settings;
+			// Look for settings in this module that use global colors.
+			if (settings_filtered.global_colors_info === undefined || settings_filtered.global_colors_info === null) continue;
+			let module_global_colors_info: unknown = null;
+			try { module_global_colors_info = JSON.parse(String(settings_filtered.global_colors_info)); } catch { /* null */ }
+			// Gather system-wide Global Colors info (including CSS color values and 'active' status).
+			const all_global_colors_info = await et_builder_get_all_global_colors(wp, true) || {};
+			const fixed_global_colors_info: Record<string, string[]> = {};
+			const info = module_global_colors_info && typeof module_global_colors_info === 'object' ? module_global_colors_info as Record<string, unknown> : {};
+			for (const [gcid, raw_uses] of Object.entries(info)) {
+				if (php_empty_value(raw_uses)) continue;
+				// Fix possible issue with duplicated gc in global_colors_info field.
+				const uses = [...new Set(Object.values(raw_uses as Record<string, string>))];
+				fixed_global_colors_info[gcid] = uses;
+				// Get the CSS color value assiciated with this GCID.
+				const details = all_global_colors_info[gcid];
+				if (php_empty_value(details?.color) || details?.active !== 'yes') continue;
+				const gcid_color_value = details.color!;
+				// For matching settings, replace CSS color values with their GCIDs.
+				for (const name of uses) {
+					if (settings_filtered[name] === undefined || settings_filtered[name] === null) continue;
+					const settings_match = String(settings_filtered[name]);
+					settings[name] = !settings_match.includes('|') ? gcid : settings_match.replaceAll(gcid_color_value, gcid);
+				}
+			}
+			// Insert fixed global_colors_info into preset settings.
+			if (Object.keys(fixed_global_colors_info).length) settings.global_colors_info = wp_json_encode(fixed_global_colors_info);
+		}
+		result[module] = { presets, default: prop(structure, 'default') ?? null };
+	}
+	// apply_attribute_migrations() (on et_builder_ready): a preset saved by an older builder migrated as module attributes.
+	for (const [module, structure] of Object.entries(result)) {
+		for (const preset of Object.values((structure as { presets: Record<string, Record<string, unknown>> }).presets)) {
+			if (!preset.settings) continue;
+			const version = preset.version === null || preset.version === undefined ? '' : String(preset.version);
+			const settings = { ...(preset.settings as Record<string, string>), _builder_version: version };
+			const migrated = await maybe_override_shortcode_attributes(wp, settings, settings, module, '0.0.0.0', '', true);
+			if (version !== migrated._builder_version) {
+				preset.version = migrated._builder_version;
+				delete migrated._builder_version;
+				preset.settings = Object.fromEntries(Object.entries(migrated).filter(e => e[1] !== undefined));
+			}
+		}
+	}
+	return result;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::migrate_settings_as_module_attributes 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.php ET_Builder_Global_Presets_Settings::apply_attribute_migrations 4.27.6
 // Configuring and running migration of global presets via "et_pb_module_shortcode_attributes": the preset's settings, as
@@ -765,6 +836,10 @@ export async function get_module_presets_settings(wp: WP, module_slug: string, a
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_maybe_add_global_presets_settings 4.27.6
 // (the public site: the preset's settings under the element's own attributes, array_merge's order)
 async function maybe_add_global_presets_settings(wp: WP, render_slug: string, attrs: ShortcodeAtts): Promise<ShortcodeAtts> {
+	// (the builders' own: the Visual Builder's page, and the backend builder's, which is on in admin-ajax.php once activated)
+	const { et_fb_is_enabled } = await import('./frontend-builder/init');
+	const { et_builder_bfb_enabled } = await import('./core');
+	if ((await et_fb_is_enabled(wp) || await et_builder_bfb_enabled(wp)) && !is_theme_builder_layout(wp)) return attrs;
 	const type = maybe_convert_module_type(wp, render_slug, attrs);
 	const preset = await get_module_presets_settings(wp, type, attrs);
 	if (type === 'et_pb_social_media_follow_network' && attrs.get('social_network') && attrs.get('background_color') && preset.background_color && attrs.get('background_color') !== preset.background_color) {
@@ -840,12 +915,15 @@ export type ModuleOptions = {
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_decode_double_quotes 4.27.6
-// (front end: no entity decoding, which is for the backend builder without the visual editor; no dynamic content)
+// (no entity decoding, which is for the backend builder without the visual editor; in the Visual Builder the dynamic content
+// values are left as they are)
 // Double quotes are saved as "%22" in shortcode attributes (and backslashes, brackets): decoded back. URLs are escaped instead.
-function decode_double_quotes(el: Element) {
+function decode_double_quotes(el: Element, fb_enabled_dynamic_attributes: string[] = []) {
 	const fields = module_definition(el.slug)?.fields ?? {};
 	for (const [key, value] of Object.entries(el.props)) {
 		if (typeof value !== 'string') continue;
+		// Do not decode dynamic content values when preparing them for VB.
+		if (fb_enabled_dynamic_attributes.includes(key)) continue;
 		// The icon settings are fine (and their tablet, phone and hover values).
 		if (fields[key]?.type === 'select_icon' || fields[field_base_name(key).base]?.type === 'select_icon') continue;
 		if (key === 'url' || key === 'button_link' || key === 'button_url') {
@@ -862,56 +940,43 @@ function decode_double_quotes(el: Element) {
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-module-use-detection.php ET_Builder_Module_Use_Detection::log_slug_used 4.27.6
 // (the et_builder_module_attrs_values_used list, unfiltered: $interested_attrs_and_values; every module that renders here is a
-// valid slug)
+// valid slug; the attribute values in the order of the element's attributes, array_intersect()'s)
 const MODULE_ATTRS_VALUES_USED = ['gutter_width', 'animation_style', 'sticky_position', 'specialty', 'use_custom_gutter', 'font_icon', 'button_icon', 'hover_icon',
 	'scroll_down_icon', 'social_network', 'show_in_lightbox', 'fullwidth', 'scroll_vertical_motion_enable', 'scroll_horizontal_motion_enable', 'scroll_fade_enable',
 	'scroll_scaling_enable', 'scroll_rotating_enable', 'scroll_blur_enable', 'show_content'];
-function log_slug_used(wp: WP, tag: string, attrs: ShortcodeAtts) {
+function log_slug_used(wp: WP, tag: string, attrs: ShortcodeAtts, log_values = true) {
 	const s = builder_state(wp);
 	s.modules_used.add(tag);
-	for (const attr_name of MODULE_ATTRS_VALUES_USED) {
-		const value = attrs.get(attr_name);
-		if (value === undefined) continue;
+	if (!log_values) return;
+	for (const attr_name of [...attrs.keys()].filter(k => MODULE_ATTRS_VALUES_USED.includes(k))) {
 		if (!s.module_attr_values_used.has(attr_name)) s.module_attr_values_used.set(attr_name, new Set());
-		s.module_attr_values_used.get(attr_name)!.add(value);
+		s.module_attr_values_used.get(attr_name)!.add(attrs.get(attr_name)!);
 	}
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_render 4.27.6
 // (front end, default settings: see the top of this file)
 export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts, content: string, render: Render, options: ModuleOptions): Promise<string> {
-	// ET_Builder_Module_Use_Detection::log_slug_used (pre_do_shortcode_tag): the late detection's modules and attribute values
-	log_slug_used(wp, render_slug, attrs);
-	set_order_class(wp, render_slug);
 	// The Visual Builder's shortcode object (et_fb_process_shortcode): the element as builder data instead of HTML.
 	const fb = fb_processing(wp);
+	// ET_Builder_Module_Use_Detection::log_slug_used (pre_do_shortcode_tag): the late detection's modules and attribute values
+	// (not the attribute values for the shortcode object: it calls the callbacks itself, no pre_do_shortcode_tag)
+	log_slug_used(wp, render_slug, attrs, !fb);
+	set_order_class(wp, render_slug);
 	if (fb) {
 		// Dynamic content stays serialized in the Visual Builder (process_dynamic_attrs, _resolve_value( …, true )).
+		// (no presets merged in the Visual Builder: render_as_builder_data leaves out the values that are the preset's)
 		const dynamic = await resolve_dynamic_attrs(wp, attrs, true);
 		attrs = dynamic.attrs;
-		content = await _resolve_value(wp, get_the_ID(wp), 'content', _encode_legacy_dynamic_content_value('content', content, dynamic.enabled_dynamic_attributes), dynamic.enabled_dynamic_attributes, true);
-		// (no presets merged in the Visual Builder: render_as_builder_data leaves out the values that are the preset's)
-		const checked = new Map([...attrs].filter(([k]) => k !== '_i' && k !== '_address'));
+		// The settings check, as on the front end: once migrated for content an older builder saved (render_as_builder_data).
 		const migrates = _should_handle_render(render_slug) && get_migrations(attrs.get('_builder_version') || '3.0.47').length > 0;
-		if (!migrates) {
-			await check_default_settings(wp, render_slug, checked, options.allowed, options);
-			return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug, options) as unknown as string;
-		}
-		// apply_filters( 'et_pb_module_shortcode_attributes' ) on $this->props, and 'et_pb_module_content': the settings migrations,
-		// as on the front end (below). render_as_builder_data reads the migrated props: the values a migration changed or added
-		// go to it with the element's attributes. (A module item inheriting its parent's values is not ported here.)
-		if (options.maybe_inherit_values) throw new Error(`BINA's settings migrations of a module item ([${render_slug}]) in the Visual Builder are not ported yet.`);
-		const before: Record<string, string> = { ...resolve_conditional_defaults(options.slug ?? render_slug, render_slug, checked), ...options.defaults, ...Object.fromEntries(checked) };
-		const consumed = new Set<string>();
-		const migrated = Object.fromEntries(Object.entries(await maybe_override_shortcode_attributes(wp, before, Object.fromEntries(checked), render_slug, attrs.get('_address') ?? '', content, false, consumed))
-			.filter((e): e is [string, string] => e[1] !== undefined));
-		await check_default_settings(wp, render_slug, migrated_attrs_to_check(render_slug, checked, before, migrated, consumed), options.allowed, options);
-		check_legacy_version(render_slug, migrated);
-		for (const key of Object.keys(before)) if (!(key in migrated) && attrs.has(key)) throw new Error(`BINA's settings migrations removing a setting ([${render_slug}] ${key}) in the Visual Builder are not ported yet.`);
-		const migrated_attrs: ShortcodeAtts = new Map(attrs);
-		for (const [key, value] of Object.entries(migrated)) if (before[key] !== value || attrs.has(key)) migrated_attrs.set(key, value);
-		content = await maybe_override_content(wp, content, migrated, Object.fromEntries(checked), render_slug, attrs.get('_address') ?? '');
-		return render_as_builder_data(wp, render_slug, migrated_attrs, content, fb, options.slug ?? render_slug, options) as unknown as string;
+		const checked = new Map([...attrs].filter(([k]) => k !== '_i' && k !== '_address'));
+		if (!migrates) await check_default_settings(wp, render_slug, checked, options.allowed, options);
+		const _address = generate_element_address(wp, render_slug);
+		const content_unprocessed = _encode_legacy_dynamic_content_value('content', content, dynamic.enabled_dynamic_attributes);
+		content = await _resolve_value(wp, get_the_ID(wp), 'content', content_unprocessed, dynamic.enabled_dynamic_attributes, true);
+		const vb: VbRender = { enabled_dynamic_attributes: dynamic.enabled_dynamic_attributes, _address, options, migrates: migrates ? checked : null };
+		return render_as_builder_data(wp, render_slug, attrs, content, fb, options.slug ?? render_slug, vb) as unknown as string;
 	}
 	attrs = await maybe_add_global_presets_settings(wp, render_slug, attrs);
 	// Dynamic content (feature/dynamic-content.ts): the values resolved; the element keeps them unresolved ($this->attrs_unprocessed).
@@ -1073,7 +1138,7 @@ async function render_classes_and_options(wp: WP, el: Element, render_slug: stri
 		const animation_style_tablet = animation_style, animation_style_phone = animation_style;
 		let animation_direction_tablet = get_any_value(props, 'animation_direction_tablet');
 		let animation_direction_phone = get_any_value(props, 'animation_direction_phone');
-		if (animation_style && animation_style !== 'none') {
+		if (animation_style && animation_style !== 'none' && !wp_doing_ajax(wp)) {
 			const transformed = { desktop: false, tablet: false, phone: false };
 			const directions_list = ['top', 'right', 'bottom', 'left'];
 			if (animation_style === 'fade') {
@@ -1163,10 +1228,6 @@ export const set_fb_processing = (wp: WP, context: FbContext | null) => { fb_con
 // What render_as_builder_data() returns: the element as the Visual Builder's app reads it.
 export type BuilderData = Record<string, unknown>;
 
-// What generate_element_address() keeps that the builder data reads: the module item index (a child module's position in its
-// module), per request.
-const module_item_index = new WeakMap<WP, number>();
-
 // html_entity_decode() as PHP 8 does it (HTML 4.01 entities; ENT_QUOTES by default, ENT_COMPAT for builder content): numeric
 // entities and the 252 named ones of HTML 4.01 (PHP's ent_html_401 table).
 const HTML401: Record<string, string> = {
@@ -1228,22 +1289,31 @@ const DEFAULT_PROPS_EXTRAS: Record<string, string> = {
 // et_fb_prepare_tag()'s aliases: the module whose component renders another's.
 const FB_TAG_ALIASES: Record<string, string> = { et_pb_accordion_item: 'et_pb_toggle' };
 
+// What _render() hands render_as_builder_data() in the Visual Builder besides the element's attributes: the dynamic settings, the
+// element's address, the module's options and, for content an older builder saved, the attributes to check once migrated.
+type VbRender = { enabled_dynamic_attributes: string[]; _address: string; options: ModuleOptions; migrates: ShortcodeAtts | null };
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_as_builder_data 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::has_line_breaks 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_element_address 4.27.6
-// (the module item index only: the address comes from et_fb_process_shortcode)
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_prepare_tag 4.27.6
 // (the module class's properties and fields from the dump, frontend-builder/dump.ts; no global modules (their attributes are
-// refused by _render's check), presets or Theme Builder areas. In PHP _render also runs the module's option processing first,
-// whose styles are not output in the Visual Builder: left out here.)
-async function render_as_builder_data(wp: WP, render_slug: string, atts: ShortcodeAtts, content: string, fb: FbContext, this_slug: string, options: ModuleOptions): Promise<BuilderData> {
+// refused by _render's check). With the part of _render() that makes $this->props and $this->content in the Visual Builder: the
+// double quotes decoded, global defaults removed, a module item's maybe_inherit_values(), the settings and content migrations, the
+// before_render() of the modules whose items inherit (see below). In PHP _render
+// also runs the module's option processing first, whose styles are not output in the Visual Builder: left out here.)
+async function render_as_builder_data(wp: WP, render_slug: string, atts: ShortcodeAtts, content: string, fb: FbContext, this_slug: string, vb: VbRender): Promise<BuilderData> {
 	const dump = vb_dump();
 	const module = dump.modules[this_slug]; // $this
 	if (!module) throw new Error(`BINA's [${this_slug}] in the Visual Builder is not ported yet (not in the dump).`);
 	// A module rendered by another's callback: the rendering module's fields and properties where PHP reads them from it.
 	// (self::get_module( $render_slug ): none for an additional shortcode slug, the inner column)
 	const rendering = render_slug !== this_slug ? dump.modules[render_slug] : undefined;
-	const fields = { ...module.fields, ...(rendering?.fields ?? {}) };
+	// $this->process_fields( $this->fields_unprocessed ) once _render has rebuilt the option templates (_maybe_rebuild_option_template):
+	// the dump's fields with module-fields.json's (whose dump rebuilds them: the box and text shadows, …); not a composite field's
+	// controls, which process_fields() leaves inside their field.
+	const rebuilt = (slug: string): Record<string, VbField> => Object.fromEntries(Object.entries(module_definition(slug)?.fields ?? {})
+		.filter(([, f]) => !f.composite_of).map(([k, f]) => [k, [f.type, f.default ?? null, f.default_on_front ?? null] as VbField]));
+	const fields = { ...module.fields, ...rebuilt(this_slug), ...(rendering ? { ...rendering.fields, ...rebuilt(render_slug) } : {}) };
 	let { parent_type } = fb;
 	const { parent_address } = fb;
 	let function_name_processed = FB_TAG_ALIASES[render_slug] ?? render_slug;
@@ -1253,15 +1323,14 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	const real_parent_type = parent_type;
 	// generate_element_address(): a child module counts within its module; any other element starts the count again.
 	const is_child_module = dump.modules[render_slug]?.type === 'child' && !render_slug.includes('_column');
-	module_item_index.set(wp, is_child_module ? (module_item_index.get(wp) ?? -1) + 1 : -1);
 	// The module's preset (global_presets_manager->get_module_presets_settings): a value that is the preset's is left out.
 	const module_preset_settings = await get_module_presets_settings(wp, maybe_convert_module_type(wp, this_slug, atts), atts);
-	// $this->props as _render makes them: get_default_props() (each field's default_on_front, else default, then the extras every
-	// element has), resolve_conditional_defaults() (a default that depends on another setting; the suffixed attributes added),
+	// $this->props as _render makes them: get_default_props() (module-fields.json's: each field's default_on_front, else default, a
+	// composite field's controls flattened, then the extras every element has), resolve_conditional_defaults() (a default that depends on another setting; the suffixed attributes added),
 	// shortcode_atts() with the element's attributes, and every value a string (_decode_double_quotes runs str_replace on each).
-	const props = new Map<string, unknown>();
-	for (const [key, [, def, default_on_front]] of Object.entries(fields)) props.set(key, default_on_front !== null ? default_on_front : def !== null ? def : '');
-	for (const [key, value] of Object.entries(DEFAULT_PROPS_EXTRAS)) props.set(key, value);
+	const props = new Map<string, unknown>(Object.entries(module_definition(this_slug)?.default_props ?? {}));
+	if (render_slug !== this_slug) for (const [key, value] of Object.entries(module_definition(render_slug)?.default_props ?? {})) props.set(key, value);
+	for (const [key, value] of Object.entries(DEFAULT_PROPS_EXTRAS)) if (!props.has(key)) props.set(key, value);
 	for (const [key, value] of props) {
 		if (Array.isArray(value) && value.length === 2 && value[0]) {
 			if (value[1] && typeof value[1] === 'object') {
@@ -1273,26 +1342,42 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	}
 	for (const [key, value] of atts) if (/(__hover|__hover_enabled|__sticky|__sticky_enabled|_last_edited|_tablet|_phone)$/.test(key)) props.set(key, value);
 	for (const key of props.keys()) if (atts.has(key)) props.set(key, atts.get(key)!);
-	// _render() runs before this in the Visual Builder too: a module item's maybe_inherit_values() (what it takes from its module,
-	// from what the module's before_render() kept: the Pricing Tables' sticky transition, the Slider's colors and sticky
-	// transition), then every element's before_render(). Their props show in the builder data. Run here: the items'
-	// maybe_inherit_values(), and the before_render() of the modules whose items inherit (VB_BEFORE_RENDER: theirs only keep
-	// what their items read).
-	if (options.maybe_inherit_values || VB_BEFORE_RENDER.includes(render_slug)) {
-		const el = { slug: this_slug, props: Object.fromEntries([...props].map(([k, v]) => [k, php_str_value(v)])) } as Element;
-		await options.maybe_inherit_values?.(wp, el);
-		if (VB_BEFORE_RENDER.includes(render_slug)) await options.before_render?.(wp, el);
-		for (const [key, value] of Object.entries(el.props)) if (php_str_value(props.get(key)) !== value) props.set(key, value);
-	}
 	const php_str = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : typeof v === 'object' ? v : String(v));
-	// A global module of the Divi Library opened in its own builder (the item's layout type a module, its scope global): each
-	// element is the global module, its synced and unsynced settings shown (selective sync).
-	const global = await library_global_module_data(wp, render_slug, function_name_processed, this_slug, atts, props, content);
-	// Each value left out when it is its default (or the preset's).
-	const attrs: Record<string, string> = {};
+	const el = { slug: this_slug, props: {} as Record<string, string> } as Element;
 	for (const [key, raw] of props) {
 		const prop = php_str(raw);
 		if (typeof prop !== 'string') throw new Error(`BINA's composite settings ([${render_slug}] ${key}) in the Visual Builder are not ported yet.`);
+		el.props[key] = prop;
+	}
+	decode_double_quotes(el, vb.enabled_dynamic_attributes);
+	await maybe_remove_global_default_values_from_props(wp, el);
+	// _render() runs before this in the Visual Builder too: a module item's maybe_inherit_values() (what it takes from its module,
+	// from what the module's before_render() kept: the Pricing Tables' sticky transition, the Slider's colors and sticky
+	// transition; before the migrations), then every element's before_render(). Their props show in the builder data. Run here:
+	// the items' maybe_inherit_values(), and the before_render() of the modules whose items inherit (VB_BEFORE_RENDER: theirs
+	// only keep what their items read).
+	await vb.options.maybe_inherit_values?.(wp, el);
+	// apply_filters( 'et_pb_module_shortcode_attributes' ): the settings migrations (ET_Builder_Module_Settings_Migration).
+	const consumed = new Set<string>();
+	const before = el.props;
+	const migrated = await maybe_override_shortcode_attributes(wp, el.props, Object.fromEntries(atts), render_slug, vb._address, content, false, consumed);
+	el.props = Object.fromEntries(Object.entries(migrated).filter((e): e is [string, string] => e[1] !== undefined));
+	if (vb.migrates) {
+		await check_default_settings(wp, render_slug, migrated_attrs_to_check(render_slug, vb.migrates, before, el.props, consumed), vb.options.allowed, vb.options);
+		check_legacy_version(render_slug, el.props);
+	}
+	if (VB_BEFORE_RENDER.includes(render_slug)) await vb.options.before_render?.(wp, el);
+	// apply_filters( 'et_pb_module_content' ): the content migrations.
+	content = await maybe_override_content(wp, content, el.props, Object.fromEntries(atts), render_slug, vb._address);
+	// Set empty TinyMCE content '&lt;br /&gt;<br />' as empty string.
+	if (content.replace(/[^a-z]/g, '') === 'ltbrgtbr') content = '';
+	// A global module of the Divi Library opened in its own builder (the item's layout type a module, its scope global): each
+	// element is the global module, its synced and unsynced settings shown (selective sync).
+	const migration_added = Object.keys(el.props).filter(k => !(k in before));
+	const global = await library_global_module_data(wp, render_slug, function_name_processed, this_slug, atts, migration_added, el.props, content);
+	// Each value left out when it is its default (or the preset's).
+	const attrs: Record<string, string> = {};
+	for (const [key, prop] of Object.entries(el.props)) {
 		const field = fields[key];
 		const shortcode_attr_value = prop;
 		let value = prop;
@@ -1303,7 +1388,7 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 				const [preset_attribute_name, preset_values] = field[1] as [string, Record<string, string>];
 				if (preset_attribute_name === 'filter') throw new Error(`BINA's filtered defaults ([${render_slug}] ${key}) in the Visual Builder are not ported yet.`);
 				const preset_default = fields[preset_attribute_name]?.[1] ?? 'none';
-				const preset_attribute_value = props.has(preset_attribute_name) ? php_str(props.get(preset_attribute_name)) : preset_default;
+				const preset_attribute_value = preset_attribute_name in el.props ? el.props[preset_attribute_name] : preset_default;
 				if (preset_attribute_value && preset_attribute_value !== '0' && value === (preset_values?.[String(preset_attribute_value)] ?? '')) value = '';
 			} else if (field && ((field[1] !== null && value === field[1]) || (field[2] !== null && value === field[2]))) value = '';
 		} else if (key !== '_module_preset') value = '';
@@ -1343,7 +1428,7 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	const own = (v: string | null) => v ?? '';
 	const object: BuilderData = {
 		_i, _order: _i, address, child_slug: module.child_slug, parent_slug: real_parent_type, vb_support, parent_address,
-		shortcode_index: is_child_module ? module_item_index.get(wp)! : builder_state(wp).module_order.get(function_name_processed) ?? -1,
+		shortcode_index: is_child_module ? _get_index(wp, 'module_item') : builder_state(wp).module_order.get(function_name_processed) ?? -1,
 		type: output_render_slug, theme_builder_suffix: '', wp_editor_suffix: '', component_path, main_css_element: module.main_css_element,
 		attrs: Object.keys(attrs).length ? attrs : {}, content: prepared,
 		is_module_child: module_type === 'child', is_structure_element: module.is_structure_element,
@@ -1368,7 +1453,7 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_remove_shortcode_content 4.27.6
 // What it gives the element's data: the unsynced settings (unsyncedGlobalSettings: the structure elements around the module
 // by the legacy method, every setting the item's content does not carry; the module by the saved list) and the scope.
-async function library_global_module_data(wp: WP, render_slug: string, function_name_processed: string, this_slug: string, atts: ShortcodeAtts, props: Map<string, unknown>, content: string): Promise<{ unsynced?: string[]; is_global_template: boolean } | null> {
+async function library_global_module_data(wp: WP, render_slug: string, function_name_processed: string, this_slug: string, atts: ShortcodeAtts, migration_added: string[], props: Record<string, string>, content: string): Promise<{ unsynced?: string[]; is_global_template: boolean } | null> {
 	const post = wp.globals.post;
 	if (post?.post_type !== 'et_pb_layout') return null;
 	const { get_the_terms } = await import('../../../../../wp-includes/taxonomy');
@@ -1388,7 +1473,7 @@ async function library_global_module_data(wp: WP, render_slug: string, function_
 	// et_pb_load_global_module( $global_module_id, $function_name_processed ): the item's content (a row as an inner row)
 	let global_module_data = post.post_content;
 	if (function_name_processed === 'et_pb_row_inner') global_module_data = global_module_data.replaceAll('et_pb_row', 'et_pb_row_inner').replaceAll('et_pb_column', 'et_pb_column_inner');
-	if (global_module_data === '') { props.set('global_module', ''); return { unsynced: unsynced_global_attributes.length ? unsynced_global_attributes[0] as string[] : undefined, is_global_template }; }
+	if (global_module_data === '') { props.global_module = ''; return { unsynced: unsynced_global_attributes.length ? unsynced_global_attributes[0] as string[] : undefined, is_global_template }; }
 	const first = unsynced_global_attributes[0];
 	const unsynced_options = (first !== undefined && first !== '' && first !== '0' ? JSON.parse(String(first)) : []) as string[];
 	let content_synced = use_updated_global_sync_method && !unsynced_options.includes('et_pb_content_field');
@@ -1412,14 +1497,15 @@ async function library_global_module_data(wp: WP, render_slug: string, function_
 	if (Object.values(global_atts).some(v => typeof v === 'string' && v.includes('@ET-DC@'))) throw new Error("BINA's dynamic content in a global module's settings in the Visual Builder is not ported yet.");
 	let unsynced: string[] | undefined = unsynced_global_attributes.length ? unsynced_global_attributes[0] as string[] : undefined;
 	// $this->props in its order: get_default_props()'s keys (module-fields.json; a composite field's controls, not the field),
-	// then what the migrations added (here: the element's attributes, migrated, that are not default props)
+	// then what the migrations added (here: the element's attributes that are not default props, then the settings the migrations
+	// added)
 	const default_props = module_definition(this_slug)?.default_props;
 	if (!default_props) throw new Error(`BINA's [${this_slug}] default props are not dumped (npm run upstream bina-fields).`);
-	const keys = [...Object.keys(default_props), ...[...atts.keys()].filter(k => !(k in default_props) && k !== '_i' && k !== '_address')];
+	const keys = [...new Set([...Object.keys(default_props), ...[...atts.keys()].filter(k => !(k in default_props) && k !== '_i' && k !== '_address'), ...migration_added])];
 	for (const single_attr of keys) {
-		const value = props.get(single_attr) ?? default_props[single_attr];
+		const value = props[single_attr] ?? default_props[single_attr];
 		if (single_attr in global_atts && !unsynced_options.includes(single_attr)) {
-			if (single_attr === 'global_colors_info') props.set(single_attr, String(value).replaceAll('%91', '[').replaceAll('%93', ']'));
+			if (single_attr === 'global_colors_info') props[single_attr] = String(value).replaceAll('%91', '[').replaceAll('%93', ']');
 		} else if (!use_updated_global_sync_method) unsynced_legacy_options.push(single_attr); // prepare array of unsynced options to migrate the legacy modules to new system.
 		else unsynced = unsynced_options;
 	}

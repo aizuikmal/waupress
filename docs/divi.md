@@ -1061,6 +1061,44 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   from 7700000 on both sites (`bump_post_ids`, tests/sites.ts: numbered in pages, smaller ids could be other numbers there);
   everything put back.
 
+## The Visual Builder on a page of many settings (13)
+
+- The shortcode object (`render_as_builder_data`, with the part of `_render` it reads in the Visual Builder): `$this->props` from
+  module-fields.json's `default_props` (`get_default_props()`: a composite field's controls flattened: transforms, scroll
+  effects, borders), compared with the fields as `_render` rebuilt them (`_maybe_rebuild_option_template`: the dump's fields
+  with module-fields.json's, so box and text shadows' defaults drop out); the double quotes decoded (dynamic values left as they
+  are), global defaults removed, the settings migrations (content an older Divi saved: its migrated values and version, then the
+  settings check on them) and the content migrations; the element address from `generate_element_address` (the module item
+  index read from it). `et_fb_process_shortcode` decodes responsive / hover content attributes; `et_fb_add_additional_attrs`
+  gives a hover value with a global color its color (and `font_icon__hover` its extended value).
+  Not run in the Visual Builder: a module item's `maybe_inherit_values()` (its parent's `before_render()` is not run there).
+- ETBuilderBackendDynamic: `globalPresets` computed (`ET_Builder_Element::get_global_presets`: `_normalize_global_presets`'s
+  objects, global colors back as their ids, migrated presets with their new version).
+- The app's calls: `et_pb_process_computed_property` (its checks and sanitising ported; the computed callbacks in
+  `COMPUTED_CALLBACKS`: the video background, `ET_Builder_Module_Helper_ResponsiveOptions::get_video_background`; another one
+  throws), `et_builder_resolve_post_content` (feature/post-content.ts: the dynamic content the builder shows, through
+  `et_builder_resolve_dynamic_post_content_field`).
+- `et_fb_ajax_render_shortcode`: no presets merged and no animation data in admin-ajax.php, as PHP (`_maybe_add_global_presets_settings`
+  returns early where the backend builder is on, which it is in admin-ajax.php once activated; the animation needs
+  `! wp_doing_ajax()`). `et_fb_process_to_shortcode`: dynamic content values saved (their backslashes as %92).
+- Front-end fixes the saved page needed: with any preset on the site Divi's `check_if_attribute_exits` counts an attribute only
+  when a preset has it too (`get_preset_attributes`), so the animations and sticky styles go to the late file: the late
+  detection is ported for it (`get_late_attributes` from the attribute values the modules log, `ET_Builder_Module_Use_Detection`'s,
+  with the presets' settings; `get_late_global_assets_list`; the late file deferred with the rest when there is critical CSS);
+  presets' icons and custom gutter in the early lists; `et_builder_get_modules_js_data` after the dynamic assets' footer
+  callbacks (framework.php's order); the settings check knows the background's own toggles (`background__hover_enabled`, …).
+- `tests/divi-visual-builder.spec.ts`, fourth test: a page of fonts, tablet / phone spacing, borders, box shadows, a gradient with a
+  global color, a parallax image, a video background, filters, a transform, sticky, scroll effects, an animation, a preset,
+  dynamic content, a module saved by Divi 4.15 (its gradient migrated), hover values (one a global color): the shortcode object
+  and the rest of ETBuilderBackendDynamic, the page's HTML, the computed video background and the resolved dynamic content,
+  every module rendered through `et_fb_ajax_render_shortcode` as the app posts it (jQuery's form encoding), the screen once the
+  app has mounted, the save of its builder data with a change (answer, post_content, post meta) and the saved page on the site
+  (screen, HTML). Rows put back (the pages removed in the database: a REST delete renders them). While porting, a part that
+  differs is written whole to `tests/out/divi-vb-settings-<part>.json`.
+- Not yet: a column's own background color on the front end (PHP prints none for it on this page; ours does: left out of the
+  test page), the cached `_et_dynamic_cached_attributes` / `_shortcodes` meta (the late detection reads what this request
+  rendered), other computed callbacks (blog posts, menus, galleries, …).
+
 ## Import and export (13f)
 
 `core/components/Portability.ts` is Portability.php: the dialogs (as before) and `ET_Core_Portability`'s import and export for

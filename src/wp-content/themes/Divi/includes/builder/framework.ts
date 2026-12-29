@@ -22,6 +22,7 @@ import './feature/JQueryBody';
 import './module/field/BoxShadow';
 import './feature/BlockEditorIntegration';
 import './feature/Library';
+import './feature/post-content';
 import '../../core/components/Portability';
 import '../../core/components/PageResource'; // core's components (loaded by Divi's core in PHP)
 
@@ -213,7 +214,9 @@ for (const [hook, admin] of [['wp_loaded', true], ['wp', false]] as const) {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_get_modules_js_data 4.27.6
-add_action('wp_footer', 'et_builder_get_modules_js_data', async (wp: WP) => {
+// (added where framework.php adds it: after the dynamic assets' callbacks (class-dynamic-assets.php, required before), when
+// functions.ts calls et_builder_get_modules_js_data_hook())
+export const et_builder_get_modules_js_data_hook = () => add_action('wp_footer', 'et_builder_get_modules_js_data', async (wp: WP) => {
 	if (await et_core_is_fb_enabled(wp)) return '';
 	const { animation, link_options } = modules_js_data(wp);
 	if (!animation.length && !link_options.length) return '';
