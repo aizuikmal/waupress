@@ -15,6 +15,7 @@
 // TB app's iframe: /?et_pb_preview=true&et_pb_preview_nonce=…&item_id=…, template-preview.php). Everything put back.
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { login } from './login';
 import { compare, OURS, REF } from './compare';
 import { bump_post_ids, d1, restore_post_ids, sql, wpcli } from './sites';
 
@@ -27,14 +28,6 @@ const HEADER = `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column t
 const BODY = `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}][et_pb_text ${V} background_color="#e3f1ff" custom_padding="24px|24px|24px|24px|false|false"]<p>Library body</p>[/et_pb_text][et_pb_post_content ${V}][/et_pb_post_content][/et_pb_column][/et_pb_row][/et_pb_section]`;
 const BODY_CSS = '.et-l--body .et_pb_text { border-top: 3px solid #2ea3f2; }';
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // The admin page Divi lands on after an activation, loaded logged in (its one-time migrations and onboarding redirect).
 // fetch(), once more when a kept-alive connection was closed by the server meanwhile (wp-cli runs between requests take longer
 // than Apache's keep-alive).
