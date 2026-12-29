@@ -356,27 +356,27 @@ add_action('admin_footer', 'et_builder_show_bfb_welcome_modal', async (wp: WP) =
 	await et_fb_delete_builder_assets(wp);
 	await delete_transient(wp, 'et_builder_show_bfb_welcome_modal');
 	return `		<div class="et-core-modal-overlay et-builder-bfb-welcome-modal" style="z-index: 9999999999;">
-		<div class="et-core-modal">
-			<div class="et-core-modal-header">
-				<h3 class="et-core-modal-title">${esc_html('Welcome To The New Builder')}</h3>
-			</div>
+			<div class="et-core-modal">
+				<div class="et-core-modal-header">
+					<h3 class="et-core-modal-title">${esc_html('Welcome To The New Builder')}</h3>
+				</div>
 
-			<div class="et-core-modal-content">
-				<p>${esc_html('You are now using the latest Divi Builder experience! This new version of the builder comes with many interface enhancements that were previously only available in the Visual Builder. It also improves performance and takes advantage of the latest builder technology. You can still switch back to the Classic Builder in your Divi Theme Options, however, we recommend familiarizing yourself with the new version and everything it has to offer.')}</p>
-				<p><a href="https://www.elegantthemes.com/blog/theme-releases/introducing-the-new-divi-builder-experience" target="_blank">${esc_html('Learn more about the new experience here.')}</a></p>
-			</div>
+				<div class="et-core-modal-content">
+					<p>${esc_html('You are now using the latest Divi Builder experience! This new version of the builder comes with many interface enhancements that were previously only available in the Visual Builder. It also improves performance and takes advantage of the latest builder technology. You can still switch back to the Classic Builder in your Divi Theme Options, however, we recommend familiarizing yourself with the new version and everything it has to offer.')}</p>
+					<p><a href="https://www.elegantthemes.com/blog/theme-releases/introducing-the-new-divi-builder-experience" target="_blank">${esc_html('Learn more about the new experience here.')}</a></p>
+				</div>
 
-			<div class="et_pb_prompt_buttons">
-				<a href="#" class="et-core-modal-action" data-et-core-modal="close">${esc_html('Start Building')}</a>
+				<div class="et_pb_prompt_buttons">
+					<a href="#" class="et-core-modal-action" data-et-core-modal="close">${esc_html('Start Building')}</a>
+				</div>
 			</div>
-		</div>
-	</div> );
-	<script>
-		jQuery(function() {
-			etCore.modalOpen(jQuery('.et-builder-bfb-welcome-modal').first());
-		});
-	</script>
-	`;
+		</div> );
+		<script>
+			jQuery(function() {
+				etCore.modalOpen(jQuery('.et-builder-bfb-welcome-modal').first());
+			});
+		</script>
+		`;
 }, 10, THEME);
 
 // ---- Fonts ----
