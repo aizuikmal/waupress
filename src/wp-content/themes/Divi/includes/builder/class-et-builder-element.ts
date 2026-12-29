@@ -41,6 +41,7 @@ import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_va
 import { vb_dump } from './frontend-builder/dump';
 import { et_get_option } from '../../epanel/custom_functions';
 import { global_colors, load_global_colors, replace_global_colors } from './core';
+import { et_builder_wrap_css_selector } from '../../customizer-css'; // (no hooks)
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
 import { _should_handle_render, get_migrations, maybe_override_content, maybe_override_shortcode_attributes, version_compare as migration_version_compare } from './module/settings/Migration';
@@ -80,6 +81,7 @@ type State = {
 	atf_sections: Map<string, number>;                        // ET_Builder_Critical_CSS::$_atf_sections (the sections' attributes)
 	critical_styles: boolean;                                 // ET_Builder_Critical_CSS::set_style is on et_builder_set_style
 	globals: Record<string, unknown>;                         // the modules' globals ($et_pb_accordion_item_number, $et_pb_tab_titles, …)
+	wrap_selectors: Map<number, boolean>;                     // et_builder_maybe_wrap_css_selectors()'s static, by layout id (decided before each renders)
 };
 const states = new WeakMap<WP, State>();
 export function builder_state(wp: WP): State {
@@ -94,7 +96,7 @@ export function builder_state(wp: WP): State {
 				if (!indices.has(group)) indices.set(group, new Map());
 				return indices.get(group)!;
 			},
-			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), module_attr_values_used: new Map(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
+			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), module_attr_values_used: new Map(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {}, wrap_selectors: new Map(),
 		});
 	}
 	return s;
@@ -1496,7 +1498,9 @@ function _set_style(wp: WP, function_name: string, style: StyleArgs & { selector
 	let selector = style.selector.replaceAll('%%order_class%%', `.${order_class_name}`).replaceAll('%order_class%', `.${order_class_name}`);
 	// %%parent_class%% only works if child module's slug is `parent_slug` + _item suffix.
 	if (selector.includes('%%parent_class%%')) selector = selector.replaceAll('%%parent_class%%', `.${function_name.replace('_item', '')}`);
-	// et_builder_maybe_wrap_css_selectors(): not a custom post type's builder content (unified-cpt throws).
+	// et_builder_maybe_wrap_css_selectors(): wrapped in a Theme Builder layout when it was decided so (wrap_selectors: a layout
+	// with no main post, e.g. on the 404); outside one not a custom post type's builder content (unified-cpt throws).
+	if (builder_state(wp).wrap_selectors.get(get_theme_builder_layout_id(wp))) selector = selector.split(',').map(css_selector => et_builder_wrap_css_selector(css_selector, '', false, `.${order_class_name}`)).join(',');
 	selector = selector.replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags()
 	// New lines are saved as || in CSS Custom settings, remove them.
 	declaration = declaration.replace(/\|\|/g, '');

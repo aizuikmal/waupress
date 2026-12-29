@@ -100,12 +100,42 @@ async function et_theme_builder_frontend_render_body(wp: WP, layout_id: number, 
 const main_posts = new WeakMap<WP, Post | null>();
 const prevent_recursion = new WeakSet<WP>(); // the function's static $__prevent_recursion
 
+// framework.php's ET_BUILDER_PLACEHOLDER_LANDSCAPE_IMAGE_DATA (an SVG, as a data URI)
+const ET_BUILDER_PLACEHOLDER_LANDSCAPE_IMAGE_DATA = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTA4MCIgaGVpZ2h0PSI1NDAiIHZpZXdCb3g9IjAgMCAxMDgwIDU0MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICAgIDxnIGZpbGw9Im5vbmUiIGZpbGwtcnVsZT0iZXZlbm9kZCI+CiAgICAgICAgPHBhdGggZmlsbD0iI0VCRUJFQiIgZD0iTTAgMGgxMDgwdjU0MEgweiIvPgogICAgICAgIDxwYXRoIGQ9Ik00NDUuNjQ5IDU0MGgtOTguOTk1TDE0NC42NDkgMzM3Ljk5NSAwIDQ4Mi42NDR2LTk4Ljk5NWwxMTYuMzY1LTExNi4zNjVjMTUuNjItMTUuNjIgNDAuOTQ3LTE1LjYyIDU2LjU2OCAwTDQ0NS42NSA1NDB6IiBmaWxsLW9wYWNpdHk9Ii4xIiBmaWxsPSIjMDAwIiBmaWxsLXJ1bGU9Im5vbnplcm8iLz4KICAgICAgICA8Y2lyY2xlIGZpbGwtb3BhY2l0eT0iLjA1IiBmaWxsPSIjMDAwIiBjeD0iMzMxIiBjeT0iMTQ4IiByPSI3MCIvPgogICAgICAgIDxwYXRoIGQ9Ik0xMDgwIDM3OXYxMTMuMTM3TDcyOC4xNjIgMTQwLjMgMzI4LjQ2MiA1NDBIMjE1LjMyNEw2OTkuODc4IDU1LjQ0NmMxNS42Mi0xNS42MiA0MC45NDgtMTUuNjIgNTYuNTY4IDBMMTA4MCAzNzl6IiBmaWxsLW9wYWNpdHk9Ii4yIiBmaWxsPSIjMDAwIiBmaWxsLXJ1bGU9Im5vbnplcm8iLz4KICAgIDwvZz4KPC9zdmc+Cg==';
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_post_content_placeholder 4.27.6
+const et_theme_builder_get_post_content_placeholder = () => `<div class="et_pb_section"><div class="et_pb_row"><div class="et_pb_column et_pb_column_4_4">
+	<h1>Post Content Heading 1</h1>
+	<p>Post Content Paragraph Text. Lorem ipsum dolor sit amet, <a href="#">consectetur adipiscing elit</a>. Ut vitae congue libero, nec finibus purus. Vestibulum egestas orci vel ornare venenatis. Sed et ultricies turpis. Donec sit amet rhoncus erat. Phasellus volutpat vitae mi eu aliquam.</p>
+	<h2>Post Content Heading 2</h2>
+	<p>Curabitur a commodo sapien, at pellentesque velit. Vestibulum ornare vulputate. Mauris tempus massa orci, vitae lacinia tortor maximus sit amet. In hac habitasse platea dictumst. Praesent id tincidunt dolor. Morbi gravida sapien convallis sapien tempus consequat. </p>
+	<h3>Post Content Heading 3</h3>
+	<blockquote>
+	<p>Post Content Block Quote. Vehicula velit ut felis semper, non convallis dolor fermentum. Sed sapien nisl, tempus ut semper sed, congue quis leo. Integer nec suscipit lacus. Duis luctus eros dui, nec finibus lectus tempor nec. Pellentesque at tincidunt turpis.</p>
+	</blockquote>
+	<img src="`
+	+ ET_BUILDER_PLACEHOLDER_LANDSCAPE_IMAGE_DATA + `" alt="" />
+	<h4>Post Content Heading 4</h4>
+	<ul>
+	<li>Vestibulum posuere</li>
+	<li>Mi interdum nunc dignissim auctor</li>
+	<li>Cras non dignissim quam, at volutpat massa</li>
+	</ul>
+	<h5>Post Content Heading 5</h5>
+	<ol>
+	<li>Ut mattis orci in scelerisque tempus</li>
+	<li>Velit urna sagittis arcu</li>
+	<li>Mon ultrices risus lectus non nisl</li>
+	</ol>
+	<h6>Post Content Heading 6</h6>
+	<p>posuere nec lectus sit amet, pulvinar dapibus sapien. Donec placerat erat ac fermentum accumsan. Nunc in scelerisque dui. Etiam vitae purus velit. Proin dictum auctor mi, eu congue odio tempus et. Curabitur ac semper ligula. Praesent purus ligula, ultricies vel porta ac, elementum et lacus. Nullam vitae augue aliquet, condimentum est ut, vehicula sapien. Donec euismod, sem et elementum finibus, lacus mauris pulvinar enim, nec faucibus sapien neque quis sem. Vivamus suscipit tortor eget felis porttitor volutpat. Lorem ipsum dolor sit amet, consectetur adipiscing elit. </p>
+	</div></div></div>`;
+
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_render_post_content 4.27.6
-// (the Theme Builder's template preview, is_et_theme_builder_template_preview(), is not ported: it throws)
+// (in the Theme Builder's template preview: the placeholder content)
 export async function et_theme_builder_frontend_render_post_content(wp: WP): Promise<string> {
 	const { get_theme_builder_layout_type, begin_theme_builder_layout, end_theme_builder_layout } = await import('../../class-et-builder-element');
-	const q = new URLSearchParams(wp.url.search);
-	if (q.get('et_pb_preview') === 'true' && q.has('et_pb_preview_nonce') && q.has('item_id')) throw new Error("BINA's Theme Builder template preview (the post content placeholder) is not ported yet.");
+	const { is_et_theme_builder_template_preview } = await import('./local-library');
+	if (is_et_theme_builder_template_preview(wp)) return et_theme_builder_get_post_content_placeholder();
 	// Prevent usage on non-body layouts.
 	if (get_theme_builder_layout_type(wp) !== ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE) return '';
 	// Do not output anything on non-singular pages.
@@ -117,6 +147,7 @@ export async function et_theme_builder_frontend_render_post_content(wp: WP): Pro
 	if (prevent_recursion.has(wp)) return '';
 	prevent_recursion.add(wp);
 	const layout = wp.globals.post;
+	await decide_wrap_selectors(wp, main_query_post.ID, main_query_post.post_type);
 	wp.globals.post = main_query_post; // ET_Post_Stack::replace()
 	begin_theme_builder_layout(wp, main_query_post.ID, main_query_post.post_type);
 	let html: string;
@@ -131,6 +162,22 @@ export async function et_theme_builder_frontend_render_post_content(wp: WP): Pro
 		prevent_recursion.delete(wp);
 	}
 	return html;
+}
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_wrap_css_selectors 4.27.6 (whether the styles of a layout
+// rendering are wrapped, decided once per layout id before it renders: the main post's builder content of a custom post type, or
+// without a main post (the 404) the layout's own; not the builder plugin, no custom post type archives, no Divi Layout block)
+async function decide_wrap_selectors(wp: WP, layout_id: number, post_type: string) {
+	const { builder_state } = await import('../../class-et-builder-element');
+	const s = builder_state(wp);
+	if (s.wrap_selectors.has(layout_id)) return;
+	let wrap_post_id = layout_id;
+	if (et_theme_builder_is_layout_post_type(post_type)) {
+		const main_post_id = main_posts.get(wp)?.ID ?? 0; // ET_Post_Stack::get_main_post_id()
+		if (main_post_id) wrap_post_id = main_post_id;
+	}
+	const { et_builder_post_is_of_custom_post_type, et_pb_is_pagebuilder_used } = await import('../../core');
+	s.wrap_selectors.set(layout_id, await et_pb_is_pagebuilder_used(wp, wrap_post_id) && await et_builder_post_is_of_custom_post_type(wp, wrap_post_id));
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_enqueue_styles 4.27.6
@@ -222,6 +269,7 @@ async function et_theme_builder_frontend_render_layout(wp: WP, layout_type: Layo
 	begin_theme_builder_layout(wp, layout.ID, layout.post_type);
 	const main_post = wp.globals.post;
 	if (!main_posts.has(wp)) main_posts.set(wp, main_post ?? null);
+	await decide_wrap_selectors(wp, layout.ID, layout.post_type);
 	wp.globals.post = layout as Post;
 	try {
 		// Do not pass header and footer content here if visual builder is loaded, they will be loaded inside the builder itself.
@@ -234,8 +282,9 @@ async function et_theme_builder_frontend_render_layout(wp: WP, layout_type: Layo
 		// Handle style output.
 		const custom = async () => et_pb_get_page_custom_css(wp, layout.ID);
 		if (await et_core_is_fb_enabled(wp)) {
-			// (the Visual Builder: the layout's own styles manager, made in the builder's page, is not ported; nothing to print)
-			if (get_style(wp, false, layout.ID) || get_style(wp, true, layout.ID) || await custom()) throw new Error("BINA's styles of a Theme Builder layout in the Visual Builder are not ported yet.");
+			// The Visual Builder: the layout's own styles manager (unified-cpt-tb-for-<main post>-<layout>) gets its custom CSS and
+			// styles, but it is made after the head printed its resources and is not moved to the footer: nothing of it is written
+			// or printed (the app styles the layout itself).
 		} else {
 			let manager;
 			if (wp.globals.wp_query?.is_singular) manager = await setup_advanced_styles_manager(wp, main_posts.get(wp)?.ID ?? 0);
@@ -291,7 +340,7 @@ async function et_theme_builder_frontend_render_footer(wp: WP, layout_id: number
 const open_wrappers = new WeakMap<WP, string>();
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/frontend.php et_theme_builder_frontend_render_common_wrappers 4.27.6
 // (the builder's wrappers: core.ts)
-function et_theme_builder_frontend_render_common_wrappers(wp: WP, area: string, open: boolean): string {
+export function et_theme_builder_frontend_render_common_wrappers(wp: WP, area: string, open: boolean): string {
 	const wrapper = open_wrappers.get(wp) ?? '';
 	if (open) {
 		// Open wrappers only if there are no other open wrappers already.

@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { compare, OURS, REF } from './compare';
 import { login } from './login';
-import { d1, sql, wpcli } from './sites';
+import { bump_post_ids, d1, restore_post_ids, sql, wpcli } from './sites';
 
 test.setTimeout(3_600_000);
 test.use({ actionTimeout: 30_000 });
@@ -116,7 +116,9 @@ async function saveTemplates(page: Page, base: string, make: boolean): Promise<R
 	}, { make, news: NEWS_ID, excluded: EXCLUDED_ID });
 }
 
-type Before = Record<string, { rows: Record<string, Row>; max: number; layout_term: boolean }>;
+type Before = Record<string, { rows: Record<string, Row>; max: number; layout_term: boolean; seq?: number }>;
+// The test's posts get ids from FIRST on (numbered in the pages: smaller ids could be other numbers there).
+const FIRST = 7800000;
 const KEPT = 'tests/out/divi-tb-body-kept.json';
 
 async function cleanup(browser: Browser, before: Before, made: Map<string, Record<Area, string>>) {
@@ -131,6 +133,7 @@ async function cleanup(browser: Browser, before: Before, made: Map<string, Recor
 		sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${after}`);
 		sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${after}`);
 		sql(base, `DELETE FROM wp_posts WHERE ID > ${after}`);
+		if (before[base].seq !== undefined) restore_post_ids(base, after, before[base].seq!);
 		if (!before[base].layout_term) {
 			sql(base, "DELETE FROM wp_term_taxonomy WHERE taxonomy = 'layout_type' AND term_id IN (SELECT term_id FROM wp_terms WHERE slug = 'layout')");
 			sql(base, "DELETE FROM wp_terms WHERE slug = 'layout' AND term_id NOT IN (SELECT term_id FROM wp_term_taxonomy)");
@@ -150,7 +153,7 @@ test('Divi: Theme Builder body layouts and template conditions on the site', asy
 		if (process.env.CLEANUP) return;
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	}
-	const before: Before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base), max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), layout_term: hasLayoutTerm(base) }]));
+	const before: Before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base), max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), layout_term: hasLayoutTerm(base), seq: bump_post_ids(base, FIRST) }]));
 	const made = new Map<string, Record<Area, string>>(); // each site's layout ids
 	try {
 		for (const base of [REF, OURS]) {
@@ -193,5 +196,121 @@ test('Divi: Theme Builder body layouts and template conditions on the site', asy
 		// (KEEP=1, while porting: the rows stay for tools/htmldiff.ts; the next run with CLEANUP=1 puts them back)
 		if (process.env.KEEP) writeFileSync(KEPT, JSON.stringify({ before, made: [...made] }));
 		else await cleanup(browser, before, made);
+	}
+});
+
+// 13h: the same templates with the builder's styles forced inline (the module design resource: no et-cache files, the styles
+// printed in the footer): Divi's "Static CSS File Generation" off, then "Output Styles Inline" (styles in the footer) on; and a
+// password protected page (its unified resource forced inline). A post (the second template), the protected page, the News
+// category (each layout's own resource) and the 404, logged out: HTML identical (layout ids numbered), a post's screen.
+test('Divi: Theme Builder layouts with the builder styles inline', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	const { getRawOption, putRawOption } = await import('./sites');
+	const before: Before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base), max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), layout_term: hasLayoutTerm(base), seq: bump_post_ids(base, FIRST) }]));
+	const et_divi = Object.fromEntries([REF, OURS].map(base => [base, getRawOption(base, 'et_divi')]));
+	const PROTECTED_ID = 2; // the Sample Page
+	const made = new Map<string, Record<Area, string>>();
+	try {
+		for (const base of [REF, OURS]) {
+			await migrated(base);
+			expect(one(base, `SELECT COUNT(*) AS n FROM wp_posts WHERE post_type IN (${TB_TYPES_SQL})`), `${base}: no Theme Builder posts before the test`).toBe(0);
+		}
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const ids = await saveTemplates(await context.newPage(), base, true);
+			await context.close();
+			made.set(base, ids);
+			for (const area of Object.keys(CONTENT) as Area[]) sql(base, `UPDATE wp_posts SET post_content = '${CONTENT[area].replace(/'/g, "''")}' WHERE ID = ${Number(ids[area])}`);
+			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${Number(ids.body)}, '_et_pb_custom_css', '${BODY_CSS}')`);
+			sql(base, `UPDATE wp_posts SET post_password = 'bina' WHERE ID = ${PROTECTED_ID}`);
+			if (base === REF) wpcli('cache', 'flush');
+		}
+		const link = async (id: number) => new URL(((await (await fetch(`${REF}/wp-json/wp/v2/posts/${id}?_fields=link`)).json()) as { link: string }).link).pathname;
+		const post_path = await link(1);
+		const areas = Object.keys(CONTENT) as Area[];
+		const ids = `--ids=${areas.map(a => made.get(REF)![a]).join(',')}:${areas.map(a => made.get(OURS)![a]).join(',')}`;
+		// Divi's option on the reference, the same serialized value on ours (ours is cloned from it); as Theme Options' save does,
+		// every et-cache file goes (ours: its files' stamp has the option in it).
+		const set_divi_option = (name: string, value: string) => {
+			wpcli('eval', `$o = get_option('et_divi'); $o['${name}'] = '${value}'; update_option('et_divi', $o); ET_Core_PageResource::do_remove_static_resources('all', 'all', true);`);
+			putRawOption(OURS, 'et_divi', getRawOption(REF, 'et_divi')!);
+		};
+		for (const [name, value] of [['et_pb_static_css_file', 'off'], ['et_pb_css_in_footer', 'on']] as const) {
+			set_divi_option(name, value);
+			for (const path of [post_path, '/sample-page/', '/category/news/', '/wauh7-no-such-page/']) {
+				const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, '--all', '--brand', ids], { encoding: 'utf8' });
+				expect(out.startsWith('identical:'), `${name} ${value}, ${path}: ${out}`).toBe(true);
+			}
+			await compare(browser, `divi-tb-body-inline-${name}`, async (page, base) => {
+				await page.goto(base + post_path);
+				await page.waitForLoadState('load');
+				await page.evaluate('document.fonts.ready');
+				await page.waitForTimeout(600);
+			}, { mask });
+			if (et_divi[REF] !== null) putRawOption(REF, 'et_divi', et_divi[REF]!);
+			if (et_divi[OURS] !== null) putRawOption(OURS, 'et_divi', et_divi[OURS]!);
+		}
+	} finally {
+		for (const base of [REF, OURS]) {
+			sql(base, `UPDATE wp_posts SET post_password = '' WHERE ID = ${PROTECTED_ID}`);
+			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
+		}
+		await cleanup(browser, before, made);
+	}
+});
+
+// 13h: the Default Website Template with a footer layout only: the theme's own header around it (theme-header.php, Divi's
+// partial for a template that does not replace the header). The home page, a post, a page, a category and the 404, logged out
+// and in: HTML identical (the layout's id numbered), the screens.
+test('Divi: a Theme Builder footer under the theme\'s own header', async ({ browser }) => {
+	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
+	const before: Before = Object.fromEntries([REF, OURS].map(base => [base, { rows: getRows(base), max: one(base, 'SELECT MAX(ID) AS id FROM wp_posts'), layout_term: hasLayoutTerm(base), seq: bump_post_ids(base, FIRST) }]));
+	const made = new Map<string, Record<Area, string>>();
+	try {
+		for (const base of [REF, OURS]) {
+			await migrated(base);
+			expect(one(base, `SELECT COUNT(*) AS n FROM wp_posts WHERE post_type IN (${TB_TYPES_SQL})`), `${base}: no Theme Builder posts before the test`).toBe(0);
+		}
+		for (const base of [REF, OURS]) {
+			const context = await browser.newContext();
+			const page = await context.newPage();
+			await login(page, base);
+			await page.goto(`${base}/wp-admin/admin.php?page=et_theme_builder`);
+			await page.waitForFunction('!!window.et_theme_builder_bundle');
+			const footer = await page.evaluate(async () => {
+				const w = globalThis as unknown as { et_theme_builder_bundle: { config: { api: string; nonces: Record<string, string> } }; jQuery: { post(url: string, data: unknown): { done(f: (r: unknown) => void): { fail(f: (x: { status: number; responseText: string }) => void): void } } } };
+				const { api, nonces } = w.et_theme_builder_bundle.config;
+				const post = (action: string, data: Record<string, unknown>) => new Promise<{ success: boolean; data?: Record<string, unknown> }>((resolve, reject) =>
+					w.jQuery.post(api, { action, nonce: nonces[action], ...data }).done(r => resolve(r as { success: boolean })).fail(x => reject(new Error(`${action}: ${x.status} ${x.responseText}`))));
+				const id = String((await post('et_theme_builder_api_create_layout', { layout_type: 'footer' })).data?.id);
+				const off = { id: '0', enabled: '1' };
+				await post('et_theme_builder_api_save', {
+					live: '1', first_request: '1', last_request: '1', hasDefault: '0',
+					templates: [{ id: 'unsaved_default', title: 'Default Website Template', autogenerated_title: '0', default: '1', enabled: '1', layouts: { header: off, body: off, footer: { id, enabled: '1' } } }],
+				});
+				return id;
+			});
+			await context.close();
+			made.set(base, { header: '', body: '', footer, news: '' });
+			sql(base, `UPDATE wp_posts SET post_content = '${CONTENT.footer.replace(/'/g, "''")}' WHERE ID = ${Number(footer)}`);
+			if (base === REF) wpcli('cache', 'flush');
+		}
+		const link = async (id: number) => new URL(((await (await fetch(`${REF}/wp-json/wp/v2/posts/${id}?_fields=link`)).json()) as { link: string }).link).pathname;
+		const ids = `--ids=${made.get(REF)!.footer}:${made.get(OURS)!.footer}`;
+		for (const path of ['/', await link(1), '/sample-page/', '/category/news/', '/wauh7-no-such-page/']) {
+			for (const logged_in of [false, true]) {
+				const name = `divi-tb-footer-only${path.replace(/[^a-z0-9]+/g, '-').replace(/-$/, '')}${logged_in ? '-in' : ''}`;
+				await compare(browser, name, async (page, base) => {
+					if (logged_in) await login(page, base);
+					for (let i = 0; i < 2; i++) { await page.goto(base + path); await page.waitForLoadState('load'); }
+					await page.evaluate('document.fonts.ready');
+					await page.waitForTimeout(600);
+				}, { mask });
+				const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, '--all', '--brand', ids, ...(logged_in ? ['--login'] : [])], { encoding: 'utf8' });
+				expect(out.startsWith('identical:'), `${path}${logged_in ? ' (logged in)' : ''}: ${out}`).toBe(true);
+			}
+		}
+	} finally {
+		await cleanup(browser, before, made);
 	}
 });

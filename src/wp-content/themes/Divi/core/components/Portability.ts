@@ -59,8 +59,8 @@ export async function et_pb_roles_portability_view(wp: WP): Promise<boolean> {
 }
 add_action('admin_enqueue_scripts', 'ET_Core_Portability::assets (et_pb_roles)', async (wp: WP) => {
 	if (await et_pb_roles_portability_view(wp)) portability_assets(wp);
-}, 5, THEME);
-add_action('admin_footer', 'ET_Core_Portability::modal (et_pb_roles)', async (wp: WP) => ((await et_pb_roles_portability_view(wp)) ? modal(wp, ET_PB_ROLES) : ''), 10, THEME);
+}, 5, THEME, true);
+add_action('admin_footer', 'ET_Core_Portability::modal (et_pb_roles)', async (wp: WP) => ((await et_pb_roles_portability_view(wp)) ? modal(wp, ET_PB_ROLES) : ''), 10, THEME, true);
 
 // The ajax actions and the download (Portability.php's own hooks, added as it loads); what they run is ET_Core_Portability below.
 add_action('wp_ajax_et_core_portability_import', 'et_core_portability_ajax_import', (wp: WP, r: ThemeAjaxRequest) => portability_ajax(wp, r, et_core_portability_ajax_import), 10, THEME);
@@ -157,7 +157,8 @@ ${p.type !== 'post_type' ? `																	<label><input type="checkbox" name=
 		</div>
 		`;
 }
-add_action('admin_footer', 'ET_Core_Portability::modal', async (wp: WP) => ((await et_builder_portability_view(wp)) ? modal(wp, ET_BUILDER) : ''), 10, THEME);
+// (et_pb_register_builder_portabilities registers it on admin_init: after the callbacks a theme adds as it loads, late)
+add_action('admin_footer', 'ET_Core_Portability::modal', async (wp: WP) => ((await et_builder_portability_view(wp)) ? modal(wp, ET_BUILDER) : ''), 10, THEME, true);
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_register_builder_portabilities 4.27.6 (et_builder_layouts: the
 // Divi Library's, shown where post_type=et_pb_layout; registered on admin_init, so its assets and dialog come after the
