@@ -176,8 +176,8 @@ const COLORS = ['featured_table_background_color', 'header_background_color', 'f
 	'featured_table_currency_frequency_text_color', 'featured_table_excluded_text_color', 'featured_table_price_background_color', 'price_background_color'];
 add_shortcode('et_pb_pricing_tables', (wp, atts, content) => _render(wp, 'et_pb_pricing_tables', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { show_bullet: ['on', 'off'], show_featured_drop_shadow: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], ...Object.fromEntries(COLORS.map(name => [name, null])) },
-	responsive: [...COLORS, 'show_featured_drop_shadow'], hover: COLORS, sticky: COLORS,
+	allowed: { show_bullet: ['on', 'off'], show_featured_drop_shadow: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], text_orientation: ['left', 'center', 'right', 'justified'], ...Object.fromEntries(COLORS.map(name => [name, null])) },
+	responsive: [...COLORS, 'show_featured_drop_shadow', 'text_orientation'], hover: COLORS, sticky: COLORS,
 	defaults: {
 		show_bullet: 'on', show_featured_drop_shadow: 'on', custom_button: 'off', button_icon: '', button_rel: '', header_level: 'h2', body_text_align: '', module_id: '',
 		featured_table_background_color: '', header_background_color: '', featured_table_header_background_color: '', featured_table_header_text_color: '',

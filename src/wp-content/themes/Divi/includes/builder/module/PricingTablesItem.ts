@@ -123,10 +123,10 @@ const COLORS = ['bullet_color', 'price_background_color', 'header_background_col
 add_shortcode('et_pb_pricing_table', (wp, atts, content) => _render(wp, 'et_pb_pricing_table', atts, content ?? '', render, {
 	is_structure_element: false, child: true,
 	allowed: {
-		featured: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], title: null, subtitle: null, currency: null, per: null, sum: null, button_url: null, url_new_window: ['on', 'off'], button_text: null,
+		featured: ['on', 'off'], text_orientation: ['left', 'center', 'right', 'justified'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], title: null, subtitle: null, currency: null, per: null, sum: null, button_url: null, url_new_window: ['on', 'off'], button_text: null,
 		bullet_color: null, price_background_color: null, header_background_color: null,
 	},
-	responsive: COLORS, hover: COLORS, sticky: COLORS,
+	responsive: [...COLORS, 'text_orientation'], hover: COLORS, sticky: COLORS,
 	maybe_inherit_values,
 	defaults: {
 		featured: 'off', title: '', subtitle: '', currency: '', per: '', sum: '', button_url: '', url_new_window: 'off', button_text: '', button_rel: '', custom_button: '',
