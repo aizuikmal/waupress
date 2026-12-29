@@ -41,7 +41,7 @@ import { createHash } from 'node:crypto';
 import type { PhpValue } from '../../../../../php';
 import { et_builder_framework_returns_early, et_builder_get_custom_fonts, et_builder_get_font_family, et_builder_get_fonts, et_builder_get_websafe_fonts, et_builder_old_fonts_mapping, et_builder_should_load_framework, et_pb_prep_code_module_for_wpautop } from './core';
 import { ET_CORE_VERSION, et_core_use_google_fonts } from '../../core/functions';
-import { ET_INIT, THEME } from '../../theme';
+import { THEME } from '../../theme';
 import { google_fonts_feature } from './class-et-builder-google-fonts-feature';
 import { brand_theme } from '../../../../../brand';
 
@@ -199,8 +199,7 @@ async function et_pb_pagebuilder_meta_box(wp: WP, post: Post): Promise<string> {
 		`;
 }
 export function et_pb_admin_hooks() {
-	// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_register_assets 4.27.6 (on init, 11; wp-admin has no
-	// init action yet, so there it runs as the first admin_enqueue_scripts callback, before anything can enqueue the picker.
+	// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_register_assets 4.27.6 (on init, 11.
 	// WordPress 7.2 registers iris and wp-color-picker in wp-admin, so there those two registrations change nothing; wp_localize_script
 	// sets the handle's data, written as its `data` field so a dumped screen's own value for it replaces it)
 	const et_builder_register_assets = (wp: WP) => {
@@ -236,7 +235,6 @@ export function et_pb_admin_hooks() {
 		await update_option(wp, 'et_bfb_settings', { ...bfb, enable_bfb: 'on', toggle_bfb: 'on' });
 		await set_transient(wp, 'et_builder_show_bfb_welcome_modal', true, 0);
 	}, 10, THEME);
-	add_action('admin_enqueue_scripts', 'et_builder_register_assets', et_builder_register_assets, -1e9, THEME);
 	// @ports wp-content/themes/Divi/includes/builder/feature/Library.php ET_Builder_Library::__construct 4.27.6 (its admin_init callback:
 	// Library.php loads where the builder framework does)
 	add_action('admin_init', 'ET_Builder_Library::update_old_layouts', async (wp: WP) => {
@@ -1120,14 +1118,14 @@ async function et_builder_maybe_flush_rewrite_rules(wp: WP, setting_name: string
 	if (saved_value && saved_value === value) return;
 	await et_update_option(wp, setting_name, value);
 }
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_maybe_flush_rewrite_rules 4.27.6 (init 9: see ET_INIT)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_maybe_flush_rewrite_rules 4.27.6 (init 9)
 // (builder/functions.php is not loaded on an ajax request framework.php returns from: et_builder_framework_returns_early)
-add_action('after_setup_theme', 'et_pb_maybe_flush_rewrite_rules', async (wp: WP) => { if (!(await et_builder_framework_returns_early(wp))) await et_builder_maybe_flush_rewrite_rules(wp, '2_5_flush_rewrite_rules'); }, ET_INIT(9), THEME);
+add_action('init', 'et_pb_maybe_flush_rewrite_rules', async (wp: WP) => { if (!(await et_builder_framework_returns_early(wp))) await et_builder_maybe_flush_rewrite_rules(wp, '2_5_flush_rewrite_rules'); }, 9, THEME);
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_maybe_flush_rewrite_rules_library 4.27.6 (init 9; post_type_exists(
 // 'et_pb_layout') is true in PHP, the Library registering it at init: the type comes here with the Library's screens)
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_maybe_remove_flush_rewrite_rules_library_flag 4.27.6 (nothing
 // writes rewrite_rules here, so it never runs)
-add_action('after_setup_theme', 'et_pb_maybe_flush_rewrite_rules_library', async (wp: WP) => { if (!(await et_builder_framework_returns_early(wp))) await et_builder_maybe_flush_rewrite_rules(wp, 'et_flush_rewrite_rules_library', ET_CORE_VERSION); }, ET_INIT(9), THEME);
+add_action('init', 'et_pb_maybe_flush_rewrite_rules_library', async (wp: WP) => { if (!(await et_builder_framework_returns_early(wp))) await et_builder_maybe_flush_rewrite_rules(wp, 'et_flush_rewrite_rules_library', ET_CORE_VERSION); }, 9, THEME);
 
 // ---- The Divi Library list (edit.php?post_type=et_pb_layout) ----
 

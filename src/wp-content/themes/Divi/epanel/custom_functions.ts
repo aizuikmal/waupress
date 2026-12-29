@@ -132,8 +132,7 @@ export const et_get_product_setting = (wp: WP, name: string, default_value: PhpV
 export const et_update_product_setting = (wp: WP, name: string, value: PhpValue, shortname = 'divi') =>
 	update_option_if_changed(wp, `et_${shortname}_${name}`, value, 'off');
 
-// @ports wp-content/themes/Divi/epanel/custom_functions.php et_sync_custom_css_options 4.27.6 (on init: here the public
-// site's, the only requests that fire init yet)
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_sync_custom_css_options 4.27.6 (on init)
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_back_sync_custom_css_options 4.27.6 (WordPress's custom CSS copied
 // into ePanel's divi_custom_css whenever it is saved)
 add_filter('update_custom_css_data', 'et_back_sync_custom_css_options', async (wp: WP, data: { css?: string }) => {

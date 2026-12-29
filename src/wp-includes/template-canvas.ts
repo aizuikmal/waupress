@@ -323,7 +323,6 @@ export const wp_footer = (wp: WP) => do_action(wp, 'wp_footer');
 export async function template_canvas(wp: WP): Promise<Response> {
 	const refused = await customize_preview_setup(wp);
 	if (refused) return refused;
-	await do_action(wp, 'init');
 	const { query, status } = await wp_main(wp);
 	await do_action(wp, 'wp'); // the end of WP::main
 	// @ports wp-includes/template-loader.php template_redirect 7.2 (redirect_canonical)

@@ -258,10 +258,8 @@ export async function et_builder_portability_link(wp: WP, context: string, view:
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_framework 4.27.6 (the builder's shortcodes, its
 // modules and ab-testing.php's [et_pb_split_track], exist only when the framework loads: always outside wp-admin, on the
-// wp-admin pages et_builder_should_load_framework lists. wp-admin has no init action yet: decided as the first
-// admin_enqueue_scripts callback, before anything prints the shortcodes' names)
+// wp-admin pages et_builder_should_load_framework lists. Decided on init, by et_setup_builder: framework.ts)
 add_shortcode_condition(THEME, (wp, tag) => !tag.startsWith('et_pb_') || wp.globals.et_builder_framework_loaded !== false);
-add_action('admin_enqueue_scripts', 'et_builder_load_framework', async (wp: WP) => { wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp); }, -1e9, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php 4.27.6 (its ajax block: an admin-ajax.php request, outside the
 // Customizer, for none of the builder's actions returns from framework.php there, so et_builder_load_framework() never runs:
