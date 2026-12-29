@@ -2,11 +2,11 @@
 // images (gallery_ids) in a grid with Divi's thumbnails (wp_get_attachment_image_src at 400x284, or 400x516 portrait), their
 // titles and captions, the hover overlay and the pagination. Ported with its default settings and its main attributes for the
 // grid and the slider (gallery_ids, fullwidth, auto, auto_speed, posts_number, orientation, show_title_and_caption,
-// show_pagination, title_level): one value for every device. A random order and a custom hover icon throw.
+// show_pagination, title_level): one value for every device, but the hover icon's. A random order throws.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { intval } from '../../../../../../php';
-import { wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
+import { wp_post_json, wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
 import { esc_url, wptexturize } from '../../../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../../../wp-includes/media';
 import { get_post_meta } from '../../../../../../wp-includes/post';
@@ -23,6 +23,9 @@ import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_element } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
+import { get_property_values } from './helpers/ResponsiveOptions';
+import * as sticky_options from './helpers/StickyOptions';
+
 
 // The images' own CSS filters and blend mode (child_*), which render() passes generate_css_filters() for each image.
 port_setting((name, _field, slug) => slug === 'et_pb_gallery' && /^child_(filter_(hue_rotate|saturate|brightness|contrast|invert|sepia|opacity|blur)|mix_blend_mode)$/.test(name));
@@ -58,6 +61,14 @@ async function get_gallery(wp: WP, args: { gallery_ids: string; gallery_orderby:
 	return attachments;
 }
 
+// get_gallery() as the Visual Builder's computed field: its settings through wp_parse_args(), the attachments as json_encode()
+// prints them (each WP_Post with its alt text and image sources).
+export async function get_gallery_computed(wp: WP, args: Record<string, unknown>) {
+	const a = { gallery_ids: '', gallery_orderby: '', gallery_captions: '', fullwidth: 'off', orientation: 'landscape', ...args } as Record<string, string>;
+	return (await get_gallery(wp, { gallery_ids: a.gallery_ids, gallery_orderby: a.gallery_orderby, fullwidth: a.fullwidth, orientation: a.orientation }))
+		.map(({ image_alt_text, image_src_full, image_src_thumb, ...post }) => ({ ...wp_post_json(post as Post), image_alt_text, image_src_full, image_src_thumb }));
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_image 4.27.6 (attributes
 // given)
 export async function render_image(wp: WP, img_src: string, image_attrs_raw: Record<string, string>): Promise<string> {
@@ -86,6 +97,10 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const pagination_text_align = get_pagination_alignment(el);
 	const header_level = el.props.title_level;
 	const hover_icon = el.props.hover_icon;
+	const hover_icon_values = get_property_values(el.props, 'hover_icon');
+	const hover_icon_tablet = hover_icon_values.tablet ?? '';
+	const hover_icon_phone = hover_icon_values.phone ?? '';
+	const hover_icon_sticky = sticky_options.get_value('hover_icon', el.props);
 	// validate $orientation, it should be either 'landscape' or 'portrait', default to 'landscape'.
 	const orientation = el.props.orientation === 'portrait' ? 'portrait' : 'landscape';
 	// Zoom Icon Color, Hover Overlay Color: no values with default settings.
@@ -113,7 +128,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Images: Add CSS Filters and Mix Blend Mode rules (if set).
 	const generate_css_filters_item = generate_image_css_filters(wp, el, render_slug);
 	// Overlay output.
-	const overlay_output = fullwidth === 'on' ? '' : render_overlay({ icon: hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
+	const overlay_output = fullwidth === 'on' ? '' : await render_overlay(wp, { icon: hover_icon, icon_tablet: hover_icon_tablet, icon_phone: hover_icon_phone, icon_sticky: hover_icon_sticky });
 	if (fullwidth !== 'on') {
 		// Overlay Icon Styles.
 		await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: '%%order_class%% .et_overlay:before', processor: 'process_extended_icon' });

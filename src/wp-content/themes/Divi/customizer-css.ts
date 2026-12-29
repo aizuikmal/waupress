@@ -42,12 +42,14 @@ const wrapped_css: Css = (selector, suffix = '') => et_builder_wrap_css_selector
 const ET_BUILDER_CSS_WRAPPER_PREFIX = '.et-db', ET_BUILDER_CSS_LAYOUT_PREFIX = '#et-boc .et-l';
 const ET_BUILDER_CSS_PREFIX = `${ET_BUILDER_CSS_WRAPPER_PREFIX} ${ET_BUILDER_CSS_LAYOUT_PREFIX}`;
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_wrap_css_selector 4.27.6 (the wrapping, once it is decided
-// that selectors are wrapped: et_builder_should_wrap_css_selectors; no $inside_selectors)
-function et_builder_wrap_css_selector(selector: string, suffix: string | boolean = '', clone = true): string {
+// that selectors are wrapped: et_builder_should_wrap_css_selectors, or the builder's styles in a Theme Builder layout; the inside
+// selectors put in the pattern as they are, as PHP does)
+export function et_builder_wrap_css_selector(selector: string, suffix: string | boolean = '', clone = true, inside_selectors = ''): string {
 	if (typeof suffix === 'boolean') { clone = suffix; suffix = ''; }
 	let result = '';
 	if (clone) result += suffix ? `${selector} ${suffix}, ` : `${selector}, `;
-	const m = /^(html[^ ]*)?(?: *)(body[^ ]*)?(?: *)(.*?)(?: *)([^ ]*(?:\.et[_-](?:pb|fb)[_-]).+)/.exec(selector);
+	const inside_selector_pattern = `\\.et[_-](?:pb|fb)[_-]${inside_selectors !== '' ? `|${inside_selectors}` : ''}`;
+	const m = new RegExp(`^(html[^ ]*)?(?: *)(body[^ ]*)?(?: *)(.*?)(?: *)([^ ]*(?:${inside_selector_pattern}).+)`).exec(selector);
 	if (suffix) {
 		// Selector targets html element using a custom class, else the body element either directly or using a custom class.
 		result += /et_fb_preview|et_fb_desktop_mode/.test(selector) ? `${selector} ${ET_BUILDER_CSS_PREFIX} ${suffix}` : `${selector}${ET_BUILDER_CSS_PREFIX} ${suffix}`;

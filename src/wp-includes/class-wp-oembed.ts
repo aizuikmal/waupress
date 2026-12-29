@@ -8,8 +8,8 @@ import { esc_url } from './formatting';
 import { add_late_action, apply_filters } from './plugin';
 import { add_query_arg } from './functions';
 import { wp_remote_retrieve_body, wp_remote_retrieve_response_code, wp_safe_remote_get } from './http';
-import { wp_embed_defaults } from './embed';
 import { shortcode_parse_atts } from './shortcodes';
+import { wp_embed_defaults } from './embed';
 
 // The data object an oEmbed provider answers (json_decode()'s stdClass).
 export type OEmbedData = Record<string, unknown>;
@@ -73,11 +73,11 @@ const providers = (host: string): [RegExp, string][] => [
 	[/https?:\/\/(www\.)?canva\.com\/design\/.*\/view.*/i, 'https://canva.com/_oembed'],
 ];
 
-// @ports wp-includes/class-wp-oembed.php WP_oEmbed::get_provider 7.2 (the sanctioned providers; discovery, a request, is
-// asked by get_data: `discover_provider`)
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::get_provider 7.2 (the sanctioned providers: its discovery, when `discover`
+// is on, is get_data()'s, discover() being asynchronous)
 // @ports wp-includes/class-wp-oembed.php WP_oEmbed::__construct 7.2 (the providers)
 // The provider's endpoint for a URL, or false.
-export function get_provider(wp: WP, url: string, _args: { discover: false } = { discover: false }): string | false {
+export function get_provider(wp: WP, url: string, _args: { discover: boolean } = { discover: true }): string | false {
 	const host = encodeURIComponent(wp.options.get('home') ?? wp.siteurl).replace(/%20/g, '+'); // urlencode( home_url() )
 	for (const [match_mask, endpoint] of providers(host)) {
 		if (match_mask.test(url)) return endpoint.replace('{format}', 'json'); // JSON is easier to deal with than XML.
@@ -125,8 +125,8 @@ export async function discover(wp: WP, url: string): Promise<string | false> {
 
 // @ports wp-includes/class-wp-oembed.php WP_oEmbed::get_data 7.2
 export async function get_data(wp: WP, url: string, args: Record<string, unknown> = {}): Promise<OEmbedData | false> {
-	// get_provider(): when no sanctioned provider matches and args['discover'] (default true), discovery.
-	let provider = get_provider(wp, url);
+	let provider = get_provider(wp, url, { discover: false });
+	// (get_provider()'s discovery)
 	if (!provider && (args.discover === undefined || !!args.discover)) provider = await discover(wp, url);
 	if (!provider) return false;
 	return fetch_oembed(wp, provider, url, args);

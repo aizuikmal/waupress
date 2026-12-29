@@ -33,6 +33,7 @@ import { google_fonts_feature } from './includes/builder/class-et-builder-google
 import { brand_theme, brand_theme_admin_css, brand_theme_on } from '../../../brand';
 import { et_use_dynamic_css } from './includes/builder/feature/dynamic-assets/dynamic-assets';
 import { et_dynamic_assets_hooks } from './includes/builder/feature/dynamic-assets/class-dynamic-assets';
+import { et_builder_get_modules_js_data_hook } from './includes/builder/framework';
 import { et_gb_block_editor_integration_hooks } from './includes/builder/feature/BlockEditorIntegration';
 import { et_divi_get_row_advanced_options_selector_replacement } from './et-pagebuilder/et-pagebuilder';
 import { et_common_wp_head_hooks } from './common/admin'; // et_common_data in the admin head
@@ -55,8 +56,11 @@ import { theme_after_footer_php, theme_after_header_php, theme_after_wrappers_ph
 import { et_divi_theme_builder_hooks } from './includes/theme-builder';
 import { et_theme_builder_frontend_hooks } from './includes/builder/frontend-builder/theme-builder/frontend';
 import { et_theme_builder_register_entities, type TemplateLayouts } from './includes/builder/frontend-builder/theme-builder/theme-builder';
+import { et_builder_tbitem_library_register } from './includes/builder/frontend-builder/theme-builder/TBItemLibrary';
+import { et_pb_preview_hooks } from './includes/builder/template-preview';
+import { theme_header_php } from './theme-header';
 
-import { ET_INIT, not_ported, THEME } from './theme';
+import { not_ported, THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
 import { et_divi_version_rollback_enable } from './core/components/VersionRollback';
 import { et_add_divi_support_center } from './core/components/SupportCenter';
@@ -112,7 +116,7 @@ register_theme_templates(THEME, {
 	'index.php': index_php, 'page.php': page_php, 'page-template-blank.php': page_template_blank_php, 'single.php': single_php, 'single-project.php': single_project_php, '404.php': _404_php, 'comments.php': comments_php, 'header.php': header_php, 'footer.php': footer_php, 'sidebar.php': sidebar_php, 'sidebar-footer.php': sidebar_footer_php,
 	'includes/navigation.php': navigation_php, 'includes/no-results.php': no_results_php, 'includes/social_icons.php': social_icons_php,
 	'theme-before-wrappers.php': theme_before_wrappers_php, 'theme-after-header.php': theme_after_header_php, 'theme-footer.php': theme_footer_php,
-	'theme-after-footer.php': theme_after_footer_php, 'theme-after-wrappers.php': theme_after_wrappers_php,
+	'theme-after-footer.php': theme_after_footer_php, 'theme-after-wrappers.php': theme_after_wrappers_php, 'theme-header.php': theme_header_php,
 });
 
 // @ports wp-content/themes/Divi/includes/block-editor-integration.php et_divi_block_editor_styles 4.27.6 (in wp-admin)
@@ -145,13 +149,13 @@ async function et_divi_woocommerce_image_dimensions(wp: WP) {
 }
 const activated_page = (wp: WP) => wp.url.pathname === '/wp-admin/themes.php' && wp.url.searchParams.has('activated');
 // The file-level block of functions.php on themes.php?activated (where WordPress lands after an activation): the cache notice
-// marked as seen for this version (when functions.php loads, before after_setup_theme), and the image sizes on init 1 (see ET_INIT).
+// marked as seen for this version (when functions.php loads, before after_setup_theme), and the image sizes on init 1.
 add_action('after_setup_theme', 'et_pb_cache_notice', async (wp: WP) => {
 	if (!activated_page(wp)) return;
 	const { update_option } = await import('../../../wp-includes/option');
 	await update_option(wp, 'et_pb_cache_notice', { [et_get_theme_version()]: 'ignore' }); // Prevent Cache Warning From Being Displayed On First Install
 }, -1e9, THEME);
-add_action('after_setup_theme', 'et_divi_woocommerce_image_dimensions', async (wp: WP) => { if (activated_page(wp)) await et_divi_woocommerce_image_dimensions(wp); }, ET_INIT(1), THEME);
+add_action('init', 'et_divi_woocommerce_image_dimensions', async (wp: WP) => { if (activated_page(wp)) await et_divi_woocommerce_image_dimensions(wp); }, 1, THEME);
 // @ports wp-content/themes/Divi/functions.php et_divi_check_woocommerce_images 4.27.6
 add_action('admin_init', 'et_divi_check_woocommerce_images', async (wp: WP) => {
 	if ((await et_get_option(wp, 'divi_1_3_images')) === 'checked') return;
@@ -366,11 +370,12 @@ add_filter('body_class', 'et_divi_customize_preview_class', async (wp, c: string
 add_filter('body_class', 'et_divi_theme_body_class', (_wp, c: string[]) => [...c, 'et_divi_theme'], 10, THEME);
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_body_class 4.27.6
 add_filter('body_class', 'et_builder_add_body_class', (_wp, c: string[]) => [...c, 'et-db'], 10, THEME);
-// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_body_classes 4.27.6 (no previews: ?et_pb_preview throws where
-// the Library's post type is queried)
-// A Divi Library item in the Visual Builder: its layout type and scope. (framework.php adds it as the builder's framework loads,
-// after the theme's functions.php)
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_body_classes 4.27.6
+// The builder's preview page (et-pb-preview); a Divi Library item in the Visual Builder: its layout type and scope. (framework.php
+// adds it as the builder's framework loads, after the theme's functions.php)
 add_filter('body_class', 'et_builder_body_classes', async (wp: WP, classes: string[]) => {
+	const { is_et_pb_preview } = await import('./includes/builder/core');
+	if (is_et_pb_preview(wp)) classes.push('et-pb-preview');
 	const post = wp.globals.post; // et_core_page_resource_get_the_ID()
 	const { et_core_is_fb_enabled } = await import('./includes/builder/frontend-builder/init');
 	if (post?.post_type === 'et_pb_layout' && (await et_core_is_fb_enabled(wp))) {
@@ -380,7 +385,6 @@ add_filter('body_class', 'et_builder_body_classes', async (wp: WP, classes: stri
 	}
 	return classes;
 }, 10, THEME);
-
 
 const is_page_template_blank = (wp: WP) => wp.globals.classic_template === 'page-template-blank.php';
 
@@ -669,13 +673,16 @@ add_action('et_customizer_footer_preview', 'et_load_social_icons', async (wp: WP
 et_divi_version_rollback_enable();
 onboarding_scripts();
 et_dynamic_assets_hooks(); // (the builder's framework.php: feature/dynamic-assets/class-dynamic-assets.php)
+et_builder_get_modules_js_data_hook(); // (framework.php, after it)
 et_gb_block_editor_integration_hooks(); // (the builder's framework.php: feature/BlockEditorIntegration.php, its init_hooks at init)
 // (the Theme Builder's admin.php adds its callbacks before the builder's functions.php callbacks run: the reference's order)
 et_theme_builder_admin_hooks();
+et_builder_tbitem_library_register(); // (TBItemLibrary.php, as theme-builder.php loads)
 et_theme_builder_register_entities();
 et_theme_builder_frontend_hooks();
 et_pb_admin_hooks();
 et_bfb_frame_hooks();
+et_pb_preview_hooks(); // (the builder's functions.php: et_pb_register_preview_page)
 et_add_divi_support_center();
 et_common_wp_head_hooks();
 // @ports wp-content/themes/Divi/functions.php et_divi_disable_theme_builder_header_footer_on_blank_template 4.27.6

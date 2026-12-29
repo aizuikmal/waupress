@@ -14,6 +14,16 @@ import { get_background_layout_attrs, get_background_layout_class } from './help
 // @ports wp-content/themes/Divi/includes/builder/module/Sidebar.php ET_Builder_Module_Sidebar::get_default_area 4.27.6
 const get_default_area = (wp: WP) => registered_sidebars(wp)[0]?.id ?? '';
 
+// @ports wp-content/themes/Divi/includes/builder/module/Sidebar.php ET_Builder_Module_Sidebar::get_sidebar 4.27.6
+// The widget area's widgets (the Visual Builder's computed field): the area given, else the first one.
+export async function get_sidebar(wp: WP, args: Record<string, unknown> = {}): Promise<string> {
+	let area = String(args.area ?? '');
+	// Get any available widget areas so it isn't empty
+	if (area === '') area = get_default_area(wp);
+	// Outputs sidebar (ob_start(): what dynamic_sidebar() prints)
+	return (await is_active_sidebar(wp, area)) ? (await dynamic_sidebar(wp, area)).html : '';
+}
+
 // @ports wp-content/themes/Divi/includes/builder/module/Sidebar.php ET_Builder_Module_Sidebar::render 4.27.6 (default settings and
 // the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {

@@ -145,8 +145,8 @@ add_action('admin_footer', 'ET_GB_Block_Editor_Integration (dumped admin_footer 
 
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::init_hooks 4.27.6
 // (et_builder_load_library() on the editing pages, and the rest of what init leaves registered and queued there, from the
-// dump: wp-admin has no init action yet, so it is applied before anything else on the editor's first add_meta_boxes call,
-// its queue put first, where init's is)
+// dump, which is made for the post being edited: applied before anything else on the editor's first add_meta_boxes call, once
+// post.php has the post, its queue put first, where init's is)
 add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::init_hooks (init)', (wp: WP) => {
 	if (!is_editing_page(wp)) return;
 	// (the same for every post type: the dump's post and page agree)
@@ -209,15 +209,6 @@ add_filter('update_post_metadata', 'ET_GB_Block_Editor_Integration::update_post_
 	if (!rest_page_update.has(wp) || !['_et_pb_use_builder', '_et_pb_old_content'].includes(meta_key)) return result;
 	return (await get_post_meta(wp, object_id, meta_key)) === meta_value ? true : result; // get_metadata( …, true ) === $meta_value
 }, 10, THEME);
-
-// et_builder_load_framework() decides at init whether the builder's modules load; wp-admin has no init action yet, and the
-// editor's media settings (mceViewL10n's shortcodes) are made before admin_enqueue_scripts: decided here, on the first filter
-// post.php and post-new.php run (use_block_editor_for_post_type).
-add_filter('use_block_editor_for_post_type', 'et_builder_load_framework (post.php)', async (wp: WP, use: boolean) => {
-	const { et_builder_should_load_framework } = await import('../core');
-	wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp);
-	return use;
-}, -1e9, THEME);
 
 // ---- ET_GB_Editor_Typography (feature/gutenberg/EditorTypography.php) ----
 

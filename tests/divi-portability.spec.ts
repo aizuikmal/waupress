@@ -37,7 +37,7 @@ async function request(s: Pick<Session, 'base' | 'cookie'>, path: string, init: 
 	return go().catch(() => go());
 }
 async function session(base: string): Promise<Session> {
-	const res = await fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const res = await request({ base, cookie: 'wordpress_test_cookie=WP%20Cookie%20check' }, '/wp-login.php', { method: 'POST', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }) });
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
 	const s: Session = { base, cookie, nonces: {}, tb: {} };
 	await request(s, '/wp-admin/themes.php?activated=true'); // Divi's one-time migrations, as after an activation
@@ -81,7 +81,9 @@ async function ajax(s: Session, data: Record<string, unknown>, file?: { name: st
 }
 const json = (answer: [number, string, string]) => JSON.parse(answer[2]) as Record<string, unknown> & { data?: Record<string, unknown> };
 // An answer as both sites' can be compared: no host, no timestamp.
-const norm = (s: string, base: string) => s.replaceAll(base, 'SITE').replaceAll(base.replaceAll('/', '\\/'), 'SITE').replace(/\d{16,}/g, 'TS');
+const norm = (s: string, base: string) => s.replaceAll(base, 'SITE').replaceAll(base.replaceAll('/', '\\/'), 'SITE').replace(/\d{16,}/g, 'TS')
+	// (hrtime's nanoseconds since the machine started: fewer digits on a reference container up less than 11.6 days)
+	.replace(/("timestamp\\?":\\?")\d+/g, '$1TS');
 // Each site's answers to the same steps, identical.
 function same(label: string, answers: Map<string, string>) {
 	const [a, o] = [norm(answers.get(REF)!, REF), norm(answers.get(OURS)!, OURS)];
@@ -300,7 +302,7 @@ test.beforeAll(async () => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	// The request after an activation finishes the switch and goes on to Divi's Dashboard (et_onboarding_trigger_redirect):
 	// a request of its own, so the logins that follow are not that one.
-	for (const base of SITES) await fetch(`${base}/wp-login.php`, { redirect: 'manual' });
+	for (const base of SITES) await request({ base, cookie: '' }, '/wp-login.php');
 });
 test.afterAll(() => execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' }));
 
@@ -398,7 +400,7 @@ test('Divi portability: options', async ({ browser }) => {
 			for (const base of SITES) answers.set(base, (await import_context(sessions.get(base)!, context, file)).join('\n'));
 			same(`the ${context} import`, answers);
 			// The home page viewed: its init (et_sync_custom_css_options, which the reference's wp-cli reads below run too).
-			for (const base of SITES) await fetch(`${base}/`);
+			for (const base of SITES) await request({ base, cookie: '' }, '/', { redirect: 'follow' });
 			for (const name of ['et_divi', 'theme_mods_Divi', 'et_google_api_settings', 'et_pb_role_settings', '_et_core_portability_temp_files']) {
 				same(`${name} after the ${context} import`, new Map(SITES.map(base => [base, JSON.stringify(get_options(base, [name]))])));
 			}

@@ -15,7 +15,7 @@ import { is_enabled as responsive_is_enabled } from './ResponsiveOptions';
 import { is_enabled as hover_is_enabled } from './HoverOptions';
 
 export type Mode = 'desktop' | 'tablet' | 'phone' | 'hover';
-type Values = Partial<Record<Mode, string>>;
+export type Values = Partial<Record<Mode, string>>;
 // What a module's multi_view_filter_value() is given.
 export type FilterArgs = { context: 'content' | 'attrs' | 'styles' | 'classes' | 'visibility'; name?: string; mode: Mode; attr_key?: string; style_key?: string };
 // The populated data: per context, per mode.

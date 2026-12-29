@@ -1,0 +1,151 @@
+// ← wp-content/themes/Divi/theme-header.php: the theme's own header in a Theme Builder template that does not replace it (a
+// template with a body or footer layout only): the top bar, the slide-in menu and the main header, as header.php prints them
+// (header.ts), one tab less indented and without the head, the page container or the main area (the Theme Builder's wrappers
+// print those: theme-before-wrappers.ts). The literal markup is as the template prints it (tools/php-template.ts).
+import { esc_attr, esc_html } from '../../../html';
+import { home_url, type WP } from '../../../wp-settings';
+import { is_customize_preview } from '../../../wp-includes/customize-preview';
+import { esc_url } from '../../../wp-includes/formatting';
+import { wp_nav_menu } from '../../../wp-includes/nav-menu-template';
+import { apply_filters, do_action } from '../../../wp-includes/plugin';
+import { get_template_part } from '..';
+import { brand, brand_theme_on } from '../../../brand';
+import { et_get_option, php_empty, show_categories_menu, show_page_menu, strval } from './epanel/custom_functions';
+import { et_divi_get_top_nav_items } from './functions';
+import { et_sanitize_html_input_text, search_field } from './header';
+
+// @ports wp-content/themes/Divi/theme-header.php 4.27.6 (no WooCommerce: no cart total)
+export async function theme_header_php(wp: WP): Promise<string> {
+	const { et_builder_is_product_tour_enabled } = await import('./includes/builder/frontend-builder/helpers');
+	if (await et_builder_is_product_tour_enabled(wp) || wp.globals.classic_template === 'page-template-blank.php') return '';
+	const q = wp.globals.wp_query!;
+	const template_directory_uri = `${wp.siteurl}/wp-content/themes/Divi`;
+	const nav = await et_divi_get_top_nav_items(wp);
+	const header_style = strval(await et_get_option(wp, 'header_style', 'left'));
+	const slide_header = header_style === 'slide' || header_style === 'fullscreen';
+	const preview = is_customize_preview(wp);
+	const show_search_icon = ((await et_get_option(wp, 'show_search_icon', true)) !== false && !slide_header) || preview;
+	const social = () => get_template_part(wp, 'includes/social_icons', 'header');
+	const phone = async () => { const v = await et_get_option(wp, 'phone_number'); return php_empty(v) ? '' : `\t\t\t\t<span id="et-info-phone">${et_sanitize_html_input_text(strval(v))}</span>\n\t\t\t`; };
+	const email = async () => { const v = await et_get_option(wp, 'header_email'); return php_empty(v) ? '' : `\t\t\t\t<a href="${esc_attr(`mailto:${strval(v)}`)}"><span id="et-info-email">${esc_html(strval(v))}</span></a>\n\t\t\t`; };
+	let out = '';
+	if ((nav.top_info_defined && !slide_header) || preview) {
+		out += '\t';
+		let top = `\t<div id="top-header"${nav.top_info_defined ? '' : 'style="display: none;"'}>\n\t\t<div class="container clearfix">\n\n\t\t`;
+		if (nav.contact_info_defined) {
+			top += '\n\t\t\t<div id="et-info">\n\t\t\t';
+			top += await phone();
+			top += '\n\t\t\t';
+			top += await email();
+			top += '\n\t\t\t';
+			if (nav.show_header_social_icons === true) top += await social();
+			top += '\t\t\t</div>\n\n\t\t';
+		}
+		top += '\n\t\t\t<div id="et-secondary-menu">\n\t\t\t';
+		if (!nav.contact_info_defined && nav.show_header_social_icons === true) top += await social();
+		else if (nav.contact_info_defined && nav.show_header_social_icons === true) top += `<div class="et_duplicate_social_icons">\n\t\t\t\t\t\t\t${await social()}\n\t\t\t\t\t\t</div>`; // (its printf's own indentation)
+		if (nav.secondary_nav !== '') top += nav.secondary_nav;
+		top += '\t\t\t</div>\n\n\t\t</div>\n\t</div>\n'; // et_show_cart_total(): nothing without WooCommerce
+		out += strval(await apply_filters(wp, 'et_html_top_header', top));
+	}
+	out += '\n';
+	if (slide_header || preview) {
+		out += '\t';
+		let slide = '\t<div class="et_slide_in_menu_container">\n\t\t';
+		if (header_style === 'fullscreen' || preview) slide += '\t\t\t<span class="mobile_menu_bar et_toggle_fullscreen_menu"></span>\n\t\t';
+		slide += '\n\t\t';
+		const search_option = (await et_get_option(wp, 'show_search_icon', true)) !== false;
+		const slide_top = nav.contact_info_defined || nav.show_header_social_icons === true || search_option || preview; // (no WooCommerce)
+		if (slide_top) {
+			slide += '\t\t\t\t<div class="et_slide_menu_top">\n\n\t\t\t\t';
+			if (header_style === 'fullscreen') slide += '\t\t\t\t\t<div class="et_pb_top_menu_inner">\n\t\t\t\t';
+			slide += '\t\t';
+		}
+		if (nav.show_header_social_icons === true) slide += await social();
+		slide += '\t\t'; // (et_show_cart_total(): nothing)
+		if (search_option || preview) {
+			slide += '\t\t\t';
+			if (header_style !== 'fullscreen') slide += '\t\t\t\t<div class="clear"></div>\n\t\t\t';
+			slide += `\t\t\t<form role="search" method="get" class="et-search-form" action="${esc_url(home_url(wp, '/'))}">\n\t\t\t\t${search_field(wp)}`;
+			slide += await do_action(wp, 'et_search_form_fields');
+			slide += '\t\t\t\t<button type="submit" id="searchsubmit_header"></button>\n\t\t\t</form>\n\t\t';
+		}
+		slide += '\n\t\t';
+		if (nav.contact_info_defined) {
+			slide += '\n\t\t\t<div id="et-info">\n\t\t\t';
+			slide += await phone();
+			slide += '\n\t\t\t';
+			slide += await email();
+			slide += '\t\t\t</div>\n\n\t\t';
+		}
+		slide += '\t\t';
+		if (slide_top) {
+			slide += '\t\t\t';
+			if (header_style === 'fullscreen') slide += '\t\t\t\t</div>\n\t\t\t';
+			slide += '\n\t\t\t</div>\n\t\t';
+		}
+		slide += '\n\t\t<div class="et_pb_fullscreen_nav_container">\n\t\t\t';
+		const slide_menu_class = 'et_mobile_menu';
+		let slide_nav = strval(await wp_nav_menu(wp, { theme_location: 'primary-menu', container: '', fallback_cb: '', echo: false, items_wrap: '%3$s' }));
+		slide_nav += strval(await wp_nav_menu(wp, { theme_location: 'secondary-menu', container: '', fallback_cb: '', echo: false, items_wrap: '%3$s' }));
+		slide += `\n\t\t\t<ul id="mobile_menu_slide" class="${esc_attr(slide_menu_class)}">\n\n\t\t\t`;
+		if (slide_nav === '') {
+			slide += '\t\t\t\t\t';
+			if ((await et_get_option(wp, 'divi_home_link')) === 'on') slide += `\t\t\t\t\t\t<li ${q.is_home ? 'class="current_page_item"' : ''}><a href="${esc_url(home_url(wp, '/'))}">${esc_html('Home')}</a></li>\n\t\t\t\t\t`;
+			slide += '\n\t\t\t\t\t';
+			slide += await show_page_menu(wp, slide_menu_class, false, false);
+			slide += '\t\t\t\t\t';
+			slide += await show_categories_menu(wp, slide_menu_class, false);
+			slide += '\t\t\t';
+		} else slide += slide_nav;
+		slide += '\n\t\t\t</ul>\n\t\t</div>\n\t</div>\n';
+		out += strval(await apply_filters(wp, 'et_html_slide_header', slide));
+	}
+	out += '\n';
+	let main = `\t<header id="main-header" data-height-onload="${esc_attr(strval(await et_get_option(wp, 'menu_height', '66')))}">\n\t\t<div class="container clearfix et_menu_container">\n\t\t`;
+	const user_logo = await et_get_option(wp, 'divi_logo');
+	// (the theme's own logo is Divi's wordmark: BINA's while branding is on, src/brand.ts)
+	const logo = user_logo && !php_empty(user_logo) ? strval(user_logo) : brand_theme_on(wp) ? brand.theme.logo : `${template_directory_uri}/images/logo.png`;
+	// Get logo image size based on attachment URL (93 × 43 is the default logo's).
+	// (imported here: core/functions adds hooks when it loads, a static import could change the order they are added in)
+	const { et_get_attachment_size_by_url } = await import('./core/functions');
+	const logo_size = await et_get_attachment_size_by_url(wp, logo);
+	const is_numeric = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v));
+	const logo_width = logo_size && is_numeric(logo_size[0]) ? String(logo_size[0]) : '93';
+	const logo_height = logo_size && is_numeric(logo_size[1]) ? String(logo_size[1]) : '43';
+	const logo_container = `\t\t\t<div class="logo_container">\n\t\t\t\t<span class="logo_helper"></span>\n\t\t\t\t<a href="${esc_url(home_url(wp, '/'))}">\n\t\t\t\t<img src="${esc_attr(logo)}" width="${esc_attr(logo_width)}" height="${esc_attr(logo_height)}" alt="${esc_attr(wp.options.get('blogname') ?? '')}" id="logo" data-height-percentage="${esc_attr(strval(await et_get_option(wp, 'logo_height', '54')))}" />\n\t\t\t\t</a>\n\t\t\t</div>\n\t\t`;
+	main += strval(await apply_filters(wp, 'et_html_logo_container', logo_container));
+	main += `\t\t\t<div id="et-top-navigation" data-height="${esc_attr(strval(await et_get_option(wp, 'menu_height', '66')))}" data-fixed-height="${esc_attr(strval(await et_get_option(wp, 'minimized_menu_height', '40')))}">\n\t\t\t\t`;
+	if (!slide_header || preview) {
+		main += '\t\t\t\t\t<nav id="top-menu-nav">\n\t\t\t\t\t';
+		let menu_class = 'nav';
+		if ((await et_get_option(wp, 'divi_disable_toptier')) === 'on') menu_class += ' et_disable_top_tier';
+		const primary_nav = await wp_nav_menu(wp, { theme_location: 'primary-menu', container: '', fallback_cb: '', menu_class, menu_id: 'top-menu', echo: false });
+		if (php_empty(primary_nav)) {
+			main += `\t\t\t\t\t\t<ul id="top-menu" class="${esc_attr(menu_class)}">\n\t\t\t\t\t\t\t`;
+			if ((await et_get_option(wp, 'divi_home_link')) === 'on') main += `\t\t\t\t\t\t\t\t<li ${q.is_home ? 'class="current_page_item"' : ''}><a href="${esc_url(home_url(wp, '/'))}">${esc_html('Home')}</a></li>\n\t\t\t\t\t\t\t`;
+			main += '\n\t\t\t\t\t\t\t';
+			main += await show_page_menu(wp, menu_class, false, false);
+			main += '\t\t\t\t\t\t\t';
+			main += await show_categories_menu(wp, menu_class, false);
+			main += '\t\t\t\t\t\t</ul>\n\t\t\t\t\t';
+		} else main += strval(primary_nav);
+		main += '\t\t\t\t\t</nav>\n\t\t\t\t';
+	}
+	main += '\n\t\t\t\t'; // et_show_cart_total( no_text ): nothing without WooCommerce
+	main += '\n\t\t\t\t';
+	if (slide_header || preview) main += `\t\t\t\t\t<span class="mobile_menu_bar et_pb_header_toggle et_toggle_${esc_attr(header_style)}_menu"></span>\n\t\t\t\t`;
+	main += '\n\t\t\t\t';
+	if (show_search_icon) main += '\t\t\t\t\t<div id="et_top_search">\n\t\t\t\t\t\t<span id="et_search_icon"></span>\n\t\t\t\t\t</div>\n\t\t\t\t';
+	main += '\n\t\t\t\t';
+	main += await do_action(wp, 'et_header_top');
+	main += '\t\t\t</div> <!-- #et-top-navigation -->\n\t\t</div> <!-- .container -->\n\t\t';
+	if (show_search_icon) {
+		main += `\t\t<div class="et_search_outer">\n\t\t\t<div class="container et_search_form_container">\n\t\t\t\t<form role="search" method="get" class="et-search-form" action="${esc_url(home_url(wp, '/'))}">\n\t\t\t\t${search_field(wp)}`;
+		main += await do_action(wp, 'et_search_form_fields');
+		main += '\t\t\t\t</form>\n\t\t\t\t<span class="et_close_search_field"></span>\n\t\t\t</div>\n\t\t</div>\n\t\t';
+	}
+	main += '\t</header> <!-- #main-header -->\n';
+	out += strval(await apply_filters(wp, 'et_html_main_header', main));
+	return out;
+}

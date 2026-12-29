@@ -1,7 +1,7 @@
 // ← wp-includes/theme.php and class-wp-theme.php: the installed themes and switching between them.
 // The themes' headers come from src/wp-includes/themes.json (npm run upstream themes): Workers cannot list
 // the asset folders.
-import { do_action } from './plugin';
+import { add_action, do_action } from './plugin';
 import { esc_html } from '../html';
 import type { PhpValue } from '../php';
 import type { WP } from '../wp-settings';
@@ -87,6 +87,9 @@ async function wp_get_sidebars_widgets_raw(wp: WP): Promise<PhpValue> {
 
 // @ports wp-includes/theme.php check_theme_switched 7.2 (after_switch_theme: _wp_sidebars_changed, _wp_menus_changed, then the
 // theme's callbacks; the old theme's WP_Theme is not passed)
+// @ports wp-includes/default-filters.php 7.2 (add_action( 'init', 'check_theme_switched', 99 ): the request after a theme switch
+// finishes it)
+add_action('init', 'check_theme_switched', (wp: WP) => check_theme_switched(wp), 99);
 export async function check_theme_switched(wp: WP): Promise<void> {
 	const switched = wp.options.get('theme_switched');
 	if (!switched || switched === '0') return;

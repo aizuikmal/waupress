@@ -76,10 +76,25 @@ export const et_theme_builder_template_setting_validate_archive_user_all: Valida
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/template-setting-validations.php et_theme_builder_template_setting_validate_archive_user_id 4.27.6
 export const et_theme_builder_template_setting_validate_archive_user_id: Validate = (_wp, type, _subtype, id, setting) => type === 'author' && id === intval(setting[3]);
 
-// et_theme_builder_template_setting_validate_archive_user_role (a user's roles, super admins as administrators) is not ported:
-// it throws where it is checked.
-export const et_theme_builder_template_setting_validate_archive_user_role: Validate = () => {
-	throw new Error("BINA's Theme Builder condition \"Specific Author Page By Role\" is not ported yet.");
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/template-setting-validations.php et_theme_builder_template_setting_validate_archive_user_role 4.27.6
+// @ports wp-includes/capabilities.php is_super_admin 7.2 (a single site: a user who may delete users)
+// (the request's id as a user's, whatever the request: a super admin matches "administrator" on any request whose id is theirs)
+export const et_theme_builder_template_setting_validate_archive_user_role: Validate = async (wp, type, _subtype, id, setting) => {
+	const { get_user_by } = await import('../../../../../../../wp-includes/user');
+	const user = id ? await get_user_by(wp.db, 'id', id) : null; // get_userdata()
+	if (!user) return false;
+	const { maybe_unserialize } = await import('../../../../../../../php');
+	const caps = maybe_unserialize(String((await wp.db.prepare("SELECT meta_value FROM wp_usermeta WHERE user_id = ? AND meta_key = 'wp_capabilities'").bind(user.ID).first<{ meta_value: string }>())?.meta_value ?? ''));
+	const roles = caps && typeof caps === 'object' ? Object.entries(caps as Record<string, unknown>).filter(([, on]) => on).map(([r]) => r) : [];
+	if (setting[3] === 'administrator') {
+		// Superadmins may have a low-level role assigned in the current site, or not be added to the site at all: they are treated
+		// as administrators.
+		const { wp_roles } = await import('../../../../../../../wp-includes/user');
+		const all = await wp_roles(wp);
+		const can_delete_users = roles.some(r => all[r]?.capabilities?.delete_users) || (caps && typeof caps === 'object' && (caps as Record<string, unknown>).delete_users === true);
+		if (can_delete_users) return true;
+	}
+	return type === 'author' && roles.includes(setting[3]);
 };
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/template-setting-validations.php et_theme_builder_template_setting_validate_archive_date_all 4.27.6

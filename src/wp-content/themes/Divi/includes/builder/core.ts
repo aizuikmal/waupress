@@ -258,10 +258,8 @@ export async function et_builder_portability_link(wp: WP, context: string, view:
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_framework 4.27.6 (the builder's shortcodes, its
 // modules and ab-testing.php's [et_pb_split_track], exist only when the framework loads: always outside wp-admin, on the
-// wp-admin pages et_builder_should_load_framework lists. wp-admin has no init action yet: decided as the first
-// admin_enqueue_scripts callback, before anything prints the shortcodes' names)
+// wp-admin pages et_builder_should_load_framework lists. Decided on init, by et_setup_builder: framework.ts)
 add_shortcode_condition(THEME, (wp, tag) => !tag.startsWith('et_pb_') || wp.globals.et_builder_framework_loaded !== false);
-add_action('admin_enqueue_scripts', 'et_builder_load_framework', async (wp: WP) => { wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp); }, -1e9, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php 4.27.6 (its ajax block: an admin-ajax.php request, outside the
 // Customizer, for none of the builder's actions returns from framework.php there, so et_builder_load_framework() never runs:
@@ -275,13 +273,18 @@ const BUILDER_LOAD_REQUESTS = ['et_pb_get_backbone_template', 'et_pb_get_backbon
 	'et_fb_update_builder_assets', 'et_pb_process_custom_font', 'et_builder_email_add_account', 'et_builder_email_remove_account', 'et_builder_email_get_lists',
 	'et_builder_save_settings', 'save_epanel', 'save_epanel_temp', 'et_builder_library_get_layout', 'et_builder_library_update_terms', 'et_builder_toggle_cloud_status',
 	'et_builder_library_save_temp_layout', 'et_builder_library_remove_temp_layout', 'et_builder_library_clear_temp_presets', 'update-theme'];
+// $_REQUEST's posted form, read once per request from a copy of the request (the ajax handler reads the request itself later).
+const forms = new WeakMap<WP, Promise<FormData | null>>();
+const request_form = (wp: WP): Promise<FormData | null> => {
+	if (!forms.has(wp)) forms.set(wp, wp.req.method === 'POST' ? wp.req.clone().formData().catch(() => null) : Promise.resolve(null));
+	return forms.get(wp)!;
+};
 const framework_returns = new WeakMap<WP, boolean>();
 export async function et_builder_framework_returns_early(wp: WP): Promise<boolean> {
 	if (framework_returns.has(wp)) return framework_returns.get(wp)!;
 	let returns = false;
 	if (wp.url.pathname === '/wp-admin/admin-ajax.php') {
-		// $_REQUEST (the posted form read from a copy of the request: the ajax handler reads it again)
-		const form = wp.req.method === 'POST' ? await wp.req.clone().formData().catch(() => null) : null;
+		const form = await request_form(wp);
 		const field = (name: string) => (form?.get(name) as string | null) ?? wp.url.searchParams.get(name);
 		if (field('wp_customize') !== 'on') { // is_customize_preview()
 			const action = field('action');
@@ -291,6 +294,15 @@ export async function et_builder_framework_returns_early(wp: WP): Promise<boolea
 	}
 	framework_returns.set(wp, returns);
 	return returns;
+}
+
+// framework.php's ET_BUILDER_LOAD_ON_AJAX: an admin-ajax.php request for one of the builder's actions, outside the Customizer:
+// init.php then loads view.php and assets.php for it.
+export async function et_builder_load_on_ajax(wp: WP): Promise<boolean> {
+	if (wp.url.pathname !== '/wp-admin/admin-ajax.php') return false;
+	const form = await request_form(wp);
+	const field = (name: string) => (form?.get(name) as string | null) ?? wp.url.searchParams.get(name);
+	return field('wp_customize') !== 'on' && BUILDER_LOAD_REQUESTS.includes(field('action') ?? '');
 }
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_should_load_framework 4.27.6 (no WP-CLI, imports,
@@ -460,15 +472,18 @@ export const et_builder_get_layout_opening_wrapper = async (wp: WP, post_type = 
 export const et_builder_get_layout_closing_wrapper = (wp: WP, post_type = wp.globals.post?.post_type ?? '') =>
 	`\n\t\t</div>\n\t</${(LAYOUT_WRAPPERS[post_type] ?? ['div'])[0]}>\n\t`;
 
+// @ports wp-content/themes/Divi/includes/builder/core.php is_et_pb_preview 4.27.6 ($wp_query->get( 'et_pb_preview' ): the query var
+// functions.php's et_pb_register_preview_endpoint adds, from the URL)
+export const is_et_pb_preview = (wp: WP) => wp.url.searchParams.get('et_pb_preview') === 'true' && wp.url.searchParams.has('et_pb_preview_nonce');
+
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_builder_content_wrapper 4.27.6 (not the builder plugin; on
 // the_content and et_builder_render_layout)
 async function et_builder_add_builder_content_wrapper(wp: WP, content: string): Promise<string> {
 	const post = wp.globals.post;
 	const post_id = post?.ID ?? 0;
 	const is_bfb_new_page = wp.url.searchParams.get('is_new_page') === '1';
-	if (wp.url.searchParams.has('et_pb_preview')) throw new Error("Divi's builder preview (is_et_pb_preview) is not ported yet.");
 	if (post?.post_content.includes('<!-- wp:divi/layout')) throw new Error("BINA's Divi Layout block (has_block divi/layout) is not ported yet.");
-	if (!(await et_pb_is_pagebuilder_used(wp, post_id)) && !is_bfb_new_page) return content;
+	if (!(await et_pb_is_pagebuilder_used(wp, post_id)) && !is_et_pb_preview(wp) && !is_bfb_new_page) return content;
 	// Divi builder layout should only be used in singular template unless we are rendering a theme builder layout as they
 	// can appear on any page.
 	if (!wp.globals.wp_query?.is_singular && !is_bfb_new_page && !et_theme_builder_is_layout_post_type(post?.post_type ?? '')) return content;
@@ -835,3 +850,15 @@ add_action('wp', 'et_builder_on_wp', async (wp: WP) => {
 	const post_threshold = Math.abs(Math.trunc(Number(await get_post_meta(wp, post.ID, '_et_builder_dynamic_assets_loading_attr_threshold'))) || 0); // absint()
 	if (post_threshold > 1) wp.globals.omit_loading_attr_threshold = post_threshold;
 }, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_multiply_value_has_unit 4.27.6
+// A value with its unit multiplied ("24px" x 0.5: "12px"); min_value false: any number, else the min_value when the number is not above it.
+export function et_builder_multiply_value_has_unit(value: string, multiplier: number, min_value: number | false = false): string {
+	const number = Number(/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(value)?.[0] ?? 0); // (float) $value
+	// (a float as PHP prints it: precision 14)
+	const php_float_string = (n: number) => (!Number.isFinite(n) ? '0' : Number.isInteger(n) ? String(n) : String(Number(n.toPrecision(14))));
+	const unit = value.replaceAll(php_float_string(number), '');
+	const should_calculate = min_value === false || min_value < number;
+	const product = should_calculate ? number * multiplier : min_value;
+	return php_float_string(product) + unit;
+}
