@@ -275,7 +275,7 @@ async function view(base: string, slug: string, ids: string, headers: Record<str
 	// files), not any number that happens to be the same (a colour, a width).
 	const id = ids.split(':')[base === REF ? 0 : 1];
 	const numbered = normalise(`${res.status}\n${text}`, base, [])
-		.replace(new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g'), '$1#1');
+		.replace(new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-cache\\\\/|et-divi-dynamic-|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g'), '$1#1');
 	// (the round's other sweep pages show in Divi's page menu, with each site's own ids; the Login form's field ids are uniqid()s)
 	// (the ids of the module's own data, numbered: its menu items and the page in its menu)
 	let text_ids = numbered;
