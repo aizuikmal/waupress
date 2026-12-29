@@ -1119,7 +1119,7 @@ user: `et_pb_roles`, `et_builder`, `et_builder_layouts`, `epanel`, `epanel_temp`
     class-wp-query.ts: the query vars as `parse_query()` / `get_posts()` leave them, the request (the split query of IDs under
     500 posts), the flags (`is_admin`, a post type archive, `et_is_home`), the queried object only where the loop ran with the
     query as `$wp_query`, each post as `WP_Post` (`wp_post_json()`) with what the module adds, the Portfolio's links); without
-    posts the "No Results" array (`is_processing_computed_prop()`). Project categories throw;
+    posts the "No Results" array (`is_processing_computed_prop()`). A module limited to project categories (its `tax_query`, main's) throws in the WP_Query object;
   - Menu / Fullwidth Menu `__menu` (`get_fullwidth_menu`, the class's own slug), Gallery `__gallery` (attachments as WP_Post
     with alt text and image sources), Post Navigation `__posts_navigation` (now the full port: the current page's post, the
     adjacent posts, in the same term), Sidebar `__sidebars` (`get_sidebar`), Audio `__audio`, Video `__video` /
@@ -1145,5 +1145,5 @@ user: `et_pb_roles`, `et_builder`, `et_builder_layouts`, `epanel`, `epanel_temp`
   conditional tags and current page, the settings each field depends on), answers identical (ids numbered, the hosts, post dates
   and a password form's random id normalised; a part that differs is written to `tests/out/divi-vb-computed-<n>.json`).
   `tests/bina-modules.spec.ts`: `bina-case-column-background-1`.
-- Not yet: project categories and the current category in the computed queries, the Blog's video / gallery posts and manual
+- Not yet: the WP_Query object of a query with project categories (`tax_query`), the current category, the Blog's video / gallery posts and manual
   excerpts, the Post Slider's post content (content_source on / both), a slide's video file, the Woo modules' computed fields.
