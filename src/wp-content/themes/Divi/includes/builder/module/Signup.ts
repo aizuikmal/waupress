@@ -263,7 +263,7 @@ add_shortcode('et_pb_signup', async (wp, atts, content) => _render(wp, 'et_pb_si
 		...Object.fromEntries(PROVIDERS.filter(p => p !== 'feedburner').map(p => [`${p}_list`, null])),
 		layout: ['left_right', 'right_left', 'top_bottom', 'bottom_top'], ip_address: ON_OFF, name_field: ON_OFF, first_name_field: ON_OFF, last_name_field: ON_OFF, name_field_only: ON_OFF,
 		...Object.fromEntries(FULLWIDTHS.map(f => [f, ON_OFF])), use_custom_fields: ON_OFF, success_action: ['message', 'redirect'], success_message: null, success_redirect_url: null,
-		success_redirect_query: null, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], background_layout: ['light', 'dark'], use_focus_border_color: ON_OFF, use_spam_service: ['off'],
+		success_redirect_query: null, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_focus_border_color: ON_OFF, use_spam_service: ['off'],
 		background_color: null,
 	},
 	defaults: {

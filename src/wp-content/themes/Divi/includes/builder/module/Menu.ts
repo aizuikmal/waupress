@@ -102,6 +102,11 @@ async function get_fullwidth_menu(wp: WP, menu_slug: string, args: { submenu_dir
 	return menu;
 }
 
+// get_fullwidth_menu() as the Visual Builder's computed field: the module class's own slug (self::$menu_slug), its settings through
+// wp_parse_args().
+export const get_fullwidth_menu_computed = (wp: WP, menu_slug: string, args: Record<string, unknown>) =>
+	get_fullwidth_menu(wp, menu_slug, { submenu_direction: '', menu_id: '', ...args } as { submenu_direction: string; menu_id: string });
+
 // @ports wp-content/themes/Divi/includes/builder/module/Menu.php ET_Builder_Module_Menu::apply_logo_styles 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthMenu.php ET_Builder_Module_Fullwidth_Menu::apply_logo_styles 4.27.6
 async function apply_logo_styles(wp: WP, el: Element, render_slug: string, inner: string) {
@@ -331,8 +336,7 @@ for (const menu_slug of MENU_SLUGS) {
 	const fullwidth = menu_slug === 'et_pb_fullwidth_menu';
 	add_shortcode(menu_slug, async (wp, atts, content) => _render(wp, menu_slug, atts, content ?? '', render_for(menu_slug), {
 		is_structure_element: false,
-		// (one text orientation and background layout for every device: their tablet, phone, hover and sticky values are not ported)
-		allowed: { text_orientation: ['left', 'center', 'right', 'justified'], background_layout: ['light', 'dark'] },
+		allowed: {},
 		defaults: {
 			menu_id: '', menu_style: 'left_aligned', submenu_direction: '', active_link_color: '', dropdown_menu_bg_color: '', dropdown_menu_line_color: '',
 			dropdown_menu_text_color: '', dropdown_menu_active_link_color: '', mobile_menu_bg_color: '', mobile_menu_text_color: '', logo: '', logo_url: '', logo_url_new_window: 'off',

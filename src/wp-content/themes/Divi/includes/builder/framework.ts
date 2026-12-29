@@ -12,7 +12,7 @@ import { add_query_arg, wp_json_encode } from '../../../../../wp-includes/functi
 import { modules_js_data } from './class-et-builder-element';
 import { et_core_is_fb_enabled } from './frontend-builder/init';
 import { et_get_option, php_empty } from '../../epanel/custom_functions';
-import { ET_INIT, PHP_INT_MIN_PRIORITY, THEME } from '../../theme';
+import { THEME } from '../../theme';
 // What framework.php loads, in its order (their callbacks run after functions.php's at the same priority).
 import './core';
 import './functions';
@@ -157,17 +157,19 @@ add_filter('comment_class', 'et_pb_add_non_builder_comment_class', (wp: WP, clas
 // ---- The builder's one-time migrations (they write et_divi) ----
 // The global presets' classes are loaded with dynamic imports when they run: they add no hooks.
 
-// @ports wp-content/themes/Divi/et-pagebuilder/et-pagebuilder.php et_setup_builder 4.27.6 (init PHP_INT_MIN: see ET_INIT. What loading
-// framework.php does that writes: core.php's custom CSS safety check, then Settings.php and History.php, whose classes are made
-// as they load, and migrate their storage)
-add_action('after_setup_theme', 'et_setup_builder', async (wp: WP) => {
+// @ports wp-content/themes/Divi/et-pagebuilder/et-pagebuilder.php et_setup_builder 4.27.6 (init 0, et_setup_builder_based_on_priority
+// outside WP-CLI. What loading framework.php does that writes: core.php's custom CSS safety check, then Settings.php and
+// History.php, whose classes are made as they load, and migrate their storage; then its last line, et_builder_load_framework():
+// whether the builder's modules load, core.ts)
+add_action('init', 'et_setup_builder', async (wp: WP) => {
 	// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_enable_inline_styles 4.27.6 (the file-level call)
 	if (ET_CORE_UPDATED(wp) && php_empty(await et_get_option(wp, 'static_css_custom_css_safety_check_done', false))) await et_builder_maybe_enable_inline_styles(wp);
 	const { migrate_presets_storage } = await import('./feature/global-presets/Settings');
 	await migrate_presets_storage(wp);
 	const { presets_history_instance } = await import('./feature/global-presets/History');
 	await presets_history_instance(wp);
-}, ET_INIT(PHP_INT_MIN_PRIORITY), THEME);
+	wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp);
+}, 0, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_add_main_elements 4.27.6 (what writes: the modules load
 // with all their data while Custom Defaults are not migrated (et_builder_framework_loaded's et_builder_should_load_all_module_data),

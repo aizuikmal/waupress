@@ -20,7 +20,7 @@ import { get_post_meta } from '../../../../../wp-includes/post';
 import { do_shortcode, has_shortcode, shortcode_parse_atts, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { esc_url, sanitize_url } from '../../../../../wp-includes/formatting';
 import { et_builder_convert_line_breaks, et_builder_get_element_style_css, et_builder_process_range_value, et_builder_replace_code_content_entities, et_builder_set_element_font, et_builder_set_reset_font_style, et_fb_process_shortcode, et_pb_fix_shortcodes, et_pb_get_alignment, et_sanitize_input_unit,
-	et_set_parallax_bg_wrap_border_radius } from './functions';
+	et_set_parallax_bg_wrap_border_radius, et_pb_get_font_icon_symbols } from './functions';
 import { generate_responsive_css, get_any_value, get_checked_property_value, get_default_value, get_property_values, get_responsive_status, is_any_responsive_enabled, is_enabled as responsive_is_enabled, is_responsive_enabled,
 	get_value as responsive_get_value, get_inheritance_background_value, get_inheritance_background_video_value, get_property_value, get_field_name, type DeviceValues, type VideoStatus,
 	type VideoValues } from './module/helpers/ResponsiveOptions';
@@ -36,7 +36,7 @@ import * as sticky_options from './module/helpers/StickyOptions';
 import { get_background_style, get_gradient_mode_properties, get_gradient_properties, get_gradient_style, main_post_featured_image, process_advanced_background_options, type Gradient } from './module/helpers/Background';
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../wp-includes/class-wp-scripts';
 import { get_breakpoint_by_font_value, get_font_selector } from './module/helpers/Font';
-import { process_extended_icon } from './module/helpers/StyleProcessor';
+import { STYLE_PROCESSORS, type ProcessorArgs, type StyleProcessorName } from './module/helpers/StyleProcessor';
 import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_value, et_pb_get_icon_font_family, et_pb_get_icon_font_weight, et_pb_maybe_extended_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { vb_dump, type VbField } from './frontend-builder/dump';
 import { et_get_option } from '../../epanel/custom_functions';
@@ -252,6 +252,16 @@ export async function get_video_background(wp: WP, args: VideoBackgroundArgs = {
 				${mp4 !== '' ? `<source type="video/mp4" src="${esc_url(mp4)}" />` : ''}
 				${webm !== '' ? `<source type="video/webm" src="${esc_url(webm)}" />` : ''}
 			</video>`);
+}
+
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_column_video_background 4.27.6
+// A specialty section's or a row's column video, the Visual Builder's computed field: its settings carry the column's number
+// (background_video_mp4_1, …), taken off for get_video_background().
+export async function get_column_video_background(wp: WP, args: Record<string, unknown> = {}): Promise<string | false> {
+	if (!Object.keys(args).length) return false;
+	const formatted_args: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(args)) formatted_args[key.slice(0, key.length - 2)] = value;
+	return get_video_background(wp, formatted_args);
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::video_background 4.27.6
@@ -495,12 +505,21 @@ export const background_pattern = (el: Element, props?: Record<string, string>, 
 export const background_mask = (el: Element, props?: Record<string, string>, base_name?: string) => background_layer(el, 'mask', props, base_name);
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::get_text_orientation_classname 4.27.6
-// (one orientation for every device)
+// The text orientation classes, with the tablet and phone ones (et_pb_text_align_center-tablet).
 export function get_text_orientation_classname(el: Element, print_default = false): string {
-	let text_orientation = el.props.text_orientation ?? '';
+	let text_orientation = get_text_orientation(el);
+	let text_orientation_tablet = get_text_orientation(el, 'tablet');
+	let text_orientation_phone = get_text_orientation(el, 'phone');
+	// Should be `justified` instead of justify in classname.
 	text_orientation = text_orientation === 'justify' ? 'justified' : text_orientation;
-	const classname = text_orientation !== '' ? ` et_pb_text_align_${text_orientation}` : '';
-	return classname !== '' ? classname : (print_default ? ' et_pb_text_align_left' : '');
+	text_orientation_tablet = text_orientation_tablet === 'justify' ? 'justified' : text_orientation_tablet;
+	text_orientation_phone = text_orientation_phone === 'justify' ? 'justified' : text_orientation_phone;
+	const default_classname = print_default ? ' et_pb_text_align_left' : '';
+	let text_orientation_classname = '';
+	if (text_orientation !== '') text_orientation_classname += ` et_pb_text_align_${text_orientation}`;
+	if (text_orientation_tablet !== '') text_orientation_classname += ` et_pb_text_align_${text_orientation_tablet}-tablet`;
+	if (text_orientation_phone !== '') text_orientation_classname += ` et_pb_text_align_${text_orientation_phone}-phone`;
+	return text_orientation_classname !== '' ? text_orientation_classname : default_classname;
 }
 
 // et_pb_sticky_options()->is_inside_sticky_module(): global $is_inside_sticky_module as it is now: set by the last module whose _render began, so a parent module's processing
@@ -527,9 +546,10 @@ export const port_setting = (predicate: PortedSetting) => { ported_settings.push
 // checks of its render, which have per-device or hover views): their tablet, phone and hover values render.
 type MultiViewFields = string[] | { responsive: string[]; hover: string[] };
 const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
+	et_pb_accordion_item: ['content', 'title'],
 	et_pb_audio: ['album_name', 'artist_name', 'image_url', 'title'],
 	et_pb_blog: ['show_content', 'show_excerpt', 'show_more', 'show_pagination', 'show_thumbnail'],
-	et_pb_blurb: ['content', 'image', 'title'],
+	et_pb_blurb: ['content', 'font_icon', 'image', 'title'],
 	et_pb_button: ['button_text'],
 	et_pb_circle_counter: ['number', 'percent_sign', 'title'],
 	et_pb_code: ['raw_content'],
@@ -565,7 +585,7 @@ const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_slide: ['button_text', 'content', 'heading', 'image', 'video_url'],
 	et_pb_slider: ['show_arrows', 'show_pagination'],
 	et_pb_social_media_follow: ['follow_button'],
-	et_pb_tab: ['content'],
+	et_pb_tab: ['content', 'title'],
 	et_pb_team_member: ['content', 'image_url', 'name', 'position'],
 	et_pb_testimonial: ['author', 'company_name', 'content', 'job_title', 'portrait_url', 'quote_icon'],
 	et_pb_text: ['content'],
@@ -1254,8 +1274,8 @@ export function php_html_entity_decode(s: string, quotes: 'quotes' | 'compat' = 
 	});
 }
 
-// The parents' props their items read in the Visual Builder (see render_as_builder_data), per request.
-const vb_parent_props = new WeakMap<WP, Map<string, string>>();
+// The modules whose before_render() render_as_builder_data() runs: those whose items' maybe_inherit_values() read what it keeps.
+const VB_BEFORE_RENDER = ['et_pb_slider', 'et_pb_pricing_tables'];
 const php_str_value = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : String(v));
 
 // get_default_props()'s values every element has besides its fields (in its order).
@@ -1276,8 +1296,8 @@ type VbRender = { enabled_dynamic_attributes: string[]; _address: string; option
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_prepare_tag 4.27.6
 // (the module class's properties and fields from the dump, frontend-builder/dump.ts; no global modules (their attributes are
 // refused by _render's check). With the part of _render() that makes $this->props and $this->content in the Visual Builder: the
-// double quotes decoded, global defaults removed, the settings and content migrations, the before_render() values the data shows
-// (see below; a module item's maybe_inherit_values() reads what its parent's before_render() kept: not run here). In PHP _render
+// double quotes decoded, global defaults removed, a module item's maybe_inherit_values(), the settings and content migrations, the
+// before_render() of the modules whose items inherit (see below). In PHP _render
 // also runs the module's option processing first, whose styles are not output in the Visual Builder: left out here.)
 async function render_as_builder_data(wp: WP, render_slug: string, atts: ShortcodeAtts, content: string, fb: FbContext, this_slug: string, vb: VbRender): Promise<BuilderData> {
 	const dump = vb_dump();
@@ -1329,6 +1349,12 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 	}
 	decode_double_quotes(el, vb.enabled_dynamic_attributes);
 	await maybe_remove_global_default_values_from_props(wp, el);
+	// _render() runs before this in the Visual Builder too: a module item's maybe_inherit_values() (what it takes from its module,
+	// from what the module's before_render() kept: the Pricing Tables' sticky transition, the Slider's colors and sticky
+	// transition; before the migrations), then every element's before_render(). Their props show in the builder data. Run here:
+	// the items' maybe_inherit_values(), and the before_render() of the modules whose items inherit (VB_BEFORE_RENDER: theirs
+	// only keep what their items read).
+	await vb.options.maybe_inherit_values?.(wp, el);
 	// apply_filters( 'et_pb_module_shortcode_attributes' ): the settings migrations (ET_Builder_Module_Settings_Migration).
 	const consumed = new Set<string>();
 	const before = el.props;
@@ -1338,14 +1364,7 @@ async function render_as_builder_data(wp: WP, render_slug: string, atts: Shortco
 		await check_default_settings(wp, render_slug, migrated_attrs_to_check(render_slug, vb.migrates, before, el.props, consumed), vb.options.allowed, vb.options);
 		check_legacy_version(render_slug, el.props);
 	}
-	// What the modules' before_render() writes into the props that the builder data shows: the Pricing Tables' and the Slider's
-	// sticky_transition handed to their items (PricingTables::before_render / PricingTablesItem::before_render, Slider's
-	// $et_pb_slider / SliderItem::before_render).
-	const parents = vb_parent_props.get(wp) ?? new Map<string, string>();
-	vb_parent_props.set(wp, parents);
-	if (render_slug === 'et_pb_pricing_tables' || render_slug === 'et_pb_slider') parents.set(render_slug, php_str_value(el.props.sticky_transition ?? 'on'));
-	if (render_slug === 'et_pb_pricing_table') el.props.sticky_transition = parents.get('et_pb_pricing_tables') ?? 'on';
-	if (render_slug === 'et_pb_slide' && parents.get('et_pb_slider')) el.props.sticky_transition = parents.get('et_pb_slider')!;
+	if (VB_BEFORE_RENDER.includes(render_slug)) await vb.options.before_render?.(wp, el);
 	// apply_filters( 'et_pb_module_content' ): the content migrations.
 	content = await maybe_override_content(wp, content, el.props, Object.fromEntries(atts), render_slug, vb._address);
 	// Set empty TinyMCE content '&lt;br /&gt;<br />' as empty string.
@@ -1639,22 +1658,25 @@ export function generate_declaration(css_property: string | string[], value = ''
 export type GenerateStylesArgs = {
 	render_slug: string; base_attr_name: string; css_property?: string | string[]; selector?: string; important?: boolean; additional_css?: string;
 	type?: string; priority?: number | string; responsive?: boolean; hover?: boolean; sticky?: boolean; utility_arg?: string;
-	processor?: 'process_extended_icon';
+	processor?: StyleProcessorName; processor_declaration_format?: string; selector_wrapper?: string;
 	hover_selector?: string; hover_pseudo_selector_location?: string; sticky_pseudo_selector_location?: string; is_sticky_module?: boolean | null;
 };
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_styles 4.27.6
-// (the one processor of the ported modules: process_extended_icon)
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::_is_style_processor_allowed 4.27.6
+// (one processor for the three option types: no responsive_processor / hover_processor / sticky_processor of their own, which
+// no ported module passes; the processors are ET_Builder_Module_Helper_Style_Processor's, allowed)
 export async function generate_styles(wp: WP, el: Element, args: GenerateStylesArgs): Promise<void> {
 	const a = { selector: '%%order_class%%', important: false, additional_css: '', type: '', priority: '', responsive: true, hover: true, css_property: '',
-		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null, ...args };
-	// (what a processor reads of $args)
-	const processor_args = { render_slug: a.render_slug, important: a.important, utility_arg: a.utility_arg ?? '', base_attr_name: a.base_attr_name, attrs: el.props };
+		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null,
+		processor_declaration_format: '', utility_arg: '', ...args };
+	const processor = a.processor ? STYLE_PROCESSORS[a.processor] : undefined;
+	const processor_args: ProcessorArgs = { ...a, attrs: el.props };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
-		if (a.processor === 'process_extended_icon') {
-			await process_extended_icon(wp, a.selector, values, processor_args, 'responsive');
+		if (processor) {
+			await processor(wp, a.selector, values, processor_args, 'responsive');
 		} else {
 			// Append important tag to responsive's additional css.
 			const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
@@ -1666,19 +1688,19 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const hover_value = hover_options.get_value(a.base_attr_name, el.props);
 		const hover_selector = a.hover_selector !== '' ? a.hover_selector
 			: a.hover_pseudo_selector_location === 'order_class' ? hover_options.add_hover_to_order_class(a.selector) : hover_options.add_hover_to_selectors(a.selector);
-		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, hover_selector, hover_value, processor_args, 'hover');
-		else if (hover_value) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value, a.important, a.additional_css) });
+		if (processor) await processor(wp, hover_selector, hover_value, processor_args, 'hover');
+		else if (!php_empty_value(hover_value)) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value!, a.important, a.additional_css) });
 	}
 	// Sticky Option.
 	if (a.sticky) {
-		const sticky_value = sticky_options.get_value(a.base_attr_name, el.props) ?? '';
+		const sticky_value = sticky_options.get_value(a.base_attr_name, el.props);
 		// If generate_styles() is called multiple times, check for it once then pass it down as param to skip sticky module check on
 		// this method level.
 		const is_sticky_module = a.is_sticky_module === null || a.is_sticky_module === undefined ? sticky_options.is_sticky_module(el.props, is_inside_sticky_module(wp)) : a.is_sticky_module;
 		// Generate sticky selector.
 		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
-		if (a.processor === 'process_extended_icon') await process_extended_icon(wp, sticky_selector, sticky_value, processor_args, 'sticky');
-		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value, a.important, a.additional_css) });
+		if (processor) await processor(wp, sticky_selector as string, sticky_value, processor_args, 'sticky');
+		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value!, a.important, a.additional_css) });
 	}
 }
 
@@ -1726,6 +1748,30 @@ port_setting(name => /_?text_shadow_(style|horizontal_length|vertical_length|blu
 	|| /^(z_index|positioning|position_origin_[afr]|vertical_offset|horizontal_offset)$/.test(name)
 	|| /^transform_(scale|translate|rotate|skew|origin|styles)$/.test(name)
 	|| /^hover_transition_(duration|delay|speed_curve)$/.test(name));
+
+// The text orientation get_text_orientation_classname() (et_pb_text_align_center-tablet) and process_advanced_text_options()
+// print, per device; and the background layout get_background_layout_class() and get_background_layout_attrs() print, per
+// device, on hover and sticky (module/helpers/BackgroundLayout.ts).
+port_setting(name => name === 'text_orientation' || name === 'background_layout');
+
+// The icons the modules' render() prints (any value, any variant: generate_styles() and its icon processor, an overlay's
+// data-icon attributes): the toggles' open and closed icons, the quote and play icons, the overlays' hover icons; and the
+// overlay's icon color and background color of the modules that print it themselves.
+port_setting((name, _field, slug) => (slug === 'et_pb_accordion' && name === 'toggle_icon')
+	|| ((slug === 'et_pb_toggle' || slug === 'et_pb_accordion_item') && ['toggle_icon', 'open_toggle_icon'].includes(name))
+	|| (['et_pb_testimonial', 'et_pb_video', 'et_pb_video_slider', 'et_pb_video_slider_item'].includes(slug) && name === 'font_icon')
+	|| (['et_pb_gallery', 'et_pb_portfolio', 'et_pb_filterable_portfolio', 'et_pb_fullwidth_portfolio'].includes(slug) && name === 'hover_icon')
+	|| (['et_pb_image', 'et_pb_fullwidth_image', 'et_pb_blog'].includes(slug) && ['overlay_icon_color', 'hover_overlay_color', 'hover_icon'].includes(name)));
+
+// The menu modules' icon sizes (apply_icon_styles: one CSS property).
+port_setting((name, _field, slug) => (slug === 'et_pb_menu' || slug === 'et_pb_fullwidth_menu') && /^(menu|search|cart)_icon_font_size$/.test(name));
+
+// The icon sizes the modules' render() passes generate_styles() with an icon size processor (StyleProcessor.ts): the toggles'
+// (process_toggle_title_icon_font_size), the quote and play icons' (process_overlay_icon_font_size), the social media icons'
+// (process_social_media_icon_font_size); the Person's social icons print theirs as one CSS property.
+const ICON_FONT_SIZE_MODULES = ['et_pb_accordion', 'et_pb_toggle', 'et_pb_accordion_item', 'et_pb_testimonial', 'et_pb_video', 'et_pb_video_slider', 'et_pb_video_slider_item',
+	'et_pb_social_media_follow', 'et_pb_social_media_follow_network', 'et_pb_team_member'];
+port_setting((name, _field, slug) => ICON_FONT_SIZE_MODULES.includes(slug) && /^(open_)?(use_icon_font_size|icon_font_size)$/.test(name) && (slug === 'et_pb_toggle' || !name.startsWith('open_')));
 
 // The background settings get_background_style() prints: color, gradient, image, pattern, mask, their tabs' toggles and the
 // background's own responsive / hover / sticky toggles; and the parallax image and video elements get_parallax_image_background()
@@ -1777,7 +1823,7 @@ port_setting(name => /^scroll_(vertical_motion|horizontal_motion|fade|scaling|ro
 export const element_definition = (el: Element, function_name: string): ModuleDefinition | undefined => module_definition(function_name) ?? module_definition(el.slug);
 // PHP's empty() and intval() for setting values.
 const php_empty_value = (v: unknown) => v === undefined || v === null || v === '' || v === '0' || v === false || (Array.isArray(v) && !v.length);
-const php_intval = (v: unknown) => { const m = /^\s*([+-]?\d+)/.exec(String(v ?? '')); return m ? Number(m[1]) : 0; };
+export const php_intval = (v: unknown) => { const m = /^\s*([+-]?\d+)/.exec(String(v ?? '')); return m ? Number(m[1]) : 0; };
 const rtrim = (s: string) => s.replace(/[ \t\n\r\0\x0B]+$/, '');
 const php_trim = (s: string) => s.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
 // et_()->array_get( $array, 'a.b', $default ) on an advanced field's settings.
@@ -2646,7 +2692,8 @@ function process_scroll_effects(wp: WP, el: Element, function_name: string) {
 				if (grid_motion === 'on') {
 					const grid_modules = ['et_pb_gallery', 'et_pb_portfolio', 'et_pb_fullwidth_portfolio', 'et_pb_filterable_portfolio', 'et_pb_shop', 'et_pb_blog'];
 					item.grid_motion = grid_motion;
-					item.children_count = grid_modules.includes(function_name) ? module_prop(props, 'posts_number', '10') : 0;
+					// ($this->prop( 'posts_number', 10 ): the int 10 when the setting is empty, as the Fullwidth Portfolio's default is)
+					item.children_count = grid_modules.includes(function_name) ? (props.posts_number === undefined || props.posts_number === '' ? 10 : props.posts_number) : 0;
 					item.module_index = builder_state(wp).module_order.get(function_name) ?? -1;
 				}
 				if (child_slug && grid_motion === 'on') {
@@ -2842,11 +2889,16 @@ function is_field_default(el: Element, definition: ModuleDefinition, name: strin
 	return d === value;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (an icon saved by index, %%n%%, throws)
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (the default symbols function only)
 export async function et_pb_process_font_icon(wp: WP, font_icon: string): Promise<string> {
+	// Do it if $font_icon is an extended icon.
 	if (et_pb_maybe_extended_icon(font_icon)) return et_pb_get_extended_font_icon_value(wp, font_icon);
+	// the exact font icon value is saved.
 	if (!/^%%/.test(font_icon.trim())) return font_icon;
-	throw new Error("BINA's font icons saved by index (%%n%%: content from older builders) are not ported yet.");
+	// the font icon value is saved in the following format: %%index_number%%.
+	const icon_index = php_intval(font_icon.replaceAll('%', ''));
+	const icon_symbols = et_pb_get_font_icon_symbols();
+	return icon_symbols[icon_index] ?? '';
 }
 
 // The icon's code as the button CSS reads it: str_replace( ';', '', str_replace( '&#x', '', html_entity_decode( … ) ) ).
@@ -3227,10 +3279,19 @@ function process_margin_padding_advanced_css(wp: WP, el: Element, function_name:
 	margin_padding.process_advanced_css(wp, el, definition, function_name);
 }
 
+// @ports wp-content/themes/Divi/includes/builder/module/Tabs.php ET_Builder_Module_Tabs::process_box_shadow 4.27.6
+// An inset box shadow of the Tabs module goes on its active tab: its advanced field's settings replaced on the module class (the
+// page's one instance, so for the Tabs modules after it too).
+function tabs_box_shadow(wp: WP, el: Element): Record<string, unknown> | undefined {
+	const g = builder_state(wp).globals as { et_pb_tabs_box_shadow?: Record<string, unknown> };
+	if (box_shadow.is_inset(box_shadow.get_value(el.props))) g.et_pb_tabs_box_shadow = { default: { css: { main: '%%order_class%% .et-pb-active-slide' } } };
+	return g.et_pb_tabs_box_shadow;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_box_shadow 4.27.6
 // (no video background: $atts is undefined there)
 function process_box_shadow(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
-	const advanced_fields = (definition.advanced_fields.box_shadow ?? { default: [] }) as Record<string, unknown> | false;
+	const advanced_fields = ((el.slug === 'et_pb_tabs' ? tabs_box_shadow(wp, el) : undefined) ?? definition.advanced_fields.box_shadow ?? { default: [] }) as Record<string, unknown> | false;
 	const is_sticky_module_without_wrapper = definition.wrapper_settings?.order_class_wrapper ? false : el.is_sticky_module;
 	if (!advanced_fields || (typeof advanced_fields === 'object' && !Object.keys(advanced_fields).length)) return;
 	if (!box_shadow.is_used(el.props) && !box_shadow.has_inset(el.props, advanced_fields)) return;

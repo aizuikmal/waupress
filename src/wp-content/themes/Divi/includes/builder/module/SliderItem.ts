@@ -4,7 +4,7 @@
 // alignment, background_color, a background_image, background_layout, the content, header_level), the background and text
 // overlays, the text border radius and the arrows' and dots' colors (inherited from the Slider per device and sticky): no
 // video or custom button.
-import type { WP } from '../../../../../../wp-settings';
+import { is_admin, type WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -16,9 +16,11 @@ import {
 } from '../class-et-builder-element';
 import { get_property_values, is_responsive_enabled } from './helpers/ResponsiveOptions';
 import * as sticky_options from './helpers/StickyOptions';
+import { et_core_is_fb_enabled, et_fb_is_enabled } from '../frontend-builder/init';
+import { version_compare as migration_version_compare } from './settings/Migration';
 import { get_arrows_selector, get_dots_selector } from './PostSlider';
 import { et_builder_get_global_color_info } from '../core';
-import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
+import { et_builder_accent_color, et_builder_get_oembed, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
@@ -28,47 +30,88 @@ import { module_definition } from '../module-fields';
 // ET_Builder_Element::HIDE_ON_MOBILE
 const HIDE_ON_MOBILE = 'et-hide-mobile';
 
-// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::maybe_inherit_values 4.27.6
-// (on the front end)
-async function maybe_inherit_values(wp: WP, el: Element) {
-	const et_pb_slider = slider_globals(wp).et_pb_slider;
-	if (!et_pb_slider || !Object.keys(et_pb_slider).length) return;
-	const fields = module_definition('et_pb_slide')?.fields ?? {};
-	// (the background color's default is the accent color, read per request; the dump holds the reference's)
-	const accent = await et_builder_accent_color(wp);
-	for (const [slider_attr, slider_attr_value] of Object.entries(et_pb_slider)) {
-		// Do not inherit the background color off from the parent slider
-		if (['', '__hover', '_phone', '_tablet'].some(mode => slider_attr === `background_enable_color${mode}`)) {
-			el.props[slider_attr] = el.props[slider_attr] === 'off' ? 'off' : 'on';
-			continue;
-		}
-		// Get default value
-		const default_value = slider_attr === 'background_color' ? accent : String(fields[slider_attr]?.default ?? '');
-		// Slide item isn't empty nor default; slider value is equal to empty or slide item's default
-		if (!['', default_value].includes(el.props[slider_attr] ?? '')) continue;
-		if (['', default_value].includes(slider_attr_value)) continue;
-		// Overwrite slider item's empty / default value
-		el.props[slider_attr] = slider_attr_value;
-	}
-	// For background, text overlay, arrow, and dot colors, we have to consider about the responsive settings status to inherit
-	// the value. If it's disabled on slider item, we have to use the value from slider instead.
-	for (const name of ['bg_overlay_color', 'text_overlay_color', 'text_border_radius', 'arrows_custom_color', 'dot_nav_custom_color']) {
-		if (!is_responsive_enabled(el.props, name) && is_responsive_enabled(et_pb_slider, `${name}_slider`)) {
-			el.props[`${name}_tablet`] = !empty(et_pb_slider[`${name}_tablet`]) ? et_pb_slider[`${name}_tablet`] : el.props[`${name}_tablet`];
-			el.props[`${name}_phone`] = !empty(et_pb_slider[`${name}_phone`]) ? et_pb_slider[`${name}_phone`] : el.props[`${name}_phone`];
-			el.props[`${name}_last_edited`] = !empty(et_pb_slider[`${name}_slider_last_edited`]) ? et_pb_slider[`${name}_slider_last_edited`] : el.props[`${name}_last_edited`];
-		}
-		// Inherit value from parent if current sticky value is empty.
-		if ((sticky_options.get_value(name, el.props, '') ?? '') === '' && !empty(et_pb_slider[`${name}__sticky`])) {
-			el.props[`${name}__sticky_enabled`] = 'on';
-			el.props[`${name}__sticky`] = et_pb_slider[`${name}__sticky`];
-		}
-	}
-	// Module item has no sticky option hence sticky_transition which is needed to setup transition needs to be inherited from
-	// parent (slider) module.
-	if (!empty(et_pb_slider.sticky_transition)) el.props.sticky_transition = et_pb_slider.sticky_transition;
+// wp_get_video_extensions(): the video files WordPress's video embed handler takes (wp_embed_handler_video).
+const VIDEO_URL = /^https?:\/\/.+?\.(mp4|m4v|webm|ogv|flv)$/i;
+
+// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::get_video_embed 4.27.6 (a
+// video file's player, wp_video_shortcode(), throws)
+// The slide's video (the Visual Builder's computed field): a video file's player, else its oEmbed.
+export async function get_video_embed(wp: WP, args: Record<string, unknown> = {}): Promise<string> {
+	const video_url = esc_url(String(args.video_url ?? ''));
+	// Bail early if video URL is empty.
+	if (video_url === '' || video_url === '0') return '';
+	// $wp_embed->autoembed( $video_url ) has the [video] shortcode for a URL alone on its line that is a video file's.
+	const is_local_video = /^\s*https?:\/\/[^\s<>"]+\s*$/im.test(video_url) && VIDEO_URL.test(video_url.trim());
+	if (is_local_video) throw new Error("BINA's video file in a slide (wp_video_shortcode) is not ported yet.");
+	// (preg_replace() on false: '')
+	let video_embed = (await et_builder_get_oembed(wp, video_url)) || '';
+	video_embed = video_embed.replace(/<embed /g, '<embed wmode="transparent" ');
+	return video_embed.replace(/<\/object>/g, '<param name="wmode" value="transparent" /></object>');
 }
-const empty = (v: string | undefined) => v === undefined || v === '' || v === '0';
+
+// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::maybe_inherit_values 4.27.6
+// The values a slide takes from its Slider (global $et_pb_slider, its before_render()'s): its empty or default settings on the
+// front end only; in the Visual Builder and wp-admin a slide saved before Divi 3.2 drops its default background color for the
+// Slider's; everywhere the overlay, text, arrow and dot colors' tablet and phone values and sticky values where the slide has
+// none of its own, and the Slider's sticky transition.
+async function maybe_inherit_values(wp: WP, el: Element) {
+	const et_pb_slider = slider_globals(wp).et_pb_slider ?? {};
+	const has_slider = Object.keys(et_pb_slider).length > 0;
+	// Check if current slide item version is made before Divi v3.2 (UI Improvement release). v3.2 changed default background
+	// color for slide item for usability and inheritance mechanism requires custom treatment on FE and VB
+	const is_prior_v32 = migration_version_compare(el.props._builder_version ?? '3.0.47', '3.2') < 0;
+	// Attribute inheritance should be done on front-end / published page only. Don't run attribute inheritance in VB and Backend to
+	// avoid attribute inheritance accidentally being saved on VB / BB
+	if (has_slider && !is_admin(wp) && !(await et_fb_is_enabled(wp))) {
+		const fields = module_definition('et_pb_slide')?.fields ?? {};
+		// (the background color's default is the accent color, read per request; the dump holds the reference's)
+		const accent = await et_builder_accent_color(wp);
+		for (const [slider_attr, slider_attr_value] of Object.entries(et_pb_slider)) {
+			// Do not inherit the background color off from the parent slider
+			if (['', '__hover', '_phone', '_tablet'].some(mode => slider_attr === `background_enable_color${mode}`)) {
+				el.props[slider_attr] = el.props[slider_attr] === 'off' ? 'off' : 'on';
+				continue;
+			}
+			// Get default value
+			const default_value = slider_attr === 'background_color' ? accent : String(fields[slider_attr]?.default ?? '');
+			// Slide item isn't empty nor default
+			if (!['', default_value].includes(el.props[slider_attr] ?? '')) continue;
+			// Slider value is equal to empty or slide item's default
+			if (['', default_value].includes(slider_attr_value)) continue;
+			// Overwrite slider item's empty / default value
+			el.props[slider_attr] = slider_attr_value;
+		}
+	}
+	// In VB, inheritance is done in VB side. However in migrating changing default that is affected by inheritance, the value needs
+	// to be modified before being set to avoid sudden color change when _builder_version is bumped when settings modal is opened.
+	if (has_slider && (is_admin(wp) || await et_core_is_fb_enabled(wp)) && is_prior_v32) {
+		const slider_background_color = et_pb_slider.background_color ?? '';
+		const is_slide_background_color_empty = ['', '#ffffff', await et_builder_accent_color(wp)].includes(el.props.background_color ?? '');
+		if (is_slide_background_color_empty && slider_background_color !== '') el.props.background_color = '';
+	}
+	// For background, text overlay, arrow, and dot colors, we have to consider about the responsive settings status to inherit the
+	// value. If it's disabled on slider item, we have to use the value from slider instead.
+	if (has_slider) {
+		const empty = (v: string | undefined) => v === undefined || v === '' || v === '0';
+		for (const name of ['bg_overlay_color', 'text_overlay_color', 'text_border_radius', 'arrows_custom_color', 'dot_nav_custom_color']) {
+			const is_slider_responsive = is_responsive_enabled(et_pb_slider, `${name}_slider`);
+			const is_responsive = is_responsive_enabled(el.props, name);
+			if (!is_responsive && is_slider_responsive) {
+				el.props[`${name}_tablet`] = !empty(et_pb_slider[`${name}_tablet`]) ? et_pb_slider[`${name}_tablet`] : el.props[`${name}_tablet`];
+				el.props[`${name}_phone`] = !empty(et_pb_slider[`${name}_phone`]) ? et_pb_slider[`${name}_phone`] : el.props[`${name}_phone`];
+				el.props[`${name}_last_edited`] = !empty(et_pb_slider[`${name}_slider_last_edited`]) ? et_pb_slider[`${name}_slider_last_edited`] : el.props[`${name}_last_edited`];
+			}
+			// Inherit value from parent if current sticky value is empty.
+			if ((sticky_options.get_value(name, el.props, '') ?? '') === '' && !empty(et_pb_slider[`${name}__sticky`])) {
+				el.props[`${name}__sticky_enabled`] = 'on';
+				el.props[`${name}__sticky`] = et_pb_slider[`${name}__sticky`];
+			}
+		}
+		// Module item has no sticky option hence sticky_transition which is needed to setup transition needs to be inherited from
+		// parent (slider) module.
+		if (!empty(et_pb_slider.sticky_transition)) el.props.sticky_transition = et_pb_slider.sticky_transition;
+	}
+}
 
 // @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::multi_view_filter_value 4.27.6
 // (no video)
@@ -189,7 +232,7 @@ add_shortcode('et_pb_slide', async (wp, atts, content) => _render(wp, 'et_pb_sli
 	is_structure_element: false, child: true,
 	allowed: {
 		heading: null, button_text: null, button_link: null, url_new_window: ['on', 'off'], image: null, image_alt: null, alignment: ['center', 'bottom'],
-		background_layout: ['light', 'dark'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_bg_overlay: ['on', 'off'], use_text_overlay: ['on', 'off'],
+		header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_bg_overlay: ['on', 'off'], use_text_overlay: ['on', 'off'],
 		...Object.fromEntries(STYLED.map(n => [n, null])),
 	}, // (the background, every variant: the background processor's)
 	responsive: STYLED, hover: ['arrows_custom_color', 'dot_nav_custom_color'], sticky: STYLED,

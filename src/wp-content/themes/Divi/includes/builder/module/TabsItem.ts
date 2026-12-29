@@ -8,7 +8,7 @@ import {
 	_render, add_classname, background_mask, background_pattern, get_module_order_class, get_parallax_image_background, get_text_orientation_classname, module_classname,
 	remove_classname, video_background, type Element,
 } from '../class-et-builder-element';
-import { et_pb_multi_view_options, get_value, render_element, set_default_value } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_values, render_element, set_default_value } from './helpers/MultiViewOptions';
 import { tabs_globals } from './Tabs';
 
 // @ports wp-content/themes/Divi/includes/builder/module/TabsItem.php ET_Builder_Module_Tabs_Item::render 4.27.6
@@ -18,7 +18,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	set_default_value(multi_view, 'title', 'Tab');
-	g.et_pb_tab_titles.push(get_value(multi_view, 'title'));
+	g.et_pb_tab_titles.push(get_values(multi_view, 'title'));
 	g.et_pb_tab_classes.push(get_module_order_class(wp, render_slug) || '');
 	// Module classnames
 	add_classname(el, ['clearfix', get_text_orientation_classname(el)]);

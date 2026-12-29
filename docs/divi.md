@@ -1143,3 +1143,46 @@ user: `et_pb_roles`, `et_builder`, `et_builder_layouts`, `epanel`, `epanel_temp`
 - Not yet: the button on an auto-draft (`et_builder_activate_bfb_auto_draft`; post-new.php's classic screen), a post (not a page) in
   the classic screen or the frame (its own Publish box, formats, its Visual Builder dump), the backend builder off (the classic builder,
   `et_pb_add_builder_page_js_css`), the Code Snippets app in wp-admin's ajax, a Divi Cloud item in the frame (`?cloudItem`).
+
+## The Visual Builder's computed settings, module items' inherited values, a column's style priority (13c)
+
+- `et_pb_process_computed_property` (builder/functions.ts): its checks and sanitising (the conditional tags and current page narrowed
+  to the keys of `et_fb_conditional_tag_params()` / `et_fb_current_page_params()`: the dump's `conditionalTags` / `currentPage`),
+  the array and single forms, and the computed callbacks of `COMPUTED_CALLBACKS`, each the port of the module's own function:
+  - Blog `__posts` / `__page` (`ET_Builder_Module_Blog::get_blog_posts`: the articles as Blog.php's template prints them in the
+    builder (`<article id="">`, the post meta, the excerpt or content, read more, the grid wrapper, Divi's navigation), or the
+    "No Results" template; video / gallery posts, manual excerpts and posts with builder modules shown whole throw);
+  - Post Slider / Fullwidth Post Slider `__posts` (`get_blog_posts`, now one port for the site and the builder: the slides read
+    each post's `post_content`), Portfolio `__projects` / `__page`, Fullwidth Portfolio `__projects`, Filterable Portfolio
+    `__projects` and `__project_terms`: the WP_Query object as `json_encode()` prints it (`wp_query_json()` in
+    class-wp-query.ts: the query vars as `parse_query()` / `get_posts()` leave them, the request (the split query of IDs under
+    500 posts), the flags (`is_admin`, a post type archive, `et_is_home`), the queried object only where the loop ran with the
+    query as `$wp_query`, each post as `WP_Post` (`wp_post_json()`) with what the module adds, the Portfolio's links); without
+    posts the "No Results" array (`is_processing_computed_prop()`). A module limited to project categories (its `tax_query`, main's) throws in the WP_Query object;
+  - Menu / Fullwidth Menu `__menu` (`get_fullwidth_menu`, the class's own slug), Gallery `__gallery` (attachments as WP_Post
+    with alt text and image sources), Post Navigation `__posts_navigation` (now the full port: the current page's post, the
+    adjacent posts, in the same term), Sidebar `__sidebars` (`get_sidebar`), Audio `__audio`, Video `__video` /
+    `__video_cover_src` (a dynamic image resolved), a slide's `__video_embed` (oEmbed; a video file's player,
+    `wp_video_shortcode()`, throws), a Video Slider item's `__oembed_thumbnail` / `__is_oembed` / `__get_oembed`, a specialty
+    section's and a row's column videos (`get_column_video_background`). The video background (`ResponsiveOptions`) is 13's.
+  - What they needed elsewhere: `ET_BUILDER_LOAD_ON_AJAX` (core.ts `et_builder_load_on_ajax`: view.php's hooks run on the
+    builder's ajax actions) with view.php's `et_fb_dynamic_sidebar_ob_start` / `..._after_ob_get_clean` (each widget's output
+    through `force_balance_tags()`, widgets.ts `add_sidebar_buffer`); `wp_doing_ajax()`; `get_post_class()` in wp-admin (no
+    bare post type class, `status-sticky`); `get_pagenum_link()` in wp-admin (the plain form); `_wp_menu_item_classes_by_context()`
+    without a main query (admin-ajax.php's empty one); WP_Query's found posts ignore the offset (FOUND_ROWS()); oEmbed discovery
+    (`WP_oEmbed::discover`; a provider found as XML only throws).
+- A module item's `maybe_inherit_values()` in the builder data (`render_as_builder_data`): run as `_render()` runs it, with the
+  `before_render()` of the modules whose items read it (Slider, Pricing Tables; `VB_BEFORE_RENDER`); SliderItem's is the full
+  port (the front end only part, the pre-3.2 background in the builder and wp-admin, the overlay / text / arrow / dot colors'
+  responsive and sticky values, the sticky transition), PricingTablesItem's takes the Pricing Tables' sticky transition,
+  BarCountersItem's runs on the front end only (`! is_admin() && ! et_fb_is_enabled()`).
+- Front end: `ET_Builder_Column` is a child element (`type` child): its styles have the child priority (11), so a column's own
+  background (and padding, custom CSS) prints after the other styles of its media query, as PHP sorts them
+  (`compare_by_priority`). That was the "column background" gap of 13: PHP prints it, later in the list.
+- `tests/divi-visual-builder.spec.ts`, the computed settings test: a builder page with a Slider and Pricing Tables (its builder
+  data compared), projects and a menu made on both sites; 25 calls as the app posts them (jQuery's form encoding: the page's
+  conditional tags and current page, the settings each field depends on), answers identical (ids numbered, the hosts, post dates
+  and a password form's random id normalised; a part that differs is written to `tests/out/divi-vb-computed-<n>.json`).
+  `tests/bina-modules.spec.ts`: `bina-case-column-background-1`.
+- Not yet: the WP_Query object of a query with project categories (`tax_query`), the current category, the Blog's video / gallery posts and manual
+  excerpts, the Post Slider's post content (content_source on / both), a slide's video file, the Woo modules' computed fields.
