@@ -14,7 +14,7 @@ import { register_assets_hooks } from './assets';
 import { register_view_hooks } from './view';
 import { et_theme_builder_is_layout_post_type } from './theme-builder/theme-builder';
 import { add_filter } from '../../../../../../wp-includes/plugin';
-import { THEME } from '../../../theme';
+import { BUILDER_FRAMEWORK } from '../../../theme';
 
 // et_fb_is_enabled()'s static cache, per request and post.
 const cache = new WeakMap<WP, Map<number | false, boolean>>();
@@ -72,7 +72,7 @@ export function et_builder_load_frontend_builder() {
 	add_filter('redirect_post_location', 'et_fb_redirect_post_location', (wp: WP, location: string) => {
 		const to = wp.globals.post_data?.['et-fb-builder-redirect'];
 		return is_admin(wp) && to !== undefined && to !== null ? String(to) : location;
-	}, 10, THEME);
+	}, 10, BUILDER_FRAMEWORK);
 	register_view_hooks();
 	register_assets_hooks();
 }
