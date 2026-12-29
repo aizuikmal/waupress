@@ -115,11 +115,14 @@ test('Divi: a Theme Builder header on the site', async ({ browser }) => {
 			}
 		}
 	} finally {
+		// (A save that fails on one site leaves the rest of the clean-up to run: a site left with this test's posts fails the
+		// specs after it.)
+		const failures: unknown[] = [];
 		for (const base of [REF, OURS]) {
 			if (made.has(base)) {
 				// The template without its header: the save clears the pages' dynamic assets files (remove_static_resources).
 				const context = await browser.newContext();
-				await saveTemplate(await context.newPage(), base, '0');
+				await saveTemplate(await context.newPage(), base, '0').catch(e => failures.push(e));
 				await context.close();
 			}
 			const after = before[base].max;
@@ -134,5 +137,6 @@ test('Divi: a Theme Builder header on the site', async ({ browser }) => {
 			putRows(base, before[base].rows);
 		}
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
+		if (failures.length) throw failures[0];
 	}
 });

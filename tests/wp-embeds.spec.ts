@@ -86,14 +86,15 @@ const maxMetaId = (base: string) => Number(base === REF ? wpcli('eval', 'global 
 const TERM_TABLES = ['terms', 'term_taxonomy'];
 // The reference's rows: the posts after `after`, their meta and term relationships, and all terms (the post-format terms and
 // the counts); written into ours as they are (its URLs as ours), the terms tables replaced.
-function refRows(after: number): Record<string, Record<string, string | null>[]> {
-	return JSON.parse(wpcli('eval', `global $wpdb; echo json_encode([
+function refRows(after: number, as_ours = true): Record<string, Record<string, string | null>[]> {
+	const json = wpcli('eval', `global $wpdb; echo json_encode([
 		'posts' => $wpdb->get_results("SELECT * FROM $wpdb->posts WHERE ID > ${after}", ARRAY_A),
 		'postmeta' => $wpdb->get_results("SELECT * FROM $wpdb->postmeta WHERE post_id > ${after}", ARRAY_A),
 		'term_relationships' => $wpdb->get_results("SELECT * FROM $wpdb->term_relationships WHERE object_id > ${after}", ARRAY_A),
 		'terms' => $wpdb->get_results("SELECT * FROM $wpdb->terms", ARRAY_A),
 		'term_taxonomy' => $wpdb->get_results("SELECT * FROM $wpdb->term_taxonomy", ARRAY_A),
-	]);`).replaceAll(REF.replaceAll('/', '\\/'), OURS.replaceAll('/', '\\/')));
+	]);`);
+	return JSON.parse(as_ours ? json.replaceAll(REF.replaceAll('/', '\\/'), OURS.replaceAll('/', '\\/')) : json);
 }
 function putOurRows(rows: Record<string, Record<string, string | null>[]>) {
 	const q = (v: string | null) => (v === null ? 'NULL' : `'${v.replace(/'/g, "''")}'`);
@@ -117,12 +118,20 @@ const PAGES: [string, string][] = [
 ];
 
 test('WordPress embeds, videos and galleries, with Divi and with a block theme', async ({ browser }) => {
-	const before = { max: maxPostId(REF), meta: { [REF]: maxMetaId(REF), [OURS]: maxMetaId(OURS) }, terms: refRows(Number.MAX_SAFE_INTEGER) };
-	expect(maxPostId(OURS), 'both sites start with the same posts').toBe(before.max);
+	// Each site's own rows, put back at the end whatever happens. (In a full run the sites may not hold the same posts by now:
+	// a spec before this one can stop half-way on one side. The reference's next post id is raised above both sites' newest,
+	// so the posts made here get the same ids on both.)
+	const ourTerms = () => Object.fromEntries(TERM_TABLES.map(t => [t, d1(`SELECT * FROM wp_${t}`).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null ? null : String(v)])))])) as Record<string, Record<string, string | null>[]>;
+	const before = {
+		[REF]: { max: maxPostId(REF), meta: maxMetaId(REF), terms: refRows(Number.MAX_SAFE_INTEGER, false) },
+		[OURS]: { max: maxPostId(OURS), meta: maxMetaId(OURS), terms: ourTerms() },
+	};
+	const after = Math.max(before[REF].max, before[OURS].max);
 	try {
 		await putClip();
+		wpcli('eval', `global $wpdb; $wpdb->query("ALTER TABLE $wpdb->posts AUTO_INCREMENT = ${after + 1}");`);
 		wpcli('eval', POSTS);
-		putOurRows(refRows(before.max));
+		putOurRows(refRows(after));
 		for (const theme of (process.env.WP_EMBEDS_THEMES ?? 'Divi,ipsum').split(',')) {
 			await activate(browser, theme);
 			// Each page once on each site first: Divi writes its et-cache files on a first view, and both sites cache the oEmbed answers.
@@ -136,15 +145,18 @@ test('WordPress embeds, videos and galleries, with Divi and with a block theme',
 		expect(keys(OURS)).toEqual(keys(REF));
 	} finally {
 		if (process.env.WP_EMBEDS_KEEP) return; // eslint-disable-line no-unsafe-finally
-		for (const base of [REF, OURS]) {
-			sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${before.max}`);
-			sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before.max} OR meta_id > ${before.meta[base]}`);
-			sql(base, `DELETE FROM wp_posts WHERE ID > ${before.max}`);
+		try {
+			for (const base of [REF, OURS]) {
+				sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${before[base].max}`);
+				sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before[base].max} OR meta_id > ${before[base].meta}`);
+				sql(base, `DELETE FROM wp_posts WHERE ID > ${before[base].max}`);
+			}
+			// The terms as they were (the post-format terms set_post_format() made go, the counts back).
+			const terms = before[REF].terms;
+			wpcli('eval', `global $wpdb; foreach (json_decode(base64_decode('${Buffer.from(JSON.stringify({ terms: terms.terms, term_taxonomy: terms.term_taxonomy })).toString('base64')}'), true) as $t => $rows) { $wpdb->query("DELETE FROM {$wpdb->prefix}$t"); foreach ($rows as $row) $wpdb->insert($wpdb->prefix . $t, $row); } wp_cache_flush();`);
+			putOurRows(before[OURS].terms);
+		} finally {
+			await activate(browser, 'ipsum');
 		}
-		// The terms as they were (the post-format terms set_post_format() made go, the counts back).
-		const terms = before.terms;
-		wpcli('eval', `global $wpdb; foreach (json_decode(base64_decode('${Buffer.from(JSON.stringify({ terms: terms.terms, term_taxonomy: terms.term_taxonomy })).toString('base64')}'), true) as $t => $rows) { $wpdb->query("DELETE FROM {$wpdb->prefix}$t"); foreach ($rows as $row) $wpdb->insert($wpdb->prefix . $t, $row); } wp_cache_flush();`);
-		putOurRows({ terms: terms.terms, term_taxonomy: terms.term_taxonomy });
-		await activate(browser, 'ipsum');
 	}
 });

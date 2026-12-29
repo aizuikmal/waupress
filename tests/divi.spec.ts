@@ -49,10 +49,10 @@ const PAGES: [string, string][] = [
 test('Divi: the public site, logged out and logged in', async ({ browser }) => {
 	// Divi empties et-cache when another theme takes over, so both sites start from none; its first view after that
 	// only makes the folder (it generates nothing), so each site is viewed once before the comparisons.
-	await activate(browser, 'Divi');
-	await activate(browser, 'ipsum');
-	await activate(browser, 'Divi');
 	try {
+		await activate(browser, 'Divi');
+		await activate(browser, 'ipsum');
+		await activate(browser, 'Divi');
 		for (const base of [REF, OURS]) await fetch(`${base}/`);
 		for (const [name, path] of PAGES) await compare(browser, name, (page, base) => view(page, base + path));
 		await compare(browser, 'divi-home-phone', (page, base) => view(page, `${base}/`), { width: 375 });
@@ -149,17 +149,19 @@ const SITE_PAGES: [string, string][] = [
 ];
 
 test('Divi: Theme Options on the public site (post formats, pages, post info, ads, integration, SEO)', async ({ browser }) => {
-	await activate(browser, 'Divi');
 	// Each site's own rows, put back at the end whatever happens. (In a full run the sites may not hold the same posts by now:
 	// a spec before this one can stop half-way on one side. The reference's next post id is raised above both sites' newest,
-	// so the posts made here get the same ids on both.)
+	// so the posts made here get the same ids on both.) Ipsum is put back whatever happens too: a spec left on Divi fails
+	// every later one that shows ipsum or wp-admin's menu.
 	const ourTerms = () => Object.fromEntries(TERM_TABLES.map(t => [t, d1(`SELECT * FROM wp_${t}`).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null ? null : String(v)])))])) as Record<string, Record<string, string | null>[]>;
-	const before = {
-		[REF]: { et_divi: getRawOption(REF, 'et_divi')!, max: maxPostId(REF), terms: refRows(Number.MAX_SAFE_INTEGER, false) },
-		[OURS]: { et_divi: getRawOption(OURS, 'et_divi')!, max: maxPostId(OURS), terms: ourTerms() },
-	};
-	const after = Math.max(before[REF].max, before[OURS].max);
+	let before: Record<string, { et_divi: string; max: number; terms: Record<string, Record<string, string | null>[]> }> | undefined;
 	try {
+		await activate(browser, 'Divi');
+		before = {
+			[REF]: { et_divi: getRawOption(REF, 'et_divi')!, max: maxPostId(REF), terms: refRows(Number.MAX_SAFE_INTEGER, false) },
+			[OURS]: { et_divi: getRawOption(OURS, 'et_divi')!, max: maxPostId(OURS), terms: ourTerms() },
+		};
+		const after = Math.max(before[REF].max, before[OURS].max);
 		wpcli('eval', `global $wpdb; $wpdb->query("ALTER TABLE $wpdb->posts AUTO_INCREMENT = ${after + 1}");`);
 		wpcli('eval', POSTS);
 		putOurRows(refRows(after));
@@ -179,16 +181,21 @@ test('Divi: Theme Options on the public site (post formats, pages, post info, ad
 		await compare(browser, 'divi-epanel-site-picture-adsense', (page, base) => view(page, `${base}/2026/12/22/picture-day/`));
 		for (const path of ['/', '/page/2/', '/2026/12/22/picture-day/']) htmldiff(path);
 	} finally {
-		for (const base of [REF, OURS]) {
-			putRawOption(base, 'et_divi', before[base].et_divi);
-			sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${before[base].max}`);
-			sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before[base].max}`);
-			sql(base, `DELETE FROM wp_posts WHERE ID > ${before[base].max}`);
+		try {
+			if (before) {
+				for (const base of [REF, OURS]) {
+					putRawOption(base, 'et_divi', before[base].et_divi);
+					sql(base, `DELETE FROM wp_term_relationships WHERE object_id > ${before[base].max}`);
+					sql(base, `DELETE FROM wp_postmeta WHERE post_id > ${before[base].max}`);
+					sql(base, `DELETE FROM wp_posts WHERE ID > ${before[base].max}`);
+				}
+				// The terms as they were (the post-format terms set_post_format() made go, the counts back).
+				const terms = before[REF].terms;
+				wpcli('eval', `global $wpdb; foreach (json_decode(base64_decode('${Buffer.from(JSON.stringify({ terms: terms.terms, term_taxonomy: terms.term_taxonomy })).toString('base64')}'), true) as $t => $rows) { $wpdb->query("DELETE FROM {$wpdb->prefix}$t"); foreach ($rows as $row) $wpdb->insert($wpdb->prefix . $t, $row); } wp_cache_flush();`);
+				putOurRows(before[OURS].terms);
+			}
+		} finally {
+			await activate(browser, 'ipsum');
 		}
-		// The terms as they were (the post-format terms set_post_format() made go, the counts back).
-		const terms = before[REF].terms;
-		wpcli('eval', `global $wpdb; foreach (json_decode(base64_decode('${Buffer.from(JSON.stringify({ terms: terms.terms, term_taxonomy: terms.term_taxonomy })).toString('base64')}'), true) as $t => $rows) { $wpdb->query("DELETE FROM {$wpdb->prefix}$t"); foreach ($rows as $row) $wpdb->insert($wpdb->prefix . $t, $row); } wp_cache_flush();`);
-		putOurRows(before[OURS].terms);
-		await activate(browser, 'ipsum');
 	}
 });

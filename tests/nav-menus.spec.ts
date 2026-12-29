@@ -48,12 +48,12 @@ async function save(page: Page) {
 }
 
 test('Menus: create, fill, arrange and assign a menu; Divi shows it', async ({ browser }) => {
-	await activate(browser, 'Divi');
-	// As if the admin had never opened the screen: no menus, the first-visit box and column defaults to come.
-	for (const base of [REF, OURS]) {
-		sql(base, "DELETE FROM wp_usermeta WHERE meta_key IN ('metaboxhidden_nav-menus', 'closedpostboxes_nav-menus', 'managenav-menuscolumnshidden', 'nav_menu_recently_edited')");
-	}
 	try {
+		await activate(browser, 'Divi');
+		// As if the admin had never opened the screen: no menus, the first-visit box and column defaults to come.
+		for (const base of [REF, OURS]) {
+			sql(base, "DELETE FROM wp_usermeta WHERE meta_key IN ('metaboxhidden_nav-menus', 'closedpostboxes_nav-menus', 'managenav-menuscolumnshidden', 'nav_menu_recently_edited')");
+		}
 		// No menus: the screen sends the admin to the new menu form.
 		await compare(browser, 'menus-empty', (page, base) => menus(page, base), { mask });
 		// Create "Main" for the Primary Menu location.
@@ -110,14 +110,17 @@ test('Menus: create, fill, arrange and assign a menu; Divi shows it', async ({ b
 	} finally {
 		// Delete the menu (Delete Menu asks to confirm). KEEP_MENUS=1 leaves it, Divi active, for tools/htmldiff.ts.
 		if (process.env.KEEP_MENUS) return;
-		for (const base of [REF, OURS]) {
-			const context = await browser.newContext();
-			const page = await context.newPage();
-			page.on('dialog', d => d.accept());
-			await menus(page, base);
-			if (await page.locator('.menu-delete').count()) { await page.click('.menu-delete'); await settle(page); }
-			await context.close();
+		try {
+			for (const base of [REF, OURS]) {
+				const context = await browser.newContext();
+				const page = await context.newPage();
+				page.on('dialog', d => d.accept());
+				await menus(page, base);
+				if (await page.locator('.menu-delete').count()) { await page.click('.menu-delete'); await settle(page); }
+				await context.close();
+			}
+		} finally {
+			await activate(browser, 'ipsum');
 		}
-		await activate(browser, 'ipsum');
 	}
 });

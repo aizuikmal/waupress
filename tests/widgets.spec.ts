@@ -47,7 +47,8 @@ async function closeGuide(page: Page) {
 }
 
 test('Widgets: the block widgets editor, adding and saving widgets; Divi shows them', async ({ browser }) => {
-	await activate(browser, 'Divi');
+	// ipsum back even when only one site switched
+	try { await activate(browser, 'Divi'); } catch (e) { await activate(browser, 'ipsum'); throw e; }
 	const saved = Object.fromEntries([REF, OURS].map(base => [base, OPTIONS.map(name => [name, getRawOption(base, name)] as const)]));
 	for (const base of [REF, OURS]) setUserMeta(base, 1, 'wp_persisted_preferences', PREFERENCES);
 	try {
@@ -92,11 +93,14 @@ test('Widgets: the block widgets editor, adding and saving widgets; Divi shows t
 	} finally {
 		// KEEP_WIDGETS=1 leaves the new widgets and Divi active, for tools/htmldiff.ts and tools/restdiff.ts.
 		if (!process.env.KEEP_WIDGETS) {
-			for (const base of [REF, OURS]) {
-				for (const [name, raw] of saved[base]) if (raw !== null) putRawOption(base, name, raw);
-				setUserMeta(base, 1, 'wp_persisted_preferences', PREFERENCES);
+			try {
+				for (const base of [REF, OURS]) {
+					for (const [name, raw] of saved[base]) if (raw !== null) putRawOption(base, name, raw);
+					setUserMeta(base, 1, 'wp_persisted_preferences', PREFERENCES);
+				}
+			} finally {
+				await activate(browser, 'ipsum');
 			}
-			await activate(browser, 'ipsum');
 		}
 	}
 });
