@@ -1,9 +1,9 @@
 // ← wp-content/themes/Divi/includes/builder/module/ContactForm.php: ET_Builder_Module_Contact_Form, the Contact Form module;
 // its fields (et_pb_contact_field) render first (ContactFormItem.ts), or the three default ones when it has none. Ported
 // for the page being viewed, with its default settings and its main attributes (title, email, captcha on or off,
-// submit_button_text, success_message, the Visual Builder's _unique_id): the form's nonce and captcha numbers are made
-// per request. No spam services, redirect, custom button or field colors; a submitted form (sending the email) is not
-// ported yet.
+// submit_button_text, success_message, the Visual Builder's _unique_id, the spam service, redirect and title level): the
+// form's nonce and captcha numbers are made per request. A spam provider account and a submitted form (sending the email) are
+// not ported yet.
 // ← wp-content/themes/Divi/includes/builder/module/type/WithSpamProtection.php: ET_Builder_Module_Type_WithSpamProtection
 // (the base render: the module's spam service setting, kept in an option per set of attributes).
 import { createHash } from 'node:crypto';
@@ -26,13 +26,21 @@ import { is_enabled as hover_is_enabled } from './helpers/HoverOptions';
 import { contact_form_globals, render_count } from './ContactFormItem';
 
 // @ports wp-content/themes/Divi/includes/builder/module/type/WithSpamProtection.php ET_Builder_Module_Type_WithSpamProtection::render 4.27.6
-// (spam services are not ported yet: the setting is off)
 // (also the Email Optin's: it returns $this->_checksum)
 export async function spam_protection_render(wp: WP, el: Element, attrs: ShortcodeAtts): Promise<string> {
+	// A spam provider account (a reCAPTCHA site and secret key) enqueues Google's script on the page (ET_Core_API_Spam_ReCaptcha):
+	// not ported yet; without one, the setting only adds the class (the form is checked as it is submitted).
+	const options = await get_option(wp, 'et_core_api_spam_options', false) as { accounts?: Record<string, Record<string, { site_key?: unknown; secret_key?: unknown }>> } | false;
+	const has_key = Object.values(options && typeof options === 'object' ? options.accounts ?? {} : {})
+		.some(provider_accounts => Object.values(provider_accounts ?? {}).some(account => !!account?.site_key && !!account?.secret_key));
+	if (has_key) throw new Error("BINA's spam provider accounts (the reCAPTCHA script, ET_Core_API_Spam_ReCaptcha) are not ported yet.");
 	const checksum = createHash('md5').update(serialize(Object.fromEntries(attrs))).digest('hex');
 	const name = `${el.slug}_${checksum}`;
 	const use_spam_service = await get_option(wp, name, false);
-	if (use_spam_service !== 'off') await update_option(wp, name, 'off');
+	if ((el.props.use_spam_service ?? '') === 'on') {
+		add_classname(el, 'et_pb_recaptcha_enabled');
+		if (use_spam_service !== 'on') await update_option(wp, name, 'on');
+	} else if (use_spam_service !== 'off') await update_option(wp, name, 'off');
 	return checksum;
 }
 
@@ -113,7 +121,11 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_contact_form', (wp, atts, content) => _render(wp, 'et_pb_contact_form', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { title: null, email: null, captcha: ['on', 'off'], submit_button_text: null, success_message: null, _unique_id: null, use_spam_service: ['off'] },
+	// (custom_message and recaptcha_min_score are read only as a form is submitted)
+	allowed: {
+		title: null, email: null, captcha: ['on', 'off'], submit_button_text: null, success_message: null, _unique_id: null, use_spam_service: ['on', 'off'], recaptcha_min_score: null,
+		custom_message: null, use_redirect: ['on', 'off'], redirect_url: null, title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+	},
 	defaults: {
 		captcha: 'on', email: '', title: '', custom_message: '', use_redirect: 'off', redirect_url: '', success_message: '', submit_button_text: '', title_level: 'h1',
 		custom_button: 'off', use_spam_service: 'off', form_field_text_color: '', form_field_focus_text_color: '', text_orientation: '', module_id: '',

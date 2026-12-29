@@ -87,12 +87,12 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
 // ET_Builder_Element::__construct: the shortcodes, with the attributes BINA renders.
 add_shortcode('et_pb_toggle', (wp, atts, content) => _render(wp, 'et_pb_toggle', atts, content ?? '', render, {
 	is_structure_element: false,
-	...COLOR_SETTINGS, allowed: { title: null, open: ['on', 'off'], ...COLOR_SETTINGS.allowed },
+	...COLOR_SETTINGS, allowed: { title: null, open: ['on', 'off'], title_level: HEADINGS, ...COLOR_SETTINGS.allowed },
 	defaults: { title: '', open: 'off', title_level: 'h5', text_orientation: '', ...COLORS, module_id: '' },
 }), THEME);
 // The Accordion's items: the toggle's render with the item's defaults merged in (resolve_conditional_defaults()).
 add_shortcode('et_pb_accordion_item', (wp, atts, content) => _render(wp, 'et_pb_accordion_item', atts, content ?? '', render, {
 	is_structure_element: false, slug: 'et_pb_toggle',
 	...COLOR_SETTINGS, allowed: { title: null, open: ['on', 'off'], toggle_level: ['', ...HEADINGS], ...COLOR_SETTINGS.allowed },
-	defaults: { title: '', open: 'off', title_level: 'h5', toggle_level: 'h5', text_orientation: '', ...COLORS, module_id: '' },
+	defaults: { title: '', open: 'off', title_level: 'h5', toggle_level: '', text_orientation: '', ...COLORS, module_id: '' },
 }), THEME);

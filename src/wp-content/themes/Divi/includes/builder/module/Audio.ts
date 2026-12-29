@@ -18,7 +18,8 @@ import { et_pb_multi_view_options, render_attrs, render_element, type FilterArgs
 
 // @ports wp-content/themes/Divi/includes/builder/module/Audio.php ET_Builder_Module_Audio::get_audio 4.27.6
 // (remove_all_filters( 'wp_audio_shortcode…' ): none are added here)
-const get_audio = (wp: WP, audio: string) => do_shortcode(wp, `[audio src="${audio}" /]`);
+// The player for the audio file; also the Visual Builder's computed field.
+export const get_audio = (wp: WP, args: Record<string, unknown> = {}) => do_shortcode(wp, `[audio src="${String(args.audio ?? '')}" /]`);
 
 // @ports wp-content/themes/Divi/includes/builder/module/Audio.php ET_Builder_Module_Audio::multi_view_filter_value 4.27.6
 function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): string {
@@ -70,7 +71,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 				<div class="et_pb_audio_module_content et_audio_container">
 					${title}
 					${meta}
-					${await get_audio(wp, audio)}
+					${await get_audio(wp, { audio })}
 				</div>
 			</div>`;
 }

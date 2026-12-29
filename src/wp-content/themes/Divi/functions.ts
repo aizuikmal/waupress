@@ -55,7 +55,7 @@ import { et_divi_theme_builder_hooks } from './includes/theme-builder';
 import { et_theme_builder_frontend_hooks } from './includes/builder/frontend-builder/theme-builder/frontend';
 import { et_theme_builder_register_entities, type TemplateLayouts } from './includes/builder/frontend-builder/theme-builder/theme-builder';
 
-import { ET_INIT, not_ported, THEME } from './theme';
+import { not_ported, THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
 import { et_divi_version_rollback_enable } from './core/components/VersionRollback';
 import { et_add_divi_support_center } from './core/components/SupportCenter';
@@ -144,13 +144,13 @@ async function et_divi_woocommerce_image_dimensions(wp: WP) {
 }
 const activated_page = (wp: WP) => wp.url.pathname === '/wp-admin/themes.php' && wp.url.searchParams.has('activated');
 // The file-level block of functions.php on themes.php?activated (where WordPress lands after an activation): the cache notice
-// marked as seen for this version (when functions.php loads, before after_setup_theme), and the image sizes on init 1 (see ET_INIT).
+// marked as seen for this version (when functions.php loads, before after_setup_theme), and the image sizes on init 1.
 add_action('after_setup_theme', 'et_pb_cache_notice', async (wp: WP) => {
 	if (!activated_page(wp)) return;
 	const { update_option } = await import('../../../wp-includes/option');
 	await update_option(wp, 'et_pb_cache_notice', { [et_get_theme_version()]: 'ignore' }); // Prevent Cache Warning From Being Displayed On First Install
 }, -1e9, THEME);
-add_action('after_setup_theme', 'et_divi_woocommerce_image_dimensions', async (wp: WP) => { if (activated_page(wp)) await et_divi_woocommerce_image_dimensions(wp); }, ET_INIT(1), THEME);
+add_action('init', 'et_divi_woocommerce_image_dimensions', async (wp: WP) => { if (activated_page(wp)) await et_divi_woocommerce_image_dimensions(wp); }, 1, THEME);
 // @ports wp-content/themes/Divi/functions.php et_divi_check_woocommerce_images 4.27.6
 add_action('admin_init', 'et_divi_check_woocommerce_images', async (wp: WP) => {
 	if ((await et_get_option(wp, 'divi_1_3_images')) === 'checked') return;

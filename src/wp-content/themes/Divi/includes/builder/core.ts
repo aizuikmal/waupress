@@ -258,10 +258,8 @@ export async function et_builder_portability_link(wp: WP, context: string, view:
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_framework 4.27.6 (the builder's shortcodes, its
 // modules and ab-testing.php's [et_pb_split_track], exist only when the framework loads: always outside wp-admin, on the
-// wp-admin pages et_builder_should_load_framework lists. wp-admin has no init action yet: decided as the first
-// admin_enqueue_scripts callback, before anything prints the shortcodes' names)
+// wp-admin pages et_builder_should_load_framework lists. Decided on init, by et_setup_builder: framework.ts)
 add_shortcode_condition(THEME, (wp, tag) => !tag.startsWith('et_pb_') || wp.globals.et_builder_framework_loaded !== false);
-add_action('admin_enqueue_scripts', 'et_builder_load_framework', async (wp: WP) => { wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp); }, -1e9, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php 4.27.6 (its ajax block: an admin-ajax.php request, outside the
 // Customizer, for none of the builder's actions returns from framework.php there, so et_builder_load_framework() never runs:
@@ -275,13 +273,18 @@ const BUILDER_LOAD_REQUESTS = ['et_pb_get_backbone_template', 'et_pb_get_backbon
 	'et_fb_update_builder_assets', 'et_pb_process_custom_font', 'et_builder_email_add_account', 'et_builder_email_remove_account', 'et_builder_email_get_lists',
 	'et_builder_save_settings', 'save_epanel', 'save_epanel_temp', 'et_builder_library_get_layout', 'et_builder_library_update_terms', 'et_builder_toggle_cloud_status',
 	'et_builder_library_save_temp_layout', 'et_builder_library_remove_temp_layout', 'et_builder_library_clear_temp_presets', 'update-theme'];
+// $_REQUEST's posted form, read once per request from a copy of the request (the ajax handler reads the request itself later).
+const forms = new WeakMap<WP, Promise<FormData | null>>();
+const request_form = (wp: WP): Promise<FormData | null> => {
+	if (!forms.has(wp)) forms.set(wp, wp.req.method === 'POST' ? wp.req.clone().formData().catch(() => null) : Promise.resolve(null));
+	return forms.get(wp)!;
+};
 const framework_returns = new WeakMap<WP, boolean>();
 export async function et_builder_framework_returns_early(wp: WP): Promise<boolean> {
 	if (framework_returns.has(wp)) return framework_returns.get(wp)!;
 	let returns = false;
 	if (wp.url.pathname === '/wp-admin/admin-ajax.php') {
-		// $_REQUEST (the posted form read from a copy of the request: the ajax handler reads it again)
-		const form = wp.req.method === 'POST' ? await wp.req.clone().formData().catch(() => null) : null;
+		const form = await request_form(wp);
 		const field = (name: string) => (form?.get(name) as string | null) ?? wp.url.searchParams.get(name);
 		if (field('wp_customize') !== 'on') { // is_customize_preview()
 			const action = field('action');
@@ -291,6 +294,15 @@ export async function et_builder_framework_returns_early(wp: WP): Promise<boolea
 	}
 	framework_returns.set(wp, returns);
 	return returns;
+}
+
+// framework.php's ET_BUILDER_LOAD_ON_AJAX: an admin-ajax.php request for one of the builder's actions, outside the Customizer:
+// init.php then loads view.php and assets.php for it.
+export async function et_builder_load_on_ajax(wp: WP): Promise<boolean> {
+	if (wp.url.pathname !== '/wp-admin/admin-ajax.php') return false;
+	const form = await request_form(wp);
+	const field = (name: string) => (form?.get(name) as string | null) ?? wp.url.searchParams.get(name);
+	return field('wp_customize') !== 'on' && BUILDER_LOAD_REQUESTS.includes(field('action') ?? '');
 }
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_should_load_framework 4.27.6 (no WP-CLI, imports,

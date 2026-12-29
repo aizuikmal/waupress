@@ -5,7 +5,7 @@
 // show_pagination, title_level): one value for every device, but the hover icon's. A random order throws.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
-import { wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
+import { wp_post_json, wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
 import { esc_url, wptexturize } from '../../../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../../../wp-includes/media';
 import { get_post_meta } from '../../../../../../wp-includes/post';
@@ -58,6 +58,14 @@ async function get_gallery(wp: WP, args: { gallery_ids: string; gallery_orderby:
 		});
 	}
 	return attachments;
+}
+
+// get_gallery() as the Visual Builder's computed field: its settings through wp_parse_args(), the attachments as json_encode()
+// prints them (each WP_Post with its alt text and image sources).
+export async function get_gallery_computed(wp: WP, args: Record<string, unknown>) {
+	const a = { gallery_ids: '', gallery_orderby: '', gallery_captions: '', fullwidth: 'off', orientation: 'landscape', ...args } as Record<string, string>;
+	return (await get_gallery(wp, { gallery_ids: a.gallery_ids, gallery_orderby: a.gallery_orderby, fullwidth: a.fullwidth, orientation: a.orientation }))
+		.map(({ image_alt_text, image_src_full, image_src_thumb, ...post }) => ({ ...wp_post_json(post as Post), image_alt_text, image_src_full, image_src_thumb }));
 }
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_image 4.27.6 (attributes
