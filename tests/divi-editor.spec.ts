@@ -29,12 +29,15 @@ async function edit(page: Page, base: string, path: string) {
 	await page.waitForTimeout(1200);
 }
 type Session = { cookie: string; nonce: string };
+// fetch(), once more when the kept-alive socket it reused was closed by the server meanwhile ("other side closed"): the sync
+// wp-cli runs before it (the activation) block the event loop for longer than Apache's KeepAliveTimeout (5 s).
+const fetch_retry = (url: string, init?: RequestInit) => fetch(url, init).catch(() => fetch(url, init));
 async function session(base: string): Promise<Session> {
-	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch_retry(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login(); // the first request after an activation
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
-	return { cookie, nonce: await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
+	return { cookie, nonce: await (await fetch_retry(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
 }
 // The page's HTML on both sites, identical once this test's page id is numbered on each side.
 function html_identical(path: Record<string, string>, ids: Record<string, number>) {
