@@ -36,10 +36,15 @@ async function login(page: Page, base: string) {
 	await page.waitForURL(/wp-admin/);
 }
 // The admin page Divi lands on after an activation, loaded logged in (its one-time migrations and onboarding redirect).
+// fetch(), once more when a kept-alive connection was closed by the server meanwhile (wp-cli runs between requests take longer
+// than Apache's keep-alive).
+async function fetch2(url: string, init?: RequestInit): Promise<Response> {
+	try { return await fetch(url, init); } catch { await new Promise(r => setTimeout(r, 2000)); return fetch(url, init); }
+}
 async function migrated(base: string) {
-	const res = await fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const res = await fetch2(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
-	await fetch(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } });
+	await fetch2(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } });
 	return cookie;
 }
 // The Theme Builder page (or the item editor: `query`), once the app has mounted and drawn its template cards.
@@ -316,7 +321,7 @@ test('Divi: the Theme Builder library', async ({ browser }) => {
 
 // A login cookie (a second login when the first lands on Divi's Dashboard: its one-time redirect).
 async function cookie(base: string): Promise<string> {
-	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch2(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login();
 	return (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
@@ -326,7 +331,7 @@ async function cookie(base: string): Promise<string> {
 // the posts the fetch made (the item editor's interim ones) and `made` numbered after the test's own.
 async function fetched(base: string, path: string, cookie: string): Promise<{ text: string; made: string[] }> {
 	const max = one(base, 'SELECT MAX(ID) AS id FROM wp_posts');
-	const res = await fetch(base + path, { headers: { cookie }, redirect: 'manual' });
+	const res = await fetch2(base + path, { headers: { cookie }, redirect: 'manual' });
 	const text = `${res.status}${res.headers.get('location') ? ` -> ${res.headers.get('location')}` : ''}\n${await res.text()}`;
 	return { text, made: rows(base, `SELECT ID FROM wp_posts WHERE ID > ${max} ORDER BY ID`).map(r => r.ID) };
 }
@@ -413,7 +418,7 @@ test('Divi: the Theme Builder library item editor and template preview', async (
 
 		// The saved template's preview, as the app's iframe opens it (its nonce from the page's data blob).
 		const preview = async (base: string, cookie: string) => {
-			const html = await (await fetch(base + PATH, { headers: { cookie } })).text();
+			const html = await (await fetch2(base + PATH, { headers: { cookie } })).text();
 			const nonce = /"et_pb_preview_nonce":"([0-9a-f]{10})"/.exec(html)?.[1] ?? '';
 			return `/?et_pb_preview=true&et_pb_preview_nonce=${nonce}&iframe_id=et-fb-preview-test-1&item_id=${items[base].template}`;
 		};
