@@ -1,13 +1,16 @@
 // ← wp-content/themes/Divi/includes/builder/module/PricingTablesItem.php: ET_Builder_Module_Pricing_Tables_Item, a Pricing
 // Tables module's table (et_pb_pricing_table). Ported with its default settings and its main attributes (featured, title,
 // subtitle, currency, per, sum, button_text, button_url, url_new_window, the content: lines that start with + (included)
-// or - (excluded)): no colors, custom button or button rel, one value for every device.
+// or - (excluded)) and its bullet, header and price area colors (per device, hover and sticky: the header's in a sticky Pricing
+// Tables): no custom button or button rel.
 import type { WP } from '../../../../../../wp-settings';
+import { esc_html } from '../../../../../../html';
 import { add_shortcode, do_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, module_classname, remove_classname,
 	render_button, video_background, type Element,
+	get_media_query, set_style, type StyleArgs,
 } from '../class-et-builder-element';
 import { et_pb_extract_items, et_pb_fix_shortcodes, et_pb_process_header_level } from '../functions';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
@@ -26,7 +29,8 @@ const filter_value = (items: string) => (raw_value: string, args: FilterArgs, mv
 };
 
 // @ports wp-content/themes/Divi/includes/builder/module/PricingTablesItem.php ET_Builder_Module_Pricing_Tables_Item::maybe_inherit_values 4.27.6
-// (the module item has no sticky option: the Pricing Tables' sticky transition, unused with default settings)
+// Module item has no sticky option so we can go ahead and inherit parent's sticky attr.
+const maybe_inherit_values = (wp: WP, el: Element) => { el.props.sticky_transition = pricing_tables_globals(wp).et_pb_pricing_tables_sticky_transition ?? ''; };
 
 // @ports wp-content/themes/Divi/includes/builder/module/PricingTablesItem.php ET_Builder_Module_Pricing_Tables_Item::render 4.27.6
 // (default settings and the main attributes: see the top of this file)
@@ -50,12 +54,28 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const custom_table_icon = button_custom === 'on' && custom_icon_values.desktop !== '' ? custom_icon_values.desktop : g.et_pb_pricing_tables_icon ?? '';
 	const custom_table_icon_tablet = button_custom === 'on' && custom_icon_values.tablet !== '' ? custom_icon_values.tablet : g.et_pb_pricing_tables_icon_tablet ?? '';
 	const custom_table_icon_phone = button_custom === 'on' && custom_icon_values.phone !== '' ? custom_icon_values.phone : g.et_pb_pricing_tables_icon_phone ?? '';
-	// Bullet, header background and pricing area background colors: no values with default settings.
-	await generate_styles(wp, el, { base_attr_name: 'bullet_color', selector: '%%order_class%% .et_pb_pricing_content ul.et_pb_pricing li span:before', css_property: 'border-color', render_slug, type: 'color' });
-	await generate_styles(wp, el, { base_attr_name: 'header_background_color', selector: '.et_pb_pricing %%order_class%%.et_pb_pricing_table .et_pb_pricing_heading', css_property: 'background-color', important: true, render_slug, type: 'color' });
-	await generate_styles(wp, el, { base_attr_name: 'price_background_color', selector: '%%order_class%%.et_pb_pricing_table .et_pb_pricing_content_top', css_property: 'background-color', render_slug, type: 'color' });
-	// Custom Padding Left On Center: the body text alignment is empty.
-	if (Object.values(body_text_align_values).includes('center')) throw new Error("BINA's Pricing Table body text alignment is not ported yet.");
+	// Bullet color. (Selector begins with current module item selector so this will never be sticky.)
+	await generate_styles(wp, el, { base_attr_name: 'bullet_color', selector: '%%order_class%% .et_pb_pricing_content ul.et_pb_pricing li span:before',
+		hover_selector: '%%order_class%% .et_pb_pricing_content ul.et_pb_pricing:hover li span:before', css_property: 'border-color', render_slug, type: 'color', is_sticky_module: false });
+	// Header Background Color. In the parent item, header BG color doesn't has higher selector because it uses .et_pb_pricing_table as
+	// hover location. So, we should append the same parent class here because there is no class can be used to make current selector
+	// higher. (Selector begins with parent module selector so this should use value inherited from the parent module for accuracy.)
+	await generate_styles(wp, el, { base_attr_name: 'header_background_color', selector: '.et_pb_pricing %%order_class%%.et_pb_pricing_table .et_pb_pricing_heading',
+		hover_selector: '.et_pb_pricing %%order_class%%.et_pb_pricing_table:hover .et_pb_pricing_heading', sticky_pseudo_selector_location: 'prefix', css_property: 'background-color',
+		important: true, render_slug, type: 'color', is_sticky_module: !!g.et_pb_pricing_tables_sticky });
+	// Pricing Area Background Color. (Selector begins with current module item selector so this will never be sticky.)
+	await generate_styles(wp, el, { base_attr_name: 'price_background_color', selector: '%%order_class%%.et_pb_pricing_table .et_pb_pricing_content_top',
+		hover_selector: '%%order_class%%.et_pb_pricing_table:hover .et_pb_pricing_content_top', css_property: 'background-color', render_slug, type: 'color', is_sticky_module: false });
+	// Custom Padding Left On Center.
+	for (const [body_text_align_device, body_text_align_value] of Object.entries(body_text_align_values)) {
+		if (body_text_align_value !== 'center') continue;
+		const padding_left_style: StyleArgs = { selector: '%%order_class%%.et_pb_pricing_table .et_pb_pricing li', declaration: esc_html('padding-left: 0;') };
+		if (body_text_align_device !== 'desktop') {
+			const current_media_query = body_text_align_device === 'tablet' ? 'max_width_980' : 'max_width_767';
+			padding_left_style.media_query = get_media_query(current_media_query);
+		}
+		set_style(wp, render_slug, padding_left_style);
+	}
 	button_url = button_url.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
 	const button = await render_button(wp, {
 		button_classname: ['et_pb_pricing_table_button'],
@@ -99,11 +119,15 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders (a child module's advanced-field defaults
 // are cleared: its header level is empty, so it takes the Pricing Tables').
+const COLORS = ['bullet_color', 'price_background_color', 'header_background_color'];
 add_shortcode('et_pb_pricing_table', (wp, atts, content) => _render(wp, 'et_pb_pricing_table', atts, content ?? '', render, {
 	is_structure_element: false, child: true,
 	allowed: {
 		featured: ['on', 'off'], title: null, subtitle: null, currency: null, per: null, sum: null, button_url: null, url_new_window: ['on', 'off'], button_text: null,
+		bullet_color: null, price_background_color: null, header_background_color: null,
 	},
+	responsive: COLORS, hover: COLORS, sticky: COLORS,
+	maybe_inherit_values,
 	defaults: {
 		featured: 'off', title: '', subtitle: '', currency: '', per: '', sum: '', button_url: '', url_new_window: 'off', button_text: '', button_rel: '', custom_button: '',
 		button_icon: '', header_level: '', body_text_align: '', bullet_color: '', price_background_color: '', header_background_color: '', module_id: '',

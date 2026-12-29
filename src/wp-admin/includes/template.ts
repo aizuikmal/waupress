@@ -136,22 +136,53 @@ const wp_meta_boxes = new WeakMap<WP, MetaBoxes>();
 const PRIORITIES = ['high', 'core', 'default', 'low'];
 
 // @ports wp-admin/includes/template.php add_meta_box 7.2 (a screen id; a box already in another context or priority moves)
-export function add_meta_box(wp: WP, id: string, title: string, callback: Exclude<MetaBox, false>['callback'], screen: string, context = 'advanced', priority = 'default', callback_args: Record<string, unknown> | null = null) {
+export function add_meta_box(wp: WP, id: string, title: string | null, callback: Exclude<MetaBox, false>['callback'] | null, screen: string, context = 'advanced', priority = 'default', callback_args: Record<string, unknown> | null = null) {
 	const boxes = wp_meta_boxes.get(wp) ?? {};
 	wp_meta_boxes.set(wp, boxes);
 	const page = (boxes[screen] ??= {});
 	page[context] ??= {};
 	for (const a_context of Object.keys(page)) {
 		for (const a_priority of PRIORITIES) {
+			// isset(): a removed box (false) counts, as in PHP (isset( false ) is true)
 			if (!page[a_context][a_priority] || !(id in page[a_context][a_priority])) continue;
-			// A core box that was removed is not added again.
-			if ((priority === 'core' || priority === 'sorted') && page[a_context][a_priority][id] === false) return;
-			if (priority === 'sorted') throw new Error('Meta boxes in an order the user chose are not ported yet.');
+			const found = page[a_context][a_priority][id];
+			// If a core box was previously removed, don't add.
+			if ((priority === 'core' || priority === 'sorted') && found === false) return;
+			// If a core box was previously added by a plugin, don't add.
+			if (priority === 'core') {
+				// If the box was added with default priority, give it core priority to maintain sort order.
+				if (a_priority === 'default') {
+					(page[a_context].core ??= {})[id] = found;
+					delete page[a_context].default[id];
+				}
+				return;
+			}
+			// If no priority given and ID already present, use existing priority.
+			if (!priority) priority = a_priority;
+			// Else, if we're adding to the sorted priority, we don't know the title or callback. Grab them from the previously
+			// added context/priority.
+			else if (priority === 'sorted' && found) ({ title, callback, args: callback_args } = found);
 			// An ID can be in only one priority and one context.
 			if (priority !== a_priority || context !== a_context) delete page[a_context][a_priority][id];
 		}
 	}
-	(page[context][priority] ??= {})[id] = { id, title, callback, args: callback_args };
+	if (!priority) priority = 'low';
+	(page[context][priority] ??= {})[id] = { id, title: title ?? '', callback: callback ?? (() => ''), args: callback_args };
+}
+
+// do_meta_boxes' static $already_sorted: the user's order is applied once a request.
+const already_sorted = new WeakSet<WP>();
+// @ports wp-admin/includes/template.php do_meta_boxes 7.2 (the boxes the user has manually sorted: pulled out of their
+// previous context/priority and into the one the user chose)
+async function sort_meta_boxes(wp: WP, screen: string) {
+	const { get_user_meta } = await import('../../wp-includes/user');
+	const sorted = await get_user_meta(wp.db, wp.user!.ID, `meta-box-order_${screen}`) as Record<string, unknown> | '';
+	if (!already_sorted.has(wp) && sorted && typeof sorted === 'object') {
+		for (const [box_context, ids] of Object.entries(sorted)) {
+			for (const id of String(ids).split(',')) if (id && id !== 'dashboard_browser_nag') add_meta_box(wp, id, null, null, screen, box_context, 'sorted');
+		}
+	}
+	already_sorted.add(wp);
 }
 
 // @ports wp-admin/includes/template.php remove_meta_box 7.2
@@ -162,12 +193,12 @@ export function remove_meta_box(wp: WP, id: string, screen: string, context: str
 	for (const priority of PRIORITIES) (page[priority] ??= {})[id] = false;
 }
 
-// @ports wp-admin/includes/template.php do_meta_boxes 7.2 (the block editor's: no hidden boxes, no user order yet)
+// @ports wp-admin/includes/template.php do_meta_boxes 7.2 (the block editor's: no hidden boxes)
 // What one context prints, and its boxes as the_block_editor_meta_boxes lists them for setAvailableMetaBoxesPerLocation.
 export async function do_block_editor_meta_boxes(wp: WP, screen: string, context: string, object: unknown): Promise<{ html: string; list: { id: string; title: string }[] }> {
 	const uid = wp.user!.ID;
 	const { get_user_meta } = await import('../../wp-includes/user');
-	if (await get_user_meta(wp.db, uid, `meta-box-order_${screen}`)) throw new Error('Meta boxes in an order the user chose are not ported yet.');
+	await sort_meta_boxes(wp, screen);
 	const closed = Object.values((await get_user_meta(wp.db, uid, `closedpostboxes_${screen}`)) || {}) as string[];
 	const list: { id: string; title: string }[] = [];
 	let html = `<div id="${esc_attr(context)}-sortables" class="meta-box-sortables">`;
@@ -184,11 +215,9 @@ export async function do_block_editor_meta_boxes(wp: WP, screen: string, context
 	return { html: `${html}</div>`, list };
 }
 
-// @ports wp-admin/includes/template.php do_meta_boxes 7.2 (the classic screen's: hidden boxes carry hide-if-js; no order the user
-// chose yet)
+// @ports wp-admin/includes/template.php do_meta_boxes 7.2 (the classic screen's: hidden boxes carry hide-if-js)
 export async function do_meta_boxes(wp: WP, screen: string, context: string, object: unknown, hidden: string[], closed: string[]): Promise<string> {
-	const { get_user_meta } = await import('../../wp-includes/user');
-	if (await get_user_meta(wp.db, wp.user!.ID, `meta-box-order_${screen}`)) throw new Error('Meta boxes in an order the user chose are not ported yet.');
+	await sort_meta_boxes(wp, screen);
 	let html = `<div id="${esc_attr(context)}-sortables" class="meta-box-sortables">`;
 	for (const priority of ['high', 'sorted', 'core', 'default', 'low']) {
 		for (const box of Object.values(wp_meta_boxes.get(wp)?.[screen]?.[context]?.[priority] ?? {})) {

@@ -39,6 +39,7 @@ export type AdminPage = {
 	scripts?: string[];       // the page's own script handles (queued after common and admin-bar)
 	styles?: string[];        // the page's own style handles
 	late_scripts?: string[];  // queued while the page body prints (editors, dialogs)
+	late_first?: () => string[]; // queued before those, as the body decided (the Visual editor's script)
 	late?: () => Promise<string>; // runs after the head has printed (wp_enqueue_media in a page body); returns footer HTML
 	load?: () => Promise<void>;   // the page hook's load-{$page_hook} callbacks (wp-admin/admin.php): after common and admin-bar are queued, before colors, utils and admin_enqueue_scripts
 	body: string | (() => Promise<string>); // what the page prints inside #wpbody-content (a function: made once the head has printed)
@@ -314,7 +315,7 @@ ${typeof page.body === 'function' ? await page.body() : page.body}
 </div>
 ${await do_action(wp, 'admin_footer', '')}${page.admin_footer ?? ''}${page.late ? await page.late() : ''}${wp_auth_check_html(wp)}	`;
 	// Footer scripts last, so everything the page enqueued above is in.
-	wp_enqueue_script(wp, ...(page.late_scripts ?? []));
+	wp_enqueue_script(wp, ...(page.late_first?.() ?? []), ...(page.late_scripts ?? []));
 	emojiLoader ||= await (await wp.env.ASSETS.fetch(new Request(`${wp.siteurl}/wp-includes/js/wp-emoji-loader.min.js`))).text();
 	const emoji = (page.is_block_editor && !page.emoji) || wp.globals.no_emoji_detection ? '' : `<script id="wp-emoji-settings" type="application/json">
 ${JSON.stringify({ baseUrl: 'https://s.w.org/images/core/emoji/17.0.2/72x72/', ext: '.png', svgUrl: 'https://s.w.org/images/core/emoji/17.0.2/svg/', svgExt: '.svg', source: { concatemoji: site_url(wp, 'wp-includes/js/wp-emoji-release.min.js?ver=7.2') } })}

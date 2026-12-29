@@ -131,17 +131,18 @@ add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_pb_content_main_query 4.27.6 (the_content and et_builder_render_layout)
 // On the main query of a builder post, or while a Theme Builder layout renders (also a builder post), Divi marks the comments
 // printed outside the builder (comment_class, et_pb_add_non_builder_comment_class); when a Comments module is in the post's content
-// it hides the post's own: not ported yet. In the_content a list of posts prints none.
+// it hides the post's own on the front end: not ported yet. In the_content a list of posts prints none.
 async function et_pb_content_main_query(wp: WP, content: string): Promise<string> {
 	const q = wp.globals.wp_query;
 	const post = wp.globals.post;
 	const { is_theme_builder_layout } = await import('./class-et-builder-element'); // (loaded late: this module loads early)
 	const main = is_theme_builder_layout(wp) || (!!q?.is_singular && !q.is_page && !!wp.globals.in_the_loop);
 	if (main && post && await et_pb_is_pagebuilder_used(wp, post.ID)) {
-		if (!is_theme_builder_layout(wp)) throw new Error("BINA's comments on a builder post (et_pb_add_non_builder_comment_class) are not ported yet.");
 		non_builder_comments.add(wp);
+		// (on the front end only: not in the Visual Builder)
 		const main_post = q?.posts[0];
-		if (q?.is_singular && main_post?.post_content.includes('[et_pb_comments')) throw new Error("BINA's Comments module hiding the post's own comments is not ported yet.");
+		const { ET_FB_ENABLED } = await import('./frontend-builder/init');
+		if (q?.is_singular && main_post?.post_content.includes('[et_pb_comments') && !(await ET_FB_ENABLED(wp))) throw new Error("BINA's Comments module hiding the post's own comments is not ported yet.");
 	}
 	return content;
 }

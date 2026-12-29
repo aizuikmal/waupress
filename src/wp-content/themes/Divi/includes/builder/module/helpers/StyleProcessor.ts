@@ -83,7 +83,7 @@ export async function process_extended_icon(wp: WP, selector: string, option_val
 	if (!['icon_font_family_and_content', 'icon_font_family'].includes(args.utility_arg)) return;
 	const type = args.utility_arg;
 	if (option_type === 'responsive') {
-		for (const [breakpoint, icon_value] of Object.entries(option_value as Record<string, string>)) {
+		for (const [breakpoint, icon_value] of Object.entries((option_value ?? {}) as Record<string, string>)) {
 			if (!icon_value || icon_value === '0') continue;
 			await _set_icon_styles(wp, icon_value, args.render_slug, selector, type, media_query_of(breakpoint), is_important);
 		}

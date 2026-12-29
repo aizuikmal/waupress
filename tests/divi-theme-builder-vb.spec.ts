@@ -14,6 +14,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { d1, getRawOption, putRawOption, sql, wpcli } from './sites';
 
 test.setTimeout(1_200_000);
@@ -43,15 +44,6 @@ async function cookie(base: string): Promise<string> {
 	await fetch_retry(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie: c } }); // Divi's one-time migrations
 	return c;
 }
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
-
 function rows(base: string, query: string): Record<string, string>[] {
 	const list = base === REF
 		? JSON.parse(wpcli('eval', `global $wpdb; echo json_encode($wpdb->get_results(base64_decode('${Buffer.from(query).toString('base64')}'), ARRAY_A));`)) as Record<string, unknown>[]
