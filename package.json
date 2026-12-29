@@ -59,6 +59,7 @@
     "pngjs": "^7.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.8.0",
+    "undici7": "npm:undici@^7.16.0",
     "wrangler": "^4.49.0"
   }
 }

@@ -32,9 +32,7 @@ const mask = ['#wp-admin-bar-wp-logo'];
 
 type Session = { base: string; cookie: string; nonces: Record<string, string>; tb: Record<string, string> };
 async function request(s: Pick<Session, 'base' | 'cookie'>, path: string, init: RequestInit = {}) {
-	// (a socket the test process kept alive from an earlier spec can be closed by the server as it is reused: tried once more)
-	const go = () => fetch(s.base + path, { redirect: 'manual', ...init, headers: { cookie: s.cookie, ...(init.headers as Record<string, string> ?? {}) } });
-	return go().catch(() => go());
+	return fetch(s.base + path, { redirect: 'manual', ...init, headers: { cookie: s.cookie, ...(init.headers as Record<string, string> ?? {}) } });
 }
 async function session(base: string): Promise<Session> {
 	const res = await request({ base, cookie: 'wordpress_test_cookie=WP%20Cookie%20check' }, '/wp-login.php', { method: 'POST', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }) });

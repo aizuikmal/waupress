@@ -133,13 +133,8 @@ test('Divi: Projects and the Divi Library lists', async ({ browser }) => {
 // ---- 10h5: saved layouts through the Library's ajax ----
 
 type Session = { cookie: string; token: string };
-// fetch(), once more when a kept-alive connection was closed by the server meanwhile (wp-cli runs between requests take longer
-// than Apache's keep-alive).
-async function fetch2(url: string, init?: RequestInit): Promise<Response> {
-	try { return await fetch(url, init); } catch { return fetch(url, init); }
-}
 async function session(base: string): Promise<Session> {
-	const login = () => fetch2(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login(); // the reference's first login after an activation (as tests/bina-modules.spec.ts)
 	const cookies = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]);
@@ -157,7 +152,7 @@ function nonce(base: string, s: Session, action: string): string {
 	return createHmac('md5', `${key}|nonce`).update(`${tick}|${action}|1|${s.token}`).digest('hex').slice(-12, -2);
 }
 async function ajax(base: string, s: Session, fields: [string, string][]): Promise<{ status: number; type: string; body: string }> {
-	const res = await fetch2(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body: new URLSearchParams(fields), headers: { cookie: s.cookie } });
+	const res = await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body: new URLSearchParams(fields), headers: { cookie: s.cookie } });
 	return { status: res.status, type: res.headers.get('content-type') ?? '', body: await res.text() };
 }
 // Each site's own values put aside: its URL, the ids this test made (numbered in order), dates and times.
@@ -203,7 +198,7 @@ test('Divi: a layout saved, listed, loaded and deleted through the Library ajax'
 	try {
 		// The Library list's "Add New Layout": a section with a new category (its nonce from the list's own page).
 		for (const base of [REF, OURS]) {
-			const page = await (await fetch2(base + LIBRARY, { headers: { cookie: sessions[base].cookie } })).text();
+			const page = await (await fetch(base + LIBRARY, { headers: { cookie: sessions[base].cookie } })).text();
 			const load_nonce = page.match(/"et_admin_load_nonce":"([0-9a-f]{10})"/)![1];
 			const options = JSON.stringify([
 				{ field_id: 'et_pb_new_template_name', field_val: 'Spec Saved Section' }, { field_id: 'new_template_type', field_val: 'section' },

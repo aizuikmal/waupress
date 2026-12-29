@@ -23,19 +23,14 @@ const V = '_builder_version="4.27.6" _module_preset="default"';
 const CONTENT = `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}][et_pb_text ${V}]<p>Hello <strong>BINA</strong> builder.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`;
 const PATH = `/${SLUG}/?et_fb=1&PageSpeed=off`;
 
-// fetch(), once more when the connection drops (a loaded machine: the reference's keep-alive sockets close under it).
-async function fetch_retry(url: string, init?: RequestInit): Promise<Response> {
-	try { return await fetch(url, init); } catch { await new Promise(r => setTimeout(r, 2000)); return fetch(url, init); }
-}
-
 type Session = { cookie: string; nonce: string };
 async function session(base: string): Promise<Session> {
-	const login = () => fetch_retry(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login();
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
-	await fetch_retry(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } }); // Divi's one-time migrations (see divi-customizer.spec)
-	return { cookie, nonce: await (await fetch_retry(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
+	await fetch(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } }); // Divi's one-time migrations (see divi-customizer.spec)
+	return { cookie, nonce: await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
 }
 
 // What differs between the two sites' pages and is not a difference: each site's page id, nonces under the app's own keys,
@@ -62,13 +57,13 @@ function html_identical(ids: Record<string, number>, path = PATH) {
 
 // The cached files the page links (et_fb_get_dynamic_asset), read back: the same on both sites but for the host.
 async function cached_files(base: string, s: Session): Promise<Record<string, string>> {
-	const html = await (await fetch_retry(base + PATH, { headers: { cookie: s.cookie } })).text();
+	const html = await (await fetch(base + PATH, { headers: { cookie: s.cookie } })).text();
 	const out: Record<string, string> = {};
 	for (const prefix of ['helpers', 'definitions']) {
 		const src = html.match(new RegExp(`src="([^"]*/wp-content/et-cache/[\\w-]+/${prefix}-page-\\d+\\.js)`))?.[1];
 		expect(src, `${base}: the ${prefix} file`).toBeTruthy();
 		const host = base.replace(/^https?:\/\//, '');
-		out[prefix] = (await (await fetch_retry(src!.replaceAll('&#038;', '&'))).text()).replaceAll(`\\/\\/${host}`, 'HOST');
+		out[prefix] = (await (await fetch(src!.replaceAll('&#038;', '&'))).text()).replaceAll(`\\/\\/${host}`, 'HOST');
 	}
 	return out;
 }
@@ -92,14 +87,14 @@ test('Divi: the Visual Builder opens on a builder page', async ({ browser }) => 
 	try {
 		for (const base of [REF, OURS]) {
 			const s = sessions[base];
-			const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
+			const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
 				method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
 				body: JSON.stringify({ title: SLUG, slug: SLUG, content: CONTENT, status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
 			});
 			ids[base] = ((await res.json()) as { id: number }).id;
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
 			// The first view: Divi turns the product tour off for the user and writes its cached files (on GET).
-			const first = await fetch_retry(base + PATH, { headers: { cookie: s.cookie } });
+			const first = await fetch(base + PATH, { headers: { cookie: s.cookie } });
 			expect(first.status, `${base}: the first view`).toBe(200);
 		}
 		html_identical(ids);
@@ -110,7 +105,7 @@ test('Divi: the Visual Builder opens on a builder page', async ({ browser }) => 
 		await compare(browser, 'divi-visual-builder', (page, base) => open(page, base), { mask: ['#wp-admin-bar-wp-logo'] });
 	} finally {
 		for (const base of [REF, OURS]) {
-			if (ids[base]) await fetch_retry(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			if (ids[base]) await fetch(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
 			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
 		}
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
@@ -141,25 +136,25 @@ test('Divi: a Text module edited and saved from the Visual Builder', async ({ br
 	try {
 		for (const base of [REF, OURS]) {
 			const s = sessions[base];
-			const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
+			const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
 				method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
 				body: JSON.stringify({ title: SAVE_SLUG, slug: SAVE_SLUG, content: CONTENT, status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
 			});
 			ids[base] = ((await res.json()) as { id: number }).id;
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
 			// The app's save nonce, from the page it opens on (ETBuilderBackendDynamic.nonces.renderSave).
-			const html = await (await fetch_retry(base + SAVE_PATH, { headers: { cookie: s.cookie } })).text();
+			const html = await (await fetch(base + SAVE_PATH, { headers: { cookie: s.cookie } })).text();
 			const nonce = html.match(/"renderSave":"([0-9a-f]{10})"/)?.[1];
 			expect(nonce, `${base}: the save nonce`).toBeTruthy();
 			const body = new URLSearchParams({ action: 'et_fb_ajax_save', et_fb_save_nonce: nonce!, post_id: String(ids[base]), 'options[status]': 'publish', modules: JSON.stringify(EDITED), layout_type: '' });
-			const saved = await fetch_retry(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: s.cookie } });
+			const saved = await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: s.cookie } });
 			answers[base] = await saved.json();
 		}
 		expect(answers[OURS], 'the save answer').toEqual(answers[REF]);
 		expect((answers[REF] as { success: boolean }).success, 'the reference saved').toBe(true);
 		expect(post_content(OURS, ids[OURS]), 'the saved post_content').toBe(post_content(REF, ids[REF]));
 		// The page on the site: viewed once (Divi's caches), then compared.
-		for (const base of [REF, OURS]) await fetch_retry(`${base}/${SAVE_SLUG}/`);
+		for (const base of [REF, OURS]) await fetch(`${base}/${SAVE_SLUG}/`);
 		await compare(browser, 'divi-visual-builder-saved', async (page, base) => {
 			for (let i = 0; i < 2; i++) { await page.goto(`${base}/${SAVE_SLUG}/`); await page.waitForLoadState('load'); }
 			await page.evaluate('document.fonts.ready');
@@ -172,7 +167,7 @@ test('Divi: a Text module edited and saved from the Visual Builder', async ({ br
 		}
 	} finally {
 		for (const base of [REF, OURS]) {
-			if (ids[base]) await fetch_retry(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			if (ids[base]) await fetch(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
 			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
 		}
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
@@ -208,20 +203,20 @@ test('Divi: the Visual Builder on a page of several modules', async ({ browser }
 	try {
 		for (const base of [REF, OURS]) {
 			const s = sessions[base];
-			const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
+			const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
 				method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
 				body: JSON.stringify({ title: MANY_SLUG, slug: MANY_SLUG, content: MANY, status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
 			});
 			ids[base] = ((await res.json()) as { id: number }).id;
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
-			const first = await fetch_retry(base + MANY_PATH, { headers: { cookie: s.cookie } });
+			const first = await fetch(base + MANY_PATH, { headers: { cookie: s.cookie } });
 			expect(first.status, `${base}: the first view`).toBe(200);
 		}
 		html_identical(ids, MANY_PATH);
 		await compare(browser, 'divi-visual-builder-modules', (page, base) => open(page, base, MANY_PATH), { mask: ['#wp-admin-bar-wp-logo'] });
 	} finally {
 		for (const base of [REF, OURS]) {
-			if (ids[base]) await fetch_retry(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			if (ids[base]) await fetch(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
 			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
 		}
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
@@ -343,7 +338,7 @@ const set_option_row = (base: string, name: string, value: string | null) => {
 type Dynamic = { shortcode_object: BuilderItem[]; nonces: Record<string, string>; conditionalTags: unknown; currentPage: unknown; postType: string };
 type BuilderItem = { type: string; attrs: Record<string, unknown>; content: unknown; [key: string]: unknown };
 async function backend_dynamic(base: string, s: Session, path: string): Promise<Dynamic> {
-	const html = await (await fetch_retry(base + path, { headers: { cookie: s.cookie } })).text();
+	const html = await (await fetch(base + path, { headers: { cookie: s.cookie } })).text();
 	const json = html.match(/var ETBuilderBackendDynamic = (\{.*\});\n/)?.[1];
 	expect(json, `${base}: ETBuilderBackendDynamic`).toBeTruthy();
 	return JSON.parse(json!) as Dynamic;
@@ -395,16 +390,16 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 			set_option_row(base, PRESET_OPTION, php_serialize(SETTINGS_PRESETS));
 			const s = sessions[base];
 			// (made empty, its content written after: REST would render it for its answer before it is a builder page)
-			const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
+			const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
 				method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
 				body: JSON.stringify({ title: SETTINGS_SLUG, slug: SETTINGS_SLUG, content: '', status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
 			});
 			ids[base] = ((await res.json()) as { id: number }).id;
 			sql(base, `UPDATE wp_posts SET post_content = '${SETTINGS.replace(/'/g, "''")}' WHERE ID = ${ids[base]}`);
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
-			const first = await fetch_retry(base + SETTINGS_PATH, { headers: { cookie: s.cookie } });
+			const first = await fetch(base + SETTINGS_PATH, { headers: { cookie: s.cookie } });
 			// (ours names what stops it when asked: src/index.ts)
-			const why = first.status === 200 ? '' : (await (await fetch_retry(base + SETTINGS_PATH, { headers: { cookie: s.cookie, 'x-wau-not-ported': 'list' } })).text()).replace(/^[\s\S]*<!-- wau-not-ported (.*) -->\s*$/, '$1').slice(0, 2000);
+			const why = first.status === 200 ? '' : (await (await fetch(base + SETTINGS_PATH, { headers: { cookie: s.cookie, 'x-wau-not-ported': 'list' } })).text()).replace(/^[\s\S]*<!-- wau-not-ported (.*) -->\s*$/, '$1').slice(0, 2000);
 			expect(first.status, `${base}: the first view ${why}`).toBe(200);
 		}
 		const all_ids = Object.values(ids);
@@ -425,7 +420,7 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 					options: { conditional_tags: d.conditionalTags, current_page: d.currentPage, post_type: d.postType },
 					object: [{ type: module.type, content: module.content, attrs: module.attrs, raw_child_content: module.raw_child_content ?? '' }],
 				});
-				const res = await fetch_retry(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie } });
+				const res = await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie } });
 				answers[base].push(await res.text());
 			}
 		}
@@ -446,7 +441,7 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 					'dynamic:b:2': { group: 'dynamic', field: 'site_tagline', settings: {}, attribute: 'content' },
 				},
 			})];
-			for (const body of bodies) calls[base].push(await (await fetch_retry(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie } })).text());
+			for (const body of bodies) calls[base].push(await (await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie } })).text());
 		}
 		same('calls', calls[OURS], calls[REF], all_ids);
 		// The screen once the app has mounted (it makes those calls itself).
@@ -464,14 +459,14 @@ test('Divi: the Visual Builder on a page of many settings (open, render, save)',
 				options: { conditional_tags: d.conditionalTags, current_page: d.currentPage, post_type: d.postType, status: 'publish', return_rendered_content: 'false' },
 				modules: JSON.stringify(modules), unsyncedGlobalSettings: 'none', et_builder_version: 'VB|Divi|4.27.6',
 			});
-			const res = await fetch_retry(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie } });
+			const res = await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie } });
 			saves[base] = await res.text();
 		}
 		same('save', saves[OURS], saves[REF], all_ids);
 		expect(post_content(OURS, ids[OURS]), 'the saved post_content').toBe(post_content(REF, ids[REF]));
 		same('meta', post_meta(OURS, ids[OURS]), post_meta(REF, ids[REF]), all_ids);
 		// The saved page on the site: viewed once (Divi's caches), then compared.
-		for (const base of [REF, OURS]) await fetch_retry(`${base}/${SETTINGS_SLUG}/`);
+		for (const base of [REF, OURS]) await fetch(`${base}/${SETTINGS_SLUG}/`);
 		await compare(browser, 'divi-visual-builder-settings-saved', async (page, base) => {
 			for (let i = 0; i < 2; i++) { await page.goto(`${base}/${SETTINGS_SLUG}/`); await page.waitForLoadState('load'); }
 			await page.evaluate('document.fonts.ready');
@@ -498,7 +493,7 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 	const et_divi = { [REF]: getRawOption(REF, 'et_divi'), [OURS]: getRawOption(OURS, 'et_divi') };
 	const ids: Record<string, number> = {};
 	const made: Record<string, { type: string; id: number }[]> = { [REF]: [], [OURS]: [] };
-	const rest = async (base: string, method: string, path: string, data?: unknown) => ((await (await fetch_retry(`${base}/wp-json${path}`, {
+	const rest = async (base: string, method: string, path: string, data?: unknown) => ((await (await fetch(`${base}/wp-json${path}`, {
 		method, headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) },
 		body: data === undefined ? undefined : JSON.stringify(data),
 	})).json()) as { id: number }).id;
@@ -506,9 +501,9 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 		const menus: Record<string, number> = {};
 		for (const base of [REF, OURS]) {
 			// (the projects a run stopped part-way left behind: removed first)
-			const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } })).json()) as { id: number; title: { rendered: string } }[];
+			const left = (await (await fetch(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } })).json()) as { id: number; title: { rendered: string } }[];
 			for (const project of Array.isArray(left) ? left.filter(p => COMPUTED_PROJECTS.includes(p.title.rendered)) : []) {
-				await fetch_retry(`${base}/wp-json/wp/v2/project/${project.id}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+				await fetch(`${base}/wp-json/wp/v2/project/${project.id}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
 			}
 			for (const [i, title] of COMPUTED_PROJECTS.entries()) {
 				made[base].push({ type: 'project', id: await rest(base, 'POST', '/wp/v2/project', { title, content: `<p>${title}.</p>`, status: 'publish', date_gmt: `2026-11-0${i + 1}T10:00:00` }) });
@@ -522,14 +517,14 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 			ids[base] = await rest(base, 'POST', '/wp/v2/pages', { title: COMPUTED_SLUG, slug: COMPUTED_SLUG, content: '', status: 'publish', date_gmt: '2026-12-01T10:00:00' });
 			sql(base, `UPDATE wp_posts SET post_content = '${COMPUTED_CONTENT.replace(/'/g, "''")}' WHERE ID = ${ids[base]}`);
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_use_builder', 'on')`);
-			const first = await fetch_retry(base + COMPUTED_PATH, { headers: { cookie: sessions[base].cookie } });
+			const first = await fetch(base + COMPUTED_PATH, { headers: { cookie: sessions[base].cookie } });
 			expect(first.status, `${base}: the first view`).toBe(200);
 		}
 		// The page in the Visual Builder: its HTML (the builder data in ETBuilderBackendDynamic) identical.
 		html_identical(ids, COMPUTED_PATH);
 		const answers: Record<string, string[]> = { [REF]: [], [OURS]: [] };
 		for (const base of [REF, OURS]) {
-			const html = await (await fetch_retry(base + COMPUTED_PATH, { headers: { cookie: sessions[base].cookie } })).text();
+			const html = await (await fetch(base + COMPUTED_PATH, { headers: { cookie: sessions[base].cookie } })).text();
 			const json = html.match(/var ETBuilderBackendDynamic = (\{.*\});\n/)?.[1];
 			expect(json, `${base}: ETBuilderBackendDynamic`).toBeTruthy();
 			const d = JSON.parse(json!) as { nonces: Record<string, string>; conditionalTags: unknown; currentPage: unknown; postType: string; requestType: string };
@@ -540,7 +535,7 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 					depends_on: Object.fromEntries(Object.entries(depends_on).map(([k, v]) => [k, v.replace('{{menu}}', String(menus[base]))])),
 				});
 				// (ours names what stops it when asked: src/index.ts)
-				const res = await fetch_retry(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie, ...(base === OURS ? { 'x-wau-not-ported': 'list' } : {}) } });
+				const res = await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie, ...(base === OURS ? { 'x-wau-not-ported': 'list' } : {}) } });
 				answers[base].push(`${res.status} ${await res.text()}`);
 			}
 		}
@@ -559,8 +554,8 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 		expect(ours.map((a, i) => `${COMPUTED_CALLS[i][0]} ${COMPUTED_CALLS[i][1]}: ${a}`)).toEqual(ref.map((a, i) => `${COMPUTED_CALLS[i][0]} ${COMPUTED_CALLS[i][1]}: ${a}`));
 	} finally {
 		for (const base of [REF, OURS]) {
-			if (ids[base]) await fetch_retry(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
-			for (const m of made[base]) await fetch_retry(`${base}/wp-json/wp/v2/${m.type}/${m.id}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			if (ids[base]) await fetch(`${base}/wp-json/wp/v2/pages/${ids[base]}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
+			for (const m of made[base]) await fetch(`${base}/wp-json/wp/v2/${m.type}/${m.id}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
 			if (et_divi[base] !== null) putRawOption(base, 'et_divi', et_divi[base]!);
 		}
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
