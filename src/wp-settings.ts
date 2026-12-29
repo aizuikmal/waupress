@@ -129,6 +129,8 @@ export const site_url = (wp: WP, path = '') => wp.siteurl + (path ? '/' + path.r
 // @ports wp-includes/link-template.php admin_url 7.2
 // @ports wp-includes/load.php is_admin 7.2 (a wp-admin request: WP_ADMIN)
 export const is_admin = (wp: WP) => wp.url.pathname.startsWith('/wp-admin/');
+// @ports wp-includes/load.php wp_doing_ajax 7.2 (an admin-ajax.php request: DOING_AJAX; no wp_doing_ajax filter)
+export const wp_doing_ajax = (wp: WP) => wp.url.pathname === '/wp-admin/admin-ajax.php';
 export const admin_url = (wp: WP, path = '') => site_url(wp, 'wp-admin/' + path.replace(/^\//, ''));
 // @ports wp-includes/link-template.php home_url 7.2
 export const home_url = (wp: WP, path = '') => (wp.options.get('home') ?? wp.siteurl).replace(/\/$/, '') + '/' + path.replace(/^\//, '');

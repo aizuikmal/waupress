@@ -10,13 +10,17 @@ import { THEME } from '../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, generate_css_filters, get_module_data_attributes, get_parallax_image_background,
 	module_classname, module_id, remove_classname, set_style, video_background, type Element, add_css_selector_filter, get_hover_value, get_media_query, port_setting,
+	box_shadow_overrides,
 } from './class-et-builder-element';
+import * as box_shadow_field from './module/field/BoxShadow';
 import { et_pb_fix_shortcodes } from './functions';
 import { module_definition } from './module-fields';
 import * as responsive from './module/helpers/ResponsiveOptions';
 import * as hover from './module/helpers/HoverOptions';
 import { et_divi_maybe_adjust_row_advanced_options_selector } from '../../et-pagebuilder/et-pagebuilder';
 import * as sticky from './module/helpers/StickyOptions';
+import { divider_field, get_svg, process_svg } from './module/field/Divider';
+import { et_pb_multi_view_options, has_value, render_attrs } from './module/helpers/MultiViewOptions';
 
 const STRUCTURE = { is_structure_element: true };
 // ET_Builder_Element::contains( $content, array( 'et_pb_menu', 'et_pb_fullwidth_menu' ) )
@@ -58,17 +62,38 @@ const section_get_parallax_image_background = (wp: WP, el: Element, base_name = 
 // '' when unset.
 const SPECIALTY_COLUMNS = [1, 2, 3];
 
+// $this->render_count() of the Section: how many sections have rendered in this request.
+const section_render_counts = new WeakMap<WP, number>();
+const section_render_count = (wp: WP) => section_render_counts.get(wp) ?? 0;
+
+// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::is_section_divider_enabled 4.27.6
+// (its device loop returns on the desktop pass: the desktop styles decide; the features manager's cache gives the same value)
+const is_section_divider_enabled = (el: Element) => !!(responsive.get_any_value(el.props, 'top_divider_style', '') || responsive.get_any_value(el.props, 'bottom_divider_style', '')
+	|| responsive.get_any_value(el.props, 'top_divider_style', '', true) || responsive.get_any_value(el.props, 'bottom_divider_style', '', true));
+
 // @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::render 4.27.6 (a regular,
-// fullwidth or specialty section with default settings: no divider, positioning, custom gutter, equal columns or the specialty
-// columns' own backgrounds (but their videos and parallax), paddings and CSS; $et_pb_rendering_column_content is never set in
-// Divi 4.27.6: a regular row)
+// fullwidth or specialty section, its dividers and positioning per device and on hover, a specialty section's equal columns and
+// custom gutter: not the specialty columns' own backgrounds (but their videos and parallax), paddings and CSS, nor a global
+// section; $et_pb_rendering_column_content is never set in Divi 4.27.6: a regular row)
 async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content: string, function_name: string): Promise<string> {
 	const specialty = el.props.specialty;
 	const state = builder_state(wp);
 	const sp = specialty_state(wp);
 	let et_pb_all_column_settings_backup: typeof state.all_column_settings | null = null;
+	let gutter_class = '', gutter_hover_data = '';
 	if (specialty === 'on') {
 		et_pb_all_column_settings_backup = structuredClone(state.all_column_settings);
+		if (el.props.make_equal === 'on') add_classname(el, 'et_pb_equal_columns');
+		let gutter_width = el.props.gutter_width ?? '';
+		if (el.props.use_custom_gutter === 'on' && gutter_width !== '') {
+			gutter_width = gutter_width === '0' ? '1' : gutter_width; // set the gutter to 1 if 0 entered by user.
+			gutter_class += ` et_pb_gutters${gutter_width}`;
+			const gutter_width_hover = get_hover_value(el, 'gutter_width');
+			if (hover.is_enabled('gutter_width', el.props) && gutter_width_hover && gutter_width_hover !== '0' && gutter_width !== gutter_width_hover) {
+				gutter_class += ' et_pb_gutter_hover';
+				gutter_hover_data = ` data-original_gutter="${esc_attr(gutter_width)}" data-hover_gutter="${esc_attr(gutter_width_hover)}"`;
+			}
+		}
 		const p = (name: string) => el.props[name] ?? '';
 		// $internal_columns_settings_array: the columns keep their mobile padding (their backgrounds, paddings and CSS: their
 		// default settings).
@@ -134,19 +159,50 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 	if (el.props.inner_shadow === 'on' && !(background_image !== '' && el.props.parallax === 'on' && el.props.parallax_method === 'off')) add_classname(el, 'et_pb_inner_shadow');
 	if (el.props.fullwidth === 'on') add_classname(el, 'et_pb_fullwidth_section');
 	add_classname(el, specialty === 'on' ? 'et_section_specialty' : 'et_section_regular');
-	// Position Options (the desktop view: the other views' classes are multi view data, not ported yet).
-	if (responsive.is_responsive_enabled(el.props, 'positioning') || hover.is_enabled('positioning', el.props)) {
-		throw new Error("BINA's section positioning per device or on hover (multi view classes, data-et-multi-view) is not ported yet.");
+	if (is_transparent_background(background_color) || is_transparent_background(background_color_tablet) || is_transparent_background(background_color_phone)) add_classname(el, 'et_section_transparent');
+	// Setup for SVG.
+	let bottom = '', top = '';
+	const divider = divider_field(wp);
+	// pass section number for background color usage.
+	divider.count = section_render_count(wp);
+	// Check if animation is enabled.
+	if (is_section_divider_enabled(el)) {
+		// Divider Placement.
+		for (const placement of ['bottom', 'top'] as const) {
+			// Divider Responsive.
+			for (const device of ['desktop', 'tablet', 'phone']) {
+				// Ensure responsive settings for style is active on tablet and phone.
+				const is_desktop = device === 'desktop';
+				const is_responsive_style = responsive.is_responsive_enabled(el.props, `${placement}_divider_style`);
+				// Get all responsive values if it's exist and not empty.
+				const values = is_desktop ? {} : responsive.get_any_responsive_values(el.props, {
+					[`${placement}_divider_color`]: '', [`${placement}_divider_height`]: '', [`${placement}_divider_repeat`]: '', [`${placement}_divider_flip`]: '', [`${placement}_divider_arrangement`]: '',
+				}, false, device);
+				// Get Divider Style.
+				let divider_style = is_desktop || Object.keys(values).length ? responsive.get_any_value(el.props, `${placement}_divider_style`) : '';
+				if (!is_desktop && is_responsive_style) divider_style = responsive.get_any_value(el.props, `${placement}_divider_style`, '', true, device);
+				// Check if style is not default.
+				if (divider_style === '') continue;
+				// get an svg for using in ::before.
+				process_svg(wp, divider, placement, el.props, !is_desktop ? device : '');
+				// Get the placeholder for the bottom/top.
+				if (placement === 'bottom' && bottom === '') bottom = get_svg('bottom');
+				else if (placement === 'top' && top === '') top = get_svg('top');
+				// add a corresponding class.
+				add_classname(el, divider.classes);
+			}
+		}
 	}
-	if (el.props.positioning === 'absolute') add_classname(el, 'et_pb_section--absolute');
-	if (el.props.positioning === 'fixed') add_classname(el, 'et_pb_section--fixed');
+	// Position Options.
+	const multi_view = et_pb_multi_view_options(el);
+	if (has_value(multi_view, 'positioning', 'absolute')) add_classname(el, 'et_pb_section--absolute');
+	if (has_value(multi_view, 'positioning', 'fixed')) add_classname(el, 'et_pb_section--fixed');
+	const muti_view_attributes = await render_attrs(wp, multi_view, { classes: { 'et_pb_section--absolute': { positioning: 'absolute' }, 'et_pb_section--fixed': { positioning: 'fixed' } } });
 	// Remove automatically added classnames.
 	remove_classname(el, 'et_pb_module');
 	if (contains_menu(content)) add_classname(el, 'et_pb_section--with-menu');
 	// Save module classes into variable BEFORE processing the content with `do_shortcode()`.
 	const module_classes = module_classname(el);
-	const top = '', bottom = '', muti_view_attributes = '';
-	const gutter_class = '', gutter_hover_data = '';
 	const output = `<div${module_id(el)} class="${module_classes}"${get_module_data_attributes(el)} ${muti_view_attributes}>
 				${top}
 				${parallax_image}
@@ -160,6 +216,8 @@ async function section_render(wp: WP, el: Element, _atts: ShortcodeAtts, content
 			</div>`;
 	// reset the global column settings to make sure they are not affected by internal content.
 	if (et_pb_all_column_settings_backup) state.all_column_settings = et_pb_all_column_settings_backup;
+	// $this->_bump_render_count() (in _render, once the section has rendered)
+	section_render_counts.set(wp, section_render_count(wp) + 1);
 	return output;
 }
 
@@ -340,8 +398,18 @@ async function column_render(wp: WP, el: Element, _atts: ShortcodeAtts, content:
 const VB = { fb_built: ['1'], fullwidth: ['on', 'off'], specialty: ['on', 'off'] };
 add_shortcode('et_pb_section', (wp, atts, content) => _render(wp, 'et_pb_section', atts, content ?? '', section_render,
 	{ ...STRUCTURE, allowed: VB, defaults: { fullwidth: 'off', specialty: 'off', module_id: '' } }), THEME);
-// The Section's own settings its render prints: the inner shadow, and a specialty section's column videos and parallax.
-port_setting((name, _field, slug) => slug === 'et_pb_section' && (name === 'inner_shadow'
+// @ports wp-content/themes/Divi/includes/builder/main-structure-elements.php ET_Builder_Section::process_box_shadow 4.27.6
+// Make section z-index higher if it has outer box shadow #4762.
+box_shadow_overrides.set('et_pb_section', (wp, el, function_name) => {
+	const style = box_shadow_field.get_value(el.props), hover_style = box_shadow_field.get_value(el.props, { hover: true });
+	if (style !== '' && style !== 'none' && !style.includes('inset')) set_style(wp, function_name, { selector: '%%order_class%%', declaration: 'z-index: 10;' });
+	if (hover_style !== '' && hover_style !== 'none' && !hover_style.includes('inset')) set_style(wp, function_name, { selector: '%%order_class%%:hover', declaration: 'z-index: 10;' });
+});
+
+// The Section's own settings its render prints: the inner shadow, the dividers, a specialty section's equal columns, custom
+// gutter and its column videos and parallax.
+port_setting((name, _field, slug) => slug === 'et_pb_section' && (name === 'inner_shadow' || ['make_equal', 'use_custom_gutter', 'gutter_width'].includes(name)
+	|| /^(top|bottom)_divider_(style|color|height|repeat|flip|arrangement)$/.test(name)
 	|| /^(parallax|parallax_method|background_video_(mp4|webm|width|height|pause_outside_viewport)|allow_player_pause)_[123]$/.test(name)));
 add_shortcode('et_pb_row_inner', (wp, atts, content) => _render(wp, 'et_pb_row_inner', atts, content ?? '', row_inner_render,
 	{ ...STRUCTURE, allowed: { column_structure: null }, defaults: { column_padding_mobile: '', module_id: '' } }), THEME);
@@ -349,7 +417,7 @@ add_shortcode('et_pb_row', (wp, atts, content) => _render(wp, 'et_pb_row', atts,
 	// column_structure: the Visual Builder's layout picker; render() does not read it.
 	{ ...STRUCTURE, allowed: { column_structure: null }, defaults: { column_padding_mobile: '', module_id: '' } }), THEME);
 const COLUMN_TYPES = ['4_4', '1_2', '1_3', '2_3', '1_4', '3_4', '1_5', '2_5', '3_5', '4_5', '1_6', '5_6', '3_8', '5_8'];
-const COLUMN = { ...STRUCTURE, allowed: { type: [...COLUMN_TYPES, '1_1'], specialty_columns: ['2', '3'], saved_specialty_column_type: COLUMN_TYPES },
+const COLUMN = { ...STRUCTURE, child: true, allowed: { type: [...COLUMN_TYPES, '1_1'], specialty_columns: ['2', '3'], saved_specialty_column_type: COLUMN_TYPES },
 	defaults: { type: '4_4', specialty_columns: '', saved_specialty_column_type: '' } };
 add_css_selector_filter('et_pb_row', et_divi_maybe_adjust_row_advanced_options_selector);
 // The Row's own settings its render prints: equal columns, the custom gutter, the deprecated Keep Padding on Mobile.

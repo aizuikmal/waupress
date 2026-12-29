@@ -289,28 +289,24 @@ const BUILDER_LOAD_REQUESTS = [
 	'et_builder_get_woocommerce_tabs', 'et_builder_global_colors_save', 'et_builder_default_colors_update', 'et_builder_ajax_save_domain_token',
 	'et_fb_fetch_before_after_components', 'et_code_snippets_library_get_items', 'et_builder_global_colors_get', 'et_update_customizer_fonts',
 	'et_ai_shortcode_string_to_object'];
+// $_REQUEST's posted form, read once per request from a copy of the request (the ajax handler reads the request itself later).
+const forms = new WeakMap<WP, Promise<FormData | null>>();
+const request_form = (wp: WP): Promise<FormData | null> => {
+	if (!forms.has(wp)) forms.set(wp, wp.req.method === 'POST' ? wp.req.clone().formData().catch(() => null) : Promise.resolve(null));
+	return forms.get(wp)!;
+};
 const framework_returns = new WeakMap<WP, boolean>();
 export async function et_builder_framework_returns_early(wp: WP): Promise<boolean> {
 	if (framework_returns.has(wp)) return framework_returns.get(wp)!;
 	let returns = false;
 	if (wp.url.pathname === '/wp-admin/admin-ajax.php') {
-		// $_POST, and $_REQUEST ($_GET, then $_POST over it), read from a copy of the request: the ajax handler reads it again
-		const form = wp.req.method === 'POST' ? await wp.req.clone().formData().catch(() => null) : null;
+		const form = await request_form(wp);
 		const posted = (name: string) => (form?.get(name) as string | null) ?? null;
-		const request = (name: string) => posted(name) ?? wp.url.searchParams.get(name);
-		if (request('wp_customize') !== 'on') { // is_customize_preview()
-			// Default ajax request exceptions, then the third parties' (et_builder_load_requests: built-in exceptions are not removable)
-			// and the legacy action-only list (et_builder_load_actions)
-			const requests: Record<string, string[]> = { action: [...BUILDER_LOAD_REQUESTS] };
-			const custom = await apply_filters(wp, 'et_builder_load_requests', {} as Record<string, string[]>);
-			for (const [query_string, values] of Object.entries(custom ?? {})) requests[query_string] = [...values, ...(requests[query_string] ?? [])];
-			const load_actions = await apply_filters(wp, 'et_builder_load_actions', [] as string[]);
-			if (load_actions.length) requests.action = [...load_actions, ...requests.action];
-			const load_builder_on_ajax = Object.entries(requests).some(([query_string, values]) => Array.isArray(values) && values.includes(request(query_string) ?? '\0'));
+		if (!(await is_customize_ajax(wp))) {
 			const action = posted('action');
 			const force_builder_load = posted('et_load_builder_modules') === '1';
 			const has_et_data = [...(form?.keys() ?? []), ...wp.url.searchParams.keys()].some(k => k === 'data[et]' || k.startsWith('data[et]['));
-			returns = action === 'heartbeat' ? !has_et_data : !force_builder_load && !load_builder_on_ajax;
+			returns = action === 'heartbeat' ? !has_et_data : !force_builder_load && !(await et_builder_load_on_ajax(wp));
 		}
 	}
 	framework_returns.set(wp, returns);
@@ -324,6 +320,32 @@ export async function et_builder_framework_returns_early(wp: WP): Promise<boolea
 // before them, is lost, so its ajax actions do not load the framework)
 add_filter('et_builder_load_requests', 'ET_Cloud_App::updateAjaxCallsList', () => ({ action: ['et_cloud_update_tokens'] }), 10, THEME);
 add_filter('et_builder_load_requests', 'ET_AI_App::update_ajax_calls_list', () => ({ action: ['et_builder_update_et_account_local', 'et_ai_upload_image', 'et_ai_layout_save_defaults', 'et_ai_shortcode_string_to_object'] }), 10, THEME);
+
+// $_POST, and $_REQUEST ($_GET, then $_POST over it)
+const request_field = async (wp: WP, name: string) => ((await request_form(wp))?.get(name) as string | null) ?? wp.url.searchParams.get(name);
+const is_customize_ajax = async (wp: WP) => (await request_field(wp, 'wp_customize')) === 'on'; // is_customize_preview()
+
+// framework.php's ET_BUILDER_LOAD_ON_AJAX: an admin-ajax.php request, outside the Customizer, whose $_REQUEST has a value of
+// the builder's list: the default ajax request exceptions, then the third parties' (et_builder_load_requests: built-in exceptions
+// are not removable) and the legacy action-only list (et_builder_load_actions). init.php then loads view.php and assets.php for it.
+const load_on_ajax = new WeakMap<WP, Promise<boolean>>();
+export function et_builder_load_on_ajax(wp: WP): Promise<boolean> {
+	if (!load_on_ajax.has(wp)) load_on_ajax.set(wp, (async () => {
+		if (wp.url.pathname !== '/wp-admin/admin-ajax.php' || await is_customize_ajax(wp)) return false;
+		const requests: Record<string, string[]> = { action: [...BUILDER_LOAD_REQUESTS] };
+		const custom = await apply_filters(wp, 'et_builder_load_requests', {} as Record<string, string[]>);
+		for (const [query_string, values] of Object.entries(custom ?? {})) requests[query_string] = [...values, ...(requests[query_string] ?? [])];
+		const load_actions = await apply_filters(wp, 'et_builder_load_actions', [] as string[]);
+		if (load_actions.length) requests.action = [...load_actions, ...requests.action];
+		for (const [query_string, values] of Object.entries(requests)) {
+			if (!Array.isArray(values)) continue;
+			const value = await request_field(wp, query_string);
+			if (value !== null && values.includes(value)) return true;
+		}
+		return false;
+	})());
+	return load_on_ajax.get(wp)!;
+}
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_should_load_framework 4.27.6 (no WP-CLI, imports,
 // WPML; the backend builder is off: et_bfb_settings is not ported)
@@ -867,3 +889,15 @@ add_action('wp', 'et_builder_on_wp', async (wp: WP) => {
 	const post_threshold = Math.abs(Math.trunc(Number(await get_post_meta(wp, post.ID, '_et_builder_dynamic_assets_loading_attr_threshold'))) || 0); // absint()
 	if (post_threshold > 1) wp.globals.omit_loading_attr_threshold = post_threshold;
 }, 10, THEME);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_multiply_value_has_unit 4.27.6
+// A value with its unit multiplied ("24px" x 0.5: "12px"); min_value false: any number, else the min_value when the number is not above it.
+export function et_builder_multiply_value_has_unit(value: string, multiplier: number, min_value: number | false = false): string {
+	const number = Number(/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(value)?.[0] ?? 0); // (float) $value
+	// (a float as PHP prints it: precision 14)
+	const php_float_string = (n: number) => (!Number.isFinite(n) ? '0' : Number.isInteger(n) ? String(n) : String(Number(n.toPrecision(14))));
+	const unit = value.replaceAll(php_float_string(number), '');
+	const should_calculate = min_value === false || min_value < number;
+	const product = should_calculate ? number * multiplier : min_value;
+	return php_float_string(product) + unit;
+}

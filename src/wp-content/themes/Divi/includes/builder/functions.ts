@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/functions.php: the builder's front-end helpers.
 import type { WP } from '../../../../../wp-settings';
 import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_override_extra, wp_register, wp_register_script, wp_register_style } from '../../../../../wp-includes/class-wp-scripts';
-import { admin_url, is_admin } from '../../../../../wp-settings';
+import { admin_url, is_admin, wp_doing_ajax } from '../../../../../wp-settings';
 import { add_action, add_filter, apply_filters, do_action } from '../../../../../wp-includes/plugin';
 import { delete_post_meta, get_post, get_post_meta, update_post_meta, wp_delete_post_revision, wp_get_post_autosave, wp_update_post } from '../../../../../wp-includes/post';
 import { esc_attr, esc_html } from '../../../../../html';
@@ -608,6 +608,10 @@ export const et_builder_get_or = <T, D>(value: T, default_value: D) => (et_build
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_module_prop 4.27.6
 export const et_builder_module_prop = (prop: string, props: Record<string, string | undefined>, default_value: string): string => et_builder_get_or(props[prop], default_value) as string;
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_font_down_icon_symbols 4.27.6
+// The old scroll down icons by their index (the Fullwidth Header's "%%index%%" values).
+export const et_pb_get_font_down_icon_symbols = (): string[] => ['&amp;#x22;', '&amp;#x33;', '&amp;#x37;', '&amp;#x3b;', '&amp;#x3f;', '&amp;#x43;', '&amp;#x47;', '&amp;#xe03a;', '&amp;#xe044;', '&amp;#xe048;', '&amp;#xe04c;'];
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_font_icon_symbols 4.27.6 (no et_pb_font_icon_symbols filters)
 // The old font icons by their index ("%%index%%" values).
@@ -1704,8 +1708,9 @@ add_action('wp_ajax_et_fb_ajax_drop_autosave', 'et_fb_ajax_drop_autosave', async
 }, 10, BUILDER_FRAMEWORK);
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_disable_product_tour 4.27.6 (et_core_security_check_passed:
-// the capability, no nonce; nothing printed: admin-ajax's 0)
-// The product tour turned off for the user: on the Visual Builder's launch (frontend-builder/helpers.ts) and from the app.
+// the capability, no nonce)
+// The product tour turned off for the user, on the Visual Builder's launch (frontend-builder/helpers.ts): no ajax action
+// calls it (functions.php adds no wp_ajax_ hook for it).
 export async function et_fb_disable_product_tour(wp: WP): Promise<void> {
 	await do_action(wp, 'et_fb_disable_product_tour');
 	if (!(await current_user_can(wp, 'edit_posts'))) return;
@@ -1714,7 +1719,6 @@ export async function et_fb_disable_product_tour(wp: WP): Promise<void> {
 	all[String(wp.user?.ID ?? 0)] = 'off';
 	await et_update_option(wp, 'product_tour_status', all);
 }
-add_action('wp_ajax_et_fb_disable_product_tour', 'et_fb_disable_product_tour', async (wp: WP) => { await et_fb_disable_product_tour(wp); }, 10, BUILDER_FRAMEWORK);
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_update_settings 4.27.6 (a post's page settings from the
 // Visual Builder; their fields from the dump; terms for this post's type, A/B testing turned on and an excerpt with text throw)
@@ -1897,26 +1901,116 @@ add_action('wp_ajax_et_fb_retrieve_builder_data', 'et_fb_retrieve_builder_data',
 	return die(`${definitions.slice(0, -1)},"shortcode_object":${wp_json_encode(shortcode_object)}}`);
 }, 10, BUILDER_FRAMEWORK);
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_computed_property 4.27.6 (the checks; each module's
-// computed callback is its own port, none yet: a field with one throws)
+// The computed fields' callbacks (by the name the dump gives them), each its own port; another one throws. A callback gets the
+// settings its field depends on, the page's conditional tags and its current page (all strings, as the app posts them).
+type ComputedCallback = (wp: WP, depends_on: Item, conditional_tags: Item, current_page: Item) => Promise<unknown>;
+const COMPUTED_CALLBACKS: Record<string, ComputedCallback> = {
+	'ET_Builder_Column::get_column_video_background': async (wp, depends_on) => (await import('./class-et-builder-element')).get_column_video_background(wp, depends_on),
+	'ET_Builder_Module_Audio::get_audio': async (wp, depends_on) => (await import('./module/Audio')).get_audio(wp, depends_on),
+	'ET_Builder_Module_Blog::get_blog_posts': async (wp, ...args) => (await import('./module/Blog')).get_blog_posts(wp, ...args),
+	'ET_Builder_Module_Filterable_Portfolio::get_portfolio_terms': async (wp, depends_on) => (await import('./module/Portfolio')).get_portfolio_terms(wp, depends_on),
+	'ET_Builder_Module_Filterable_Portfolio::get_portfolio_item': async (wp, depends_on) => (await import('./module/Portfolio')).filterable_get_portfolio_item_computed(wp, depends_on),
+	'ET_Builder_Module_Fullwidth_Menu::get_fullwidth_menu': async (wp, depends_on) => (await import('./module/Menu')).get_fullwidth_menu_computed(wp, 'et_pb_fullwidth_menu', depends_on),
+	'ET_Builder_Module_Fullwidth_Portfolio::get_portfolio_item': async (wp, depends_on) => (await import('./module/FullwidthPortfolio')).get_portfolio_item_computed(wp, depends_on),
+	'ET_Builder_Module_Fullwidth_Post_Slider::get_blog_posts': async (wp, ...args) => (await import('./module/PostSlider')).get_blog_posts_computed(wp, true, ...args),
+	'ET_Builder_Module_Gallery::get_gallery': async (wp, depends_on) => (await import('./module/Gallery')).get_gallery_computed(wp, depends_on),
+	'ET_Builder_Module_Menu::get_fullwidth_menu': async (wp, depends_on) => (await import('./module/Menu')).get_fullwidth_menu_computed(wp, 'et_pb_menu', depends_on),
+	'ET_Builder_Module_Portfolio::get_portfolio_item': async (wp, ...args) => (await import('./module/Portfolio')).get_portfolio_item_computed(wp, ...args),
+	'ET_Builder_Module_Post_Slider::get_blog_posts': async (wp, ...args) => (await import('./module/PostSlider')).get_blog_posts_computed(wp, false, ...args),
+	'ET_Builder_Module_Posts_Navigation::get_posts_navigation': async (wp, ...args) => (await import('./module/PostsNavigation')).get_posts_navigation_computed(wp, ...args),
+	'ET_Builder_Module_Sidebar::get_sidebar': async (wp, depends_on) => (await import('./module/Sidebar')).get_sidebar(wp, depends_on),
+	'ET_Builder_Module_Slider_Item::get_video_embed': async (wp, depends_on) => (await import('./module/SliderItem')).get_video_embed(wp, depends_on),
+	'ET_Builder_Module_Video::get_video': async (wp, depends_on) => (await import('./module/Video')).get_video(wp, { src: '', src_webm: '', ...depends_on } as { src: string; src_webm: string }),
+	'ET_Builder_Module_Video::get_video_cover_src': async (wp, depends_on, _tags, current_page) => (await import('./module/Video')).get_video_cover_src(wp, depends_on, {}, current_page),
+	'ET_Builder_Module_Video_Slider_Item::get_oembed_thumbnail': async (wp, depends_on, _tags, current_page) => (await import('./module/VideoSlider')).get_oembed_thumbnail(wp, depends_on, {}, current_page),
+	'ET_Builder_Module_Video_Slider_Item::is_oembed': async (wp, depends_on) => (await import('./module/VideoSlider')).is_oembed(wp, depends_on),
+	'ET_Builder_Module_Video_Slider_Item::get_oembed': async (wp, depends_on) => (await import('./module/VideoSlider')).get_oembed(wp, depends_on),
+};
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_computed_property 4.27.6 (the callbacks of
+// COMPUTED_CALLBACKS)
 add_action('wp_ajax_et_pb_process_computed_property', 'et_pb_process_computed_property', async (wp: WP, r: ThemeAjaxRequest) => {
 	const die = (body: string) => { r.died = { status: 200 }; return body; };
 	if (!wp_verify_nonce(wp, sanitize_text_field(str_of(r.post.et_pb_process_computed_property_nonce)) || null, 'et_pb_process_computed_property_nonce')) return die('-1');
 	if (!(await current_user_can(wp, 'edit_posts'))) return die('-1');
+	// Shouldn't even be a possibility, but... (the answer is JSON, as computing `__page` can exit here too)
 	if (!('depends_on' in r.post) || !('conditional_tags' in r.post) || !('current_page' in r.post)) return die(wp_json_encode(null));
-	const current_page = rec(r.post.current_page);
+	// allowlist keys (et_fb_conditional_tag_params(), et_fb_current_page_params(): the dump's keys), then sanitize values.
+	const dynamic = vb_dump().dynamic as { conditionalTags: Item; currentPage: Item };
+	const allowlist = (posted: Item, keys: Item) => Object.fromEntries(Object.entries(posted).filter(([k]) => k in keys));
+	const conditional_tags = rec(sanitize_text_fields(allowlist(rec(r.post.conditional_tags), dynamic.conditionalTags)));
+	const current_page = rec(sanitize_text_fields(allowlist(rec(r.post.current_page), dynamic.currentPage)));
+	const module_slug = sanitize_text_field(str_of(r.post.module_type));
 	const request_type = sanitize_text_field(str_of(r.post.request_type));
-	const page_id = absint(current_page.id);
-	if (['404', 'archive', 'home'].includes(request_type)) throw new Error("BINA's computed properties outside a post or page are not ported yet.");
-	const page = page_id ? await get_post(wp, page_id) : null;
-	if (!page || !(await can_post(wp, page, 'edit'))) return die('-1');
-	const module = vb_dump().modules[sanitize_text_field(str_of(r.post.module_type))];
-	const requested = Array.isArray(r.post.computed_property) || (r.post.computed_property && typeof r.post.computed_property === 'object')
-		? Object.values(rec(r.post.computed_property)).map(v => sanitize_text_field(str_of(v))) : [sanitize_text_field(str_of(r.post.computed_property))];
-	const callbacks = requested.filter(p => module?.computed[p]);
-	if (callbacks.length) throw new Error(`BINA's computed properties (${callbacks.map(p => `${p}: ${module!.computed[p]}`).join(', ')}) are not ported yet.`);
-	return die('-1'); // nothing to compute (the array case: no results; a single one: no callback)
+	if (['404', 'archive', 'home'].includes(request_type)) {
+		// On non-singular page, we do not have $current_page id, so we will check if user has theme_builder capability.
+		if (!(await et_pb_is_allowed(wp, 'theme_builder'))) return die('-1');
+	} else {
+		// For other pages, we will check if user can edit specific post.
+		const page = absint(current_page.id) ? await get_post(wp, absint(current_page.id)) : null;
+		if (!page || !(await can_post(wp, page, 'edit'))) return die('-1');
+	}
+	// Check if there is page id.
+	if (php_empty_value(current_page.id) && request_type !== '404') return die('-1');
+	// $_POST['depends_on'] is a single dimensional assoc array created by jQuery.ajax data param, sanitize each key and value.
+	const depends_on: Item = {};
+	for (const [key, value] of Object.entries(rec(r.post.depends_on))) {
+		let sanitized_value: string;
+		if (typeof value === 'string' && value.includes('%')) {
+			// `sanitize_text_fields` removes octets `%[a-f0-9]{2}` and would zap icon values / `%date`
+			// so we prefix octets with `_` to protected them and remove the prefix after sanitization.
+			sanitized_value = sanitize_text_field(value.replace(/%([a-f0-9]{2})/g, '%_$1')).replace(/%_([a-f0-9]{2})/g, '%$1');
+		} else sanitized_value = typeof value === 'object' && value !== null ? '' : sanitize_text_field(str_of(value));
+		depends_on[sanitize_text_field(key)] = sanitized_value;
+	}
+	// Since VB performance, a single ajax request can compute several properties: computed_property can be an array.
+	const many = r.post.computed_property !== null && typeof r.post.computed_property === 'object';
+	const computed_property = many ? Object.values(rec(r.post.computed_property)).map(v => sanitize_text_field(str_of(v))) : sanitize_text_field(str_of(r.post.computed_property));
+	// get all fields for module (the dump's, ET_Builder_Element::get_module_fields()), and only valid fields passed through.
+	const module = vb_dump().modules[module_slug];
+	const fields = module?.fields ?? {};
+	for (const key of Object.keys(depends_on)) if (!(key in fields)) delete depends_on[key];
+	const callback = (property: string): ComputedCallback | null => {
+		const name = module?.computed[property];
+		if (!name) return null;
+		const ported = COMPUTED_CALLBACKS[name];
+		if (!ported) throw new Error(`BINA's computed property ${property} (${name}) is not ported yet.`);
+		return ported;
+	};
+	// et_fb_is_computed_callback_ajax(): what the callbacks read while they run.
+	computed_ajax.add(wp);
+	if (Array.isArray(computed_property)) {
+		const results: Record<string, unknown> = {};
+		for (const property of computed_property) {
+			const cb = property in fields ? callback(property) : null;
+			if (cb) results[property] = await cb(wp, depends_on, conditional_tags, current_page);
+		}
+		if (!Object.keys(results).length) return die('-1');
+		return die(wp_json_encode(results));
+	}
+	// computed property field.
+	const cb = callback(computed_property);
+	return die(cb ? wp_json_encode(await cb(wp, depends_on, conditional_tags, current_page)) : '-1');
 }, 10, BUILDER_FRAMEWORK);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_fb_is_computed_callback_ajax 4.27.6
+// The requests et_pb_process_computed_property() answers: et_fb_is_computed_callback_ajax() (admin-ajax.php's $_REQUEST['action'],
+// which the request does not keep: the handler marks its request).
+const computed_ajax = new WeakSet<WP>();
+export const et_fb_is_computed_callback_ajax = (wp: WP) => wp_doing_ajax(wp) && computed_ajax.has(wp);
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_fb_conditional_tag 4.27.6 (WordPress's own tags: those the callbacks
+// read; another one throws)
+// A conditional tag the app passes the computed callbacks ('true' / 'false' strings), else WordPress's own.
+export function et_fb_conditional_tag(wp: WP, name: string, conditional_tags: Record<string, unknown>): boolean {
+	if (wp_doing_ajax(wp) && name in conditional_tags) return conditional_tags[name] === 'true';
+	const q = wp.globals.wp_query;
+	if (name === 'is_front_page') return !!q?.is_front_page;
+	if (name === 'is_single') return !!q?.is_single;
+	if (name === 'is_search') return !!q?.is_search;
+	if (name === 'et_is_builder_plugin_active') return false; // et_is_builder_plugin_active(): the theme, not the plugin
+	throw new Error(`BINA's conditional tag ${name} for the computed settings is not ported yet.`);
+}
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_set_parallax_bg_wrap_border_radius 4.27.6
 // The module's border radius on its parallax image's wrapper, per device and on hover.

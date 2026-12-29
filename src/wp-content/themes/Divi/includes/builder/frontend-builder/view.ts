@@ -4,8 +4,10 @@
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
+import { force_balance_tags } from '../../../../../../wp-includes/formatting';
+import { add_sidebar_buffer } from '../../../../../../wp-includes/widgets';
 import { BUILDER_FRAMEWORK } from '../../../theme';
-import { et_pb_is_pagebuilder_used } from '../core';
+import { et_builder_load_on_ajax, et_pb_is_pagebuilder_used } from '../core';
 import { et_fb_enqueue_assets } from './assets';
 import { ET_FB_ENABLED, et_builder_bfb_enabled, et_builder_tb_enabled, not_ported_builder_types } from './init';
 import { et_theme_builder_is_layout_post_type } from './theme-builder/theme-builder';
@@ -37,6 +39,12 @@ export function register_view_hooks() {
 	};
 	add_filter('the_content', 'et_fb_app_boot', et_fb_app_boot, 1, BUILDER_FRAMEWORK);
 	add_filter('et_builder_render_layout', 'et_fb_app_boot', et_fb_app_boot, 1, BUILDER_FRAMEWORK);
+
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_dynamic_sidebar_ob_start 4.27.6
+	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_dynamic_sidebar_after_ob_get_clean 4.27.6
+	// Each widget's output (from its dynamic_sidebar action to the next one, the last until dynamic_sidebar_after) with its tags
+	// balanced, where view.php is loaded: the Visual Builder, and the builder's ajax requests (ET_BUILDER_LOAD_ON_AJAX).
+	add_sidebar_buffer(async (wp, html) => (await ET_FB_ENABLED(wp) || await et_builder_load_on_ajax(wp) ? force_balance_tags(html) : html));
 
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_add_body_class 4.27.6 (no RTL; not a Cloud item)
 	add_filter('body_class', 'et_fb_add_body_class', async (wp: WP, classes: string[]) => {
