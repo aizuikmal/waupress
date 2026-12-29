@@ -9,7 +9,8 @@ import { apply_filters } from './plugin';
 import { wp_kses_bad_protocol } from './kses';
 
 export type WP_Error = { error: string; message: string };
-export type HttpResponse = { headers: Record<string, string>; body: string; response: { code: number; message: string } };
+// `bytes`: the body as it came (binary, an image's).
+export type HttpResponse = { headers: Record<string, string>; body: string; bytes: Uint8Array; response: { code: number; message: string } };
 type HttpArgs = { timeout?: number; redirection?: number; 'user-agent'?: string; headers?: Record<string, string>; reject_unsafe_urls?: boolean; limit_response_size?: number };
 
 // @ports wp-includes/http.php wp_http_validate_url 7.2 (a host name is not resolved: there is no gethostbyname() in a Worker,
@@ -73,9 +74,10 @@ async function request(wp: WP, url: string, args: HttpArgs): Promise<HttpRespons
 			redirect: parsed_args.redirection > 0 ? 'follow' : 'manual',
 			signal: AbortSignal.timeout(parsed_args.timeout * 1000),
 		});
-		let body = await res.text();
-		if (parsed_args.limit_response_size) body = body.slice(0, parsed_args.limit_response_size);
-		return { headers: Object.fromEntries(res.headers), body, response: { code: res.status, message: res.statusText } };
+		let bytes = new Uint8Array(await res.arrayBuffer());
+		// limit_response_size: the body cut at that many bytes (WP_Http_Curl's stream_body stops reading there).
+		if (parsed_args.limit_response_size) bytes = bytes.slice(0, parsed_args.limit_response_size);
+		return { headers: Object.fromEntries(res.headers), body: new TextDecoder().decode(bytes), bytes, response: { code: res.status, message: res.statusText } };
 	} catch (e) {
 		return { error: 'http_request_failed', message: e instanceof Error ? e.message : String(e) };
 	}

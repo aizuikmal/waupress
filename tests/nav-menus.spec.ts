@@ -4,20 +4,13 @@
 // both sites, in the same order (the new posts and terms get the same IDs). Ipsum is put back.
 import { test, type Browser, type Page } from '@playwright/test';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { sql } from './sites';
 
 test.setTimeout(900_000);
 test.use({ actionTimeout: 30_000 });
 const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 async function activate(browser: Browser, slug: string) {
 	for (const base of [REF, OURS]) {
 		const context = await browser.newContext();

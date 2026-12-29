@@ -625,7 +625,7 @@ Divi sets it from Elegant Themes' answer to its update check where that call is 
   role's string through `parse_str` (a role with no pairs gets no key); `et_pb_role_settings` added with autoload `auto` or
   updated when it changed; `et_pb_clear_templates_cache` in et_divi; `et_fb_delete_builder_assets` (the ajax cache transient:
   nothing in et-cache to unlink yet); `{"success":true}` as JSON (ThemeAjaxRequest's `died.json`).
-- Import and export (any context, the ajax `et_core_portability_export` / `_import`) throw "not ported yet".
+- Import and export: see "Import and export (13f)" below (the Role Editor's `et_pb_roles` context is one of the options ones).
 - `tests/divi-role-editor.spec.ts`: the page, each role tab, the reset and import/export dialogs, the HTML identical; then
   switches of Editor and Author flipped (one by a section's toggle-all), saved, reloaded: screens, `et_pb_role_settings` and
   `et_divi` byte-identical, the HTML identical. Rows put back.
@@ -831,8 +831,9 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   callbacks one by one, so each step starts from the page's own state.
 - The data blob `et_theme_builder_bundle` is dumped with markers for what is per request: `%templates%` (live and draft, `hasDraft`),
   `%preloaded%`, `%capabilities%` (the role's `et_pb_role_settings`), `%etAccount%`; filled from D1 (`theme-builder/theme-builder.ts`).
-  Throws: layout categories or tags, a domain token, the builder's animations off, the AI app's options set, conditions with child
-  options (a specific page, a category, …), the library item editor (`?tb_template`, `?tb_set`).
+  `%preloaded%`: the conditions' child options (`et_theme_builder_get_template_setting_child_options` for the ids the templates
+  use: posts of a post type, terms of a taxonomy; 13h). Throws: layout categories or tags, a domain token, the builder's animations
+  off, the AI app's options set, conditions on specific users or roles, the library item editor (`?tb_template`, `?tb_set`).
 - Ajax (`theme-builder/api.ts`, loaded when an action runs): `et_theme_builder_api_create_layout` (the layout post, its `layout_type`
   term "layout", `_et_pb_use_builder` / `_et_pb_show_page_creation`), `_get_layout_url`, `_save` (the Theme Builder post made on the
   first save, `et_theme_builder_store_template`'s posts and meta, `_et_template` on the Theme Builder post, the backup option made and
@@ -851,10 +852,15 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
 
 ## Theme Builder templates on the site (10h7a)
 
-- `theme-builder/theme-builder.ts`: `et_theme_builder_get_template_layouts` (the request's template, cached per request;
-  `ET_Theme_Builder_Request::from_current`), `et_theme_builder_overrides_layout`. Only the Default Website Template is chosen:
-  a template used on / excluded from some pages (its conditions) throws, as does a layout viewed on its own (the Visual Builder in
-  the Theme Builder) and a post type archive.
+- `theme-builder/theme-builder.ts`: `et_theme_builder_get_template_layouts` (the request's template, cached per request and per
+  request asked for: `ET_Theme_Builder_Request::from_current`, `::from_post`), `et_theme_builder_overrides_layout`. The template
+  is chosen by its conditions (13h): `ET_Theme_Builder_Request::get_template` (an enabled template not excluded from the request
+  and used on it, the highest priority setting winning: `_get_higher_priority_template_setting` with its ties by the settings'
+  order, a page's / a term's ancestors, then the ids; else the first default template, when enabled). The flat settings
+  (`et_theme_builder_get_flat_template_settings_options`) are the dump's `setting_ids` in the reference's order, each with the
+  priority and validation its function gives its shape; the validations are `template-setting-validations.ts` (singular by post
+  type, a specific post or its children, posts with a term, the homepage, the blog, archives by taxonomy / term (and its
+  children), author, date, search, 404). Throws: "Specific Author Page By Role", a post type archive.
 - `theme-builder/frontend.ts` (frontend.php, hooks added where theme-builder.php loads): the body classes (9), `template_include`
   (98, a new WordPress filter in `template-canvas.ts`): with a header or footer layout the theme's header.php / footer.php still run
   with `wp_head` / `wp_footer` taken out whole (`unset_hook`, plugin.ts) and their output dropped (header.php's head kept:
@@ -863,16 +869,33 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   `et_builder_render_layout` (core.ts: the_content's filters without do_blocks, the builder's wrapper as `<header class="et-l
   et-l--header">` / `et-l--footer`) inside a Theme Builder layout (class-et-builder-element.ts: its own module order group and the
   `_tb_header` / `_tb_footer` class suffix). Divi's wrappers: `includes/theme-builder.ts` and the theme-*.php partials
-  (`theme-before-wrappers.ts`); footer.php returns early while the Theme Builder replaces a partial. A body layout, a layout's own
-  module styles, its custom CSS or dynamic content, theme-header.php (a template with the theme's header and a layout footer) throw.
+  (`theme-before-wrappers.ts`); footer.php returns early while the Theme Builder replaces a partial. A layout's dynamic content on a
+  taxonomy archive, theme-header.php (a template with the theme's header and a layout footer) throw.
+- A body layout (13h): `template_include` gives frontend-body-template.php (get_header(), `et_theme_builder_frontend_render_body`:
+  Divi's `#main-content` around the layout, get_footer()), the layout rendered as the header's are (`et-l--body`, `_tb_body`
+  classes). Its Post Content modules (`module/PostContent.ts`) print `et_theme_builder_frontend_render_post_content`: on a singular
+  page the main post's the_content (loop_start / loop_end around it), as the global post, in its own (default) module order group;
+  elsewhere, or outside a body layout, nothing.
+- A layout's styles (13h): its modules' styles are kept under the layout's id (`ET_Builder_Element::get_style_key`, set_style), and
+  after it renders (`et_theme_builder_frontend_render_layout`'s style output) go, with its custom CSS (`et_pb_get_page_custom_css`:
+  `_et_pb_custom_css`; the other page settings that print CSS throw), to a styles manager (`setup_advanced_styles_manager`,
+  `core/components/PageResource.ts`): on a singular page the page's own (`et-core-unified-tb-<header>-tb-<body>-tb-<footer>-<post>`,
+  which also takes the page's styles at wp_footer: `set_advanced_styles`), elsewhere the layout's own (`et-core-unified-cpt-<id>`,
+  made at template_include). Critical CSS splits them: the styles set while an above-the-fold section renders (with the custom
+  CSS) in the manager, the others in its deferred part. A manager's files that are not there are written in the footer (the
+  last manager the Critical CSS feature saw even empty: `force_resource_write`) and their data printed inline
+  (`<id>-cached-inline-styles-2`); from the next view the files print in the head: the feature's manager inline
+  (`et-critical-inline-css`) with its deferred part preloaded when not empty (`builder_style_tag`), any other manager's files
+  linked. The above-the-fold sections come from the dynamic assets' page content, which is the current post's (the global post's)
+  template layouts (`get_entire_page_content` with `from_post`): on an archive, the first post's template, not the page's.
 - While a layout renders, `et_pb_content_main_query` marks the page's comments `et-pb-non-builder-comment` (`comment_class`, now
   applied by `get_comment_class`).
 - Dynamic assets: the page's content is the layouts' and the post's (none without a global post: the 404), the files are named
   `et-divi-dynamic-tb-<id>…`, the header / footer / social icons / sidebar CSS follow the layouts; the late detection is ported for
   modules that render outside the page's content (the layouts on the 404): the late file is written once, injected by script on
   that view and linked (`divi-dynamic-late`) from the next one; late attributes and late global assets throw.
-- The styles managers: on a singular page `et-core-unified-tb-<id>-<post>`, off one each layout's `et-core-unified-cpt-<id>`;
-  empty files written on the first view, `<style id="et-critical-inline-css">` printed from the next one on.
+- The styles managers: on a singular page `et-core-unified-tb-<id>-<post>`, off one each layout's `et-core-unified-cpt-<id>` (their
+  contents: 13h above).
 - `tests/divi-theme-builder-site.spec.ts`: a global header with a Text module made through the API on both sites, then the home page,
   a post with a comment, a page, a category and the 404, logged out and in (each opened twice): screens, HTML identical (layout ids
   numbered). The template is saved again without its header (clearing the dynamic files) and the test's rows put back.
@@ -898,7 +921,7 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   customizer-css.ts, decided by `et_builder_should_wrap_css_selectors` in core.ts), its resource `et-core-unified-cpt-vb-tb-for-<main>-<id>`
   (PageResource.ts), `style-static-cpt.min.css`, the cpt-modules-wrapper script (framework.ts), builder type "tb" (scroll
   locations, no Maps callback).
-- Dump vs compute: `npm run upstream visual-builder-tb` -> `frontend-builder/visual-builder-tb.json`: the assets_main step (no top
+- Dump vs compute (body and footer layouts too since 13h, below): `npm run upstream visual-builder-tb` -> `frontend-builder/visual-builder-tb.json`: the assets_main step (no top
   window stylesheet) and the enqueue_assets step (bundle.js itself, no boot.js / app frame split; et_ai_data) of a header layout,
   and its ETBuilderBackendDynamic (post type, conditional tags, Theme Builder areas, the Comments module's preview with its fake
   comments, i18n), the layout's values as placeholders (helpers.ts fills them as for a page; `show_page_creation` and `postStatus`
@@ -909,7 +932,175 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
   as the Visual Builder spec does), the screen of the layout opened from the Theme Builder's Edit button (its modal and app frame),
   and a save through `et_fb_ajax_save` (answer and post_content identical). Rows put back. `KEEP=1` leaves the rows for htmldiff;
   the next run puts them back first (`CLEANUP=1` only that).
-- Not yet: body and footer layouts in the builder (their own dump: other post types' labels and conditional tags), a body layout
-  rendering (`et_theme_builder_frontend_render_post_content`), template conditions (use on / exclude from), a layout's own module
-  styles and custom CSS, the Visual Builder on a page that has Theme Builder templates (its unified styles `-tb-<id>`), the Theme
-  Builder's library item editor.
+- `tests/divi-theme-builder-body.spec.ts` (13h): the Default Website Template with a header, a body (a Post Content module, a Text
+  module with a background and padding, custom CSS) and a footer layout, and a second template used on the News category and all
+  posts, excluded from one post, with its own header (a Text module with a background), made through the Theme Builder's ajax on
+  both sites; the home page, a post, the excluded post, a page, the News category, another category and the 404, logged out and
+  in, each opened twice: screens, HTML identical (layout ids numbered), the first view's HTML too. Rows put back; `KEEP=1` /
+  `CLEANUP=1` as the Visual Builder spec.
+- Body and footer layouts in the builder, and the Visual Builder on a page with Theme Builder layouts (13h): below.
+- Not yet: a layout's styles in the Visual Builder, the Theme Builder's template preview (the post content placeholder), styles
+  printed inline (previews, styles in the footer, static CSS files off, protected posts: the module-design resource), the Theme Builder's library
+  item editor.
+
+## Body and footer layouts in the Theme Builder's Visual Builder; the Visual Builder on a page with templates (13h)
+
+- Dump: `npm run upstream visual-builder-tb` runs once per layout post type (`/<type>/<slug>/?et_fb=1&PageSpeed=off&et_tb=1`);
+  the header layout's steps and ETBuilderBackendDynamic stay at the top level, the body and footer layouts' are stored as what
+  differs from them (`types`: the leaves that differ, objects walked; post type, request type, permalink and the URLs carrying it,
+  the Comments module's preview links, Theme Builder areas, the page settings modal's labels, `et_ai_data`'s post type).
+  `vb_tb_dump(post_type)` (dump.ts) merges them back. Helpers, assets: the dump of the layout's own post type.
+- A body layout renders through frontend-body-template.php with its content (the app's mount point, `et_fb_app_boot` on
+  `et_builder_render_layout`), a footer layout as the header one (empty content, the app boots there; wp_footer hidden).
+- ETBuilderBackendDynamic, computed now: `themeBuilder.themeBuilderAreas` (`et_theme_builder_get_template_layouts`, its layouts
+  with the A/B subjects `et_pb_ab_get_subjects` adds and, from a template, its `global` flag) and `hasValidBodyLayout`
+  (`et_theme_builder_layout_has_post_content`); `wooCommerce.themeBuilderCheckoutTemplatePageId`
+  (`module/helpers/WoocommerceModules.ts`: a template with the post as its body layout; as in PHP its loop calls the global
+  `the_post()`, so the value is the main query's next post, the layout itself in the builder). On a page with templates (not the
+  Theme Builder's builder): `pageSettingsValues` per active area (`ET_Builder_Settings::get_settings_values`: the dump's page
+  values with the layout's id and title; a layout with settings of its own throws), the page settings modal's titles per area
+  (`get_title`), and the shortcode object of the areas (`et_fb_get_builder_shortcode_object`: header, body with the page's content
+  in its Post Content module (`et_fb_generate_post_content_module_selector`, `et_fb_generate_tb_body_area_with_post_content`:
+  a regular column's; a fullwidth or inner column's throws), or the body and the page's content as `initial_post_content`, or the
+  page alone without a body layout, then footer; each area's top elements carry `theme_builder_area`).
+- The page with a body layout in the Visual Builder: `template_include` keeps page.php (`et_theme_builder_frontend_override_template`).
+  Its Customizer CSS resource is `et-core-unified-vb-tb-<header>-tb-<body>-tb-<footer>-<page>`
+  (`et_theme_builder_decorate_page_resource_slug`, now a function of its own, also used by `setup_advanced_styles_manager`).
+  On the site, a builder page's unified styles with Theme Builder layouts still throw.
+- `tests/divi-theme-builder-vb.spec.ts`, second test: the Default Website Template with a header, a body (Text and Post Content
+  modules) and a footer layout made through the Theme Builder's ajax on both sites; the body and footer layouts: builder URL,
+  HTML identical (normalised as for the header), the screen opened from each one's Edit button, the save (answer and post_content
+  identical); then a builder page under the template (`/<page>/?et_fb=1`, the body's Post Content module put back first): HTML
+  identical, the screen (the three areas and the page in the app), the save. Rows put back; `KEEP=1` / `CLEANUP=1` as before.
+  While porting, a diff that is not identical is written whole to `tests/out/divi-tb-vb-<path>.diff`.
+
+## Import and export (13f)
+
+`core/components/Portability.ts` is Portability.php: the dialogs (as before) and `ET_Core_Portability`'s import and export for
+every context, as functions of the context's registration (`et_core_portability_load`: what admin_init registered for the
+user: `et_pb_roles`, `et_builder`, `et_builder_layouts`, `epanel`, `epanel_temp`, `et_divi_mods`, `et_theme_builder`;
+`et_code_snippets` throws).
+
+- **PHP values.** The export file is `wp_json_encode()`'s: PHP arrays are `Map`s (their key order: post ids, term ids and image
+  URLs are keys), objects `PhpObject`s (`{}` even when empty: WP_Post objects, presets), `json_decode()` keeps the file's order
+  (`json_decode` in php.ts, `php_value` / `php_of` to and from what WordPress code here takes). A whole float prints as an
+  integer (no JSON_PRESERVE_ZERO_FRACTION). `unserialize` keeps integer keys past 2^53 (the timestamps, hrtime's nanoseconds,
+  key the temporary files) as their digits.
+- **Temporary files** are R2 objects: `wp_tempnam()` (wp-admin/includes/file.ts) makes `tmp/<name>-<6 chars>.tmp` (nothing is
+  served from `tmp/`); the uploaded JSON goes to the uploads (`wp_handle_upload` with `test_type`/`test_size` off) and is
+  deleted after the import, as in PHP (the Theme Builder's stays, as in PHP). `_et_core_portability_temp_files` registers them
+  as in PHP (the paths differ: R2 keys).
+- **The ajax actions**: `et_core_portability_export` (return or the temporary file; `et_core_portability_export` on admin_init 20
+  sends the download in place of the page: `wp.exit`), `_import` (`$_FILES`: admin-ajax.ts now passes the uploaded files;
+  a repeated form name keeps its last value, as PHP), `_cancel` (its nonce is looked for under `et_core_portability_cancel_nonce`,
+  which the dialog does not send: it dies, as on the reference). `wp_send_json()` half way through (a page of images) is thrown
+  (`PortabilityExit`) and sent by the action. `et_core_portability_import_default_presets` (the onboarding's) throws.
+- **Options** (Theme Options, Customizer, Role Editor): the option with `wp_custom_css`, restricted by `include` / `exclude`
+  (`apply_query`), the Google API settings for the Theme Options (without the key; on import the site's key kept); import
+  merges into what the restriction leaves, writes Additional CSS (`wp_update_custom_css_post`, Divi's sync filter) and sets
+  `et_pb_css_synced` to `no`. The Role Editor's export carries `wp_custom_css` too (no restriction), as PHP's does.
+- **A builder layout** (`et_builder`): the posted content and the VB's posted presets and colors (`_filter_post_data`: tags in
+  them throw); import answers the content (presets ids rewritten or the imported presets' ids for the onboarding), the field
+  name changes that rendering it records (`settings_migrated`: Migration.ts now records `maybe_override_processed_fields`'s
+  `field_name_changes`, each module type once in document order as do_shortcode() processes it; a layout saved by a builder
+  older than 4.22.2 throws, its name and value changes are not recorded), and with `replace` the post's content updated.
+- **The Divi Library** (`et_builder_layouts`): published layouts (not predefined ones), newest first, or the selection; each as
+  WP_Post's properties with its raw meta and its terms (parents first, each with its parents' slugs); the presets and global
+  colors its modules use. A featured image is exported only on a paginated export's later pages (the first request's meta is an
+  array, as in PHP). Import: per post, presets applied or rewritten, the content through `et_fb_process_shortcode` /
+  `et_fb_process_to_shortcode`, the featured image uploaded; `import_posts`: an existing layout of that title and slug published
+  instead, else `wp_insert_post` (now: `import_id`, the post's own dates, password, mime type, to_ping/pinged,
+  content_filtered), terms (`restore_parent_categories`), meta (`wp_kses_post`; a serialized string is serialized again,
+  maybe_serialize's double serialization), `set_post_thumbnail`.
+- **Images**: `get_data_images` (attributes, gallery ids, image URLs that pass `wp_http_validate_url`: a host name is not
+  resolved here, PHP rejects one that does not resolve), five per request (`chunk_images`, the earlier chunks in a temporary
+  file), each encoded from its attachment (by guid, a size suffix dropped) or fetched (`wp_remote_get`: any URL, 2 s, 2
+  redirects, an image only; `HttpResponse.bytes` now keeps the body as it came). Upload: an attachment whose file has the
+  same bytes is reused (`_wp_attached_file` LIKE the name), else `media_handle_sideload` (new in wp-admin/includes/media.ts);
+  the URLs (and a gallery's ids) replaced in the data.
+- **Presets** (`feature/global-presets/Settings.ts` now has `get_global_presets`: `_normalize_global_presets`, the per-request
+  object import changes in place, `get_module_preset(_id)`, `maybe_set_global_colors`; History.ts `add_global_history_record`):
+  `import_global_presets`, `prepare_to_import_layout_presets` (UUIDs), `rewrite_module_preset_ids`, `_apply_global_presets`,
+  `get_used_global_presets`, global colors (`_get_used_global_colors`, `_inject_gcid`, `import_global_colors`). A module type
+  the site has no presets for yet (`generate_module_initial_presets_structure`: the modules' names are not dumped) throws.
+- **The Theme Builder** (api.ts): `et_theme_builder_api_export_theme_builder` (steps: each template with its description
+  (`et_theme_builder_library_get_item_description(_from_payload)`, the conditions' labels from the page's dumped
+  templateSettings), its layouts, the presets), `_step` (`serialize_theme_builder` / `serialize_layout`, chunked by images),
+  `_download`; `et_theme_builder_api_import_theme_builder` (the layouts to make in temporary files, their images one file
+  each; global layouts relinked or duplicated as asked) and `_step` (`import_theme_builder` / `import_layout`:
+  `et_theme_builder_insert_layout` now takes the post's fields), then the templates with the new ids and the template settings
+  their conditions name (`flat_template_settings`: the dump's settings with their `validate`). Importing into the Library
+  (`library_template_import`) throws.
+- `tests/divi-portability.spec.ts` (three tests, rows put back after each; both sites' next post and term ids aligned first):
+  the Theme Builder (a fixture with a global header and footer imported in steps, saved as the app saves it, the layouts' rows
+  and the home page; the templates exported in steps and downloaded); options (the Customizer's, the Theme Options' and the
+  Role Editor's imports, with an image the Media Library has, Google API settings and Additional CSS: answers, et_divi and
+  the rows, the home page; then the Role Editor's, Theme Options', temporary Theme Options' and Customizer's exports, and each
+  site's own Customizer settings imported back, which empties et-cache); layouts (a builder
+  layout with an image, a preset and a global color imported into the Contact page with replace: the page; a layout exported
+  from posted content; the Divi Library: two layouts, terms with a parent, meta, a featured image, a gallery by ids, seven
+  images in two pages: answers and rows, then the Library exported (paginated) and one layout by selection). Every answer and
+  file identical once hosts and timestamps are put aside. Attachments' `_wp_attachment_metadata` is left out of the rows
+  compared (the image libraries write the sizes' file sizes differently).
+
+
+## The Divi Library item editor (a layout, section, row or module, global ones)
+
+- post.php for an `et_pb_layout` post: the Library's post type is not in REST, so WordPress's classic screen
+  (`edit-form-advanced.ts`, now for a page or a theme's post type: its labels, no help tabs, no permalink box for a type that is
+  not viewable, the messages after a save, a post's for a type without its own) with `register_and_do_post_meta_boxes` as WordPress
+  has it (each show_ui taxonomy's box: `post_categories_meta_box` / `post_tags_meta_box` in includes/meta-boxes.ts, the Publish box's
+  Preview only for a viewable type, comments boxes only where the type has comments, the Revisions box and the Publish box's
+  revisions row past one revision: `post_revisions_meta_box`), `WP_Embed::maybe_run_ajax_cache` after a save (and
+  `wp_ajax_oembed_cache`, content without embeds), and Divi's: `wp_hook_add_meta_boxes` (the
+  excerpt as the side's "Description"), "The Divi Builder" box (`et_builder_enabled_for_post`: a Library item always uses the
+  builder), `et_pb_before_main_editor`'s always-on builder (the toggle hidden, `et-first-child`), `et_pb_builder_settings_hidden_inputs`
+  (the framework loads there: the page settings fields of the Visual Builder's dump, the four A/B testing fields not autoloaded) and
+  `et_pb_builder_global_library_inputs` (a global module's unsynced options). The toolbar's View link only for a public type shown in
+  it; the media settings' featured image id where the type supports thumbnails; the editor dump's init and AI steps are the same for
+  every post type.
+- Saving: the app's `et_fb_ajax_save` (the item's layout type: `et_fb_process_to_shortcode` takes the wrapper of a row or a module
+  off; a global module's `unsyncedGlobalSettings` written to `_et_pb_excluded_global_options`), then post.php's `editpost` for the
+  layout: `edit_post`'s `tax_input` (each taxonomy's `meta_box_sanitize_cb`) and `wp_insert_post`'s (`wp_set_post_terms` where the user
+  may assign them, a theme's taxonomies; `PostUpdate.tax_input`).
+- The frame (`/et_pb_layout/<slug>/?et_fb=1&et_bfb=1&PageSpeed=off`; the Library's post type publicly queryable for `?et_fb=1`,
+  `ET_Builder_Post_Type_Layout::is_publicly_queryable`; `?et_pb_preview` throws): `et_fb_get_builder_shortcode_object` with the item's
+  layout type (a module in a row and a section, a row in a section; `et_fb_maybe_get_bfb_initial_content`), the settings migrations
+  in the Visual Builder's data (the wrappers have no `_builder_version`: `maybe_override_shortcode_attributes` on the props, as on the
+  front end, the changed values handed to `render_as_builder_data`), a global module's data (`render_as_builder_data`'s global module
+  part: `unsyncedGlobalSettings` by the legacy method for the structure elements, by the saved list for the module, in the props'
+  order of `get_default_props()` from module-fields.json; `libraryModuleScope`), the body classes `et_pb_library_page-<type>` /
+  `-<scope>` (`et_builder_body_classes`), `et_pb_pagebuilder_layout` (`et_pb_is_pagebuilder_used`), the sidebar class with the Visual
+  Builder on (`et_divi_sidebar_class`), the post classes of the post's public taxonomies and `et_pb_post` (`et_layout_post_class`), the
+  Customizer's global styles in place of the unified ones (`et_core_is_builder_used_on_current_request`: `_et_pb_use_builder`, which an
+  item made in the list does not have), a builder post's comment class outside the Theme Builder.
+- Dump vs compute: `npm run upstream visual-builder-library` -> `frontend-builder/visual-builder-library.json`: ETBuilderBackendDynamic
+  of a section item (the item's values as the page's placeholders; `{{layout:type}}`, `{{layout:scope}}`, `{{layout:built_for}}`). The run
+  checks that the item's et-cache files, font icon fields and asset steps are the page's (`visual-builder.json`), but for et_ai_data
+  (site name and tagline only for a page, the post type: assets.ts makes it), and keeps only the dynamic helpers.
+- `tests/divi-library-editor.spec.ts`: six items made with the list's "Add New Layout" ajax on both sites (layout, section, row, module,
+  global section, global module; a section with a Text module as content); post.php's HTML and each frame's HTML identical, the screens
+  of the layout, the row and the global module with the frame booted, a save of the section, the module and the global module (the
+  Description changed, Update: the app's answer, the redirect, the item's row, meta, terms and revisions, and the screen the redirect
+  opens). Rows put back.
+- Not yet: a Library item's own previews (`?et_pb_preview`), Divi Cloud items (`?cloudItem`), a module item of a module type
+  (`_et_pb_module_type` read by the Library app's list), featured images on items, categories with children in the box, the Theme
+  Builder's library item editor (`?tb_template`, `?tb_set`: the Theme Builder app's own library, not this editor's code: it still
+  throws in theme-builder/admin.ts and api.ts).
+
+## The backend builder turned on from the classic screen
+
+- A page not using the builder in the classic screen with the backend builder on: no "The Divi Builder" box, the "Use The Divi Builder"
+  button; `et_pb_admin_scripts_styles` queues `et_bb_bfb_common` and `et_bfb_enqueue_scripts` only (classic-editor.json's `bfb_unused`)
+  and so no `wp_enqueue_editor()`: the classic screen's editor footer without the default editor scripts (`rich_unused`: editor_js
+  alone, TinyMCE's scripts and the link dialog in it; `EDITOR_FOOTER`'s order without rich editing).
+- The button (bfb_admin_script.js): the content in a Text module, `et_pb_use_builder` on, the old content kept, then Update: post.php's
+  editpost and Divi's `et_pb_metabox_settings_save_details`. "Build On The Front End" there: the app's save, then post.php's
+  editpost, redirected to the Visual Builder by `et_fb_redirect_post_location` (init.php's filter, on every request).
+  "Return To Standard Editor" from the frame: the app's confirmation (`et_fb_disabling_bfb_confirmed`), the old content back, the
+  builder off, Update (the app's save, then post.php's editpost).
+  `tests/divi-editor.spec.ts` (e): the screen and its HTML, the save's redirect, row and meta, then the page's frame, then the
+  Visual Builder button's redirect, then the way back to the standard editor (redirect, row, meta).
+- Not yet: the button on an auto-draft (`et_builder_activate_bfb_auto_draft`; post-new.php's classic screen), a post (not a page) in
+  the classic screen or the frame (its own Publish box, formats, its Visual Builder dump), the backend builder off (the classic builder,
+  `et_pb_add_builder_page_js_css`), the Code Snippets app in wp-admin's ajax, a Divi Cloud item in the frame (`?cloudItem`).

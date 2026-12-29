@@ -2,6 +2,7 @@
 // Every test puts the defaults back, so the specs after this one see the usual site.
 import { expect, test, type Page } from '@playwright/test';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { lastMail, normalizeMail } from './sites';
 
 test.setTimeout(600_000);
@@ -9,14 +10,6 @@ test.use({ actionTimeout: 30_000 });
 // Times and dates that move while the test runs, and the random strings Writing suggests.
 const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou', '#utc-time', '#local-time', '.format-i18n', '.example', '.timezone-info', 'kbd', '#permalink-day-name', '#permalink-month-name'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 async function open(page: Page, base: string, screen: string) {
 	await login(page, base);
 	await page.goto(`${base}/wp-admin/${screen}`);

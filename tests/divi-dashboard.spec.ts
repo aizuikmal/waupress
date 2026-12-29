@@ -9,6 +9,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { sql } from './sites';
 
 test.setTimeout(600_000);
@@ -17,14 +18,6 @@ const DASHBOARD = '/wp-admin/admin.php?page=et_onboarding';
 const SUPPORT = '/wp-admin/admin.php?page=et_support_center_divi';
 const brand = ['#wp-admin-bar-wp-logo', '#footer-thankyou'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // A page once it has settled: its scripts run, its load-time ajax answered.
 async function open(page: Page, base: string, path: string, ready: string) {
 	await login(page, base);

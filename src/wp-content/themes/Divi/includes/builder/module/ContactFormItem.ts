@@ -1,10 +1,12 @@
 // ← wp-content/themes/Divi/includes/builder/module/ContactFormItem.php: ET_Builder_Module_Contact_Form_Item, a Contact Form
 // module's field (et_pb_contact_field). Ported with its default settings and its main attributes (field_id, field_title,
-// an input, email or textarea field, required_mark, fullwidth_field, the length and symbol limits): no checkboxes, radio
-// buttons or selects or conditional logic; the page is viewed (a submitted form is not ported yet).
+// an input, email, textarea, checkbox, radio or select field and its options, required_mark, fullwidth_field, the length
+// and symbol limits): no conditional logic; the page is viewed (a submitted form is not ported yet). Also the Email Optin's
+// custom fields (et_pb_signup_custom_field, one of its additional shortcode slugs: ET_Builder_Module_Signup_Item does not render).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { esc_url, wp_strip_all_tags } from '../../../../../../wp-includes/formatting';
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, get_module_order_class, get_parallax_image_background, get_text_orientation_classname,
@@ -25,11 +27,26 @@ export const render_count = (wp: WP, render_slug: string) => Number((get_module_
 const _has_background = (el: Element) => ['background_enable_color', 'background_enable_image', 'background_enable_video_mp4', 'background_enable_video_webm',
 	'background_enable_pattern_style', 'background_enable_mask_style'].some(name => el.props[name] === 'on');
 
+// A sortable list's options: json_decode() of the value with its &#91; and &#93; back as brackets, iterated as PHP's foreach
+// (an array's indexes, an object's keys); a value that is not JSON gives none.
+type ListOption = { value?: unknown; checked?: unknown; id?: unknown; dragID?: unknown; link_url?: unknown; link_text?: unknown };
+function json_options(value: string): [string, ListOption][] {
+	let decoded: unknown;
+	try { decoded = JSON.parse(value.replaceAll('&#91;', '[').replaceAll('&#93;', ']')); } catch { return []; }
+	if (!decoded || typeof decoded !== 'object') return [];
+	return Object.entries(decoded as Record<string, unknown>).map(([index, option]) => [index, (option && typeof option === 'object' ? option : {}) as ListOption]);
+}
+const isset = (v: unknown) => v !== undefined && v !== null;
+// PHP's empty() of a string or a decoded JSON value.
+const php_empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === '0' || v === 0;
+
 // @ports wp-content/themes/Divi/includes/builder/module/ContactFormItem.php ET_Builder_Module_Contact_Form_Item::render 4.27.6
 // (default settings and the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const g = contact_form_globals(wp);
-	const { field_title, field_type, required_mark, fullwidth_field, allowed_symbols } = el.props;
+	const { field_type, required_mark, fullwidth_field, allowed_symbols, checkbox_checked, radio_options, select_options } = el.props;
+	let { field_title, checkbox_options } = el.props;
+	const booleancheckbox_options = (el.props.booleancheckbox_options as string | undefined) ?? false;
 	let field_id = el.props.field_id;
 	const count = render_count(wp, render_slug);
 	const current_module_num = g.et_pb_contact_form_num === undefined ? 0 : g.et_pb_contact_form_num + 1;
@@ -44,7 +61,8 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	}
 	// set a field ID.
 	if (field_id === '') field_id = `field_${g.et_pb_contact_form_num ?? 0}_${count}`;
-	field_id = field_id.toLowerCase();
+	if (render_slug === 'et_pb_signup_custom_field') add_classname(el, 'et_pb_newsletter_field');
+	else field_id = field_id.toLowerCase();
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	g.et_pb_half_width_counter ??= 0;
@@ -106,6 +124,100 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 			input_field = `<input type="text" id="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" class="input" value="${''}" name="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" `
 				+ `data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}" placeholder="${esc_attr(field_title)}"${pattern}${title}${max_length_attr}${placeholder_multi_view_attrs}>`;
 			break;
+		case 'checkbox': {
+			input_field = '';
+			if (php_empty(checkbox_options)) {
+				const is_checked = !php_empty(checkbox_checked) && checkbox_checked === 'on';
+				checkbox_options = `[{"value":"${esc_attr(field_title)}","checked":${is_checked ? 1 : 0}}]`;
+				field_title = '';
+			}
+			for (const [index, option] of json_options(checkbox_options)) {
+				const is_checked = option.checked === 1;
+				let option_value = wp_strip_all_tags(String(option.value ?? ''));
+				const drag_id = isset(option.dragID) ? String(option.dragID) : '';
+				const option_id = ` data-id="${esc_attr(isset(option.id) ? String(option.id) : drag_id)}"`;
+				const option_label = wp_strip_all_tags(String(option.value ?? ''));
+				let option_link = '';
+				if (!php_empty(option.link_url)) {
+					const link_text = isset(option.link_text) ? String(option.link_text) : '';
+					option_link = ` <a href="${esc_url(String(option.link_url))}" target="_blank">${esc_html(link_text)}</a>`;
+				}
+				// The required field needs a value, use link information if the option value is empty
+				if (required_mark !== 'off' && php_empty(option_value) && !php_empty(option_link)) {
+					option_value = isset(option.link_text) && !php_empty(option.link_text) ? esc_html(String(option.link_text)) : esc_url(String(option.link_url));
+				}
+				input_field += `<span class="et_pb_contact_field_checkbox">
+							<input type="checkbox" id="et_pb_contact_${esc_attr(field_id)}_${count}_${esc_attr(index)}" class="input" value="${esc_attr(option_value)}"${is_checked ? ' checked="checked"' : ''}${option_id}>
+							<label for="et_pb_contact_${esc_attr(field_id)}_${count}_${esc_attr(index)}"><i></i>${option_label}${option_link}</label>
+						</span>`;
+			}
+			input_field = `<input class="et_pb_checkbox_handle" type="hidden" name="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}">
+					<span class="et_pb_contact_field_options_wrapper">
+						<span class="et_pb_contact_field_options_title"${await render_attrs(wp, multi_view, { content: '{{field_title}}' })}>${esc_html(field_title)}</span>
+						<span class="et_pb_contact_field_options_list">${input_field}</span>
+					</span>`;
+			break;
+		}
+		case 'booleancheckbox': {
+			if (booleancheckbox_options === false) throw new Error("BINA's boolean checkbox contact field without options is not ported yet.");
+			const option = json_options(booleancheckbox_options)[0]?.[1];
+			if (!option) throw new Error("BINA's boolean checkbox contact field without options is not ported yet.");
+			const is_checked = option.checked === 1;
+			const option_value = wp_strip_all_tags(String(option.value ?? ''));
+			const drag_id = isset(option.dragID) ? String(option.dragID) : '';
+			const option_id = ` data-id="${esc_attr(isset(option.id) ? String(option.id) : drag_id)}"`;
+			input_field = `<input type="checkbox" id="et_pb_contact_${esc_attr(field_id)}_${count}_${esc_attr('0')}" class="input" value="${esc_attr(option_value)}"${is_checked ? ' checked="checked"' : ''}${option_id}>
+					<label for="et_pb_contact_${esc_attr(field_id)}_${count}_${esc_attr('0')}"><i></i><span class="et_pb_contact_field_options_title">${esc_html(field_title)}</span></label>`;
+			input_field = `<input class="et_pb_checkbox_handle" type="hidden" name="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}">
+					<span class="et_pb_contact_field_options_wrapper">
+						${input_field}
+						${await render_attrs(wp, multi_view, { content: '{{field_title}}' })}
+					</span>`;
+			break;
+		}
+		case 'radio': {
+			input_field = '';
+			if (!php_empty(radio_options)) {
+				for (const [index, option] of json_options(radio_options)) {
+					const is_checked = isset(option.checked) && option.checked === 1;
+					const drag_id = isset(option.dragID) ? String(option.dragID) : '';
+					const option_id = ` data-id="${esc_attr(isset(option.id) ? String(option.id) : drag_id)}"`;
+					let option_link = '';
+					if (!php_empty(option.link_url)) {
+						const link_text = isset(option.link_text) ? String(option.link_text) : '';
+						option_link = ` <a href="${esc_url(String(option.link_url))}" target="_blank">${esc_html(link_text)}</a>`;
+					}
+					const value = esc_attr(wp_strip_all_tags(isset(option.value) ? String(option.value) : ''));
+					input_field += `<span class="et_pb_contact_field_radio">
+								<input type="radio" id="et_pb_contact_${esc_attr(field_id)}_${current_module_num}_${count}_${esc_attr(index)}" class="input" value="${value}" name="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}" ${is_checked ? " checked='checked'" : ''}${option_id}>
+								<label for="et_pb_contact_${esc_attr(field_id)}_${current_module_num}_${count}_${esc_attr(index)}"><i></i>${value}${option_link}</label>
+							</span>`;
+				}
+			} else {
+				input_field += esc_html('No options added.');
+			}
+			input_field = `<span class="et_pb_contact_field_options_wrapper">
+						<span class="et_pb_contact_field_options_title"${await render_attrs(wp, multi_view, { content: '{{field_title}}' })}>${esc_html(field_title)}</span>
+						<span class="et_pb_contact_field_options_list">${input_field}</span>
+					</span>`;
+			break;
+		}
+		case 'select': {
+			let options = `<option value=""${await render_attrs(wp, multi_view, { content: '{{field_title}}' })}>${esc_html(field_title)}</option>`;
+			if (!php_empty(select_options)) {
+				for (const [, option] of json_options(select_options)) {
+					const option_id = isset(option.id) ? ` data-id="${esc_attr(String(option.id))}"` : '';
+					options += `<option value="${esc_attr(wp_strip_all_tags(String(option.value ?? '')))}"${option_id}>${wp_strip_all_tags(String(option.value ?? ''))}</option>`;
+				}
+			}
+			input_field = `<select id="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" class="et_pb_contact_select input" name="et_pb_contact_${esc_attr(field_id)}_${current_module_num}" data-required_mark="${required}" data-field_type="${esc_attr(field_type)}" data-original_id="${esc_attr(field_id)}">
+						${options}
+					</select>`;
+			break;
+		}
+		case 'none':
+			// (an Email Optin custom field's default type: no case prints a field for it)
+			break;
 		default:
 			throw new Error(`BINA's contact field type "${field_type}" is not ported yet.`);
 	}
@@ -126,12 +238,24 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 add_shortcode('et_pb_contact_field', (wp, atts, content) => _render(wp, 'et_pb_contact_field', atts, content ?? '', render, {
 	is_structure_element: false, child: true,
 	allowed: {
-		field_id: null, field_title: null, field_type: ['input', 'email', 'text'], required_mark: ['on', 'off'], fullwidth_field: ['on', 'off'], min_length: null, max_length: null,
+		field_id: null, field_title: null, field_type: ['input', 'email', 'text', 'checkbox', 'radio', 'select', 'booleancheckbox'], checkbox_checked: ['on', 'off'], checkbox_options: null,
+		radio_options: null, select_options: null, booleancheckbox_options: null, required_mark: ['on', 'off'], fullwidth_field: ['on', 'off'], min_length: null, max_length: null,
 		allowed_symbols: ['all', 'letters', 'numbers', 'alphanumeric'],
 	},
 	defaults: {
-		field_id: '', field_title: 'New Field', field_type: 'input', checkbox_checked: 'off', min_length: '0', max_length: '0', allowed_symbols: 'all', required_mark: 'on',
+		field_id: '', field_title: 'New Field', field_type: 'input', checkbox_checked: 'off', checkbox_options: '', radio_options: '', select_options: '', min_length: '0', max_length: '0', allowed_symbols: 'all', required_mark: 'on',
 		fullwidth_field: 'off', conditional_logic: 'off', conditional_logic_relation: 'off', form_field_text_color: '', form_field_focus_text_color: '', text_orientation: '',
 		module_id: '',
 	},
+}), THEME);
+
+// $additional_shortcode_slugs: the Email Optin's custom fields render as contact fields, with the Signup Item's defaults merged
+// over the contact field's (resolve_conditional_defaults: an Optin's fullwidth_field follows its parent:layout).
+add_shortcode('et_pb_signup_custom_field', (wp, atts, content) => _render(wp, 'et_pb_signup_custom_field', atts, content ?? '', render, {
+	is_structure_element: false, child: true, slug: 'et_pb_contact_field',
+	allowed: {
+		field_id: null, field_title: null, field_type: ['input', 'email', 'text', 'none'], required_mark: ['on', 'off'], fullwidth_field: ['on', 'off'], min_length: null, max_length: null,
+		allowed_symbols: ['all', 'letters', 'numbers', 'alphanumeric'], predefined_field: ['none'],
+	},
+	defaults: { module_id: '' },
 }), THEME);

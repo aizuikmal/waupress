@@ -6,6 +6,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { d1, getRawOption, sql, wpcli } from './sites';
 import { maybe_unserialize, type PhpValue } from '../src/php';
 
@@ -15,14 +16,6 @@ const PATH = '/wp-admin/admin.php?page=et_divi_options';
 // Where WordPress names itself we print our brand.
 const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 // The page, once functions-init.js has built it (the yes/no switches, the tabs). #epanel keeps its et-onload class on both
 // sites: Divi swaps WordPress's React 18 for its own React 16 on this page, and WordPress's command palette script then
 // stops with "createRoot is not a function" before Divi's apps finish (the reference does the same).

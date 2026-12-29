@@ -18,6 +18,7 @@
 // Placeholders: {{siteurl}}, {{nonce:<action>}}.
 import dumped from './visual-builder.json' with { type: 'json' };
 import dumped_tb from './visual-builder-tb.json' with { type: 'json' };
+import dumped_library from './visual-builder-library.json' with { type: 'json' };
 import type { DumpedAssets } from '../../../core/dumped-assets';
 
 export type VbField = [type: string, def: unknown, default_on_front: unknown];
@@ -53,12 +54,40 @@ export function vb_dump(): VbDump {
 	return dumped as unknown as VbDump;
 }
 
-// What the Visual Builder of the Theme Builder (a header layout opened with ?et_tb=1) has in place of the page's, as `npm run
-// upstream visual-builder-tb` dumps it into visual-builder-tb.json: the assets_main and enqueue_assets steps and
-// ETBuilderBackendDynamic (the layout's values as placeholders, as for the page; {{siteurl_enc}}: the site URL, urlencoded).
+// What the Visual Builder of the Theme Builder (a layout opened with ?et_tb=1) has in place of the page's, as `npm run upstream
+// visual-builder-tb` dumps it into visual-builder-tb.json: the assets_main and enqueue_assets steps and ETBuilderBackendDynamic
+// (the layout's values as placeholders, as for the page; {{siteurl_enc}}: the site URL, urlencoded), a header layout's; a body or
+// footer layout's are what differs from it (`types`: the leaves that differ, objects walked), merged in here.
 export type VbTbDump = { version: string; dumped: true; steps: Record<'assets_main' | 'enqueue_assets', DumpedAssets>; dynamic: Record<string, unknown> };
-export function vb_tb_dump(): VbTbDump {
+type VbTbFile = VbTbDump & { types: Record<string, { steps: Record<string, unknown>; dynamic: Record<string, unknown> }> };
+function merge_patch(base: unknown, patch: unknown): unknown {
+	if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !base || typeof base !== 'object' || Array.isArray(base)) return patch;
+	const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
+	for (const [k, v] of Object.entries(patch)) out[k] = merge_patch(out[k], v);
+	return out;
+}
+const merged_tb = new Map<string, VbTbDump>();
+export function vb_tb_dump(post_type = 'et_header_layout'): VbTbDump {
 	const d = dumped_tb as unknown as { dumped?: boolean };
 	if (!d.dumped) throw new Error("BINA's Visual Builder data of the Theme Builder is not dumped yet (npm run upstream visual-builder-tb).");
-	return dumped_tb as unknown as VbTbDump;
+	const file = dumped_tb as unknown as VbTbFile;
+	if (post_type === 'et_header_layout') return file;
+	if (!file.types?.[post_type]) throw new Error(`BINA's Visual Builder data of the Theme Builder for the post type "${post_type}" is not dumped (npm run upstream visual-builder-tb).`);
+	if (!merged_tb.has(post_type)) {
+		const { steps, dynamic } = file.types[post_type];
+		merged_tb.set(post_type, { version: file.version, dumped: true, steps: merge_patch(file.steps, steps) as VbTbDump['steps'], dynamic: merge_patch(file.dynamic, dynamic) as Record<string, unknown> });
+	}
+	return merged_tb.get(post_type)!;
+}
+
+// What the Visual Builder on a Divi Library item (an et_pb_layout post opened with ?et_fb=1, or in the backend builder's frame)
+// has in place of the page's, as `npm run upstream visual-builder-library` dumps it into visual-builder-library.json:
+// ETBuilderBackendDynamic, the item's values as placeholders as for the page, and its layout type, scope and built-for post type
+// as {{layout:type}}, {{layout:scope}}, {{layout:built_for}}. Its cached files, font icon fields and asset steps are the page's (the
+// dump checks), but for the AI app's data (assets.ts).
+export type VbLibraryDump = { version: string; dumped: true; dynamic: Record<string, unknown> };
+export function vb_library_dump(): VbLibraryDump {
+	const d = dumped_library as unknown as { dumped?: boolean };
+	if (!d.dumped) throw new Error("BINA's Visual Builder data of the Divi Library is not dumped yet (npm run upstream visual-builder-library).");
+	return dumped_library as unknown as VbLibraryDump;
 }

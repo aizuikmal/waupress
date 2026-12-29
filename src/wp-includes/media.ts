@@ -4,7 +4,7 @@ import type { WP } from '../wp-settings';
 import { admin_url } from '../wp-settings';
 import { wp_post_mime_type_where, type Post } from './class-wp-query';
 import { current_user_can } from './capabilities';
-import { add_query_arg, mysql2date, size_format, wp_check_filetype, wp_get_mime_types } from './functions';
+import { add_query_arg, mysql2date, size_format, wp_check_filetype, wp_get_mime_types, wp_upload_dir } from './functions';
 import { esc_attr, esc_html } from '../html';
 import { esc_url } from './formatting';
 import { add_shortcode, shortcode_atts, type ShortcodeAtts } from './shortcodes';
@@ -420,7 +420,12 @@ export async function wp_enqueue_media(wp: WP, args: { post?: Post; is_block_edi
 		const post = settings.post as Record<string, unknown>;
 		post.id = args.post.ID;
 		post.nonce = wp_create_nonce(wp, `update-post_${args.post.ID}`);
-		if (['post', 'page'].includes(args.post.post_type)) post.featuredImageId = String(await get_post_meta(wp, args.post.ID, '_thumbnail_id')) || -1; // the meta string, or -1
+		// (theme support for post thumbnails, and the type's: posts and pages as before, every theme here supporting them (a block
+		// theme by _add_default_theme_supports, not ported in current_theme_supports); a theme's type by its supports)
+		const { current_theme_supports } = await import('./theme');
+		const { post_type_supports } = await import('./post');
+		const thumbnails = ['post', 'page'].includes(args.post.post_type) || (current_theme_supports(wp, 'post-thumbnails') && post_type_supports(wp, args.post.post_type, 'thumbnail'));
+		if (thumbnails) post.featuredImageId = String(await get_post_meta(wp, args.post.ID, '_thumbnail_id')) || -1; // the meta string, or -1
 	}
 	wp_enqueue_script(wp, 'media-editor');
 	wp_enqueue_media_frame_upload(wp, args.is_block_editor);
@@ -663,3 +668,29 @@ export async function wp_audio_shortcode(wp: WP, attr: ShortcodeAtts, content = 
 	return apply_filters(wp, 'wp_audio_shortcode', html, atts, audio, post_id, library);
 }
 add_shortcode('audio', async (wp, atts, content) => (await wp_audio_shortcode(wp, atts, content ?? '')) ?? '');
+
+// @ports wp-includes/media.php attachment_url_to_postid 7.2 (MySQL's case-insensitive match of the file: COLLATE NOCASE)
+export async function attachment_url_to_postid(wp: WP, url: string): Promise<number> {
+	const pre = await apply_filters<number | null>(wp, 'pre_attachment_url_to_postid', null, url);
+	if (pre !== null) return Math.trunc(Number(pre)) || 0;
+	const dir = wp_upload_dir(wp); // wp_get_upload_dir()
+	let path = url;
+	const scheme = (u: string) => /^([a-z][a-z0-9+.-]*):/i.exec(u)?.[1];
+	const site_scheme = scheme(dir.url), image_scheme = scheme(path);
+	// Force the protocols to match if needed.
+	if (image_scheme !== undefined && image_scheme !== site_scheme) path = path.replaceAll(image_scheme, site_scheme ?? '');
+	if (path.startsWith(`${dir.baseurl}/`)) path = path.slice(`${dir.baseurl}/`.length);
+	const results = (await wp.db.prepare("SELECT post_id, meta_value FROM wp_postmeta WHERE meta_key = '_wp_attached_file' AND meta_value = ? COLLATE NOCASE")
+		.bind(path).all<{ post_id: number; meta_value: string }>()).results;
+	let post_id: number | null = null;
+	if (results.length) {
+		// Use the first available result, but prefer a case-sensitive match, if exists.
+		post_id = results[0].post_id;
+		if (results.length > 1) {
+			for (const result of results) {
+				if (path === result.meta_value) { post_id = result.post_id; break; }
+			}
+		}
+	}
+	return Math.trunc(Number(await apply_filters(wp, 'attachment_url_to_postid', post_id, url))) || 0;
+}

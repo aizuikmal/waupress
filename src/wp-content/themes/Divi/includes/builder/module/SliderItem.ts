@@ -10,8 +10,9 @@ import { add_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../..
 import { autoembed } from '../../../../../../wp-includes/class-wp-embed';
 import { THEME } from '../../../theme';
 import {
-	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_css_filters, generate_styles, get_module_order_class, get_parallax_image_background,
+	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_module_order_class, get_parallax_image_background,
 	module_classname, remove_classname, render_button, set_style, video_background, type Element,
+	generate_image_css_filters,
 } from '../class-et-builder-element';
 import { get_property_values, is_responsive_enabled } from './helpers/ResponsiveOptions';
 import * as sticky_options from './helpers/StickyOptions';
@@ -173,7 +174,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		image = await render_element(wp, multi_view, { tag: 'div', content: '{{video_url}}', attrs: { class: 'et_pb_slide_video' } });
 	}
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
-	add_classname(el, generate_css_filters(wp, el, render_slug));
+	add_classname(el, generate_image_css_filters(wp, el, render_slug));
 	// Background layout class names.
 	add_classname(el, get_background_layout_class(el.props));
 	// Module classnames
@@ -225,12 +226,16 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders (the background color's default is the
 // accent color, read per request; a child module keeps it: default_on_child).
+// The settings render prints through generate_styles().
+const STYLED = ['bg_overlay_color', 'text_overlay_color', 'text_border_radius', 'arrows_custom_color', 'dot_nav_custom_color'];
 add_shortcode('et_pb_slide', async (wp, atts, content) => _render(wp, 'et_pb_slide', atts, content ?? '', render, {
 	is_structure_element: false, child: true,
 	allowed: {
 		admin_title: null, heading: null, button_text: null, button_link: null, url_new_window: ['on', 'off'], image: null, image_alt: null, video_url: null, alignment: ['center', 'bottom'],
-		background_layout: ['light', 'dark'], use_bg_overlay: ['on', 'off'], use_text_overlay: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-	},
+		background_layout: ['light', 'dark'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_bg_overlay: ['on', 'off'], use_text_overlay: ['on', 'off'],
+		...Object.fromEntries(STYLED.map(n => [n, null])),
+	}, // (the background, every variant: the background processor's)
+	responsive: STYLED, hover: ['arrows_custom_color', 'dot_nav_custom_color'], sticky: STYLED,
 	defaults: {
 		heading: '', button_text: '', button_link: '#', url_new_window: 'off', image: '', image_alt: '', alignment: 'center', video_url: '', button_rel: '',
 		custom_button: 'off', use_bg_overlay: '', use_text_overlay: '', header_level: '', text_border_radius: '', background_color: await et_builder_accent_color(wp),

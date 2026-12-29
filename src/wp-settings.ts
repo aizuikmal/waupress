@@ -75,6 +75,8 @@ export type WP = {
 	// `partials`: a render-partials request's posted partials
 	loaded_theme?: string;                       // the theme whose code this request runs, when not the active one (plugin.ts)
 	hooks_removed?: Map<string, Set<string>>;     // remove_action / remove_filter on this request (plugin.ts)
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	hooks_added?: Map<string, { name: string; fn: (wp: WP, ...args: any[]) => unknown; priority: number; theme: string; order: number }[]>; // add_request_filter (plugin.ts)
 	hooks_unset?: Set<string>;                    // hooks taken out whole on this request: unset( $wp_filter[ $hook ] ) (plugin.ts)
 	actions_done?: Map<string, number>;          // did_action()
 	// Options a Customizer preview filters (WP_Customize_Setting::_multidimensional_preview_filter on option_{name}): get_option()
@@ -83,6 +85,8 @@ export type WP = {
 	// A dev sweep's request (header `X-Wau-Not-Ported: list`, tools/bina-sweep.ts): the settings not ported yet are listed here
 	// instead of stopping the page, and the page ends with them in a comment (src/index.ts).
 	not_ported?: string[];
+	// A response a callback ended the request with (PHP's exit on admin_init: a download), sent in place of the page.
+	exit?: Response;
 	globals: Globals;
 };
 
@@ -100,6 +104,8 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 			did_enqueue_media: false, cross_origin_isolated: false, pipeline_settings_added: false, high_priority_element: true, doing_the_content: false, site_icon: '', classic_template: '', loop_index: -1, emoji_detection: false, late_styles: null, before_loop: true,
 		},
 	} as Omit<WP, 'theme_json'> as WP;
+	// wp_upload_dir()'s host, which wp_kses trusts for PDF objects (_wp_kses_allow_pdf_objects).
+	(await import('./wp-includes/kses')).wp_kses_set_site(wp.siteurl);
 	// The logged-in user (PHP finds it on demand, so the theme's callbacks below can ask for it).
 	const auth = await wp_validate_auth_cookie(wp);
 	if (auth) { wp.user = auth.user; wp.token = auth.token; }

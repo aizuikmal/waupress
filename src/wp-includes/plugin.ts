@@ -3,7 +3,8 @@
 // the order they were added. An action's callback returns what it prints; a filter's returns the new value.
 // A theme's callbacks (added with its slug, as its functions.php adds them) run only while that theme is active (the
 // theme whose functions.php the request loaded: the old one, while switch_theme finishes).
-// Per request, remove_action / remove_filter can take a callback out (WP.hooks_removed).
+// Per request, remove_action / remove_filter can take a callback out (WP.hooks_removed), and add_request_filter can put one in
+// for that request only (WP.hooks_added: a callback a function adds while it runs and removes again).
 import type { WP } from '../wp-settings';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -35,11 +36,26 @@ function callbacks(wp: WP, hook: string): Entry[] {
 	const theme = wp.loaded_theme ?? wp.options.get('template') ?? '';
 	if (wp.hooks_unset?.has(hook)) return [];
 	const removed = wp.hooks_removed?.get(hook);
-	return (hooks.get(hook) ?? []).filter(e => (!e.theme || e.theme === theme) && !removed?.has(`${e.name}@${e.priority}`));
+	const list = (hooks.get(hook) ?? []).filter(e => (!e.theme || e.theme === theme) && !removed?.has(`${e.name}@${e.priority}`));
+	const added_here = wp.hooks_added?.get(hook);
+	if (!added_here?.length) return list;
+	return [...list, ...added_here].sort((a, b) => a.priority - b.priority || a.order - b.order);
+}
+
+// add_filter() called while a request runs (Divi's Menu module adding its wp_setup_nav_menu_item filter around wp_nav_menu()):
+// the callback is on the hook for this request only, until remove_filter() takes it off again.
+export function add_request_filter(wp: WP, hook: string, name: string, fn: Callback, priority = 10) {
+	wp.hooks_removed?.get(hook)?.delete(`${name}@${priority}`);
+	wp.hooks_added ??= new Map();
+	const list = (wp.hooks_added.get(hook) ?? []).filter(e => !(e.name === name && e.priority === priority));
+	list.push({ name, fn, priority, theme: '', order: added++ });
+	wp.hooks_added.set(hook, list);
 }
 
 // @ports wp-includes/plugin.php remove_filter 7.2 (for this request)
 export function remove_filter(wp: WP, hook: string, name: string, priority = 10) {
+	const added_here = wp.hooks_added?.get(hook);
+	if (added_here) wp.hooks_added!.set(hook, added_here.filter(e => !(e.name === name && e.priority === priority)));
 	wp.hooks_removed ??= new Map();
 	if (!wp.hooks_removed.has(hook)) wp.hooks_removed.set(hook, new Set());
 	wp.hooks_removed.get(hook)!.add(`${name}@${priority}`);

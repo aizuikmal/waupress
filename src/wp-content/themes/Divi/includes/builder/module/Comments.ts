@@ -1,14 +1,15 @@
 // ← wp-content/themes/Divi/includes/builder/module/Comments.php: ET_Builder_Module_Comments, the Comments module: the page's
 // comments section, from the builder's own comments template (comments_template.ts). Ported with its default settings and
-// its main attributes (the avatar, reply button, count and meta switches, the heading levels): comments open (the form)
-// and custom buttons are not ported yet.
+// its main attributes (the avatar, reply button, count and meta switches, the heading levels), comments open or closed:
+// custom buttons are not ported yet.
 import type { WP } from '../../../../../../wp-settings';
 import { comments_template } from '../../../../../../wp-includes/class-walker-comment';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { add_filter } from '../../../../../../wp-includes/plugin';
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
-	remove_classname, video_background, type Element,
+	builder_state, remove_classname, video_background, type Element,
 	et_pb_process_font_icon, php_html_entity_decode,
 } from '../class-et-builder-element';
 import { builder_comments_template } from '../comments_template';
@@ -16,19 +17,22 @@ import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, render_attrs } from './helpers/MultiViewOptions';
 import { get_property_values } from './helpers/ResponsiveOptions';
-import { esc_attr } from '../../../../../../html';
+import { esc_attr, esc_html } from '../../../../../../html';
 
 // @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::get_comments 4.27.6 (no
 // __return_zero, __return_false or __return_empty_array filters were added; no et_fb_*_comments_template actions)
 // @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::get_comments_content 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::before_comments_content 4.27.6 (its
-// pre_get_comments change does not change the comments; the submit button filter is for the form, not ported)
+// pre_get_comments change does not change the comments; its comment_form_submit_button filter stays on for the rest of the
+// request, as in PHP: the flag below)
 // @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::et_pb_comments_template 4.27.6
 async function get_comments_content(wp: WP, el: Element): Promise<string> {
+	// before_comments_content(): Modify submit button to be advanced button style ready.
+	builder_state(wp).globals.et_pb_comments_submit_button = true;
 	const header_level_processed = et_pb_process_header_level(el.props.header_level ?? '', 'h1');
 	const form_title_level_processed = et_pb_process_header_level(el.props.title_level ?? '', 'h3');
 	// comments_template( '', true ) with the builder's template.
-	return comments_template(wp, wp.globals.post!, true, w => builder_comments_template(w, header_level_processed, form_title_level_processed));
+	return comments_template(wp, wp.globals.post ?? null, true, w => builder_comments_template(w, header_level_processed, form_title_level_processed));
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::render 4.27.6 (default settings and
@@ -38,7 +42,6 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const show_rating = el.props.show_rating ?? '';
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
-	if (!wp.globals.post) throw new Error("BINA's Comments module without a post is not ported yet.");
 	const comments_content = await get_comments_content(wp, el);
 	const data_background_layout = get_background_layout_attrs(el.props);
 	// Module classname
@@ -69,6 +72,12 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 				${comments_content}
 			</div>`;
 }
+
+// @ports wp-content/themes/Divi/includes/builder/module/Comments.php ET_Builder_Module_Comments::et_pb_comments_submit_button 4.27.6
+// (added by before_comments_content(): on once a Comments module has rendered in this request)
+add_filter('comment_form_submit_button', 'ET_Builder_Module_Comments::et_pb_comments_submit_button', (wp, submit_button: string) => (builder_state(wp).globals.et_pb_comments_submit_button
+	? `<button name="${esc_attr('submit')}" type="submit" id="${esc_attr('et_pb_submit')}" class="${esc_attr('submit')}">${esc_html('Submit Comment')}</button>`
+	: submit_button), 10, THEME);
 
 const ON_OFF = ['on', 'off'];
 

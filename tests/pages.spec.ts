@@ -2,19 +2,12 @@
 // child pages on the site. Both sites hold the same page tree (tests/global-setup.ts, PAGES).
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { compare } from './compare';
+import { login } from './login';
 
 test.setTimeout(240_000);
 test.use({ actionTimeout: 30_000 });
 const mask = ['#wp-admin-bar-wp-logo', '#footer-thankyou'];
 
-async function login(page: Page, base: string) {
-	await page.goto(`${base}/wp-login.php`);
-	await page.waitForLoadState('load');
-	await page.fill('#user_login', 'admin');
-	await page.fill('#user_pass', 'admin');
-	await page.click('#wp-submit');
-	await page.waitForURL(/wp-admin/);
-}
 async function open(page: Page, base: string, query = '') {
 	await login(page, base);
 	await page.goto(`${base}/wp-admin/edit.php?post_type=page${query}`);

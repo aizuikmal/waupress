@@ -9,14 +9,15 @@
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import type { Post } from '../../../../../../wp-includes/class-wp-query';
-import { get_terms_query } from '../../../../../../wp-includes/taxonomy';
+import { get_terms_query, get_the_terms } from '../../../../../../wp-includes/taxonomy';
 import { et_get_option, strval } from '../../../epanel/custom_functions';
-import { get_post_meta } from '../../../../../../wp-includes/post';
+import { get_post_meta, get_post_type_object } from '../../../../../../wp-includes/post';
 import { fill_dumped } from '../../../core/dumped-assets';
 import { wp_localize_script } from '../../../../../../wp-includes/class-wp-scripts';
 import { et_fb_disable_product_tour, et_fb_get_builder_shortcode_object } from '../functions';
-import { vb_dump, vb_tb_dump } from './dump';
+import { vb_dump, vb_library_dump, vb_tb_dump } from './dump';
 import { et_builder_tb_enabled } from './init';
+import { ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, et_theme_builder_get_template_layouts, et_theme_builder_is_layout_post_type, et_theme_builder_layout_has_post_content } from './theme-builder/theme-builder';
 import { et_builder_bfb_enabled } from '../core';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { remove_query_arg } from '../../../../../../wp-includes/functions';
@@ -97,14 +98,43 @@ async function et_fb_get_taxonomy_terms(wp: WP, taxonomies: string[]): Promise<R
 	return result;
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-settings.php ET_Builder_Settings::get_settings_values 4.27.6 (the
+// page's values as the dump has them, already filled; each active Theme Builder area's values are the dump's page's, with the
+// layout's id and title: a layout with a setting of its own (its meta, excerpt or thumbnail) is not ported yet)
+// In Theme Builder we can return results without TB Layouts (the caller's `tb`).
+async function et_builder_settings_get_settings_values(wp: WP, results: Record<string, unknown>, theme_builder_layouts: Awaited<ReturnType<typeof et_theme_builder_get_template_layouts>>): Promise<Record<string, unknown>> {
+	if (!theme_builder_layouts) return results;
+	const { get_post } = await import('../../../../../../wp-includes/post');
+	const template = JSON.stringify((vb_dump().dynamic.pageSettingsValues as Record<string, unknown>).post_content);
+	// Check if any active Theme Builder Area is used and add settings.
+	for (const key of ['et_header_layout', 'et_body_layout', 'et_footer_layout'] as const) {
+		const layout = theme_builder_layouts[key];
+		if (layout.id === 0 || !layout.enabled || !layout.override) continue;
+		const post = await get_post(wp, layout.id);
+		if (!post) throw new Error("BINA's page settings of a missing Theme Builder layout are not ported yet.");
+		for (const [name, field] of vb_dump().page_settings_fields) {
+			if (field.post_field || field.taxonomy_name) continue;
+			if (strval(await get_post_meta(wp, post.ID, field.meta_key ?? `_${name}`)) !== '') throw new Error(`BINA's page settings of a Theme Builder layout with its own ${name} are not ported yet.`);
+		}
+		if (post.post_excerpt !== '' || NEEDS_ESCAPING.test(post.post_title)) throw new Error("BINA's page settings of a Theme Builder layout with an excerpt, or a title that needs escaping, are not ported yet.");
+		results[key] = fill_dumped(wp, JSON.parse(template.replaceAll('{{page:id}}', String(post.ID)).replaceAll('{{page:title}}', post.post_title)));
+	}
+	return results;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_dynamic_backend_helpers 4.27.6 (the dump's
-// helpers, the page's and user's values filled in; a page opened in the Visual Builder, or a header layout in the Theme
-// Builder's (its own dump); not a post, a body or footer layout, a 404, an archive or the blog page)
+// helpers, the page's and user's values filled in; a page or a Divi Library item (its own dump) opened in the Visual Builder,
+// or a header, body or footer layout in the Theme Builder's (its own dump); not a post, a 404, an archive or the blog page; no
+// Divi Cloud item)
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_layout_type 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/frontend-builder/helpers.php et_fb_get_layout_term_slug 4.27.6
 async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Record<string, unknown>> {
 	const q = wp.globals.wp_query!;
 	if (!q.is_singular) throw new Error("BINA's Visual Builder outside a single post or page is not ported yet.");
 	const tb = await et_builder_tb_enabled(wp);
-	if (post.post_type !== (tb ? 'et_header_layout' : 'page')) throw new Error(`BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'a header layout' : 'a page'}'s).`);
+	const library = !tb && post.post_type === 'et_pb_layout';
+	if (!library && (tb ? !et_theme_builder_is_layout_post_type(post.post_type) : post.post_type !== 'page')) throw new Error(`BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'the layouts\'' : 'a page\'s'}).`);
+	if (library && wp.url.searchParams.get('cloudItem')) throw new Error("BINA's Visual Builder on a Divi Cloud item is not ported yet.");
 	for (const v of [post.post_title, post.post_name]) if (NEEDS_ESCAPING.test(v)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
 	const current_url = wp.url.href;
 	// helpers.php's own $current_url: esc_url( HTTP_HOST ) is '' for a host with a port, so 'http://' and the escaped request
@@ -116,9 +146,15 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	if (tour_enabled) await et_fb_disable_product_tour(wp);
 	const json_inner = (s: string) => JSON.stringify(s).slice(1, -1);
 	// The dump's page as this page: its values in the JSON text (as strings and numbers, the URL it was opened at in its forms).
-	const text = JSON.stringify(tb ? vb_tb_dump().dynamic : vb_dump().dynamic)
+	// A Divi Library item: its layout type, scope and built-for post type (the first term of each; the meta as stored)
+	const layout_term = async (taxonomy: string) => (await get_the_terms(wp, [post.ID], taxonomy)).get(post.ID)?.[0]?.slug ?? '';
+	const layout = library ? { type: await layout_term('layout_type'), scope: await layout_term('scope'), built_for: strval(await get_post_meta(wp, post.ID, '_et_pb_built_for_post_type')) } : null;
+	if (layout && Object.values(layout).some(v => NEEDS_ESCAPING.test(v))) throw new Error("BINA's Visual Builder data for a Library item's terms that need escaping is not ported yet.");
+	const text = JSON.stringify(tb ? vb_tb_dump(post.post_type).dynamic : library ? vb_library_dump().dynamic : vb_dump().dynamic)
+		.replaceAll('{{layout:type}}', layout?.type ?? '').replaceAll('{{layout:scope}}', layout?.scope ?? '').replaceAll('{{layout:built_for}}', layout?.built_for ?? '')
 		// (first: the dump's own request URI, encoded, as this request's: the Visual Builder's dump)
 		.replaceAll('http%3A%2F%2F%2F{{page:name}}%2F%3Fet_fb%3D1%26%23038%3BPageSpeed%3Doff', json_inner(encodeURIComponent(php_current_url)))
+		.replaceAll('http%3A%2F%2F%2Fet_pb_layout%2F{{page:name}}%2F%3Fet_fb%3D1%26%23038%3BPageSpeed%3Doff', json_inner(encodeURIComponent(php_current_url))) // (the Library's dump)
 		.replaceAll('"{{page:id:int}}"', String(post.ID)).replaceAll('{{page:id}}', String(post.ID))
 		.replaceAll('{{page:title}}', json_inner(post.post_title)).replaceAll('{{page:name}}', json_inner(post.post_name))
 		.replaceAll('{{page:date}}', post.post_date).replaceAll('{{page:date_gmt}}', post.post_date_gmt)
@@ -135,9 +171,31 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	helpers.productTourStatus = tour_enabled ? 'on' : 'off';
 	helpers.postStatus = post.post_status;
 	helpers.show_page_creation = strval(await get_post_meta(wp, post.ID, '_et_pb_show_page_creation')); // (not a layout block preview)
-	// et_fb_current_page_params(): the permalink is the URL it was opened at without et_fb (the Theme Builder's: its dump's).
+	// et_fb_current_page_params(): the page's own values the dump's placeholders do not hold: the permalink, the URL it was opened
+	// at without et_fb (the Theme Builder's: its dump's); its page layout.
 	if (!tb) (helpers.currentPage as Record<string, unknown>).permalink = esc_url(remove_query_arg(['et_fb'], current_url));
+	// (its page layout: the post's _et_pb_page_layout, the Page Settings box's)
+	(helpers.currentPage as Record<string, unknown>).page_layout = strval(await get_post_meta(wp, post.ID, '_et_pb_page_layout'));
 	const bfb = await et_builder_bfb_enabled(wp);
+	// The Theme Builder's areas of this request, and whether its body layout (if any) prints the post content.
+	const theme_builder_layouts = await et_theme_builder_get_template_layouts(wp);
+	const tb_body_layout = theme_builder_layouts?.[ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE];
+	const tb_body_has_post_content = !!tb_body_layout && await et_theme_builder_layout_has_post_content(wp, tb_body_layout);
+	const is_bfb = !!wp.url.searchParams.get('et_fb') && !!wp.url.searchParams.get('et_bfb') && wp.url.searchParams.get('et_bfb') !== '0' && wp.url.searchParams.get('et_fb') !== '0'; // ! empty( $_GET[…] )
+	const has_valid_body_layout = !theme_builder_layouts || et_theme_builder_is_layout_post_type(post.post_type) || tb_body_has_post_content || is_bfb;
+	Object.assign(helpers.themeBuilder as Record<string, unknown>, { hasValidBodyLayout: has_valid_body_layout, themeBuilderAreas: theme_builder_layouts ?? [] });
+	if (!tb) helpers.pageSettingsValues = await et_builder_settings_get_settings_values(wp, helpers.pageSettingsValues as Record<string, unknown>, theme_builder_layouts);
+	// @ports wp-content/themes/Divi/includes/builder/class-et-builder-settings.php ET_Builder_Settings::get_title 4.27.6 (the page's
+	// title as the dump has it; no et_builder_page_settings_modal_title filters)
+	// Add titles for Theme Builder Layouts, so they can be used by Visual Theme Builder Editor.
+	const page_settings = ((helpers.i18n as Record<string, Record<string, Record<string, unknown>>>).modals.pageSettings);
+	if (theme_builder_layouts && !tb) {
+		const titles = { ...(page_settings.title as Record<string, string>) };
+		for (const key of ['et_header_layout', 'et_body_layout', 'et_footer_layout']) titles[key] = `${esc_html(get_post_type_object(wp, key)!.labels.singular_name)} Settings`;
+		page_settings.title = titles;
+	}
+	const { get_tb_template_id_by_current_page_id } = await import('../module/helpers/WoocommerceModules');
+	(helpers.wooCommerce as Record<string, unknown>).themeBuilderCheckoutTemplatePageId = await get_tb_template_id_by_current_page_id(wp, post.ID);
 	Object.assign(helpers.conditionalTags as Record<string, unknown>, { is_limited_mode: et_builder_is_limited_mode(wp), is_bfb: bfb });
 	helpers.appPreferences = await et_fb_app_preferences(wp, helpers.appPreferences as Record<string, Record<string, unknown>>);
 	helpers.currentUserDisplayName = wp.user?.display_name ?? '';
@@ -160,7 +218,9 @@ export async function et_fb_backend_helpers(wp: WP, boot = true) {
 	if (!post) throw new Error("BINA's Visual Builder without a post is not ported yet.");
 	const helpers = await et_fb_get_dynamic_backend_helpers(wp, post);
 	// array_merge( dynamic helpers, et_fb_get_builder_shortcode_object() ): the dump's helpers keep the key in its place.
-	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post);
+	// (a Divi Library item's layout type: et_fb_get_layout_type)
+	const layout_type = post.post_type === 'et_pb_layout' ? (await get_the_terms(wp, [post.ID], 'layout_type')).get(post.ID)?.[0]?.slug ?? '' : '';
+	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post, layout_type);
 	if (!('shortcode_object' in helpers)) throw new Error('The Visual Builder dump has no shortcode_object.');
 	helpers.shortcode_object = shortcode_object;
 	if (!boot) delete helpers.boot;
