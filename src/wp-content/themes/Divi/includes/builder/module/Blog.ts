@@ -200,7 +200,6 @@ export async function get_blog_posts(wp: WP, args: Record<string, unknown> = {},
 	// WordPress' native conditional tag is only available during page load: rely to passed $conditional_tags for AJAX call
 	const is_front_page = et_fb_conditional_tag(wp, 'is_front_page', conditional_tags);
 	const is_single = et_fb_conditional_tag(wp, 'is_single', conditional_tags);
-	const post_id = 'id' in current_page ? php_intval(current_page.id) : 0;
 	// (remove_all_filters( 'wp_audio_shortcode…' ): none are added here)
 	const a = { ...defaults, ...args } as Record<string, string>; // wp_parse_args()
 	if (a.use_current_loop === 'on') {
@@ -217,7 +216,7 @@ export async function get_blog_posts(wp: WP, args: Record<string, unknown> = {},
 	let paged: unknown = wp_doing_ajax(wp) && 'paged' in current_page ? php_intval(current_page.paged) : (is_front_page ? main_query.query_vars.page : main_query.query_vars.paged) ?? '';
 	// support pagination in VB
 	if ('__page' in a) paged = a.__page;
-	void post_id; // (filter_include_categories()'s post: the "current" category, which throws)
+	// (filter_include_categories() is given current_page's post for the "current" category, which throws here)
 	query_args.cat = (await filter_include_categories(wp, a.include_categories)).join(',');
 	query_args.paged = paged;
 	// WP_Query doesn't return sticky posts when it performed via Ajax: et_is_home (pre_get_posts sets is_home with it).

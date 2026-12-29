@@ -188,10 +188,12 @@ function make_render(fullwidth: boolean) {
 		// Background layout class names.
 		const background_layout_class_names = get_background_layout_class(el.props);
 		const args: Record<string, unknown> = { posts_number, include_categories: (await filter_include_categories(wp, include_categories)).join(','), orderby, content_source: el.props.content_source, use_manual_excerpt, excerpt_length, offset_number };
-		// ET_Post_Stack::get_main_post(): the main query's post, left out on its own page.
-		const main_query = wp.globals.wp_query ?? empty_wp_query();
-		const main_query_post = main_query.post_count ? main_query.posts[0] : null;
-		if (main_query_post && main_query.is_singular) args.post__not_in = [main_query_post.ID];
+		if (!fullwidth) {
+			// ET_Post_Stack::get_main_post(): the main query's post, left out on its own page.
+			const main_query = wp.globals.wp_query ?? empty_wp_query();
+			const main_query_post = main_query.post_count ? main_query.posts[0] : null;
+			if (main_query_post && main_query.is_singular) args.post__not_in = [main_query_post.ID];
+		}
 		const result = await get_blog_posts(wp, fullwidth, args, {}, {}, false);
 		const posts = result !== '' && 'query' in result ? result.posts : [];
 		if (!fullwidth) s.globals[rendering_key] = true;
