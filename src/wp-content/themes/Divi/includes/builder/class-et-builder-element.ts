@@ -41,6 +41,7 @@ import { et_pb_check_and_convert_icon_raw_value, et_pb_get_extended_font_icon_va
 import { vb_dump } from './frontend-builder/dump';
 import { et_get_option } from '../../epanel/custom_functions';
 import { global_colors, load_global_colors, replace_global_colors } from './core';
+import { et_builder_wrap_css_selector } from '../../customizer-css'; // (no hooks)
 import * as hover_options from './module/helpers/HoverOptions';
 import { et_global_settings_get_value, field_base_name, get_global_setting_name, global_setting_default, module_definition, type ModuleDefinition, type ModuleField } from './module-fields';
 import { _should_handle_render, get_migrations, maybe_override_content, maybe_override_shortcode_attributes, version_compare as migration_version_compare } from './module/settings/Migration';
@@ -80,6 +81,7 @@ type State = {
 	atf_sections: Map<string, number>;                        // ET_Builder_Critical_CSS::$_atf_sections (the sections' attributes)
 	critical_styles: boolean;                                 // ET_Builder_Critical_CSS::set_style is on et_builder_set_style
 	globals: Record<string, unknown>;                         // the modules' globals ($et_pb_accordion_item_number, $et_pb_tab_titles, …)
+	wrap_selectors: Map<number, boolean>;                     // et_builder_maybe_wrap_css_selectors()'s static, by layout id (decided before each renders)
 };
 const states = new WeakMap<WP, State>();
 export function builder_state(wp: WP): State {
@@ -94,7 +96,7 @@ export function builder_state(wp: WP): State {
 				if (!indices.has(group)) indices.set(group, new Map());
 				return indices.get(group)!;
 			},
-			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), module_attr_values_used: new Map(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {},
+			indices, address_indices: new Map(), theme_builder_layout, modules_used: new Set(), module_attr_values_used: new Map(), all_column_settings: {}, column_completion: 0, styles: new Map(), atf_sections: new Map(), critical_styles: false, globals: {}, wrap_selectors: new Map(),
 		});
 	}
 	return s;
@@ -1496,7 +1498,9 @@ function _set_style(wp: WP, function_name: string, style: StyleArgs & { selector
 	let selector = style.selector.replaceAll('%%order_class%%', `.${order_class_name}`).replaceAll('%order_class%', `.${order_class_name}`);
 	// %%parent_class%% only works if child module's slug is `parent_slug` + _item suffix.
 	if (selector.includes('%%parent_class%%')) selector = selector.replaceAll('%%parent_class%%', `.${function_name.replace('_item', '')}`);
-	// et_builder_maybe_wrap_css_selectors(): not a custom post type's builder content (unified-cpt throws).
+	// et_builder_maybe_wrap_css_selectors(): wrapped in a Theme Builder layout when it was decided so (wrap_selectors: a layout
+	// with no main post, e.g. on the 404); outside one not a custom post type's builder content (unified-cpt throws).
+	if (builder_state(wp).wrap_selectors.get(get_theme_builder_layout_id(wp))) selector = selector.split(',').map(css_selector => et_builder_wrap_css_selector(css_selector, '', false, `.${order_class_name}`)).join(',');
 	selector = selector.replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags()
 	// New lines are saved as || in CSS Custom settings, remove them.
 	declaration = declaration.replace(/\|\|/g, '');
@@ -1570,7 +1574,7 @@ export function generate_declaration(css_property: string | string[], value = ''
 }
 
 export type GenerateStylesArgs = {
-	render_slug: string; base_attr_name: string; css_property?: string | string[]; selector?: string; important?: boolean; additional_css?: string;
+	render_slug: string; base_attr_name: string; css_property?: string | string[]; selector?: string; important?: boolean | ('responsive' | 'hover' | 'sticky')[]; additional_css?: string;
 	type?: string; priority?: number | string; responsive?: boolean; hover?: boolean; sticky?: boolean; utility_arg?: string;
 	processor?: StyleProcessorName; processor_declaration_format?: string; selector_wrapper?: string;
 	hover_selector?: string; hover_pseudo_selector_location?: string; sticky_pseudo_selector_location?: string; is_sticky_module?: boolean | null;
@@ -1585,7 +1589,9 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		hover_selector: '', hover_pseudo_selector_location: 'order_class', sticky: true, sticky_pseudo_selector_location: 'order_class', is_sticky_module: el.is_sticky_module as boolean | null,
 		processor_declaration_format: '', utility_arg: '', ...args };
 	const processor = a.processor ? STYLE_PROCESSORS[a.processor] : undefined;
-	const processor_args: ProcessorArgs = { ...a, attrs: el.props };
+	// (important: for every option type, or the option types listed)
+	const important_for = (option_type: 'responsive' | 'hover' | 'sticky') => (Array.isArray(a.important) ? a.important.includes(option_type) : a.important);
+	const processor_args: ProcessorArgs = { ...a, important: Array.isArray(a.important) ? a.important.length > 0 : a.important, attrs: el.props };
 	// Responsive Options.
 	if (a.responsive) {
 		const values = get_property_values(el.props, a.base_attr_name);
@@ -1593,7 +1599,7 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 			await processor(wp, a.selector, values, processor_args, 'responsive');
 		} else {
 			// Append important tag to responsive's additional css.
-			const additional_css = a.important ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
+			const additional_css = important_for('responsive') ? ` !important;${a.additional_css}` : `; ${a.additional_css}`;
 			generate_responsive_css(wp, values, a.selector, a.css_property, a.render_slug, additional_css, a.type, a.priority);
 		}
 	}
@@ -1603,7 +1609,7 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		const hover_selector = a.hover_selector !== '' ? a.hover_selector
 			: a.hover_pseudo_selector_location === 'order_class' ? hover_options.add_hover_to_order_class(a.selector) : hover_options.add_hover_to_selectors(a.selector);
 		if (processor) await processor(wp, hover_selector, hover_value, processor_args, 'hover');
-		else if (!php_empty_value(hover_value)) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value!, a.important, a.additional_css) });
+		else if (!php_empty_value(hover_value)) set_style(wp, a.render_slug, { selector: hover_selector, declaration: generate_declaration(a.css_property, hover_value!, important_for('hover'), a.additional_css) });
 	}
 	// Sticky Option.
 	if (a.sticky) {
@@ -1614,7 +1620,7 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 		// Generate sticky selector.
 		const sticky_selector = a.sticky_pseudo_selector_location === 'order_class' ? sticky_options.add_sticky_to_order_class(a.selector, is_sticky_module) : sticky_options.add_sticky_to_selectors(a.selector, is_sticky_module);
 		if (processor) await processor(wp, sticky_selector as string, sticky_value, processor_args, 'sticky');
-		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value!, a.important, a.additional_css) });
+		else if (!php_empty_value(sticky_value)) set_style(wp, a.render_slug, { selector: sticky_selector as string, declaration: generate_declaration(a.css_property, sticky_value!, important_for('sticky'), a.additional_css) });
 	}
 }
 
@@ -1716,6 +1722,14 @@ port_setting((name, _field, slug) => {
 	const form_fields = module_definition(slug)?.advanced_fields.form_field;
 	if (!form_fields || typeof form_fields !== 'object') return false;
 	return Object.keys(form_fields).some(option_name => name.startsWith(`${option_name}_`) && FORM_FIELD_SETTING.test(name.slice(option_name.length + 1)));
+});
+
+// The image / icon margin and padding the margin / padding processor prints (process_advanced_css: per image_icon group of the
+// module, as the Blurb's image_icon_custom_margin).
+port_setting((name, _field, slug) => {
+	const image_icons = module_definition(slug)?.advanced_fields.image_icon;
+	if (!image_icons || typeof image_icons !== 'object') return false;
+	return Object.keys(image_icons).some(option_name => name === `${option_name}_custom_margin` || name === `${option_name}_custom_padding`);
 });
 
 // The settings _render() prints after the module's design: the user's id and classes, the animation (et_animation_data), the
@@ -2803,15 +2817,15 @@ function is_field_default(el: Element, definition: ModuleDefinition, name: strin
 	return d === value;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6 (the default symbols function only)
-export async function et_pb_process_font_icon(wp: WP, font_icon: string): Promise<string> {
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_process_font_icon 4.27.6
+export async function et_pb_process_font_icon(wp: WP, font_icon: string, symbols_function: 'default' | (() => string[]) = 'default'): Promise<string> {
 	// Do it if $font_icon is an extended icon.
 	if (et_pb_maybe_extended_icon(font_icon)) return et_pb_get_extended_font_icon_value(wp, font_icon);
 	// the exact font icon value is saved.
 	if (!/^%%/.test(font_icon.trim())) return font_icon;
 	// the font icon value is saved in the following format: %%index_number%%.
 	const icon_index = php_intval(font_icon.replaceAll('%', ''));
-	const icon_symbols = et_pb_get_font_icon_symbols();
+	const icon_symbols = symbols_function === 'default' ? et_pb_get_font_icon_symbols() : symbols_function();
 	return icon_symbols[icon_index] ?? '';
 }
 
@@ -3202,9 +3216,13 @@ function tabs_box_shadow(wp: WP, el: Element): Record<string, unknown> | undefin
 	return g.et_pb_tabs_box_shadow;
 }
 
+// An element class's own process_box_shadow(), run before ET_Builder_Element's (parent::process_box_shadow()), by its slug.
+export const box_shadow_overrides = new Map<string, (wp: WP, el: Element, function_name: string) => void>();
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_box_shadow 4.27.6
 // (no video background: $atts is undefined there)
 function process_box_shadow(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
+	box_shadow_overrides.get(el.slug)?.(wp, el, function_name);
 	const advanced_fields = ((el.slug === 'et_pb_tabs' ? tabs_box_shadow(wp, el) : undefined) ?? definition.advanced_fields.box_shadow ?? { default: [] }) as Record<string, unknown> | false;
 	const is_sticky_module_without_wrapper = definition.wrapper_settings?.order_class_wrapper ? false : el.is_sticky_module;
 	if (!advanced_fields || (typeof advanced_fields === 'object' && !Object.keys(advanced_fields).length)) return;

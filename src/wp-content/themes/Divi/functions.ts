@@ -54,6 +54,9 @@ import { theme_after_footer_php, theme_after_header_php, theme_after_wrappers_ph
 import { et_divi_theme_builder_hooks } from './includes/theme-builder';
 import { et_theme_builder_frontend_hooks } from './includes/builder/frontend-builder/theme-builder/frontend';
 import { et_theme_builder_register_entities, type TemplateLayouts } from './includes/builder/frontend-builder/theme-builder/theme-builder';
+import { et_builder_tbitem_library_register } from './includes/builder/frontend-builder/theme-builder/TBItemLibrary';
+import { et_pb_preview_hooks } from './includes/builder/template-preview';
+import { theme_header_php } from './theme-header';
 
 import { not_ported, THEME } from './theme';
 import { add_menu_page, add_submenu_page } from '../../../wp-admin/includes/plugin';
@@ -111,7 +114,7 @@ register_theme_templates(THEME, {
 	'index.php': index_php, 'page.php': page_php, 'page-template-blank.php': page_template_blank_php, 'single.php': single_php, 'single-project.php': single_project_php, '404.php': _404_php, 'comments.php': comments_php, 'header.php': header_php, 'footer.php': footer_php, 'sidebar.php': sidebar_php, 'sidebar-footer.php': sidebar_footer_php,
 	'includes/navigation.php': navigation_php, 'includes/no-results.php': no_results_php, 'includes/social_icons.php': social_icons_php,
 	'theme-before-wrappers.php': theme_before_wrappers_php, 'theme-after-header.php': theme_after_header_php, 'theme-footer.php': theme_footer_php,
-	'theme-after-footer.php': theme_after_footer_php, 'theme-after-wrappers.php': theme_after_wrappers_php,
+	'theme-after-footer.php': theme_after_footer_php, 'theme-after-wrappers.php': theme_after_wrappers_php, 'theme-header.php': theme_header_php,
 });
 
 // @ports wp-content/themes/Divi/includes/block-editor-integration.php et_divi_block_editor_styles 4.27.6 (in wp-admin)
@@ -325,11 +328,12 @@ add_filter('body_class', 'et_divi_customize_preview_class', async (wp, c: string
 add_filter('body_class', 'et_divi_theme_body_class', (_wp, c: string[]) => [...c, 'et_divi_theme'], 10, THEME);
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_add_body_class 4.27.6
 add_filter('body_class', 'et_builder_add_body_class', (_wp, c: string[]) => [...c, 'et-db'], 10, THEME);
-// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_body_classes 4.27.6 (no previews: ?et_pb_preview throws where
-// the Library's post type is queried)
-// A Divi Library item in the Visual Builder: its layout type and scope. (framework.php adds it as the builder's framework loads,
-// after the theme's functions.php)
+// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_body_classes 4.27.6
+// The builder's preview page (et-pb-preview); a Divi Library item in the Visual Builder: its layout type and scope. (framework.php
+// adds it as the builder's framework loads, after the theme's functions.php)
 add_filter('body_class', 'et_builder_body_classes', async (wp: WP, classes: string[]) => {
+	const { is_et_pb_preview } = await import('./includes/builder/core');
+	if (is_et_pb_preview(wp)) classes.push('et-pb-preview');
 	const post = wp.globals.post; // et_core_page_resource_get_the_ID()
 	const { et_core_is_fb_enabled } = await import('./includes/builder/frontend-builder/init');
 	if (post?.post_type === 'et_pb_layout' && (await et_core_is_fb_enabled(wp))) {
@@ -339,7 +343,6 @@ add_filter('body_class', 'et_builder_body_classes', async (wp: WP, classes: stri
 	}
 	return classes;
 }, 10, THEME);
-
 
 const is_page_template_blank = (wp: WP) => wp.globals.classic_template === 'page-template-blank.php';
 
@@ -631,10 +634,12 @@ et_dynamic_assets_hooks(); // (the builder's framework.php: feature/dynamic-asse
 et_gb_block_editor_integration_hooks(); // (the builder's framework.php: feature/BlockEditorIntegration.php, its init_hooks at init)
 // (the Theme Builder's admin.php adds its callbacks before the builder's functions.php callbacks run: the reference's order)
 et_theme_builder_admin_hooks();
+et_builder_tbitem_library_register(); // (TBItemLibrary.php, as theme-builder.php loads)
 et_theme_builder_register_entities();
 et_theme_builder_frontend_hooks();
 et_pb_admin_hooks();
 et_bfb_frame_hooks();
+et_pb_preview_hooks(); // (the builder's functions.php: et_pb_register_preview_page)
 et_add_divi_support_center();
 et_common_wp_head_hooks();
 // @ports wp-content/themes/Divi/functions.php et_divi_disable_theme_builder_header_footer_on_blank_template 4.27.6

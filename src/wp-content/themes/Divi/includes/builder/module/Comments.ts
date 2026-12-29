@@ -10,7 +10,7 @@ import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
 	builder_state, remove_classname, video_background, type Element,
-	et_pb_process_font_icon, php_html_entity_decode,
+	et_pb_process_font_icon, php_html_entity_decode, generate_css_filters,
 } from '../class-et-builder-element';
 import { builder_comments_template } from '../comments_template';
 import { et_pb_process_header_level } from '../functions';
@@ -43,6 +43,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const comments_content = await get_comments_content(wp, el);
+	// Image - CSS Filters.
+	add_classname(el, generate_css_filters(wp, el, el.slug, 'child_', '%%order_class%% .commentlist img.avatar'));
 	const data_background_layout = get_background_layout_attrs(el.props);
 	// Module classname
 	add_classname(el, ['et_pb_comments_module', get_text_orientation_classname(el)]);
@@ -80,11 +82,19 @@ add_filter('comment_form_submit_button', 'ET_Builder_Module_Comments::et_pb_comm
 	: submit_button), 10, THEME);
 
 const ON_OFF = ['on', 'off'];
+// The avatars' filters (generate_css_filters), any value, every device, hover and sticky; use_focus_border_color shows only the
+// focus border options in the builder (the border processor reads it for the Login and Email Optin modules only).
+const CHILD_FILTERS = ['child_filter_hue_rotate', 'child_filter_saturate', 'child_filter_brightness', 'child_filter_contrast', 'child_filter_invert', 'child_filter_sepia', 'child_filter_opacity',
+	'child_filter_blur', 'child_mix_blend_mode'];
 
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_comments', (wp, atts, content) => _render(wp, 'et_pb_comments', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { show_avatar: ON_OFF, show_reply: ON_OFF, show_count: ON_OFF, show_meta: ON_OFF, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
+	allowed: {
+		show_avatar: ON_OFF, show_reply: ON_OFF, show_count: ON_OFF, show_meta: ON_OFF, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+		use_focus_border_color: ON_OFF, ...Object.fromEntries(CHILD_FILTERS.map(name => [name, null])),
+	},
+	responsive: CHILD_FILTERS, hover: CHILD_FILTERS, sticky: CHILD_FILTERS,
 	defaults: {
 		show_avatar: 'on', show_reply: 'on', show_count: 'on', show_meta: 'on', custom_button: 'off', header_level: 'h1', title_level: 'h3', background_layout: 'light',
 		text_orientation: '', module_id: '',

@@ -1,7 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/framework.php: the data the builder's front-end script reads, localized on
 // Divi's combined script (wp_enqueue_scripts 11).
 import { is_admin, type WP } from '../../../../../wp-settings';
-import { wp_enqueue_script, wp_localize_script, wp_register_script } from '../../../../../wp-includes/class-wp-scripts';
+import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../../wp-includes/class-wp-scripts';
+import { esc_url } from '../../../../../wp-includes/formatting';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
 import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
 import { et_builder_email_maybe_migrate_accounts, et_builder_framework_returns_early, et_builder_maybe_enable_inline_styles, et_builder_post_is_of_custom_post_type, et_builder_should_load_framework, et_pb_is_pagebuilder_used } from './core';
@@ -126,6 +127,21 @@ add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP
 		accent_color: await apply_filters(wp, 'et_builder_accent_color', await et_get_option(wp, 'accent_color', '#7EBEC5')),
 		waypoints_options: await apply_filters(wp, 'et_builder_waypoints_options', []),
 	});
+	// Only load this during builder preview screen session (its origin: the home URL's scheme, host and port; the theme's
+	// style.css is enqueued already: et_builder_has_theme_style_enqueued())
+	const { is_et_pb_preview } = await import('./core');
+	if (is_et_pb_preview(wp)) {
+		const home = new URL(wp.siteurl);
+		const preview_origin = `${home.protocol}//${home.host}`;
+		wp_register_style(wp, 'et-builder-preview-style', `${builder_uri(wp)}/styles/preview.css`, [], version); // wp_enqueue_style( handle, src, … )
+		wp_enqueue_style(wp, 'et-builder-preview-style');
+		wp_register_script(wp, 'et-builder-preview-script', `${builder_uri(wp)}/frontend-builder/build/frontend-builder-preview.js`, ['jquery'], version, true);
+		wp_enqueue_script(wp, 'et-builder-preview-script');
+		wp_localize_script(wp, 'et-builder-preview-script', 'et_preview_params', {
+			preview_origin: esc_url(preview_origin),
+			alert_origin_not_matched: `Unauthorized access. Preview cannot be accessed outside ${esc_url(wp.siteurl)}.`,
+		});
+	}
 }, 11, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_pb_content_main_query 4.27.6 (the_content and et_builder_render_layout)

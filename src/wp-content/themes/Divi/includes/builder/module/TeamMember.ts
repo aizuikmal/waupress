@@ -1,7 +1,5 @@
-// ← wp-content/themes/Divi/includes/builder/module/TeamMember.php: ET_Builder_Module_Team_Member, the Person module. Ported
-// with its default settings (light background layout, the image's "top" animation) and its main attributes (name,
-// position, image_url: an image outside the media library, the social links, the content): no icon colors or sizes, no
-// image filters, one value for every device.
+// ← wp-content/themes/Divi/includes/builder/module/TeamMember.php: ET_Builder_Module_Team_Member, the Person module: the name,
+// position, image (its animation and filters), the content and the social links with their icon color and size.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -10,6 +8,7 @@ import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname,
 	module_classname, module_id, video_background, type Element,
+	generate_css_filters,
 } from '../class-et-builder-element';
 import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
@@ -43,7 +42,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const { facebook_url, twitter_url, linkedin_url, use_icon_font_size } = el.props;
 	let image = '', social_links = '';
 	// Icon Color (no value with default settings).
-	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '%%order_class%% .et_pb_member_social_links a', css_property: 'color', important: true, render_slug, type: 'color' });
+	await generate_styles(wp, el, { base_attr_name: 'icon_color', selector: '%%order_class%% .et_pb_member_social_links a', hover_pseudo_selector_location: 'suffix',
+		sticky_pseudo_selector_location: 'prefix', css_property: 'color', important: true, render_slug, type: 'color' });
 	if (facebook_url !== '') social_links += `<li><a href="${esc_url(facebook_url)}" class="et_pb_font_icon et_pb_facebook_icon"><span>${esc_html('Facebook')}</span></a></li>`;
 	if (twitter_url !== '') social_links += `<li><a href="${esc_url(twitter_url)}" class="et_pb_font_icon et_pb_twitter_icon"><span>${esc_html('X')}</span></a></li>`;
 	if (linkedin_url !== '') social_links += `<li><a href="${esc_url(linkedin_url)}" class="et_pb_font_icon et_pb_linkedin_icon"><span>${esc_html('LinkedIn')}</span></a></li>`;
@@ -56,8 +56,10 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Added for backward compatibility
 	if (!animation || animation === '0') animation = 'top';
 	if (has_value(multi_view, 'image_url')) {
-		// Images: CSS filters and mix blend mode (none with default settings: generate_css_filters() adds no class).
 		const team_member_image_classes = ['et_pb_team_member_image', 'et-waypoint', `et_pb_animation_${animation}`];
+		// Images: Add CSS Filters and Mix Blend Mode rules (if set)
+		const css_filters = generate_css_filters(wp, el, render_slug, 'child_', '%%order_class%% .et_pb_team_member_image');
+		if (css_filters) team_member_image_classes.push(css_filters);
 		const image_attrs: Record<string, string> = { src: '{{image_url}}', alt: '{{name}}' };
 		const image_attachment_class = await get_image_attachment_class(wp, el.props, 'image_url');
 		if (image_attachment_class) image_attrs.class = image_attachment_class; // esc_attr(): a "wp-image-N" class
@@ -91,10 +93,15 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 			</div>`;
 }
 
-// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
+// The settings render() prints (any value, every device, hover and sticky).
+const OWN = ['name', 'header_level', 'position', 'image_url', 'animation', 'facebook_url', 'twitter_url', 'linkedin_url', 'icon_color', 'use_icon_font_size', 'icon_font_size', 'child_filter_hue_rotate',
+	'child_filter_saturate', 'child_filter_brightness', 'child_filter_contrast', 'child_filter_invert', 'child_filter_sepia', 'child_filter_opacity', 'child_filter_blur', 'child_mix_blend_mode'];
+
+// ET_Builder_Element::__construct: the shortcode, with the settings its render prints.
 add_shortcode('et_pb_team_member', (wp, atts, content) => _render(wp, 'et_pb_team_member', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { name: null, position: null, image_url: null, facebook_url: null, twitter_url: null, linkedin_url: null },
+	allowed: Object.fromEntries(OWN.map(name => [name, null])),
+	responsive: OWN, hover: OWN, sticky: OWN,
 	defaults: {
 		name: '', position: '', image_url: '', facebook_url: '', twitter_url: '', linkedin_url: '', icon_color: '', use_icon_font_size: 'off', animation: 'off', header_level: 'h4',
 		text_orientation: '', background_layout: 'light', module_id: '',
