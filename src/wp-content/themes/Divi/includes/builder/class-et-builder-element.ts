@@ -3180,10 +3180,19 @@ function process_margin_padding_advanced_css(wp: WP, el: Element, function_name:
 	margin_padding.process_advanced_css(wp, el, definition, function_name);
 }
 
+// @ports wp-content/themes/Divi/includes/builder/module/Tabs.php ET_Builder_Module_Tabs::process_box_shadow 4.27.6
+// An inset box shadow of the Tabs module goes on its active tab: its advanced field's settings replaced on the module class (the
+// page's one instance, so for the Tabs modules after it too).
+function tabs_box_shadow(wp: WP, el: Element): Record<string, unknown> | undefined {
+	const g = builder_state(wp).globals as { et_pb_tabs_box_shadow?: Record<string, unknown> };
+	if (box_shadow.is_inset(box_shadow.get_value(el.props))) g.et_pb_tabs_box_shadow = { default: { css: { main: '%%order_class%% .et-pb-active-slide' } } };
+	return g.et_pb_tabs_box_shadow;
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_box_shadow 4.27.6
 // (no video background: $atts is undefined there)
 function process_box_shadow(wp: WP, el: Element, function_name: string, definition: ModuleDefinition) {
-	const advanced_fields = (definition.advanced_fields.box_shadow ?? { default: [] }) as Record<string, unknown> | false;
+	const advanced_fields = ((el.slug === 'et_pb_tabs' ? tabs_box_shadow(wp, el) : undefined) ?? definition.advanced_fields.box_shadow ?? { default: [] }) as Record<string, unknown> | false;
 	const is_sticky_module_without_wrapper = definition.wrapper_settings?.order_class_wrapper ? false : el.is_sticky_module;
 	if (!advanced_fields || (typeof advanced_fields === 'object' && !Object.keys(advanced_fields).length)) return;
 	if (!box_shadow.is_used(el.props) && !box_shadow.has_inset(el.props, advanced_fields)) return;
