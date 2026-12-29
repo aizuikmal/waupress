@@ -226,7 +226,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 
 const php_empty = (v: string | undefined) => v === undefined || v === '' || v === '0';
 // The settings render() prints (any value, every device, hover and sticky).
-const OWN = ['title', 'url', 'url_new_window', 'use_icon', 'font_icon', 'icon_color', 'image_icon_background_color', 'image', 'alt', 'icon_placement', 'image_icon_width', 'icon_alignment',
+const OWN = ['title', 'header_level', 'url', 'url_new_window', 'use_icon', 'font_icon', 'icon_color', 'image_icon_background_color', 'image', 'alt', 'icon_placement', 'image_icon_width', 'icon_alignment',
 	'content_max_width', 'animation', 'child_filter_hue_rotate', 'child_filter_saturate', 'child_filter_brightness', 'child_filter_contrast', 'child_filter_invert', 'child_filter_sepia',
 	'child_filter_opacity', 'child_filter_blur', 'child_mix_blend_mode', 'use_circle', 'use_circle_border'];
 

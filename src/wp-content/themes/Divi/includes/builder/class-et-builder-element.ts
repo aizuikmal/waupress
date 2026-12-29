@@ -1706,6 +1706,14 @@ port_setting((name, _field, slug) => {
 	return Object.keys(form_fields).some(option_name => name.startsWith(`${option_name}_`) && FORM_FIELD_SETTING.test(name.slice(option_name.length + 1)));
 });
 
+// The image / icon margin and padding the margin / padding processor prints (process_advanced_css: per image_icon group of the
+// module, as the Blurb's image_icon_custom_margin).
+port_setting((name, _field, slug) => {
+	const image_icons = module_definition(slug)?.advanced_fields.image_icon;
+	if (!image_icons || typeof image_icons !== 'object') return false;
+	return Object.keys(image_icons).some(option_name => name === `${option_name}_custom_margin` || name === `${option_name}_custom_padding`);
+});
+
 // The settings _render() prints after the module's design: the user's id and classes, the animation (et_animation_data), the
 // link options (et_link_options_data), hiding per device and the custom CSS fields (not the free form CSS).
 port_setting(name => /^(module_id|module_class|disabled_on|link_option_url|link_option_url_new_window)$/.test(name)

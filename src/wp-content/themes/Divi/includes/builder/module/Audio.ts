@@ -74,7 +74,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 }
 
 // The settings render() prints (any value, every device, hover and sticky).
-const OWN = ['audio', 'title', 'artist_name', 'album_name', 'image_url', 'child_filter_hue_rotate', 'child_filter_saturate', 'child_filter_brightness', 'child_filter_contrast',
+const OWN = ['audio', 'title', 'title_level', 'artist_name', 'album_name', 'image_url', 'child_filter_hue_rotate', 'child_filter_saturate', 'child_filter_brightness', 'child_filter_contrast',
 	'child_filter_invert', 'child_filter_sepia', 'child_filter_opacity', 'child_filter_blur', 'child_mix_blend_mode'];
 
 // ET_Builder_Element::__construct: the shortcode, with the settings its render prints (the background color's default is the

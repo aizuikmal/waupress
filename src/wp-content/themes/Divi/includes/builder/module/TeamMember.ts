@@ -94,7 +94,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 }
 
 // The settings render() prints (any value, every device, hover and sticky).
-const OWN = ['name', 'position', 'image_url', 'animation', 'facebook_url', 'twitter_url', 'linkedin_url', 'icon_color', 'use_icon_font_size', 'icon_font_size', 'child_filter_hue_rotate',
+const OWN = ['name', 'header_level', 'position', 'image_url', 'animation', 'facebook_url', 'twitter_url', 'linkedin_url', 'icon_color', 'use_icon_font_size', 'icon_font_size', 'child_filter_hue_rotate',
 	'child_filter_saturate', 'child_filter_brightness', 'child_filter_contrast', 'child_filter_invert', 'child_filter_sepia', 'child_filter_opacity', 'child_filter_blur', 'child_mix_blend_mode'];
 
 // ET_Builder_Element::__construct: the shortcode, with the settings its render prints.
