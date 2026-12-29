@@ -227,7 +227,7 @@ export async function et_theme_builder_create_layouts_from_library_template(wp: 
 			continue;
 		}
 		// Insert layout.
-		const post_id = await et_theme_builder_insert_layout(wp, { post_type: et_theme_builder_get_valid_layout_post_type(layout_type), post_content: String(layout_post_content) });
+		const post_id = await et_theme_builder_insert_layout(wp, et_theme_builder_get_valid_layout_post_type(layout_type), { post_content: wp_unslash(String(layout_post_content)) });
 		if (!post_id) continue;
 		new_layout_ids.set(layout_type, post_id);
 		// Add post meta in the new layout from the layout `post_meta` value.

@@ -1,6 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/module/Icon.php: ET_Builder_Module_Icon, the Icon module. Ported with its default
-// settings (the arrow icon, 96px, the accent color, centered) and its main attributes (font_icon: Divi's extended icons,
-// icon_color, align, url, url_new_window, title_text): no Font Awesome icons, box shadow, animation or icon width, one
+// settings (the arrow icon, 96px, the accent color, centered) and its main attributes (font_icon: Divi's and Font Awesome's
+// extended icons, icon_color, align, url, url_new_window, title_text): no box shadow, animation or icon width, one
 // value for every device (the alignment's tablet and phone rules print as Divi prints them).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
@@ -9,7 +9,7 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import { _render, add_classname, background_mask, background_pattern, generate_styles, module_classname, module_id, type Element } from '../class-et-builder-element';
 import { et_builder_accent_color, et_pb_get_alignment } from '../functions';
-import { et_pb_get_extended_font_icon_value, et_pb_maybe_fa_font_icon } from '../feature/icon-manager/ExtendedFontIcons';
+import { et_pb_get_extended_font_icon_value } from '../feature/icon-manager/ExtendedFontIcons';
 import { et_pb_multi_view_options, render_element, type FilterArgs } from './helpers/MultiViewOptions';
 import { generate_responsive_css } from './helpers/ResponsiveOptions';
 import { et_builder_resolve_dynamic_content, get_the_ID } from '../feature/dynamic-content';
@@ -28,7 +28,6 @@ const filter_value = (icon_glyph: string) => (raw_value: string, args: FilterArg
 // @ports wp-content/themes/Divi/includes/builder/module/Icon.php ET_Builder_Module_Icon::render 4.27.6 (default settings and the
 // main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
-	if (et_pb_maybe_fa_font_icon(el.props.font_icon)) throw new Error("BINA's Font Awesome icons (et_pb_icon) are not ported yet.");
 	const glyph = el.props.font_icon ? await et_pb_get_extended_font_icon_value(wp, el.props.font_icon, true) : '';
 	const multi_view = et_pb_multi_view_options(el, filter_value(glyph));
 	let title_text = el.props.title_text;

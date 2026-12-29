@@ -8,7 +8,8 @@ import { apply_filters } from './plugin';
 import { wp_kses_bad_protocol } from './kses';
 
 export type WP_Error = { error: string; message: string };
-export type HttpResponse = { headers: Record<string, string>; body: string; response: { code: number; message: string } };
+// `bytes`: the body as it came (binary, an image's).
+export type HttpResponse = { headers: Record<string, string>; body: string; bytes: Uint8Array; response: { code: number; message: string } };
 type HttpArgs = { timeout?: number; redirection?: number; 'user-agent'?: string; headers?: Record<string, string>; reject_unsafe_urls?: boolean };
 
 // @ports wp-includes/http.php wp_http_validate_url 7.2 (a host name is not resolved: there is no gethostbyname() in a Worker,
@@ -72,7 +73,8 @@ async function request(wp: WP, url: string, args: HttpArgs): Promise<HttpRespons
 			redirect: parsed_args.redirection > 0 ? 'follow' : 'manual',
 			signal: AbortSignal.timeout(parsed_args.timeout * 1000),
 		});
-		return { headers: Object.fromEntries(res.headers), body: await res.text(), response: { code: res.status, message: res.statusText } };
+		const bytes = new Uint8Array(await res.arrayBuffer());
+		return { headers: Object.fromEntries(res.headers), body: new TextDecoder().decode(bytes), bytes, response: { code: res.status, message: res.statusText } };
 	} catch (e) {
 		return { error: 'http_request_failed', message: e instanceof Error ? e.message : String(e) };
 	}

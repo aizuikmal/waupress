@@ -149,7 +149,8 @@ add_action('admin_footer', 'ET_GB_Block_Editor_Integration (dumped admin_footer 
 // its queue put first, where init's is)
 add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::init_hooks (init)', (wp: WP) => {
 	if (!is_editing_page(wp)) return;
-	divi_editor_dump(editor_post(wp).post_type);
+	// (the same for every post type: the dump's post and page agree)
+	if (!DIVI_EDITOR.version) throw new Error("BINA's block editor integration is not dumped yet (npm run upstream divi-editor).");
 	const init = DIVI_EDITOR.init;
 	apply_dumped_assets(wp, { ...init, queue: { scripts: [], styles: [] } });
 	for (const kind of ['scripts', 'styles'] as const) wp.assets[kind].queue = [...init.queue[kind].filter(h => !wp.assets[kind].queue.includes(h)), ...wp.assets[kind].queue];
@@ -185,7 +186,8 @@ export async function et_ai_admin_enqueue_scripts(wp: WP) {
 	if (!(await et_builder_bfb_enabled(wp)) || !(await et_pb_is_allowed(wp, 'divi_ai'))) return;
 	if (!is_editing_page(wp)) throw new Error("BINA's AI app in wp-admin's ajax is not ported yet.");
 	const post = editor_post(wp);
-	const d = divi_editor_dump(post.post_type);
+	// (the app's data is the same for every post type, its values filled in here: another type's is the post's)
+	const d = divi_editor_dump(post.post_type in DIVI_EDITOR.types ? post.post_type : 'post');
 	const { apply_the_title } = await import('../../../../../../wp-includes/post-template');
 	const tagline = wp.options.get('blogdescription') ?? '';
 	const page = post.post_type === 'page';

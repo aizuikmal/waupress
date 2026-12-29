@@ -5,6 +5,8 @@ import type { PhpValue } from '../../php';
 import { home_url, type WP } from '../../wp-settings';
 import type { Post } from '../../wp-includes/class-wp-query';
 import { add_query_arg, remove_query_arg, wp_get_admin_notice } from '../../wp-includes/functions';
+import { paginate_links } from '../../wp-includes/general-template';
+import { esc_url } from '../../wp-includes/formatting';
 import { get_option, update_option } from '../../wp-includes/option';
 import { do_action } from '../../wp-includes/plugin';
 import { get_post, theme_post_types, wp_delete_post } from '../../wp-includes/post';
@@ -192,7 +194,32 @@ const setup_all = async (wp: WP, items: MenuItemSource[]) => { const out: MenuIt
 const REMOVED_ARGS = ['action', 'customlink-tab', 'edit-menu-item', 'menu-item', 'page-tab', '_wpnonce'];
 const tab_url = (wp: WP, tab_name: string, value: string) => add_query_arg({ [tab_name]: value }, remove_query_arg(REMOVED_ARGS, wp.url.pathname + wp.url.search));
 
-// @ports wp-admin/includes/nav-menu.php wp_nav_menu_item_post_type_meta_box 7.2 (one page of 50; more is not ported yet)
+// PHP's urlencode(): what add_query_arg does to the arguments a URL already has.
+const php_urlencode = (v: string) => encodeURIComponent(v).replace(/[!'()*~]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/g, '+');
+// add_query_arg( $args ) on the request URI: the request's own arguments decoded and urlencoded again, the new ones as given
+// (paginate_links' %#% stays as it is).
+function request_with_args(wp: WP, args: Record<string, string>): string {
+	const qs = new Map<string, string>();
+	for (const [k, v] of new URLSearchParams(wp.url.search)) qs.set(php_urlencode(k), php_urlencode(v));
+	for (const [k, v] of Object.entries(args)) qs.set(k, v);
+	return `${wp.url.pathname}?${[...qs].map(([k, v]) => `${k}=${v}`).join('&')}`;
+}
+// The paginate_links() a box prints above and below its View All list (wp_nav_menu_item_post_type_meta_box and
+// wp_nav_menu_item_taxonomy_meta_box: 50 items a page).
+function box_page_links(wp: WP, tab_name: string, item_type: string, item_object: string, num_pages: number, pagenum: number): string {
+	const links = paginate_links(wp, {
+		base: request_with_args(wp, { [tab_name]: 'all', paged: '%#%', 'item-type': item_type, 'item-object': item_object }),
+		format: '',
+		prev_text: `<span aria-label="${esc_attr('Previous page')}">&laquo;</span>`,
+		next_text: `<span aria-label="${esc_attr('Next page')}">&raquo;</span>`,
+		before_page_number: '<span class="screen-reader-text">Page</span> ',
+		total: num_pages,
+		current: pagenum,
+	}) as string | null;
+	return links ? `\t\t\t\t<div class="add-menu-item-pagelinks">\n\t\t\t\t\t${links}\t\t\t\t</div>\n\t\t\t` : '';
+}
+
+// @ports wp-admin/includes/nav-menu.php wp_nav_menu_item_post_type_meta_box 7.2 (50 items a page)
 async function wp_nav_menu_item_post_type_meta_box(wp: WP, type: ObjectInfo): Promise<string> {
 	const state = nav_menus_state(wp);
 	const q = wp.url.searchParams;
@@ -229,7 +256,7 @@ async function wp_nav_menu_item_post_type_meta_box(wp: WP, type: ObjectInfo): Pr
 		else return '<p>No items.</p>';
 	} else if (important.length) posts = [...important, ...posts];
 	const num_pages = Math.ceil(await count_posts(wp, name, exclude) / per_page);
-	if (num_pages > 1) throw new Error("The Menus screen's paged lists (more than 50 items) are not ported yet.");
+	const page_links = box_page_links(wp, tab_name, 'post_type', name, num_pages, pagenum);
 	const walker = new Walker_Nav_Menu_Checklist(wp, type.hierarchical ? { parent: 'post_parent', id: 'ID' } : false);
 	let current_tab = 'most-recent';
 	if (['all', 'search'].includes(q.get(tab_name) ?? '')) current_tab = q.get(tab_name)!;
@@ -252,21 +279,21 @@ async function wp_nav_menu_item_post_type_meta_box(wp: WP, type: ObjectInfo): Pr
 			<li ${li('most-recent')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-posttype-${esc_attr(name)}-most-recent"
-					href="${esc_attr(`${url('most-recent')}#tabs-panel-posttype-${name}-most-recent`)}"
+					href="${esc_url(`${url('most-recent')}#tabs-panel-posttype-${name}-most-recent`)}"
 				>
 					Most Recent				</a>
 			</li>
 			<li ${li('all')}>
 				<a class="nav-tab-link"
 					data-type="${esc_attr(`${name}-all`)}"
-					href="${esc_attr(`${url('all')}#${name}-all`)}"
+					href="${esc_url(`${url('all')}#${name}-all`)}"
 				>
 					View All				</a>
 			</li>
 			<li ${li('search')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-posttype-${esc_attr(name)}-search"
-					href="${esc_attr(`${url('search')}#tabs-panel-posttype-${name}-search`)}"
+					href="${esc_url(`${url('search')}#tabs-panel-posttype-${name}-search`)}"
 				>
 					Search				</a>
 			</li>
@@ -307,14 +334,14 @@ async function wp_nav_menu_item_post_type_meta_box(wp: WP, type: ObjectInfo): Pr
 			class="tabs-panel tabs-panel-view-all ${active('all')}"
 			role="region" aria-label="${esc_attr(type.all_items)}" tabindex="0"
 		>
-			
+			${page_links}
 			<ul id="${esc_attr(`${name}checklist`)}"
 				data-wp-lists="${esc_attr(`list:${name}`)}"
 				class="categorychecklist form-no-clear"
 			>
 				${all_html}			</ul>
 
-					</div><!-- /.tabs-panel -->
+			${page_links}		</div><!-- /.tabs-panel -->
 
 		<p class="button-controls" data-items-type="${esc_attr(`posttype-${name}`)}">
 			<span class="list-controls hide-if-no-js">
@@ -343,7 +370,7 @@ async function box_terms(wp: WP, taxonomy: string, q: { orderby: 'name' | 'count
 		.bind(taxonomy, ...(q.name_like !== undefined ? [`%${q.name_like}%`] : []), q.number, q.offset ?? 0).all<FullTerm>()).results;
 }
 
-// @ports wp-admin/includes/nav-menu.php wp_nav_menu_item_taxonomy_meta_box 7.2 (one page of 50; more is not ported yet)
+// @ports wp-admin/includes/nav-menu.php wp_nav_menu_item_taxonomy_meta_box 7.2 (50 items a page)
 async function wp_nav_menu_item_taxonomy_meta_box(wp: WP, tax: ObjectInfo): Promise<string> {
 	const state = nav_menus_state(wp);
 	const q = wp.url.searchParams;
@@ -354,7 +381,7 @@ async function wp_nav_menu_item_taxonomy_meta_box(wp: WP, tax: ObjectInfo): Prom
 	const terms = await box_terms(wp, name, { orderby: 'name', number: per_page, offset });
 	if (!terms.length) return '<p>No items.</p>';
 	const total = (await wp.db.prepare('SELECT COUNT(*) n FROM wp_term_taxonomy WHERE taxonomy = ?').bind(name).first<{ n: number }>())?.n ?? 0;
-	if (Math.ceil(total / per_page) > 1) throw new Error("The Menus screen's paged lists (more than 50 items) are not ported yet.");
+	const page_links = box_page_links(wp, tab_name, 'taxonomy', name, Math.ceil(total / per_page), pagenum);
 	const walker = new Walker_Nav_Menu_Checklist(wp, tax.hierarchical ? { parent: 'parent', id: 'term_id' } : false);
 	let current_tab = 'most-used';
 	if (['all', 'most-used', 'search'].includes(q.get(tab_name) ?? '')) current_tab = q.get(tab_name)!;
@@ -373,21 +400,21 @@ async function wp_nav_menu_item_taxonomy_meta_box(wp: WP, tax: ObjectInfo): Prom
 			<li ${li('most-used')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-${esc_attr(name)}-pop"
-					href="${esc_attr(`${url('most-used')}#tabs-panel-${name}-pop`)}"
+					href="${esc_url(`${url('most-used')}#tabs-panel-${name}-pop`)}"
 				>
 					${esc_html(tax.most_used)}				</a>
 			</li>
 			<li ${li('all')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-${esc_attr(name)}-all"
-					href="${esc_attr(`${url('all')}#tabs-panel-${name}-all`)}"
+					href="${esc_url(`${url('all')}#tabs-panel-${name}-all`)}"
 				>
 					View All				</a>
 			</li>
 			<li ${li('search')}>
 				<a class="nav-tab-link"
 					data-type="tabs-panel-search-taxonomy-${esc_attr(name)}"
-					href="${esc_attr(`${url('search')}#tabs-panel-search-taxonomy-${name}`)}"
+					href="${esc_url(`${url('search')}#tabs-panel-search-taxonomy-${name}`)}"
 				>
 					Search				</a>
 			</li>
@@ -407,14 +434,14 @@ async function wp_nav_menu_item_taxonomy_meta_box(wp: WP, tax: ObjectInfo): Prom
 			class="tabs-panel tabs-panel-view-all ${active('all')}"
 			role="region" aria-label="${esc_attr(tax.all_items)}" tabindex="0"
 		>
-			
+			${page_links}
 			<ul id="${esc_attr(`${name}checklist`)}"
 				data-wp-lists="${esc_attr(`list:${name}`)}"
 				class="categorychecklist form-no-clear"
 			>
 				${all_html}			</ul>
 
-					</div><!-- /.tabs-panel -->
+			${page_links}		</div><!-- /.tabs-panel -->
 
 		<div id="tabs-panel-search-taxonomy-${esc_attr(name)}"
 			class="tabs-panel ${active('search')}"
@@ -581,12 +608,14 @@ export async function _wp_ajax_menu_quick_search(wp: WP, request: Record<string,
 	if (!m) return out;
 	if (m[1] === 'posttype' && types.includes(m[2])) {
 		// WP_Query: 10 published posts whose title has the words. Pages keep their default query's orderby, menu_order
-		// title, in WP_Query's default order (DESC); the others go by relevance, then newest first.
+		// title, in WP_Query's default order (DESC); the others go by relevance (parse_search_order), then newest first.
 		const words = query.trim().split(/\s+/).filter(Boolean);
-		const order = m[2] === 'page' ? 'menu_order DESC, post_title COLLATE NOCASE DESC' : 'post_date DESC, ID DESC';
-		if (m[2] !== 'page' && words.length > 1) throw new Error("The Menus screen's quick search for several words is not ported yet.");
+		// Several words: the whole sentence in the title first, then the titles with every word (the search's own condition:
+		// the later WHENs of the CASE never match). A sentence with a negative word is not ordered as a sentence.
+		const sentence = m[2] !== 'page' && words.length > 1 && !/(?:\s|^)-/.test(query);
+		const order = m[2] === 'page' ? 'menu_order DESC, post_title COLLATE NOCASE DESC' : `${sentence ? '(CASE WHEN post_title LIKE ? THEN 1 ELSE 2 END), ' : ''}post_date DESC, ID DESC`;
 		const posts = (await wp.db.prepare(`SELECT * FROM wp_posts WHERE post_type = ? AND post_status = 'publish'${words.map(() => ' AND post_title LIKE ?').join('')} ORDER BY ${order} LIMIT 10`)
-			.bind(m[2], ...words.map(w => `%${w}%`)).all<Post>()).results;
+			.bind(m[2], ...words.map(w => `%${w}%`), ...(sentence ? [`%${query}%`] : [])).all<Post>()).results;
 		for (const post of posts) await emit(post, { ID: post.ID, post_title: post.post_title, post_type: m[2] });
 	} else if (m[1] === 'taxonomy') {
 		for (const term of await box_terms(wp, m[2], { orderby: 'name', number: 10, name_like: query })) await emit(term, { ID: term.term_id, post_title: term.name, post_type: m[2] });
@@ -620,7 +649,13 @@ export async function add_menu_item(wp: WP, posted: Posted): Promise<string> {
 			let source: MenuItemSource | null = null;
 			if (type === 'post_type') source = await get_post(wp, Number(d['menu-item-object-id']));
 			else if (type === 'taxonomy') source = (await box_terms(wp, String(d['menu-item-object']), { orderby: 'name', number: 100000 })).find(t => t.term_id === Number(d['menu-item-object-id'])) ?? null;
-			else if (type === 'post_type_archive') throw new Error('Adding a post type archive to a menu is not ported yet.');
+			// A post type archive: the post type object, which wp_setup_nav_menu_item leaves as it is (its description).
+			else if (type === 'post_type_archive') {
+				const post_type = theme_post_types(wp).find(t => t.name === String(d['menu-item-object']));
+				d['menu-item-description'] = post_type ? String((post_type as { description?: string }).description ?? '') : '';
+				data[key] = d;
+				continue;
+			}
 			d['menu-item-description'] = source ? (await wp_setup_nav_menu_item(wp, { ...source })).description : '';
 		}
 		data[key] = d;

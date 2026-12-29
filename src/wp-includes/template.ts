@@ -17,7 +17,8 @@ const by_slug = (prefix: string, slug: string) => (decoded(slug) !== slug ? [`${
 async function get_query_template(wp: WP, type: string, templates: string[] = []): Promise<boolean> {
 	const names = templates.length ? templates : [type];
 	if (wp_is_block_theme(wp)) return locate_block_template(wp, type, names);
-	const located = locate_template(wp, names.map(t => `${t}.php`));
+	// (a custom template's slug is a file name already: page-template-blank.php)
+	const located = locate_template(wp, names.map(t => (t.endsWith('.php') ? t : `${t}.php`)));
 	if (located) wp.globals.classic_template = located;
 	return !!located;
 }

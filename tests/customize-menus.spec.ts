@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 
 test.setTimeout(900_000);
 test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
@@ -67,16 +68,6 @@ test('Customizer menus: the items to add and the search, as admin-ajax answers t
 // Feature 10e3b: a menu made in the Menus panel (named, put in the Primary location, given a page), previewed, published,
 // then the pane again with it, Divi's header with it (desktop, and the phone menu open) and the menus REST routes.
 // Cleanup: the menu goes again over REST (this test's own data, as rest-menus.spec does).
-async function login(page: Page, base: string) {
-	for (let i = 0; i < 2; i++) {
-		await page.goto(`${base}/wp-login.php`);
-		await page.fill('#user_login', 'admin');
-		await page.fill('#user_pass', 'admin');
-		await page.click('#wp-submit');
-		if (await page.waitForURL(/wp-admin/, { timeout: 20_000 }).then(() => true, () => false)) return;
-	}
-	throw new Error(`${base}: the login did not go through`);
-}
 async function customizer(page: Page, base: string) {
 	await login(page, base);
 	await page.goto(`${base}/wp-admin/themes.php?activated=true`);

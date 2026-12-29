@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { compare, OURS, REF } from './compare';
+import { login } from './login';
 import { d1, sql, wpcli } from './sites';
 import { SECRETS_FILE } from '../tools/local-site';
 
@@ -77,12 +78,7 @@ async function open(page: Page, base: string, path: string) {
 	// reference the wp-cli calls (getRows) have finished it already, without that redirect (WP_CLI): on ours the first login lands
 	// there, so it logs in again and lands on the Dashboard too, which makes its Quick Draft auto-draft (post ids stay in step).
 	for (let attempt = 1; ; attempt++) {
-		await page.goto(`${base}/wp-login.php`);
-		await page.waitForLoadState('load');
-		await page.fill('#user_login', 'admin');
-		await page.fill('#user_pass', 'admin');
-		await page.click('#wp-submit');
-		await page.waitForURL(/\/wp-admin\//);
+		await login(page, base, 'admin', 'admin', /\/wp-admin\//);
 		await page.waitForLoadState('load');
 		if (!page.url().includes('page=et_onboarding') || attempt >= 2) break;
 	}

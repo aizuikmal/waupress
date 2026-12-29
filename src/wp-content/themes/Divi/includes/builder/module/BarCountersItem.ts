@@ -1,6 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/module/BarCountersItem.php: ET_Builder_Module_Bar_Counters_Item, a Bar Counters
 // module's bar (et_pb_counter). Ported with its main attributes (percent, the content: its title), its bar and background
-// colors (inherited from the Bar Counters, per device and hover) and its background pattern and mask (its own, or the Bar
+// colors (inherited from the Bar Counters, per device, hover and sticky: in a sticky Bar Counters) and its background pattern and mask (its own, or the Bar
 // Counters' when it has no background of its own); its parallax image and video likewise.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
@@ -141,7 +141,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	}
 	generate_responsive_css(wp, bar_background_color_values, '%%order_class%% .et_pb_counter_amount', 'background-color', render_slug, '', 'color');
 	generate_responsive_css(wp, bar_background_color_values, '%%order_class%% .et_pb_counter_amount.overlay', 'color', render_slug, '', 'color');
-	// Extended (hover & sticky) style of bar and its background color (sticky values are refused by _render's check).
+	// Extended (hover & sticky) style of bar and its background color.
 	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'background_color', css_property: 'background-color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_container',
 		hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix', is_sticky_module: !!parent.is_sticky_module });
 	await generate_styles(wp, el, { responsive: false, render_slug, base_attr_name: 'bar_background_color', css_property: 'background-color', selector: '.et_pb_counters %%order_class%% .et_pb_counter_amount',
@@ -175,7 +175,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 // are cleared: its background color toggle is empty, so it inherits the Bar Counters').
 add_shortcode('et_pb_counter', (wp, atts, content) => _render(wp, 'et_pb_counter', atts, content ?? '', render, {
 	is_structure_element: false, child: true,
-	allowed: { percent: null },
+	allowed: { percent: null, bar_background_color: null },
+	responsive: ['bar_background_color'], hover: ['bar_background_color'], sticky: ['bar_background_color'],
 	defaults: { content: '', percent: '0', bar_background_color: '', background_color: '', background_enable_color: '', text_orientation: '', module_id: '' },
 	maybe_inherit_values,
 }), THEME);

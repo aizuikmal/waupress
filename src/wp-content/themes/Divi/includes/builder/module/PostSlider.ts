@@ -36,9 +36,9 @@ import { filter_include_categories } from './Blog';
 const HIDE_ON_MOBILE = 'et-hide-mobile';
 
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Slider.php ET_Builder_Module_Helper_Slider::get_arrows_selector 4.27.6
-const get_arrows_selector = (prefix = '%%order_class%%') => [`${prefix} .et-pb-slider-arrows .et-pb-arrow-prev`, `${prefix} .et-pb-slider-arrows .et-pb-arrow-next`].join(',');
+export const get_arrows_selector = (prefix = '%%order_class%%') => [`${prefix} .et-pb-slider-arrows .et-pb-arrow-prev`, `${prefix} .et-pb-slider-arrows .et-pb-arrow-next`].join(',');
 // @ports wp-content/themes/Divi/includes/builder/module/helpers/Slider.php ET_Builder_Module_Helper_Slider::get_dots_selector 4.27.6
-const get_dots_selector = (prefix = '%%order_class%%') => `${prefix} .et-pb-controllers a, ${prefix} .et-pb-controllers .et-pb-active-control`;
+export const get_dots_selector = (prefix = '%%order_class%%') => `${prefix} .et-pb-controllers a, ${prefix} .et-pb-controllers .et-pb-active-control`;
 
 // A post of the slider's query, with what get_blog_posts() adds to it.
 type SlidePost = Post & { has_post_thumbnail: boolean; post_featured_image: string; slide_content: string };
