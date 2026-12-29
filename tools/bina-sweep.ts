@@ -89,6 +89,7 @@ const BASE: Record<string, string> = {
 	et_pb_video: wrap(`[et_pb_video src="https://example.com/video.mp4" {A} ${V}][/et_pb_video]`),
 	et_pb_gallery: wrap(`[et_pb_gallery gallery_ids="" {A} ${V}][/et_pb_gallery]`),
 	et_pb_post_slider: wrap(`[et_pb_post_slider posts_number="2" {A} ${V}][/et_pb_post_slider]`),
+	et_pb_fullwidth_post_slider: wrap_fullwidth(`[et_pb_fullwidth_post_slider posts_number="2" {A} ${V}][/et_pb_fullwidth_post_slider]`),
 	et_pb_fullwidth_code: wrap_fullwidth(`[et_pb_fullwidth_code {A} ${V}]<p>Code.</p>[/et_pb_fullwidth_code]`),
 	et_pb_fullwidth_image: wrap_fullwidth(`[et_pb_fullwidth_image src="${LOGO}" {A} ${V}][/et_pb_fullwidth_image]`),
 	et_pb_fullwidth_menu: wrap_fullwidth(`[et_pb_fullwidth_menu {M}{A} ${V}][/et_pb_fullwidth_menu]`),
