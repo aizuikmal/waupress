@@ -112,11 +112,11 @@ add_shortcode('et_pb_social_media_follow_network', (wp, atts, content) => _rende
 	is_structure_element: false, child: true,
 	allowed: {
 		social_network: ['', ...Object.keys(NETWORKS)], url: null, skype_url: null, skype_action: ['call', 'chat'], follow_button: ['on', 'off'],
-		url_new_window: ['on', 'off'], icon_color: null,
+		url_new_window: ['on', 'off'], icon_color: null, use_icon_font_size: ['on', 'off'], icon_font_size: null,
 	}, // (background_color, every variant: the background processor's)
-	responsive: ['icon_color'], hover: ['icon_color'], sticky: ['icon_color'],
+	responsive: ['icon_color', 'icon_font_size'], hover: ['icon_color', 'icon_font_size'], sticky: ['icon_color', 'icon_font_size'],
 	defaults: {
-		social_network: '', url: '#', skype_url: '', skype_action: 'call', icon_color: '', use_icon_font_size: 'off', background_color: '', follow_button: '',
+		social_network: '', url: '#', skype_url: '', skype_action: 'call', icon_color: '', use_icon_font_size: 'off', icon_font_size: '', background_color: '', follow_button: '',
 		url_new_window: '', module_id: '',
 	},
 }), THEME);

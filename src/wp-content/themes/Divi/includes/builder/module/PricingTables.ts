@@ -1,8 +1,8 @@
 // ← wp-content/themes/Divi/includes/builder/module/PricingTables.php: ET_Builder_Module_Pricing_Tables, the Pricing Tables
 // module; its tables (et_pb_pricing_table) render inside it (PricingTablesItem.ts) and read what it passes them, and their
-// feature lines are its additional shortcode (et_pb_pricing_item). Ported with its default settings and its main
-// attributes (show_bullet, show_featured_drop_shadow): no colors, custom button, button rel or header level, one value for
-// every device.
+// feature lines are its additional shortcode (et_pb_pricing_item). Ported with its settings (show_bullet,
+// show_featured_drop_shadow, the header level, the tables' colors per device, hover and sticky, the button its tables
+// inherit; the design settings: the generic processors).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { add_shortcode, shortcode_atts, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -87,22 +87,53 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 	}
 	generate_responsive_css(wp, { desktop: featured_shadow, tablet: featured_shadow_tablet, phone: featured_shadow_phone }, '%%order_class%% .et_pb_featured_table',
 		['-moz-box-shadow', '-webkit-box-shadow', 'box-shadow'], render_slug, '', 'shadow');
-	// The tables' colors: no values with default settings.
-	for (const [base_attr_name, selector, css_property] of [
-		['featured_table_background_color', '%%order_class%% .et_pb_featured_table', 'background-color'],
-		['header_background_color', '%%order_class%% .et_pb_pricing_heading', 'background-color'],
-		['featured_table_header_background_color', '%%order_class%% .et_pb_featured_table .et_pb_pricing_heading', 'background-color'],
-		['featured_table_header_text_color', '%%order_class%% .et_pb_featured_table .et_pb_pricing_heading h2, %%order_class%% .et_pb_featured_table .et_pb_pricing_heading .et_pb_pricing_title', 'color'],
-		['featured_table_subheader_text_color', '%%order_class%% .et_pb_featured_table .et_pb_best_value', 'color'],
-		['featured_table_price_color', '%%order_class%% .et_pb_featured_table .et_pb_sum', 'color'],
-		['featured_table_text_color', '%%order_class%% .et_pb_featured_table .et_pb_pricing_content li', 'color'],
-		['bullet_color', '%%order_class%% .et_pb_pricing li span:before', 'border-color'],
-		['featured_table_bullet_color', '%%order_class%% .et_pb_featured_table .et_pb_pricing li span:before', 'border-color'],
-		['featured_table_currency_frequency_text_color', '%%order_class%% .et_pb_featured_table .et_pb_dollar_sign, %%order_class%% .et_pb_featured_table .et_pb_frequency', 'color'],
-		['featured_table_excluded_text_color', '%%order_class%% .et_pb_featured_table .et_pb_pricing li.et_pb_not_available, %%order_class%% .et_pb_featured_table .et_pb_pricing li.et_pb_not_available span, %%order_class%% .et_pb_featured_table .et_pb_pricing li.et_pb_not_available a', 'color'],
-		['featured_table_price_background_color', '%%order_class%% .et_pb_featured_table .et_pb_pricing_content_top', 'background-color'],
-		['price_background_color', '%%order_class%% .et_pb_pricing_content_top', 'background-color'],
-	]) await generate_styles(wp, el, { base_attr_name, selector, css_property, render_slug, type: 'color' });
+	const O = '%%order_class%%';
+	// Featured Table Background Color.
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_background_color', selector: `${O} .et_pb_featured_table`, hover_pseudo_selector_location: 'suffix',
+		sticky_pseudo_selector_location: 'prefix', css_property: 'background-color', render_slug, type: 'color' });
+	// Header Background Color.
+	await generate_styles(wp, el, { base_attr_name: 'header_background_color', selector: `${O} .et_pb_pricing_heading`, hover_selector: `${O} .et_pb_pricing_table:hover .et_pb_pricing_heading`,
+		css_property: 'background-color', render_slug, type: 'color' });
+	// Featured Table Header Background Color.
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_header_background_color', selector: `${O} .et_pb_featured_table .et_pb_pricing_heading`,
+		hover_selector: `${O} .et_pb_featured_table:hover .et_pb_pricing_heading`, css_property: 'background-color', render_slug, type: 'color', important: true });
+	// Featured Table Title Text Color.
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_header_text_color',
+		selector: `${O} .et_pb_featured_table .et_pb_pricing_heading h2, ${O} .et_pb_featured_table .et_pb_pricing_heading .et_pb_pricing_title`,
+		hover_selector: `${O} .et_pb_featured_table:hover .et_pb_pricing_heading h2, ${O} .et_pb_featured_table:hover .et_pb_pricing_heading .et_pb_pricing_title`,
+		css_property: 'color', render_slug, type: 'color', important: true });
+	// Featured Table Sutitle Text Color.
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_subheader_text_color', selector: `${O} .et_pb_featured_table .et_pb_best_value`,
+		hover_selector: `${O} .et_pb_featured_table:hover .et_pb_best_value`, css_property: 'color', render_slug, type: 'color', important: true });
+	// Featured Table Price Text Color.
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_price_color', selector: `${O} .et_pb_featured_table .et_pb_sum`,
+		hover_selector: `${O} .et_pb_featured_table:hover .et_pb_sum`, css_property: 'color', render_slug, type: 'color', important: true });
+	// Featured Table Body Text Color. (the theme: et_builder_has_limitation( 'use_additional_limiting_styles' ) and
+	// et_is_builder_plugin_active() are false)
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_text_color', selector: `${O} .et_pb_featured_table .et_pb_pricing_content li`,
+		hover_selector: `${O} .et_pb_featured_table:hover .et_pb_pricing_content li`, css_property: 'color', render_slug, type: 'color', important: true });
+	// Bullet Color.
+	await generate_styles(wp, el, { base_attr_name: 'bullet_color', selector: `${O} .et_pb_pricing li span:before`, hover_selector: `${O} .et_pb_pricing:hover li span:before`,
+		css_property: 'border-color', render_slug, type: 'color' });
+	// Featured Table Bullet Color.
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_bullet_color', selector: `${O} .et_pb_featured_table .et_pb_pricing li span:before`,
+		hover_selector: `${O} .et_pb_featured_table:hover .et_pb_pricing li span:before`, css_property: 'border-color', render_slug, type: 'color' });
+	// Featured Table Currency Frequency Text Color.
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_currency_frequency_text_color',
+		selector: `${O} .et_pb_featured_table .et_pb_dollar_sign, ${O} .et_pb_featured_table .et_pb_frequency`,
+		hover_selector: `${O} .et_pb_featured_table:hover .et_pb_dollar_sign, ${O} .et_pb_featured_table:hover .et_pb_frequency`,
+		css_property: 'color', render_slug, type: 'color', important: true });
+	// Featured Table Excluded Item Text Color.
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_excluded_text_color',
+		selector: `${O} .et_pb_featured_table .et_pb_pricing li.et_pb_not_available, ${O} .et_pb_featured_table .et_pb_pricing li.et_pb_not_available span, ${O} .et_pb_featured_table .et_pb_pricing li.et_pb_not_available a`,
+		hover_selector: `${O} .et_pb_featured_table:hover .et_pb_pricing li.et_pb_not_available, ${O} .et_pb_featured_table:hover .et_pb_pricing li.et_pb_not_available span, ${O} .et_pb_featured_table:hover .et_pb_pricing li.et_pb_not_available a`,
+		css_property: 'color', render_slug, type: 'color', important: true });
+	// Featured Table Price Background Color.
+	await generate_styles(wp, el, { base_attr_name: 'featured_table_price_background_color', selector: `${O} .et_pb_featured_table .et_pb_pricing_content_top`,
+		hover_selector: `${O} .et_pb_featured_table:hover .et_pb_pricing_content_top`, css_property: 'background-color', render_slug, type: 'color' });
+	// Price Background Color.
+	await generate_styles(wp, el, { base_attr_name: 'price_background_color', selector: `${O} .et_pb_pricing_content_top`, hover_selector: `${O}:hover .et_pb_pricing_content_top`,
+		css_property: 'background-color', render_slug, type: 'color' });
 	// Custom Padding Left On Center.
 	for (const [body_text_align_device, body_text_align_value] of Object.entries(body_text_align_values)) {
 		if (body_text_align_value !== 'center') continue;
@@ -140,9 +171,13 @@ add_shortcode('et_pb_pricing_item', (_wp, atts, content) => {
 }, THEME);
 
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
+const COLORS = ['featured_table_background_color', 'header_background_color', 'featured_table_header_background_color', 'featured_table_header_text_color',
+	'featured_table_subheader_text_color', 'featured_table_price_color', 'featured_table_text_color', 'bullet_color', 'featured_table_bullet_color',
+	'featured_table_currency_frequency_text_color', 'featured_table_excluded_text_color', 'featured_table_price_background_color', 'price_background_color'];
 add_shortcode('et_pb_pricing_tables', (wp, atts, content) => _render(wp, 'et_pb_pricing_tables', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { show_bullet: ['on', 'off'], show_featured_drop_shadow: ['on', 'off'] },
+	allowed: { show_bullet: ['on', 'off'], show_featured_drop_shadow: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], text_orientation: ['left', 'center', 'right', 'justified'], ...Object.fromEntries(COLORS.map(name => [name, null])) },
+	responsive: [...COLORS, 'show_featured_drop_shadow', 'text_orientation'], hover: COLORS, sticky: COLORS,
 	defaults: {
 		show_bullet: 'on', show_featured_drop_shadow: 'on', custom_button: 'off', button_icon: '', button_rel: '', header_level: 'h2', body_text_align: '', module_id: '',
 		featured_table_background_color: '', header_background_color: '', featured_table_header_background_color: '', featured_table_header_text_color: '',

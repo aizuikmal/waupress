@@ -177,8 +177,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 // are cleared: its background color toggle is empty, so it inherits the Bar Counters').
 add_shortcode('et_pb_counter', (wp, atts, content) => _render(wp, 'et_pb_counter', atts, content ?? '', render, {
 	is_structure_element: false, child: true,
-	allowed: { percent: null, bar_background_color: null },
-	responsive: ['bar_background_color'], hover: ['bar_background_color'], sticky: ['bar_background_color'],
+	allowed: { percent: null, bar_background_color: null, text_orientation: ['left', 'center', 'right', 'justified'] },
+	responsive: ['bar_background_color', 'text_orientation'], hover: ['bar_background_color'], sticky: ['bar_background_color'],
 	defaults: { content: '', percent: '0', bar_background_color: '', background_color: '', background_enable_color: '', text_orientation: '', module_id: '' },
 	maybe_inherit_values,
 }), THEME);

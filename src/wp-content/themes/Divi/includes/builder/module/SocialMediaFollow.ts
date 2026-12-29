@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/SocialMediaFollow.php: ET_Builder_Module_Social_Media_Follow, the Social
 // Media Follow module; its networks (et_pb_social_media_follow_network) render inside it (SocialMediaFollowItem.ts) and
-// read its link target and follow button. Ported with its default settings and its main attributes (url_new_window,
-// follow_button): no icon colors or sizes, no custom follow button, one value for every device.
+// read its link target and follow button. Ported with its settings (url_new_window, follow_button, the icon color and size,
+// per device, hover and sticky; the design settings: the generic processors).
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
@@ -55,7 +55,10 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_social_media_follow', (wp, atts, content) => _render(wp, 'et_pb_social_media_follow', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { url_new_window: ['on', 'off'], follow_button: ['on', 'off'] },
-	defaults: { url_new_window: 'on', follow_button: 'off', icon_color: '', use_icon_font_size: 'off', text_orientation: '', background_layout: 'light', module_id: '' },
+	allowed: { url_new_window: ['on', 'off'], follow_button: ['on', 'off'], icon_color: null, use_icon_font_size: ['on', 'off'], icon_font_size: null,
+		text_orientation: ['left', 'center', 'right'], background_layout: ['light', 'dark'] },
+	responsive: ['icon_color', 'icon_font_size', 'text_orientation', 'background_layout'], hover: ['icon_color', 'icon_font_size', 'background_layout'],
+	sticky: ['icon_color', 'icon_font_size', 'background_layout'],
+	defaults: { url_new_window: 'on', follow_button: 'off', icon_color: '', use_icon_font_size: 'off', icon_font_size: '', text_orientation: '', background_layout: 'light', module_id: '' },
 	before_render,
 }), THEME);
