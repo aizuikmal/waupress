@@ -2,7 +2,7 @@
 // (query_posts over the site's posts, as the theme's index lists them) in a list (fullwidth) or a grid. Ported with its
 // default settings and its main attributes (layout, number of posts, categories, offset, the date format, the elements
 // shown, the excerpt length, the title level, pagination): standard posts (other post formats throw), excerpts or the
-// post content (the content of a post with builder modules, a manual excerpt, the overlay and the posts of the current
+// post content and the overlay (the content of a post with builder modules, a manual excerpt and the posts of the current
 // page, Theme Builder's loop, throw), the first page (the module's own pages, ?et_blog, throw).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
@@ -16,7 +16,7 @@ import { apply_the_content, get_the_content, get_the_title, post_password_requir
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { get_term } from '../../../../../../wp-includes/taxonomy';
 import { THEME } from '../../../theme';
-import { get_thumbnail, print_thumbnail, truncate_post } from '../../../epanel/custom_functions';
+import { get_thumbnail, php_empty, print_thumbnail, truncate_post } from '../../../epanel/custom_functions';
 import { et_get_safe_localization } from '../../../core/functions';
 import { et_divi_post_format_content } from '../../../functions';
 import { navigation_php, no_results_php } from '../../navigation';
@@ -29,6 +29,9 @@ import { et_builder_get_the_term_list, et_delete_post_first_video, et_pb_get_the
 import { et_pb_is_pagebuilder_used } from '../core';
 import { get_background_layout_attrs } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { render_overlay } from './helpers/Overlay';
+import { get_property_values } from './helpers/ResponsiveOptions';
+import * as sticky_options from './helpers/StickyOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::filter_invalid_term_ids 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::filter_meta_categories 4.27.6
@@ -119,7 +122,7 @@ function filter_value(wp: WP, el: Element) {
 }
 
 // One post of the loop: the article, as Blog.php's template prints it.
-async function render_post(wp: WP, el: Element, mv: MultiView, o: { fullwidth: string; header_level: string; show_thumbnail: boolean; blog_order: number; items_count: number }) {
+async function render_post(wp: WP, el: Element, mv: MultiView, o: { fullwidth: string; header_level: string; show_thumbnail: boolean; blog_order: number; items_count: number; use_overlay: string; overlay_output: string; overlay_class: string }) {
 	const post = wp.globals.post as Post;
 	const post_format = await et_pb_post_format(wp);
 	if (post_format === 'video' || post_format === 'gallery') throw new Error(`BINA's Blog module with ${post_format} posts is not ported yet.`);
@@ -132,12 +135,13 @@ async function render_post(wp: WP, el: Element, mv: MultiView, o: { fullwidth: s
 	const item_class = ` et_pb_blog_item_${o.blog_order}_${o.items_count}`;
 	const password_required = post_password_required(wp, post);
 	const permalink = get_permalink(wp, post);
-	let out = `\n\t\t\t<article id="post-${post.ID}" ${await post_class(wp, `et_pb_post clearfix${no_thumb_class}${''}${item_class}`)}>\n\n\t\t\t\t`;
+	let out = `\n\t\t\t<article id="post-${post.ID}" ${await post_class(wp, `et_pb_post clearfix${no_thumb_class}${o.overlay_class}${item_class}`)}>\n\n\t\t\t\t`;
 	out += await et_divi_post_format_content(wp);
 	if (!['link', 'audio', 'quote'].includes(post_format || '') || password_required) {
 		if (thumb !== '' && o.show_thumbnail) {
 			if (o.fullwidth !== 'on') out += '<div class="et_pb_image_container">';
-			const thumbnail_output = await print_thumbnail(wp, thumb, titletext, width, height);
+			let thumbnail_output = await print_thumbnail(wp, thumb, titletext, width, height);
+			if (o.use_overlay === 'on') thumbnail_output += o.overlay_output;
 			if (thumbnail_output) {
 				out += await render_element(wp, mv, {
 					tag: 'a', content: thumbnail_output, attrs: { href: permalink, class: 'entry-featured-image-url' }, visibility: { show_thumbnail: 'on' },
@@ -184,7 +188,16 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (wp.url.searchParams.has('et_blog')) throw new Error("BINA's Blog module pages (?et_blog) are not ported yet.");
 	const multi_view = et_pb_multi_view_options(el, filter_value(wp, el));
 	const { fullwidth, posts_number, include_categories, show_author, show_date, show_categories, show_comments, offset_number } = el.props;
+	const use_overlay = el.props.use_overlay;
 	let background_layout = el.props.background_layout;
+	const background_layout_values = get_property_values(el.props, 'background_layout');
+	let background_layout_tablet = background_layout_values.tablet ?? '';
+	let background_layout_phone = background_layout_values.phone ?? '';
+	const hover_icon = el.props.hover_icon;
+	const hover_icon_values = get_property_values(el.props, 'hover_icon');
+	const hover_icon_tablet = hover_icon_values.tablet ?? '';
+	const hover_icon_phone = hover_icon_values.phone ?? '';
+	const hover_icon_sticky = sticky_options.get_value('hover_icon', el.props);
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	let container_is_closed = false;
@@ -197,9 +210,18 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	await generate_styles(wp, el, { base_attr_name: 'masonry_tile_background_color', selector: '%%order_class%% .et_pb_blog_grid .et_pb_post', css_property: 'background-color', render_slug, type: 'color' });
 	await generate_styles(wp, el, { hover: false, base_attr_name: 'overlay_icon_color', selector: '%%order_class%% .et_overlay:before', css_property: 'color', render_slug, type: 'color' });
 	await generate_styles(wp, el, { hover: false, base_attr_name: 'hover_overlay_color', selector: '%%order_class%% .et_overlay', css_property: 'background-color', render_slug, type: 'color' });
+	let overlay_output = '';
+	if (use_overlay === 'on') {
+		overlay_output = await render_overlay(wp, { icon: hover_icon, icon_tablet: hover_icon_tablet, icon_phone: hover_icon_phone, icon_sticky: hover_icon_sticky });
+		// Overlay Icon Styles.
+		await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: '%%order_class%% .et_overlay:before', processor: 'process_extended_icon' });
+	}
+	const overlay_class = use_overlay === 'on' ? ' et_pb_has_overlay' : '';
 	if (fullwidth !== 'on') {
 		wp_enqueue_script(wp, 'salvattore');
 		background_layout = 'light';
+		background_layout_tablet = !php_empty(background_layout_tablet) ? 'light' : '';
+		background_layout_phone = !php_empty(background_layout_phone) ? 'light' : '';
 	}
 	// ($wp_query: an empty query when there is no main one, as on a REST request)
 	const main_query = wp.globals.wp_query ?? empty_wp_query();
@@ -239,7 +261,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 			if (fullwidth === 'off') posts += '<div class="et_pb_salvattore_content" data-columns>';
 			while (have_posts(wp)) {
 				the_post(wp);
-				posts += await render_post(wp, el, multi_view, { fullwidth, header_level: processed_header_level, show_thumbnail, blog_order, items_count: items_count++ });
+				posts += await render_post(wp, el, multi_view, { fullwidth, header_level: processed_header_level, show_thumbnail, blog_order, items_count: items_count++, use_overlay, overlay_output, overlay_class });
 			}
 			if (fullwidth === 'off') posts += '</div>';
 			if (has_value(multi_view, 'show_pagination', 'on')) {
@@ -257,7 +279,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	void [show_author, show_date, show_categories, show_comments];
 	// Remove automatically added classnames
 	remove_classname(el, [render_slug]);
-	const data_background_layout = get_background_layout_attrs({ ...el.props, background_layout });
+	// Background layout data attributes.
+	const background_layout_props = { ...el.props, background_layout, background_layout_tablet, background_layout_phone };
+	const data_background_layout = get_background_layout_attrs(background_layout_props);
 	if (fullwidth !== 'on') {
 		// Module classname
 		add_classname(el, ['et_pb_blog_grid_wrapper', `et_pb_bg_layout_${background_layout}`]);
@@ -282,6 +306,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	}
 	// Module classname
 	add_classname(el, ['et_pb_posts', `et_pb_bg_layout_${background_layout}`, get_text_orientation_classname(el)]);
+	if (!php_empty(background_layout_tablet)) add_classname(el, `et_pb_bg_layout_${background_layout_tablet}_tablet`);
+	if (!php_empty(background_layout_phone)) add_classname(el, `et_pb_bg_layout_${background_layout_phone}_phone`);
 	return `<div${module_id(el)} class="${module_classname(el)}"${data_background_layout}>
 				${parallax_image_background}
 				${video}
@@ -301,8 +327,7 @@ add_shortcode('et_pb_blog', (wp, atts, content) => _render(wp, 'et_pb_blog', att
 	allowed: {
 		fullwidth: ON_OFF, post_type: ['post'], use_current_loop: ['off'], posts_number: null, include_categories: null, meta_date: null, show_thumbnail: ON_OFF,
 		show_content: ON_OFF, use_manual_excerpt: ON_OFF, excerpt_length: null, show_more: ON_OFF, show_author: ON_OFF, show_date: ON_OFF, show_categories: ON_OFF,
-		show_comments: ON_OFF, show_excerpt: ON_OFF, show_pagination: ON_OFF, offset_number: null, use_overlay: ['off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-		background_layout: ['light', 'dark'],
+		show_comments: ON_OFF, show_excerpt: ON_OFF, show_pagination: ON_OFF, offset_number: null, use_overlay: ON_OFF, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
 	},
 	defaults: {
 		fullwidth: 'on', use_current_loop: 'off', post_type: 'post', posts_number: '10', include_categories: '', meta_date: 'M j, Y', show_thumbnail: 'on',

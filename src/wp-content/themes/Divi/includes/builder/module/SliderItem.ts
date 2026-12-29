@@ -189,7 +189,7 @@ add_shortcode('et_pb_slide', async (wp, atts, content) => _render(wp, 'et_pb_sli
 	is_structure_element: false, child: true,
 	allowed: {
 		heading: null, button_text: null, button_link: null, url_new_window: ['on', 'off'], image: null, image_alt: null, alignment: ['center', 'bottom'],
-		background_layout: ['light', 'dark'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_bg_overlay: ['on', 'off'], use_text_overlay: ['on', 'off'],
+		header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_bg_overlay: ['on', 'off'], use_text_overlay: ['on', 'off'],
 		...Object.fromEntries(STYLED.map(n => [n, null])),
 	}, // (the background, every variant: the background processor's)
 	responsive: STYLED, hover: ['arrows_custom_color', 'dot_nav_custom_color'], sticky: STYLED,

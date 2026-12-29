@@ -1,8 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/FullwidthPortfolio.php: ET_Builder_Module_Fullwidth_Portfolio, the Fullwidth
 // Portfolio module: the site's projects (Divi's `project` post type) in a carousel or a grid. Ported with its default settings
 // and its main attributes: the query, each project (its thumbnail at 510x382, the overlay, its title and date, linked) or the
-// "No Results" template; a module limited to some project categories (include_categories). A custom hover icon is not ported
-// yet.
+// "No Results" template; a module limited to some project categories (include_categories).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { new_wp_query, type QV } from '../../../../../../wp-includes/class-wp-query';
@@ -27,6 +26,8 @@ import { et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
+import { get_property_values } from './helpers/ResponsiveOptions';
+import * as sticky_options from './helpers/StickyOptions';
 import { render_image } from './Gallery';
 import { filter_include_categories } from './Blog';
 
@@ -63,7 +64,12 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	await generate_styles(wp, el, { hover: false, base_attr_name: 'zoom_icon_color', selector: `${zoom_and_hover_selector} .et_overlay:before`, css_property: 'color', render_slug, type: 'color', important: true });
 	await generate_styles(wp, el, { hover: false, base_attr_name: 'hover_overlay_color', selector: `${zoom_and_hover_selector} .et_overlay`, css_property: ['background-color', 'border-color'], render_slug, type: 'color' });
 	// Overlay.
-	const overlay = render_overlay({ icon: el.props.hover_icon, icon_tablet: '', icon_phone: '', icon_sticky: '' });
+	const hover_icon = el.props.hover_icon;
+	const hover_icon_values = get_property_values(el.props, 'hover_icon');
+	const hover_icon_tablet = hover_icon_values.tablet ?? '';
+	const hover_icon_phone = hover_icon_values.phone ?? '';
+	const hover_icon_sticky = sticky_options.get_value('hover_icon', el.props);
+	const overlay = await render_overlay(wp, { icon: hover_icon, icon_tablet: hover_icon_tablet, icon_phone: hover_icon_phone, icon_sticky: hover_icon_sticky });
 	// Overlay Icon Styles.
 	await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: `${zoom_and_hover_selector} .et_overlay:before`, processor: 'process_extended_icon' });
 	const projects = await get_portfolio_item(wp, { posts_number, include_categories });
@@ -143,7 +149,7 @@ add_shortcode('et_pb_fullwidth_portfolio', (wp, atts, content) => _render(wp, 'e
 	is_structure_element: false,
 	allowed: {
 		title: null, fullwidth: ON_OFF, posts_number: null, include_categories: null, show_title: ON_OFF, show_date: ON_OFF, portfolio_header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], background_layout: ['light', 'dark'], auto: ON_OFF, auto_speed: null,
+		title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], auto: ON_OFF, auto_speed: null,
 	},
 	defaults: {
 		title: '', fullwidth: 'on', include_categories: '', posts_number: '', show_title: 'on', show_date: 'on', zoom_icon_color: '', hover_overlay_color: '', hover_icon: '',
