@@ -707,7 +707,8 @@ export function have_posts(wp: WP): boolean {
 	const q = wp.globals.wp_query;
 	if (!q) return false;
 	if (wp.globals.loop_index + 1 < q.posts.length) return true;
-	if (wp.globals.in_the_loop) { wp.globals.in_the_loop = false; wp.globals.loop_index = -1; wp.globals.post = q.posts[0] ?? null; } // loop_end, rewind_posts
+	// loop_end, rewind_posts(): the query's own post back to its first (WP_Query::$post); the global $post stays the last one
+	if (wp.globals.in_the_loop) { wp.globals.in_the_loop = false; wp.globals.loop_index = -1; }
 	return false;
 }
 // @ports wp-includes/query.php the_post 7.2 (setup_postdata: the global post)

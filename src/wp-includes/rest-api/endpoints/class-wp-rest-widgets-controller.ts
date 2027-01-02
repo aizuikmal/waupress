@@ -21,6 +21,20 @@ const permission = async (wp: WP) => (await current_user_can(wp, 'edit_theme_opt
 	? true as const
 	: rest_error('rest_cannot_manage_widgets', 'Sorry, you are not allowed to manage widgets on this site.', rest_authorization_required_code(wp));
 
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php WP_REST_Widgets_Controller::retrieve_widgets 7.2
+// (once a request: $widgets_retrieved)
+const widgets_retrieved = new WeakSet<WP>();
+const controller_retrieve_widgets = async (wp: WP) => {
+	if (widgets_retrieved.has(wp)) return;
+	widgets_retrieved.add(wp);
+	await retrieve_widgets(wp);
+};
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php WP_REST_Widgets_Controller::get_items_permissions_check 7.2
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php WP_REST_Widgets_Controller::get_item_permissions_check 7.2
+// (also asked by rest_send_allow_header after a create: the widgets are retrieved then, from the request's global
+// $sidebars_widgets)
+const read_permission = async (wp: WP) => { await controller_retrieve_widgets(wp); return permission(wp); };
+
 const base64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php WP_REST_Widgets_Controller::prepare_item_for_response 7.2
@@ -63,7 +77,7 @@ async function prepare_item_for_response(wp: WP, widget_id: string, sidebar_id: 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php WP_REST_Widgets_Controller::get_items 7.2
 async function get_items(wp: WP, req: WP_REST_Request) {
 	if (req.method === 'HEAD') return rest_ensure_response([]);
-	await retrieve_widgets(wp);
+	await controller_retrieve_widgets(wp);
 	const sidebar = req.params.sidebar === undefined ? undefined : String(req.params.sidebar);
 	const prepared: WP_REST_Response[] = [];
 	for (const [sidebar_id, widget_ids] of Object.entries(await wp_get_sidebars_widgets(wp))) {
@@ -78,7 +92,7 @@ async function get_items(wp: WP, req: WP_REST_Request) {
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php WP_REST_Widgets_Controller::get_item 7.2
 async function get_item(wp: WP, req: WP_REST_Request) {
-	await retrieve_widgets(wp);
+	await controller_retrieve_widgets(wp);
 	const widget_id = String(req.params.id);
 	const sidebar_id = await wp_find_widgets_sidebar(wp, widget_id);
 	if (sidebar_id === null) return rest_error('rest_widget_not_found', 'No widget was found with that id.', 404);
@@ -146,7 +160,7 @@ async function create_item(wp: WP, req: WP_REST_Request) {
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php WP_REST_Widgets_Controller::update_item 7.2
 async function update_item(wp: WP, req: WP_REST_Request) {
-	await retrieve_widgets(wp);
+	await controller_retrieve_widgets(wp);
 	const widget_id = String(req.params.id);
 	let sidebar_id = await wp_find_widgets_sidebar(wp, widget_id);
 	if (sidebar_id === null && get_widget_object(wp, wp_parse_widget_id(widget_id).id_base)) return rest_error('rest_widget_not_found', 'No widget was found with that id.', 404);
@@ -165,7 +179,7 @@ async function update_item(wp: WP, req: WP_REST_Request) {
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php WP_REST_Widgets_Controller::delete_item 7.2
 // With force the widget's settings go and it leaves every sidebar; without, it moves to the inactive widgets.
 async function delete_item(wp: WP, req: WP_REST_Request) {
-	await retrieve_widgets(wp);
+	await controller_retrieve_widgets(wp);
 	const widget_id = String(req.params.id);
 	const sidebar_id = await wp_find_widgets_sidebar(wp, widget_id);
 	if (sidebar_id === null) return rest_error('rest_widget_not_found', 'No widget was found with that id.', 404);
@@ -189,6 +203,6 @@ async function delete_item(wp: WP, req: WP_REST_Request) {
 }
 
 export const routes = [
-	route('/wp/v2/widgets', { methods: READABLE, callback: get_items, permission }, { methods: CREATABLE, callback: create_item, permission }),
-	route('/wp/v2/widgets/(?P<id>[\\w\\-]+)', { methods: READABLE, callback: get_item, permission }, { methods: EDITABLE, callback: update_item, permission }, { methods: DELETABLE, callback: delete_item, permission }),
+	route('/wp/v2/widgets', { methods: READABLE, callback: get_items, permission: read_permission }, { methods: CREATABLE, callback: create_item, permission }),
+	route('/wp/v2/widgets/(?P<id>[\\w\\-]+)', { methods: READABLE, callback: get_item, permission: read_permission }, { methods: EDITABLE, callback: update_item, permission }, { methods: DELETABLE, callback: delete_item, permission }),
 ];

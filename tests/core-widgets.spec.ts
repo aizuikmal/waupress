@@ -54,7 +54,7 @@ function sameRest(path: string, data: unknown, method = 'POST') {
 	expect.soft(out.startsWith('identical:'), out).toBe(true);
 }
 const permalink = (slug: string) => new URL(wpcli('eval', `echo get_permalink(get_page_by_path('${slug}', OBJECT, 'post'));`)).pathname;
-const form = (id: string, number: number, fields: Record<string, string>) => new URLSearchParams(Object.entries(fields).map(([k, v]) => [`widget-${id}[${number}][${k}]`, v])).toString();
+const form = (id: string, number: number, fields: Record<string, string>) => new URLSearchParams(Object.entries(fields).map(([k, v]) => [`widget-${id}[${number}][${k}]`, v] as [string, string])).toString();
 
 test('Core widgets: the media widgets in Divi\'s sidebars, their forms, previews and classic saves; [caption]', async () => {
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });

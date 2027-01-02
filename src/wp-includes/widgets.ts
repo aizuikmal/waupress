@@ -92,8 +92,10 @@ export async function wp_get_sidebars_widgets(wp: WP): Promise<Record<string, st
 			out[k] = Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.values(v).map(String) : [];
 		}
 	}
+	wp.globals.sidebars_widgets = clone_sidebars(out); // (the global, less array_version)
 	return out;
 }
+const clone_sidebars = (s: Record<string, string[]>) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, [...v]]));
 
 // A sidebar's id from dynamic_sidebar()'s argument: a number is "sidebar-N"; a name finds its sidebar.
 function sidebar_index(wp: WP, index: number | string): string {
@@ -348,16 +350,23 @@ async function wp_map_sidebars_widgets(wp: WP, existing: Record<string, string[]
 export async function retrieve_widgets(wp: WP, theme_changed: boolean | 'customize' = false): Promise<Record<string, string[]>> {
 	const registered = registered_sidebars(wp).map(s => s.id).sort();
 	const allowed = await registered_widget_ids(wp);
-	let sidebars = await wp_get_sidebars_widgets(wp);
+	// global $sidebars_widgets: as the request's last wp_get_sidebars_widgets() (or retrieve_widgets()) left it, which may be
+	// older than the option (wp_set_sidebars_widgets() does not change it): a widget assigned since is lost from it.
+	let sidebars = wp.globals.sidebars_widgets ? clone_sidebars(wp.globals.sidebars_widgets) : await wp_get_sidebars_widgets(wp);
 	const { get_theme_mod } = await import('./class-wp-customize-manager');
 	if (!Array.isArray(await get_theme_mod(wp, 'sidebars_widgets')) && typeof (await get_theme_mod(wp, 'sidebars_widgets')) !== 'object') {
 		if (!Object.keys(sidebars).length) return {};
-		if (JSON.stringify(Object.keys(sidebars).sort()) === JSON.stringify(registered)) return _wp_remove_unregistered_widgets(sidebars, allowed);
+		if (JSON.stringify(Object.keys(sidebars).sort()) === JSON.stringify(registered)) {
+			sidebars = _wp_remove_unregistered_widgets(sidebars, allowed);
+			wp.globals.sidebars_widgets = clone_sidebars(sidebars);
+			return sidebars;
+		}
 	}
 	sidebars = await wp_map_sidebars_widgets(wp, _wp_remove_unregistered_widgets(sidebars, allowed));
 	const shown = Object.values(sidebars).flat();
 	const lost = allowed.filter(id => !shown.includes(id) && !(Number(/-(\d+)$/.exec(id)?.[1]) < 2));
 	sidebars.wp_inactive_widgets = [...lost, ...sidebars.wp_inactive_widgets];
+	wp.globals.sidebars_widgets = clone_sidebars(sidebars);
 	if (theme_changed !== 'customize') await wp_set_sidebars_widgets(wp, sidebars);
 	return sidebars;
 }
