@@ -19,8 +19,8 @@ import { apply_the_content, get_the_content, get_the_title, has_block, post_pass
 import { get_url_in_content } from '../../../../../wp-includes/formatting';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
-import { content_save_pre, esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../../../wp-includes/formatting';
-import { wp_kses_post } from '../../../../../wp-includes/kses';
+import { balanceTags, convert_invalid_entities, esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../../../wp-includes/formatting';
+import { wp_filter_kses, wp_filter_post_kses, wp_kses_post } from '../../../../../wp-includes/kses';
 import { get_provider } from '../../../../../wp-includes/class-wp-oembed';
 import { wp_oembed_get } from '../../../../../wp-includes/embed';
 import { wp_embed_cached_html } from '../../../../../wp-includes/class-wp-embed';
@@ -2181,13 +2181,42 @@ export async function et_builder_update_settings(wp: WP, settings: Item, post_id
 		const bad = Object.keys(update).find(k => !allowed.includes(k));
 		if (bad) throw new Error(`BINA's page setting for the post's ${bad} is not ported yet.`);
 		const post = await get_post(wp, post_id);
-		// sanitize_post( …, 'db' ) in wp_insert_post: title_save_pre (trim), excerpt_save_pre (content_save_pre's filters); kses
-		// only without unfiltered_html (the save checked it).
-		if ('post_title' in update) update.post_title = update.post_title.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
-		if ('post_excerpt' in update) update.post_excerpt = content_save_pre(wp.options.get('use_balanceTags'), update.post_excerpt);
+		// sanitize_post( …, 'db' ) in wp_insert_post: title_save_pre (trim, then wp_filter_kses for a user without unfiltered_html),
+		// excerpt_save_pre (convert_invalid_entities, wp_filter_post_kses without unfiltered_html, balanceTags).
+		const unfiltered = await current_user_can(wp, 'unfiltered_html');
+		if ('post_title' in update) {
+			update.post_title = update.post_title.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+			if (!unfiltered) update.post_title = wp_filter_kses(update.post_title);
+		}
+		if ('post_excerpt' in update) {
+			let excerpt = convert_invalid_entities(update.post_excerpt);
+			if (!unfiltered) excerpt = wp_filter_post_kses(excerpt);
+			update.post_excerpt = balanceTags(wp.options.get('use_balanceTags'), excerpt);
+		}
 		// wp_update_post() only when something changes here (each update is a revision in WordPress too).
 		if (post && Object.entries(update).some(([k, v]) => String((post as unknown as Record<string, unknown>)[k]) !== v)) await wp_update_post(wp, post_id, update);
 	}
+}
+
+// PHP's addslashes().
+const addslashes = (s: string) => s.replace(/[\\'"\0]/g, c => (c === '\0' ? '\\0' : `\\${c}`));
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-content.php et_builder_sanitize_dynamic_content_fields 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-content.php et_builder_get_dynamic_contents 4.27.6
+// (wp_insert_post_data: the content given and returned unslashed here) A user without unfiltered_html: each dynamic content item
+// with HTML turned on saved with it off.
+async function et_builder_sanitize_dynamic_content_fields(wp: WP, post_content_being_saved: string): Promise<string> {
+	const dynamic_content_items = post_content_being_saved.match(/@ET-DC@(.*?)@/g) ?? []; // ET_THEME_BUILDER_DYNAMIC_CONTENT_REGEX
+	if (!dynamic_content_items.length) return post_content_being_saved;
+	if (await current_user_can(wp, 'unfiltered_html')) return post_content_being_saved;
+	for (const dynamic_content_item of dynamic_content_items) {
+		const dynamic_content_item_parsed = et_builder_parse_dynamic_content(dynamic_content_item);
+		if (dynamic_content_item_parsed.get_settings('enable_html') !== '') {
+			dynamic_content_item_parsed.set_settings('enable_html', 'off');
+			post_content_being_saved = post_content_being_saved.replaceAll(dynamic_content_item, dynamic_content_item_parsed.serialize());
+		}
+	}
+	return post_content_being_saved;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_ajax_save 4.27.6 (a post, page, Divi Library item or Theme
@@ -2219,13 +2248,21 @@ add_action('wp_ajax_et_fb_ajax_save', 'et_fb_ajax_save', async (wp: WP, r: Theme
 			await update_post_meta(wp, post_id, '_et_pb_use_builder', 'on');
 			post_content = await et_fb_process_to_shortcode(wp, shortcode_data, options, layout_type, true, true);
 		}
-		// sanitize_post_field( 'post_content', …, 'db' ): content_save_pre for a user with unfiltered_html (no kses).
-		if (!(await current_user_can(wp, 'unfiltered_html'))) throw new Error("BINA's Visual Builder save without unfiltered_html (kses) is not ported yet.");
+		// sanitize_post_field( 'post_content', …, 'db' ) of the slashed content: content_save_pre (and for a user without
+		// unfiltered_html kses_init_filters' wp_filter_post_kses, which unslashes, filters and slashes again; wp_filter_global_styles_post
+		// before it leaves what is not a global styles' JSON as it is).
+		const unfiltered = await current_user_can(wp, 'unfiltered_html');
 		const use_balance_tags = wp.options.get('use_balanceTags');
-		sanitized_content = content_save_pre(use_balance_tags, post_content);
-		// wp_update_post() unslashes what it is given (wp_insert_post: the backslashes et_fb_process_to_shortcode doubled), then
-		// sanitize_post() runs content_save_pre on it.
-		update = (await wp_update_post(wp, post_id, { post_content: content_save_pre(use_balance_tags, stripslashes(post_content)), ...(status ? { post_status: status } : {}) })) ? post_id : false;
+		const save_pre = (slashed: boolean, c: string) => {
+			c = convert_invalid_entities(c);
+			if (!unfiltered) c = slashed ? addslashes(wp_filter_post_kses(stripslashes(c))) : wp_filter_post_kses(c);
+			return balanceTags(use_balance_tags, c);
+		};
+		sanitized_content = save_pre(true, post_content);
+		// wp_update_post() unslashes what it is given (wp_insert_post: the backslashes et_fb_process_to_shortcode doubled), after
+		// sanitize_post() ran content_save_pre on it; then wp_insert_post_data (et_builder_sanitize_dynamic_content_fields).
+		const saved_content = await et_builder_sanitize_dynamic_content_fields(wp, stripslashes(save_pre(true, post_content)));
+		update = (await wp_update_post(wp, post_id, { post_content: saved_content, ...(status ? { post_status: status } : {}) })) ? post_id : false;
 	}
 	// A global module of the Divi Library: its unsynced options (selective sync). (stripslashes(): r.post is unslashed already)
 	if (layout_type === 'module' && 'unsyncedGlobalSettings' in r.post && str_of(r.post.unsyncedGlobalSettings) !== 'none') {

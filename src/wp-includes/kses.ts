@@ -937,6 +937,18 @@ export const wp_kses = (content: string, allowed_html: AllowedHtmlArg) => wp_san
 // @ports wp-includes/kses.php wp_kses_post 7.2 (wp_kses( …, 'post' ): the HTML API sanitizer with $allowedposttags)
 export const wp_kses_post = (html: string) => wp_sanitize_html_kses(html, 'post');
 
+// @ports wp-includes/kses.php wp_kses_allowed_html 7.2 ($allowedtags: what a context other than post, user_description,
+// pre_user_description, strip, entities and data gets; no wp_kses_allowed_html filters)
+const ALLOWEDTAGS: AllowedHtml = {
+	a: { href: true, title: true }, abbr: { title: true }, acronym: { title: true }, b: {}, blockquote: { cite: true }, cite: {}, code: {},
+	del: { datetime: true }, em: {}, i: {}, q: { cite: true }, s: {}, strike: {}, strong: {},
+};
+// @ports wp-includes/kses.php wp_filter_kses 7.2 (on title_save_pre and the like: wp_kses( …, current_filter() ) with
+// $allowedtags; the value given and returned unslashed here)
+export const wp_filter_kses = (data: string) => wp_sanitize_html_kses(data, ALLOWEDTAGS);
+// @ports wp-includes/kses.php wp_filter_post_kses 7.2 (the value given and returned unslashed here)
+export const wp_filter_post_kses = (data: string) => wp_kses_post(data);
+
 
 // @ports wp-includes/kses.php wp_kses_one_attr 7.2 (the post context's allowed attributes)
 export function wp_kses_one_attr(attr: string, element: string): string {

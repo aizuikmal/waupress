@@ -10,6 +10,9 @@
 // (d) The backend builder's frame on a builder page whose content has no section (et_fb_maybe_get_bfb_initial_content: its old
 //     content kept, a Text module made of it): ETBuilderBackendDynamic and the page's meta.
 // (e) The Pages list with a builder page: its row ("Edit With Divi" to the Visual Builder, et_fb_get_vb_url).
+// (f) A save from the Visual Builder by an editor without unfiltered_html (the editor role's capability taken away on both sites,
+//     then put back): kses on the content, the title and the excerpt (kses_init_filters), a dynamic content item's HTML turned
+//     off (et_builder_sanitize_dynamic_content_fields): the answer, the post's row.
 // Pages are this spec's own (slug bina-vb-left-*), removed in the database after (with their revisions and meta).
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -24,8 +27,8 @@ const wrap = (module: string) => `[et_pb_section fb_built="1" ${V}][et_pb_row ${
 const PREFIX = 'bina-vb-left-';
 
 type Session = { cookie: string; nonce: string };
-async function session(base: string): Promise<Session> {
-	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+async function session(base: string, log = 'admin', pwd = 'admin'): Promise<Session> {
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log, pwd, testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login();
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
@@ -240,5 +243,42 @@ test('Divi: the Pages list with a builder page (Edit With Divi)', async () => {
 		}
 		keep('list', row[REF], row[OURS]);
 		expect(row[OURS]).toBe(row[REF]);
+	});
+});
+
+test('Divi: a Visual Builder save by an editor without unfiltered_html (kses)', async () => {
+	await with_divi(async sessions => {
+		const roles = { [REF]: getRawOption(REF, 'wp_user_roles'), [OURS]: getRawOption(OURS, 'wp_user_roles') };
+		try {
+			wpcli('cap', 'remove', 'editor', 'unfiltered_html');
+			putRawOption(OURS, 'wp_user_roles', getRawOption(REF, 'wp_user_roles')!);
+			const slug = `${PREFIX}kses`;
+			const ids: Record<string, number> = {};
+			const answers: Record<string, string> = {};
+			const B = { _builder_version: '4.27.6', _module_preset: 'default' };
+			const dc = `@ET-DC@${Buffer.from(JSON.stringify({ dynamic: true, content: 'post_title', settings: { before: '<b>', after: '', enable_html: 'on' } })).toString('base64')}@`;
+			const modules = [{ type: 'et_pb_section', attrs: { ...B }, content: [{ type: 'et_pb_row', attrs: { ...B }, content: [{ type: 'et_pb_column', attrs: { ...B, type: '4_4' }, content: [
+				{ type: 'et_pb_text', attrs: { ...B }, content: '<p onclick="x()">Hi <script>alert(1)</script><a href="javascript:alert(1)" target="_blank">link</a> <iframe src="https://example.com/"></iframe> &#150; <em>kept</em></p>' },
+				{ type: 'et_pb_heading', attrs: { ...B, title: dc, _dynamic_attributes: 'title' }, content: '' },
+			] }] }] }];
+			for (const base of [REF, OURS]) {
+				ids[base] = await make_page(base, sessions[base], slug, wrap(`[et_pb_text ${V}]<p>Before.</p>[/et_pb_text]`));
+				const s = await session(base, 'eddie', 'eddie-Pass-1');
+				const d = await backend_dynamic(base, s, vb(slug));
+				const body = jq_param({
+					action: 'et_fb_ajax_save', et_fb_save_nonce: d.nonces.renderSave, post_id: ids[base], layout_type: '', et_post_type: d.postType,
+					options: { conditional_tags: d.conditionalTags, current_page: d.currentPage, post_type: d.postType, status: 'publish', return_rendered_content: 'false' },
+					modules: JSON.stringify(modules), unsyncedGlobalSettings: 'none', et_builder_version: 'VB|Divi|4.27.6',
+					settings: { et_pb_post_settings_title: ' <b>Bold</b> <script>x()</script><img src="x.png"> title ', et_pb_post_settings_excerpt: '<p onclick="y()">Excerpt</p><script>z()</script> &#147;q&#148;' },
+				});
+				answers[base] = await (await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: s.cookie } })).text();
+			}
+			expect(answers[OURS], 'the save answer').toBe(answers[REF]);
+			expect(JSON.parse(answers[REF]).success, 'the reference saved').toBe(true);
+			expect(post_row(OURS, ids[OURS]), 'the post row (reference second)').toEqual(post_row(REF, ids[REF]));
+			expect(meta(OURS, ids[OURS]), 'the post meta (reference second)').toEqual(meta(REF, ids[REF]));
+		} finally {
+			for (const base of [REF, OURS]) if (roles[base] !== null) putRawOption(base, 'wp_user_roles', roles[base]!);
+		}
 	});
 });
