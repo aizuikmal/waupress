@@ -534,6 +534,7 @@ const COMMON_DEFAULTS: Record<string, string[] | null> = {
 	_module_preset: null,       // a global preset's id (its settings are merged first), or "default"
 	global_colors_info: null, // which settings hold global colors (process_global_colors replaces them in any color setting)
 	_dynamic_attributes: null, // which settings hold dynamic content (resolved in _render: feature/dynamic-content.ts)
+	admin_label: null,          // the element's name in the builder (printed nowhere on the page)
 	hover_enabled: ['0', '1'],
 	sticky_enabled: ['0'],
 };

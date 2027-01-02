@@ -185,6 +185,8 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	// currentPage's esc_html( get_the_title() ) (et_fb_current_page_params), the page settings' the title as stored
 	// (ET_Builder_Settings::get_settings_values).
 	helpers.postTitle = esc_attr(post.post_title);
+	// A page made from another one (?from_post, et_fb_maybe_get_bfb_initial_content copies its content).
+	if ('hasPredefinedContent' in helpers) helpers.hasPredefinedContent = wp.url.searchParams.has('from_post') && wp.url.searchParams.get('from_post') !== 'empty' ? 'yes' : 'no';
 	(helpers.currentPage as Record<string, unknown>).title = esc_html(get_the_title(post, wp));
 	((helpers.pageSettingsValues as Record<string, Record<string, unknown>>).post_content).et_pb_post_settings_title = post.post_title;
 	// The page itself, and what the user and the time decide.
