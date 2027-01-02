@@ -8,6 +8,7 @@ import { esc_attr, esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { add_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { autoembed } from '../../../../../../wp-includes/class-wp-embed';
+import { wp_video_shortcode } from '../../../../../../wp-includes/media';
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_module_order_class, get_parallax_image_background,
@@ -30,16 +31,16 @@ import { module_definition } from '../module-fields';
 // ET_Builder_Element::HIDE_ON_MOBILE
 const HIDE_ON_MOBILE = 'et-hide-mobile';
 
-// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::get_video_embed 4.27.6 (a local
-// video file, wp_video_shortcode, is not ported yet)
-// The slide's video (also the Visual Builder's computed field): its oEmbed.
+// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::get_video_embed 4.27.6
+// The slide's video (also the Visual Builder's computed field): a video file's [video] player, or its oEmbed.
 export async function get_video_embed(wp: WP, args: Record<string, unknown> = {}): Promise<string> {
 	const video_url = esc_url(String(args.video_url ?? ''));
 	// Bail early if video URL is empty.
 	if (video_url === '' || video_url === '0') return '';
 	const embed = await autoembed(wp, video_url);
 	const is_local_video = has_shortcode(wp, embed, 'video');
-	if (is_local_video) throw new Error(`BINA's [et_pb_slide] video files (wp_video_shortcode, ${video_url}) are not ported yet.`);
+	// (wp_video_shortcode()'s void: '')
+	if (is_local_video) return (await wp_video_shortcode(wp, new Map([['src', video_url]]))) ?? '';
 	// (preg_replace() on false: '')
 	let video_embed = (await et_builder_get_oembed(wp, video_url)) || '';
 	video_embed = video_embed.replace(/<embed /g, '<embed wmode="transparent" ');
