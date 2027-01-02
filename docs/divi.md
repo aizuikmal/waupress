@@ -168,13 +168,11 @@ What prints where, and the port that prints it:
 
 ### Not ported yet (each throws "not ported yet" when used)
 
-- Post formats other than standard.
-- The full-content blog style.
+- The Blog module with video or gallery posts (`et_get_first_video` with its overlay, `et_pb_gallery_images( 'slider' )`).
 - Customizer fonts.
-- ePanel colour schemes and custom colours.
-- AdSense on single posts.
+- ePanel custom colours (`divi_custom_colors`: Divi calls a function it never defines, a fatal error on the reference too).
+- ePanel code boxes (AdSense, Integration) with HTML outside `<script>`s (`et_core_fix_unclosed_html_tags`' DOMDocument).
 - Builder pages: unified styles and modules (10f).
-- `<!--nextpage-->`.
 - Trackbacks and pingbacks.
 - Unlisted: the Visual Builder link points at a builder that comes in 10h.
 
@@ -672,6 +670,45 @@ so the side-by-side proofs keep comparing against the reference's "Divi" until i
   - The spec loads `themes.php?activated=true` on both sites first (Divi's one-time migrations, which write `et_divi`, run
     there), checks `et_divi` softly, then copies the reference's rows onto ours; on failure it names the keys that differ.
 
+## Theme Options on the public site, the Updates tab with branding (13h)
+
+What the ePanel's settings change on the public site, and the templates that read them (single.php, index.php, page.php):
+
+- **Post formats** (`includes/builder/functions.ts`, as builder/functions.php has them): `et_pb_post_format` (now WordPress's
+  `get_post_format`, `wp-includes/post-formats.ts`, through the `et_pb_post_format` filter: a builder post has none),
+  `et_divi_post_format_content`, `et_pb_get_audio_player` (the first `[audio]` or audio block; `et_delete_post_audio` then takes it
+  out of the content), `et_get_blockquote_in_content` / `et_remove_blockquote_from_content`, `et_get_link_url` (`_format_link_url`,
+  else the content's first link: `get_url_in_content`), `et_divi_get_post_text_color`, `et_divi_get_post_bg_inline_style`,
+  `et_get_first_video`, `et_delete_post_video`, `et_delete_post_first_video`, `et_pb_gallery_images`. Filters Divi adds while a page
+  is made (`et_delete_post_audio`, `et_delete_post_video`) are added once at the end of the_content's priority 10 and switched on
+  for the request. `format-<x>` / `single-format-<x>` classes and the `post_format-post-format-<x>` term class.
+  Video and gallery posts with a video or a gallery: see 13i.
+- **`<!--nextpage-->`:** `wp_link_pages` / `_wp_link_page` (post-template.ts) with Divi's `page-links` arguments; Divi's templates
+  pass `generate_postdata()`'s pages to `the_content` (so a single post's `<!--more-->` gives its `more-<id>` span, as WordPress);
+  the canonical link of page 2+ (`wp_get_canonical_url`). A preview of a post in pages throws.
+- **Post info line** (`divi_postinfo1` / `divi_postinfo2`, on once Theme Options is saved): `et_divi_post_meta`, with the categories
+  (`get_the_category_list`, empty for a page).
+- **Full-content blog style** (`divi_blog_style`): `the_content` in the loop, with the more link.
+- **Grab the first post image** (`divi_grab_image`): `et_first_image`.
+- **Ads** (`divi_468_*`): the banner, or the AdSense code through `et_core_fix_unclosed_html_tags` (core/components/data/init.ts:
+  its scripts swapped out and back; what is left must be plain text, else it throws: DOMDocument is not ported).
+- **Integration** (`divi_integration_*` with their switches, not in Safe Mode): `integration_head` (wp_head 12), `integration_body`
+  (wp_footer 12), `integration_single_top` / `_bottom` (et_before_post / et_after_post 12), the same function.
+- **SEO tab:** `elegant_titles_filter` on `pre_get_document_title` (now applied by `wp_get_document_title`; on a fresh install the
+  options are not stored and the title is WordPress's), `elegant_description`, `elegant_keywords`, `elegant_canonical`. A post type
+  archive's title and a category description with markup throw.
+- **Colour scheme and child stylesheet** (`head_addons`): Divi's own `et_remove_additional_stylesheet` always answers "Default",
+  so `divi_color_scheme` adds nothing; the child stylesheet's link. The colour schemes are the Customizer's `color_schemes`
+  (body class, its CSS: 10e).
+- **The Updates tab with branding on:** `brand_theme_epanel_layout` (src/brand.ts), applied by `et_load_core_options`: the tab
+  (the vendor account's Username, API Key, the Divi 5 switch, the rollback) goes from the page and from what a save or a reset
+  walks, so `et_automatic_updates_options` is left as it is. As the Dashboard and Support Center (10i).
+- `tests/divi.spec.ts`, second test: posts of each format, a post and a page in pages (made on the reference, copied with their
+  ids), viewed with the options as they are, then with the settings above, then with the full-content style and the AdSense code:
+  screens and HTML identical; et_divi, posts and terms put back. Each state empties et-cache first (Divi keeps a page's CSS until
+  something clears it, and a row written behind its back clears nothing). `tests/divi-epanel.spec.ts`, third test: the branded list
+  (and, in a run with `BRAND_THEME=1`, the page on both sites).
+
 ## Divi's one-time migrations
 
 What Divi writes on its first requests after an activation (or a new core version), in PHP's order, and where the port runs it.
@@ -1101,6 +1138,57 @@ migrations running again. Ported: `WP_Customize_Manager::wp_loaded` (class-wp-cu
 - Not yet: a column's own background color on the front end (PHP prints none for it on this page; ours does: left out of the
   test page), the cached `_et_dynamic_cached_attributes` / `_shortcodes` meta (the late detection reads what this request
   rendered), other computed callbacks (blog posts, menus, galleries, …).
+
+
+## WordPress's embeds, videos and galleries; Divi's video and gallery posts (13i)
+
+WordPress (`src/wp-includes`):
+
+- **Auto-embeds** (`class-wp-embed.ts`, WP_Embed): `run_shortcode` (the `[embed]` shortcode, alone in `$shortcode_tags` for one
+  `do_shortcode()`: `with_shortcode_tags` in `shortcodes.ts`) and `autoembed` (a URL on a line or in a paragraph of its own) on
+  `the_content` and `widget_block_content` at 8; `shortcode` with its cache (the `_oembed_<md5>` / `_oembed_time_<md5>` post meta
+  WordPress writes, `{{unknown}}` for a failure; without a post, an `oembed_cache` post), `maybe_make_link`, the `[embed]`
+  placeholder for `strip_shortcodes`. Not ported: `cache_oembed` / `delete_oembed_caches` when a post is saved (the edit
+  screen's Ajax caching, `wp_ajax_oembed_cache`, throws on a post with embeds). `embed.ts`: the embed handlers (`wp_embed_register_handler`: a YouTube embed URL, an audio or video file
+  as an `[audio]` / `[video]` shortcode), `wp_maybe_enqueue_oembed_host_js`; `class-wp-oembed.ts`: discovery (`discover`: the
+  page's oEmbed link tags, for a URL no sanctioned provider matches). A file under wp-content/ of this site is no post
+  (`url_to_postid` 0); this site's own posts (`get_oembed_response_data`), an untrusted provider's HTML and XML answers throw.
+- **`[video]`** (`wp_video_shortcode`, `media.ts`): MediaElement's markup for a file, a YouTube or a Vimeo URL, or the post's
+  attached video; the theme's content width.
+- **The video block** (`blocks/video.ts`, `render_block_core_video`): an autoplaying video stops for reduced motion (the
+  `core/video` interactivity attributes and view module); a video attachment's width, height and aspect ratio from its metadata.
+- **`[gallery]`** (`gallery_shortcode`): the images of the post or of `ids`, linked to their attachment pages or files
+  (`wp_get_attachment_link`, `post-template.ts`), html5 for a block theme (else the default gallery `<style>`), the `post_gallery`
+  filter first; `get_attachments` (`post.ts`: `get_posts` / `get_children` for attachments). `get_post_galleries` /
+  `get_post_gallery` (shortcodes and gallery blocks). A gallery of a post that is not public throws for a logged-in user
+  (`read_post`); `orderby="rand"` throws.
+- The post template block's posts get the format classes (`format-<x>`, `post_format-post-format-<x>`).
+- `wpautop` put back by `_restore_wpautop_hook` runs last at priority 10, after `shortcode_unautop` (WordPress re-adds it with
+  `add_filter`): after a post with blocks, a later classic post's `[gallery]` / `[video]` keeps the `<p>` around it (ipsum's blog).
+
+Divi:
+
+- **Video posts** (`includes/builder/functions.ts`): `et_get_first_video` (the first URL on its own line through
+  `wp_oembed_get`, asked on each view as PHP does; else the first `[video]` or video block, through `do_shortcode`) and
+  `et_delete_post_video`; `functions.ts`: `et_video_embed_html` on `embed_oembed_html` from `et_before_content` (an embed in its
+  `et_post_video` wrapper; the first one of a single video post hidden: it shows at the top).
+- **Gallery posts**: `et_delete_post_gallery` (the content's first gallery out), `et_pb_gallery_images` (the first gallery in
+  Divi's layout, `et_gallery_layout` on `post_gallery` 1000 with `et_gallery_layout_turn_on`: a list on a single post, a slider on
+  the blog; `'slider'`: the gallery's `ids` as slides), `et_get_gallery_attachments`, `et_divi_gallery_layout_enable` (the ePanel's
+  `divi_gallery_layout_enable` for every `[gallery]`); the block editor integration's old-style gallery filters
+  (`gb_galleries_to_shortcodes`, `get_post_gallery`, `et_delete_post_gallery`).
+- `[embed]` in a module or in dynamic content: `et_maybe_enable_embed_shortcode` runs `WP_Embed::run_shortcode`.
+- Dynamic assets: `[gallery]` is one of the detected shortcodes (`wp_gallery`, `magnific_popup`, `overlay`), logged as it
+  renders (`ET_Builder_Module_Use_Detection::log_slug_used`), so a gallery on the blog is detected late: the late file and the
+  late scripts (`enqueue_dynamic_scripts` for the missed shortcodes: Magnific Popup). The detection cache Divi keeps,
+  `_et_dynamic_cached_shortcodes` (`metadata_get` / `metadata_set`: the post's meta on a singular page, else the
+  `_et_builder_da_feature_cache` option by folder), is read before the content and gets the late shortcodes, so from the
+  second view they are early ones. `enqueue_dynamic_assets` as Divi orders it: the critical CSS inline first, then the page's
+  and the late file, both deferred (`defer_head_style`: preloaded) and with the last file's time as their version.
+- `tests/wp-embeds.spec.ts`: posts with a YouTube URL on its own line and in `[embed]`, a `[video]` of a local mp4
+  (`tests/fixtures/clip.mp4`, VP9, put in both sites' uploads), an autoplaying video block, a `[gallery]` of the fixture images, and video and gallery posts
+  (one each with a YouTube URL, a `[video]`, a `[gallery]`), with Divi and with ipsum; screens (iframes masked) and HTML, and both
+  sites' oEmbed cache rows.
 
 ## Import and export (13f)
 

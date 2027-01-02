@@ -678,3 +678,32 @@ export function is_post_type_viewable(wp: WP, post_type: string): boolean {
 	const t = get_post_type_object(wp, post_type);
 	return !!t && (t.publicly_queryable || ['post', 'page'].includes(t.name));
 }
+
+// get_posts() / get_children() arguments for attachments (a gallery's images): by `include` (an ID list), or a parent's less
+// `exclude`, of one status and mime type, in an order.
+export type AttachmentQuery = { include?: string; post_parent?: number; exclude?: string; post_status: string; post_mime_type: string; order: string; orderby: string };
+// @ports wp-includes/post.php get_posts 7.2 (post_type attachment; include as post__in, its count as the number of posts)
+// @ports wp-includes/post.php get_children 7.2 (post_type attachment; the parent's, less exclude)
+// @ports wp-includes/functions.php wp_parse_id_list 7.2
+// The attachments asked for, in WP_Query's order (orderby: its column keys, space separated, sharing the order; post__in; rand).
+export async function get_attachments(wp: WP, q: AttachmentQuery): Promise<Post[]> {
+	const { wp_post_mime_type_where } = await import('./class-wp-query');
+	const ids = (list: string) => [...new Set(list.split(/[\s,]+/).filter(Boolean).map(v => Math.abs(Math.trunc(Number(v)) || 0)))];
+	const where = ["p.post_type = 'attachment'", 'p.post_status = ?'], args: (string | number)[] = [q.post_status];
+	const include = q.include ? ids(q.include) : [];
+	if (q.include) where.push(include.length ? `p.ID IN (${include.join(', ')})` : '0 = 1');
+	else {
+		if (q.post_parent !== undefined) { where.push('p.post_parent = ?'); args.push(q.post_parent); }
+		const exclude = q.exclude ? ids(q.exclude) : [];
+		if (exclude.length) where.push(`p.ID NOT IN (${exclude.join(', ')})`);
+	}
+	const mt = wp_post_mime_type_where(q.post_mime_type);
+	if (mt.sql) { where.push(mt.sql); args.push(...mt.args); }
+	const column: Record<string, string> = { date: 'p.post_date', title: 'p.post_title', modified: 'p.post_modified', ID: 'p.ID', author: 'p.post_author', name: 'p.post_name', parent: 'p.post_parent', menu_order: 'p.menu_order' };
+	const order = q.order.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+	if (q.orderby.trim() === 'rand') throw new Error("BINA's gallery in a random order (orderby rand) is not ported yet.");
+	const by = q.orderby.split(/[\s,]+/).filter(k => column[k]).map(k => `${column[k]}${k === 'title' ? ' COLLATE NOCASE' : ''} ${order}`);
+	let order_by = by.length ? by.join(', ') : `p.post_date ${order}, p.ID ${order}`;
+	if (q.orderby === 'post__in' && include.length) order_by = `CASE p.ID ${include.map((id, i) => `WHEN ${id} THEN ${i}`).join(' ')} END`;
+	return (await wp.db.prepare(`SELECT p.* FROM wp_posts p WHERE ${where.join(' AND ')} ORDER BY ${order_by}`).bind(...args).all<Post>()).results;
+}

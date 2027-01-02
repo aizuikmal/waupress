@@ -31,6 +31,7 @@ import './navigation-overlay-close';
 import './page-list';
 import './search';
 import './social-link';
+import './video';
 import './query-title';
 import './term-description';
 import './post-excerpt';

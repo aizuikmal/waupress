@@ -8,6 +8,7 @@
 // Ported for the public site (the 'display' context). Not ported: WooCommerce's product fields (no WooCommerce here), the
 // Visual Builder's lists of fields (their sorting, the most used meta keys on a Theme Builder layout) and the Theme Builder's
 // placeholders (a layout shown on its own, or a template preview): those throw "not ported yet".
+import { run_shortcode } from '../../../../../../wp-includes/class-wp-embed';
 import type { WP } from '../../../../../../wp-settings';
 import { home_url } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
@@ -515,8 +516,9 @@ export async function et_builder_get_dynamic_attribute_field_default(wp: WP, pos
 // ---- Resolving ----
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_maybe_enable_embed_shortcode 4.27.6
-function et_maybe_enable_embed_shortcode(wp: WP, content: string, is_content: boolean): string {
-	if (is_content && has_shortcode(wp, content, 'embed')) throw new Error("BINA's [embed] in dynamic content (et_maybe_enable_embed_shortcode) is not ported yet.");
+// Maybe enable [embed] shortcode at the content (WP_Embed::run_shortcode, as the_content does before wpautop).
+export async function et_maybe_enable_embed_shortcode(wp: WP, content: string, is_content: boolean): Promise<string> {
+	if (is_content && has_shortcode(wp, content, 'embed')) content = await run_shortcode(wp, content);
 	return content;
 }
 
@@ -527,7 +529,7 @@ export async function et_builder_resolve_dynamic_content(wp: WP, name: string, s
 	let content = await apply_filters(wp, 'et_builder_resolve_dynamic_content', '', name, settings, post_id, context, overrides);
 	// Field-specific filter for content resolution based on a given field and post.
 	content = await apply_filters(wp, `et_builder_resolve_dynamic_content_${name}`, content, settings, post_id, context, overrides);
-	content = et_maybe_enable_embed_shortcode(wp, content, is_content);
+	content = await et_maybe_enable_embed_shortcode(wp, content, is_content);
 	return is_content ? do_shortcode(wp, content) : content;
 }
 

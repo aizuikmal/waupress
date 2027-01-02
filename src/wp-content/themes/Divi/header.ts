@@ -9,7 +9,7 @@ import { wp_nav_menu } from '../../../wp-includes/nav-menu-template';
 import { apply_filters, do_action } from '../../../wp-includes/plugin';
 import { wp_head } from '../../../wp-includes/template-canvas';
 import { get_template_part } from '..';
-import { et_get_option, php_empty, show_categories_menu, show_page_menu, strval } from './epanel/custom_functions';
+import { elegant_canonical, elegant_description, elegant_keywords, et_get_option, php_empty, show_categories_menu, show_page_menu, strval } from './epanel/custom_functions';
 import { et_divi_get_top_nav_items } from './functions';
 import { brand, brand_theme_on } from '../../../brand';
 
@@ -22,8 +22,10 @@ export const search_field = (wp: WP) => `<input type="search" class="et-search-f
 export async function header_php(wp: WP): Promise<string> {
 	const q = wp.globals.wp_query!;
 	let out = '<!DOCTYPE html>\n<html lang="en-US">\n<head>\n\t<meta charset="UTF-8" />\n';
-	// elegant_description(), elegant_keywords(), elegant_canonical(): ePanel's SEO, off unless its options are on.
-	out += await elegant_seo(wp);
+	// ePanel's SEO, off unless its options are on.
+	out += await elegant_description(wp);
+	out += await elegant_keywords(wp);
+	out += await elegant_canonical(wp);
 	out += await do_action(wp, 'et_head_meta');
 	const template_directory_uri = `${wp.siteurl}/wp-content/themes/Divi`;
 	out += `\n\t<link rel="pingback" href="${esc_url(`${wp.siteurl}/xmlrpc.php`)}" />\n\n\t<script type="text/javascript">\n\t\tdocument.documentElement.className = 'js';\n\t</script>\n\n\t`;
@@ -162,15 +164,6 @@ export async function header_php(wp: WP): Promise<string> {
 	out += '\t\t<div id="et-main-area">\n\t';
 	out += await do_action(wp, 'et_before_main_content');
 	return out;
-}
-
-// ePanel's SEO meta (elegant_description, elegant_keywords, elegant_canonical): printed only when its options are on.
-async function elegant_seo(wp: WP): Promise<string> {
-	for (const option of ['divi_seo_home_description', 'divi_seo_home_keywords', 'divi_seo_home_canonical', 'divi_seo_single_description', 'divi_seo_single_keywords',
-		'divi_seo_single_canonical', 'divi_seo_index_description', 'divi_seo_index_canonical']) {
-		if ((await et_get_option(wp, option)) === 'on') throw new Error(`Divi's SEO option ${option} is not ported yet.`);
-	}
-	return '';
 }
 
 // @ports wp-content/themes/Divi/core/functions.php et_sanitize_html_input_text 4.27.6 (wp_kses with a few inline tags)

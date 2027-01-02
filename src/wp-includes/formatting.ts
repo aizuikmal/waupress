@@ -1,5 +1,6 @@
 // ← wp-includes/formatting.php (esc_html / esc_attr live in src/html.ts)
 import { wp_allowed_protocols, wp_kses_bad_protocol, wp_kses_normalize_entities } from './kses';
+import { WP_HTML_Tag_Processor } from './html-api/class-wp-html-tag-processor';
 
 // @ports wp-includes/formatting.php wp_strip_all_tags 7.2
 export const wp_strip_all_tags = (s: string) =>
@@ -322,7 +323,7 @@ export function wpautop(text: string, br = true): string {
 
 // @ports wp-includes/formatting.php wp_replace_in_html_tags 7.2 (one needle)
 // @ports wp-includes/formatting.php wp_html_split 7.2
-function wp_replace_in_html_tags(haystack: string, needle: string, replace: string): string {
+export function wp_replace_in_html_tags(haystack: string, needle: string, replace: string): string {
 	let out = '', at = 0;
 	while (at < haystack.length) {
 		const lt = haystack.indexOf('<', at);
@@ -337,6 +338,10 @@ function wp_replace_in_html_tags(haystack: string, needle: string, replace: stri
 	}
 	return out;
 }
+
+// @ports wp-includes/formatting.php tag_escape 7.2 (no tag_escape filters)
+// Escapes an HTML tag name.
+export const tag_escape = (tag_name: string) => tag_name.replace(/[^a-zA-Z0-9-_:]/g, '').toLowerCase();
 
 // @ports wp-includes/formatting.php sanitize_file_name 7.2
 // Async: the file types come from functions.ts, which this file must not load up front (the unit specs import it).
@@ -562,4 +567,16 @@ export function force_balance_tags(text: string): string {
 	newtext = newtext.replaceAll('< !--', '<!--');
 	newtext = newtext.replaceAll('<    !--', '< !--');
 	return newtext;
+}
+
+// @ports wp-includes/formatting.php get_url_in_content 7.2
+// Extracts and returns the first URL from passed content: the first link's href, or false.
+export function get_url_in_content(content: string): string | false {
+	if (!content) return false;
+	const processor = new WP_HTML_Tag_Processor(content);
+	while (processor.next_tag('A')) {
+		const href = processor.get_attribute('href');
+		if (typeof href === 'string' && href !== '') return sanitize_url(href);
+	}
+	return false;
 }

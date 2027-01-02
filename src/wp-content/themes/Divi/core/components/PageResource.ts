@@ -409,7 +409,22 @@ export async function remove_all_static_resources(wp: WP) {
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
 }
-add_action('switch_theme', 'et_core_page_resource_auto_clear', remove_all_static_resources, 10, THEME);
+// (on switch_theme the builder's classes autoload, so the feature caches and the post meta caches go too: post 'all' is no post)
+add_action('switch_theme', 'et_core_page_resource_auto_clear', async (wp: WP) => {
+	await remove_all_static_resources(wp);
+	await purge_feature_caches(wp);
+}, 10, THEME);
+// @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (no post:
+// the Google Fonts and dynamic assets feature caches, the builder's post meta caches)
+async function purge_feature_caches(wp: WP) {
+	const { delete_option } = await import('../../../../../wp-includes/option');
+	await delete_option(wp, '_et_builder_gf_feature_cache'); // ET_Builder_Google_Fonts_Feature::purge_cache()
+	await delete_option(wp, '_et_builder_da_feature_cache'); // ET_Builder_Dynamic_Assets_Feature::purge_cache()
+	// ET_Builder_Module_Features::purge_cache() and the post meta caches (delete_post_meta_by_key).
+	for (const key of ['et_enqueued_post_fonts', '_et_dynamic_cached_shortcodes', '_et_dynamic_cached_attributes', '_et_builder_module_features_cache']) {
+		await wp.db.prepare('DELETE FROM wp_postmeta WHERE meta_key = ?').bind(key).run();
+	}
+}
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::remove_static_resources 4.27.6 (for 'all'
 // posts and owners, not forced unless asked: a user who can edit posts (not cron). Slug 'all' (after_setup_theme): all of
 // et-cache; the builder's feature caches are not loaded yet there, and the remove-all flag goes when forced. Slug 'dynamic' (the
@@ -444,12 +459,7 @@ export async function remove_static_resources(wp: WP, force = false, slug: 'all'
 		if (keys.length) await wp.env.UPLOADS.delete(keys);
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
-	await delete_option(wp, '_et_builder_gf_feature_cache'); // ET_Builder_Google_Fonts_Feature::purge_cache()
-	await delete_option(wp, '_et_builder_da_feature_cache'); // ET_Builder_Dynamic_Assets_Feature::purge_cache()
-	// ET_Builder_Module_Features::purge_cache() and the post meta caches (delete_post_meta_by_key).
-	for (const key of ['et_enqueued_post_fonts', '_et_dynamic_cached_shortcodes', '_et_dynamic_cached_attributes', '_et_builder_module_features_cache']) {
-		await wp.db.prepare('DELETE FROM wp_postmeta WHERE meta_key = ?').bind(key).run();
-	}
+	await purge_feature_caches(wp);
 }
 
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::do_remove_static_resources 4.27.6 (one post,
@@ -480,7 +490,8 @@ async function remove_post_static_resources(wp: WP, post_id: number) {
 	await do_action(wp, 'et_core_static_resources_removed', post_id);
 }
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::save_post_cb 4.27.6 (a Divi Library
-// layout that is a global module, row or section clears every page's resources: all of et-cache, as remove_static_resources)
+// layout that is a global module, row or section clears every page's resources: all of et-cache, the feature caches and the
+// post meta caches)
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::remove_static_resources 4.27.6 (not during an
 // autosave; a user who can edit posts)
 add_action('save_post', 'ET_Core_PageResource::save_post_cb', async (wp: WP, post_id: number, post: Post) => {
@@ -491,7 +502,11 @@ add_action('save_post', 'ET_Core_PageResource::save_post_cb', async (wp: WP, pos
 		const slugs = async (taxonomy: string) => (await wp.db.prepare(`SELECT t.slug FROM wp_term_relationships r JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id
 			JOIN wp_terms t ON t.term_id = tt.term_id WHERE r.object_id = ? AND tt.taxonomy = ?`).bind(post_id, taxonomy).all<{ slug: string }>()).results.map(r => r.slug);
 		const scope = await slugs('scope'), types = await slugs('layout_type');
-		if (scope.includes('global') && types.some(t => ['module', 'row', 'section'].includes(t))) return remove_all_static_resources(wp);
+		// (post 'all': absint() 0, so as for no post the feature caches and every post's meta caches go too)
+		if (scope.includes('global') && types.some(t => ['module', 'row', 'section'].includes(t))) {
+			await remove_all_static_resources(wp);
+			return purge_feature_caches(wp);
+		}
 	}
 	await remove_post_static_resources(wp, post_id);
 }, 10, THEME);

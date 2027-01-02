@@ -43,8 +43,8 @@ const SCREENS: [string, string][] = [
 ];
 
 test('Divi: the admin screens', async ({ browser }) => {
-	await activate(browser, 'Divi');
 	try {
+		await activate(browser, 'Divi'); // (in the try: ipsum back even when only one site switched)
 		for (const base of [REF, OURS]) resetDashboard(base);
 		await compare(browser, 'divi-admin-dashboard', async (page, base) => {
 			await screen(page, base, '/wp-admin/');

@@ -48,7 +48,7 @@ const SERVER = {
 };
 
 // @ports wp-content/themes/Divi/core/functions.php et_core_is_safe_mode_active 4.27.6 (no product)
-const et_core_is_safe_mode_active = async (wp: WP) => !!wp.user && (await get_user_meta(wp.db, wp.user.ID, '_et_support_center_safe_mode')) === 'on';
+export const et_core_is_safe_mode_active = async (wp: WP) => !!wp.user && (await get_user_meta(wp.db, wp.user.ID, '_et_support_center_safe_mode')) === 'on';
 
 // $this->current_user_can(): et_pb_is_allowed, with the builder in.
 const sc_can = (wp: WP, capability: string) => et_pb_is_allowed(wp, capability);

@@ -38,6 +38,7 @@ import { wpLogin } from './wp-login';
 import { template_canvas } from './wp-includes/template-canvas';
 import { wp_comments_post } from './wp-comments-post';
 import { serve_request } from './wp-includes/rest-api/class-wp-rest-server';
+import './wp-includes/class-wp-embed'; // $GLOBALS['wp_embed'] = new WP_Embed(): its the_content filters and the [embed] placeholder
 
 const app = new Hono<{ Bindings: Env }>();
 

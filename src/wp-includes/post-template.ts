@@ -6,21 +6,23 @@ import type { Term } from './taxonomy';
 import { esc_url, force_balance_tags, wpautop, wptexturize } from './formatting';
 import { wp_kses_no_null } from './kses';
 import { do_shortcode, shortcode_tag_names, shortcode_unautop } from './shortcodes';
-import { add_filter, apply_filters } from './plugin';
+import { add_filter, add_late_action, apply_filters } from './plugin';
 import { is_admin, type WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { do_blocks, render_block } from './blocks';
 import { has_blocks, parse_blocks, type ParsedBlock } from './class-wp-block-parser';
 import { wp_enqueue_style } from './class-wp-scripts';
 import { get_permalink } from './link-template';
+import { add_query_arg } from './functions';
 import { COOKIEHASH, getCookie, phpass_check } from './pluggable';
 
 // @ports wp-includes/post-template.php get_post_class 7.2
 // Outside wp-admin (the front end, the REST API) the post type is a class too.
-export function get_post_class(post: Post, terms: Term[] = [], is_admin = false, extra: { css_class?: string; sticky_on_home?: boolean; is_sticky?: boolean; password_required?: boolean; has_thumbnail?: boolean } = {}): string[] {
+export function get_post_class(post: Post, terms: Term[] = [], is_admin = false, extra: { css_class?: string; sticky_on_home?: boolean; is_sticky?: boolean; password_required?: boolean; has_thumbnail?: boolean; format?: string | false } = {}): string[] {
 	// (the classes given: preg_split( '#\s+#', $css_class ))
 	const classes = [...(extra.css_class ? extra.css_class.split(/\s+/) : []), `post-${post.ID}`, ...(is_admin ? [] : [post.post_type]), `type-${post.post_type}`, `status-${post.post_status}`];
-	if (post.post_type === 'post') classes.push('format-standard');
+	// (post formats: a post's, get_post_format(), given as `format`; a caller that gives none gets format-standard)
+	if (post.post_type === 'post') classes.push(extra.format ? `format-${extra.format.replace(/%[a-fA-F0-9][a-fA-F0-9]/g, '').replace(/[^A-Za-z0-9_-]/g, '')}` : 'format-standard');
 	if (extra.password_required ?? !!post.post_password) classes.push('post-password-required');
 	else if (post.post_password) classes.push('post-password-protected');
 	if (extra.has_thumbnail && post.post_type !== 'attachment' && !(extra.password_required ?? !!post.post_password)) classes.push('has-post-thumbnail');
@@ -68,6 +70,32 @@ export function get_the_title(post: Post, wp?: WP): string {
 	else if (post.post_password) title = `Protected: ${title}`;
 	else if (post.post_status === 'private') title = `Private: ${title}`;
 	return apply_the_title(title);
+}
+
+// @ports wp-includes/post-template.php wp_get_attachment_link 7.2
+// Retrieves an attachment page link using an image or icon, if possible: to the file, or to its attachment page ($permalink).
+export async function wp_get_attachment_link(wp: WP, id: number, size: string | [number, number] = 'thumbnail', permalink = false, icon = false, text: string | false = false, attr: Record<string, string> = {}): Promise<string> {
+	const { get_attached_file, get_post, wp_get_attachment_url } = await import('./post');
+	const { wp_get_attachment_image } = await import('./media');
+	const { get_attachment_link } = await import('./link-template');
+	const _post = await get_post(wp, id);
+	if (!_post || _post.post_type !== 'attachment' || !(await wp_get_attachment_url(wp, _post))) return 'Missing Attachment';
+	let url = (await wp_get_attachment_url(wp, _post)) as string;
+	if (permalink) url = await get_attachment_link(wp, _post);
+	let link_text: string;
+	if (text) link_text = text;
+	else if (size && size !== 'none') link_text = await wp_get_attachment_image(wp, _post, size, icon, attr);
+	else link_text = '';
+	const trim = (v: string) => v.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+	if (trim(link_text) === '') link_text = _post.post_title;
+	if (trim(link_text) === '') link_text = esc_html(String(await get_attached_file(wp, _post.ID) || '').replace(/^.*\//, '').replace(/\.[^.]*$/, '')); // pathinfo( …, PATHINFO_FILENAME )
+	// Filters the list of attachment link attributes.
+	const attributes = await apply_filters<Record<string, string>>(wp, 'wp_get_attachment_link_attributes', { href: url }, _post.ID);
+	let link_attributes = '';
+	for (const [name, value] of Object.entries(attributes)) link_attributes += ` ${esc_attr(name)}='${name === 'href' ? esc_url(value) : esc_attr(value)}'`;
+	const link_html = `<a${link_attributes}>${link_text}</a>`;
+	// Filters a retrieved attachment page link.
+	return apply_filters(wp, 'wp_get_attachment_link', link_html, id, size, permalink, icon, text, attr);
 }
 
 // @ports wp-includes/post-template.php post_password_required 7.2
@@ -175,8 +203,11 @@ export const capital_P_dangit = (s: string) => s.replace(/(?<=[\s>(&#8216;&#8220
 // do_blocks 9, wptexturize 10, wpautop 10 (not for block content), shortcode_unautop 10, prepend_attachment 10,
 // capital_P_dangit 11, do_shortcode 11, wp_filter_content_tags 12.
 // do_blocks() takes wpautop off for block content until _restore_wpautop_hook (11) puts it back, as WordPress does
-// (a the_content run nested in a shortcode at 11 goes without it too).
+// (a the_content run nested in a shortcode at 11 goes without it too). Put back with add_filter( …, 10 ), it then runs at the
+// end of priority 10, after shortcode_unautop and the theme's callbacks: on the rest of the request (`wpautop_restored`) the
+// late entry below is the one that runs, so a later post's [gallery] keeps the <p> wpautop gives it, as in WordPress.
 const wpautop_removed = new WeakSet<WP>();
+const wpautop_restored = new WeakSet<WP>();
 // @ports wp-includes/blocks.php do_blocks 7.2 (the wpautop switch)
 add_filter('the_content', 'do_blocks', async (wp: WP, content: string) => {
 	if (!wpautop_removed.has(wp) && has_blocks(content)) wpautop_removed.add(wp);
@@ -184,14 +215,16 @@ add_filter('the_content', 'do_blocks', async (wp: WP, content: string) => {
 }, 9);
 add_filter('the_content', 'wptexturize', async (wp: WP, content: string) =>
 	wptexturize(content, shortcode_tag_names(wp), await apply_filters(wp, 'no_texturize_shortcodes', ['code'])), 10);
-add_filter('the_content', 'wpautop', (wp: WP, content: string) => (wpautop_removed.has(wp) ? content : wpautop(content)), 10);
+add_filter('the_content', 'wpautop', (wp: WP, content: string) => (wpautop_removed.has(wp) || wpautop_restored.has(wp) ? content : wpautop(content)), 10);
 add_filter('the_content', 'shortcode_unautop', (wp: WP, content: string) => shortcode_unautop(wp, content), 10);
 add_filter('the_content', 'prepend_attachment', async (wp: WP, content: string) =>
 	(wp.globals.post?.post_type === 'attachment' ? prepend_attachment(wp, wp.globals.post, content) : content), 10);
 add_filter('the_content', 'capital_P_dangit', (_wp: WP, content: string) => capital_P_dangit(content), 11);
 add_filter('the_content', 'do_shortcode', (wp: WP, content: string) => do_shortcode(wp, content), 11);
 // @ports wp-includes/blocks.php _restore_wpautop_hook 7.2
-add_filter('the_content', '_restore_wpautop_hook', (wp: WP, content: string) => { wpautop_removed.delete(wp); return content; }, 11);
+add_filter('the_content', '_restore_wpautop_hook', (wp: WP, content: string) => { wpautop_removed.delete(wp); wpautop_restored.add(wp); return content; }, 11);
+// wpautop as _restore_wpautop_hook adds it back: last at priority 10.
+add_late_action('the_content', 'wpautop (put back)', (wp: WP, content: string) => (wpautop_restored.has(wp) && !wpautop_removed.has(wp) ? wpautop(content) : content), 10);
 add_filter('the_content', 'wp_filter_content_tags', async (wp: WP, content: string) => (await import('./media')).wp_filter_content_tags(wp, content, 'the_content'), 12);
 
 // default-filters.php: WordPress's the_excerpt callbacks, by priority: wptexturize, convert_chars, wpautop, shortcode_unautop
@@ -353,62 +386,90 @@ const postdata = async (wp: WP, post: Post): Promise<PostData | undefined> => {
 };
 
 // @ports wp-includes/post-template.php the_content 7.2 (what it prints; the post's pages and its more tag as setup_postdata()
-// set them up)
-export const the_content = async (wp: WP, post: Post) => (await apply_the_content(wp, await get_the_content(wp, post, null, false, await postdata(wp, post)))).replaceAll(']]>', ']]&gt;');
+// set them up: `elements` when the caller has them, else the main query's)
+export const the_content = async (wp: WP, post: Post, elements?: PostData) => (await apply_the_content(wp, await get_the_content(wp, post, null, false, elements ?? await postdata(wp, post)))).replaceAll(']]>', ']]&gt;');
 
-// @ports wp-includes/post-template.php _wp_link_page 7.2 (no preview links)
-function _wp_link_page(wp: WP, post: Post, i: number): string {
-	let url: string;
-	if (i === 1) url = get_permalink(wp, post);
-	else {
-		const structure = wp.options.get('permalink_structure') ?? '';
-		// user_trailingslashit( $i, 'single_paged' )
-		const paged = (s: string) => (structure.endsWith('/') ? `${s}/` : s);
-		if (!structure || ['draft', 'pending'].includes(post.post_status)) {
-			const link = get_permalink(wp, post);
-			url = `${link}${link.includes('?') ? '&' : '?'}page=${i}`; // add_query_arg( 'page', $i, get_permalink() )
-		} else if (wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front')) === post.ID) {
-			url = `${get_permalink(wp, post).replace(/[/\\]+$/, '')}/${paged(`page/${i}`)}`; // $wp_rewrite->pagination_base
-		} else url = `${get_permalink(wp, post).replace(/[/\\]+$/, '')}/${paged(String(i))}`;
-	}
-	return `<a href="${esc_url(url)}" class="post-page-numbers">`;
-}
-
-type LinkPagesArgs = { before?: string; after?: string; link_before?: string; link_after?: string; aria_current?: string; next_or_number?: string; separator?: string; nextpagelink?: string; previouspagelink?: string; pagelink?: string };
-// @ports wp-includes/post-template.php wp_link_pages 7.2 (returned, not echoed; no wp_link_pages_args, wp_link_pages_link or
-// wp_link_pages filters)
-export async function wp_link_pages(wp: WP, post: Post, args: LinkPagesArgs = {}): Promise<string> {
+export type LinkPagesArgs = {
+	before: string; after: string; link_before: string; link_after: string; aria_current: string; next_or_number: string;
+	separator: string; nextpagelink: string; previouspagelink: string; pagelink: string; echo: number;
+};
+// @ports wp-includes/post-template.php wp_link_pages 7.2 (what it returns; $page, $numpages, $multipage and $more are what
+// setup_postdata() set up for the post, generate_postdata())
+export async function wp_link_pages(wp: WP, post: Post, args: Partial<LinkPagesArgs> = {}): Promise<string> {
 	const elements = await postdata(wp, post);
 	if (!elements) return '';
-	const { page, more, multipage } = elements, numpages = elements.pages.length;
-	const a = {
-		before: '<p class="post-nav-links">Pages:', after: '</p>', link_before: '', link_after: '', aria_current: 'page', next_or_number: 'number',
-		separator: ' ', nextpagelink: 'Next page', previouspagelink: 'Previous page', pagelink: '%', ...args,
+	const { page, multipage, more } = elements;
+	const numpages = elements.pages.length;
+	const defaults: LinkPagesArgs = {
+		before: `<p class="post-nav-links">${'Pages:'}`,
+		after: '</p>',
+		link_before: '',
+		link_after: '',
+		aria_current: 'page',
+		next_or_number: 'number',
+		separator: ' ',
+		nextpagelink: 'Next page',
+		previouspagelink: 'Previous page',
+		pagelink: '%',
+		echo: 1,
 	};
+	let parsed_args: LinkPagesArgs = { ...defaults, ...args }; // wp_parse_args()
+	// Filters the arguments used in retrieving page links for paginated posts.
+	parsed_args = await apply_filters(wp, 'wp_link_pages_args', parsed_args);
 	let output = '';
 	if (multipage) {
-		if (a.next_or_number === 'number') {
-			output += a.before;
+		if (parsed_args.next_or_number === 'number') {
+			output += parsed_args.before;
 			for (let i = 1; i <= numpages; i++) {
-				let link = a.link_before + a.pagelink.replaceAll('%', String(i)) + a.link_after;
-				if (i !== page || (!more && page === 1)) link = `${_wp_link_page(wp, post, i)}${link}</a>`;
-				else if (i === page) link = `<span class="post-page-numbers current" aria-current="${esc_attr(a.aria_current)}">${link}</span>`;
+				let link = parsed_args.link_before + parsed_args.pagelink.replaceAll('%', String(i)) + parsed_args.link_after;
+				if (i !== page || (!more && page === 1)) {
+					link = _wp_link_page(wp, post, i) + link + '</a>';
+				} else if (i === page) {
+					link = `<span class="post-page-numbers current" aria-current="${esc_attr(parsed_args.aria_current)}">${link}</span>`;
+				}
+				// Filters the HTML output of individual page number links.
+				link = await apply_filters(wp, 'wp_link_pages_link', link, i);
 				// Use the custom links separator beginning with the second link.
-				output += i === 1 ? ' ' : a.separator;
+				output += i === 1 ? ' ' : parsed_args.separator;
 				output += link;
 			}
-			output += a.after;
+			output += parsed_args.after;
 		} else if (more) {
-			output += a.before;
+			output += parsed_args.before;
 			const prev = page - 1;
-			if (prev > 0) output += `${_wp_link_page(wp, post, prev)}${a.link_before}${a.previouspagelink}${a.link_after}</a>`;
+			if (prev > 0) {
+				const link = _wp_link_page(wp, post, prev) + parsed_args.link_before + parsed_args.previouspagelink + parsed_args.link_after + '</a>';
+				output += await apply_filters(wp, 'wp_link_pages_link', link, prev);
+			}
 			const next = page + 1;
 			if (next <= numpages) {
-				if (prev) output += a.separator;
-				output += `${_wp_link_page(wp, post, next)}${a.link_before}${a.nextpagelink}${a.link_after}</a>`;
+				if (prev) output += parsed_args.separator;
+				const link = _wp_link_page(wp, post, next) + parsed_args.link_before + parsed_args.nextpagelink + parsed_args.link_after + '</a>';
+				output += await apply_filters(wp, 'wp_link_pages_link', link, next);
 			}
-			output += a.after;
+			output += parsed_args.after;
 		}
 	}
-	return output;
+	// Filters the HTML output of page links for paginated posts.
+	return apply_filters(wp, 'wp_link_pages', output, args);
+}
+
+// @ports wp-includes/post-template.php _wp_link_page 7.2 (not in a preview: a preview of a post in pages is not ported yet)
+function _wp_link_page(wp: WP, post: Post, i: number): string {
+	const structure = wp.options.get('permalink_structure') ?? '';
+	// user_trailingslashit(): a trailing slash when the permalink structure ends with one.
+	const user_trailingslashit = (s: string) => (structure.endsWith('/') ? `${s.replace(/\/+$/, '')}/` : s.replace(/\/+$/, ''));
+	const trailingslashit = (s: string) => `${s.replace(/[/\\]+$/, '')}/`;
+	let url: string;
+	if (i === 1) {
+		url = get_permalink(wp, post);
+	} else if (!structure || ['draft', 'pending'].includes(post.post_status)) {
+		url = add_query_arg({ page: i }, get_permalink(wp, post));
+	} else if (wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front') ?? 0) === post.ID) {
+		url = trailingslashit(get_permalink(wp, post)) + user_trailingslashit(`page/${i}`); // $wp_rewrite->pagination_base
+	} else {
+		url = trailingslashit(get_permalink(wp, post)) + user_trailingslashit(String(i));
+	}
+	if (wp.globals.wp_query?.is_preview) throw new Error('A preview of a post split into pages (_wp_link_page, get_preview_post_link) is not ported yet.');
+	return `<a href="${esc_url(url)}" class="post-page-numbers">`;
 }

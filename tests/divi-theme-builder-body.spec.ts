@@ -234,6 +234,9 @@ test('Divi: Theme Builder layouts with the builder styles inline', async ({ brow
 		const set_divi_option = (name: string, value: string) => {
 			wpcli('eval', `$o = get_option('et_divi'); $o['${name}'] = '${value}'; update_option('et_divi', $o); ET_Core_PageResource::do_remove_static_resources('all', 'all', true);`);
 			putRawOption(OURS, 'et_divi', getRawOption(REF, 'et_divi')!);
+			// (and the dynamic assets' detection caches it purges: ET_Builder_Dynamic_Assets_Feature::purge_cache(), the posts' meta)
+			d1("DELETE FROM wp_options WHERE option_name = '_et_builder_da_feature_cache'");
+			d1("DELETE FROM wp_postmeta WHERE meta_key IN ('_et_dynamic_cached_shortcodes', '_et_dynamic_cached_attributes')");
 		};
 		for (const [name, value] of [['et_pb_static_css_file', 'off'], ['et_pb_css_in_footer', 'on']] as const) {
 			set_divi_option(name, value);

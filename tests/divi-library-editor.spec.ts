@@ -17,7 +17,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { compare, OURS, REF } from './compare';
-import { d1, sql, getRawOption, putRawOption, wpcli } from './sites';
+import { bump_post_ids, d1, sql, getRawOption, putRawOption, wpcli } from './sites';
 
 test.setTimeout(1_800_000);
 test.use({ actionTimeout: 30_000 });
@@ -61,7 +61,9 @@ function html_identical(path: Record<string, string>, ids: Record<string, number
 		{ encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, OURS_PATH: path[OURS] } });
 	if (out.startsWith('identical:')) return;
 	// (the post lock's time: the second each site's view took it)
-	const lines = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => normalise(l.slice(1)).replace(/(id="active_post_lock" value=")\d+(:\d+")/, '$1TIME$2'));
+	const lines = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => normalise(l.slice(1)).replace(/(id="active_post_lock" value=")\d+(:\d+")/, '$1TIME$2')
+		// (the screen's current time, touch_time()'s cur_* fields: a minute apart when the two requests straddle one)
+		.replace(/(id="cur_(?:mn|hh|jj|mm|aa)" name="cur_\w+" value=")\d+"/, '$1NOW"'));
 	expect(lines('+'), `${path[REF]}\n${out.slice(0, 20_000)}`).toEqual(lines('-'));
 }
 // (divi-editor.spec's normalise_vb: nonces under the app's keys, the cached files' write times, the modules cache id, the
@@ -89,6 +91,12 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 	const et_divi = { [REF]: getRawOption(REF, 'et_divi'), [OURS]: getRawOption(OURS, 'et_divi') };
 	const had_terms = { [REF]: term_ids(REF), [OURS]: term_ids(OURS) };
 	const made: Record<string, number[]> = { [REF]: [], [OURS]: [] };
+	// Both sites' next post id made the same (the larger one, past both sites' posts): the items' ids are also where htmldiff
+	// cannot number them (the admin menu's Customizer links, their url-encoded return address), and the earlier specs of a full
+	// run can leave the two sequences apart.
+	const max_id = (base: string) => Number(base === REF ? wpcli('eval', 'global $wpdb; echo (int) $wpdb->get_var("SELECT MAX(ID) FROM $wpdb->posts");') : d1('SELECT MAX(ID) AS id FROM wp_posts')[0]?.id ?? 0);
+	const next_id = Math.max(bump_post_ids(REF, 1), bump_post_ids(OURS, 1) + 1, max_id(REF) + 1, max_id(OURS) + 1);
+	for (const base of [REF, OURS]) bump_post_ids(base, next_id);
 	try {
 		// The items, as the Library list's "Add New Layout" makes them (its nonce from the list's own page), then their content.
 		for (const base of [REF, OURS]) {

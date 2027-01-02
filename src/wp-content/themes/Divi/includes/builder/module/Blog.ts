@@ -22,7 +22,6 @@ import { get_term } from '../../../../../../wp-includes/taxonomy';
 import { THEME } from '../../../theme';
 import { get_thumbnail, php_empty, print_thumbnail, truncate_post } from '../../../epanel/custom_functions';
 import { et_get_safe_localization } from '../../../core/functions';
-import { et_divi_post_format_content } from '../../../functions';
 import { navigation_php, no_results_php } from '../../navigation';
 import { post_class } from '../../../post-class';
 import {
@@ -30,7 +29,7 @@ import {
 	get_parallax_image_background, get_text_orientation_classname, module_classname, module_id, php_intval, port_setting, remove_classname,
 	video_background, type Element,
 } from '../class-et-builder-element';
-import { et_builder_get_the_term_list, et_delete_post_first_video, et_fb_conditional_tag, et_fb_is_computed_callback_ajax, et_pb_get_the_author_posts_link, et_pb_post_format, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
+import { et_builder_get_the_term_list, et_delete_post_first_video, et_divi_post_format_content, et_fb_conditional_tag, et_fb_is_computed_callback_ajax, et_pb_get_the_author_posts_link, et_pb_post_format, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
 import { et_pb_is_pagebuilder_used } from '../core';
 import { get_background_layout_attrs } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs, type Mode, type MultiView } from './helpers/MultiViewOptions';

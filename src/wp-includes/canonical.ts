@@ -41,7 +41,7 @@ function _remove_qs_args_if_not_in_url(qs: string, args: string[], url: string):
 const rawurlencode = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 
 // @ports wp-includes/post.php is_post_publicly_viewable 7.2 (post, page and attachment are viewable types; get_post_status)
-const is_post_publicly_viewable = async (wp: WP, post: { ID: number; post_status: string; post_type: string; post_parent?: number }) =>
+export const is_post_publicly_viewable = async (wp: WP, post: { ID: number; post_status: string; post_type: string; post_parent?: number }) =>
 	['post', 'page', 'attachment'].includes(post.post_type) && (post.post_type === 'attachment' ? await get_post_status(wp, post as Parameters<typeof get_post_status>[1]) : post.post_status) === 'publish';
 
 // @ports wp-includes/canonical.php redirect_guess_404_permalink 7.2 (no feeds)

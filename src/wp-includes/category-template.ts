@@ -8,7 +8,7 @@ import { esc_url } from './formatting';
 import { number_format_i18n } from './functions';
 import { get_permalink } from './link-template';
 import { get_post } from './post';
-import { get_term, get_term_link, get_the_terms, term_description_display, type FullTerm, type Term } from './taxonomy';
+import { get_object_taxonomies, get_term, get_term_link, get_the_terms, term_description_display, type FullTerm, type Term } from './taxonomy';
 
 export type ListCategoriesArgs = {
 	child_of: number; current_category: number; depth: number; exclude: number[]; exclude_tree: number[]; hide_empty: boolean;

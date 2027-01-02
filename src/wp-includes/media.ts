@@ -1,15 +1,20 @@
-// ← wp-includes/media.php: image sizes, attachments for the media views, wp_enqueue_media() and the [audio] shortcode.
+// ← wp-includes/media.php: image sizes, attachments for the media views, wp_enqueue_media(), the [audio], [video] and [gallery]
+// shortcodes and the galleries of a post (get_post_galleries).
 import { apply_filters, did_action } from './plugin';
 import type { WP } from '../wp-settings';
 import { admin_url } from '../wp-settings';
 import { wp_post_mime_type_where, type Post } from './class-wp-query';
 import { current_user_can } from './capabilities';
-import { add_query_arg, mysql2date, size_format, wp_check_filetype, wp_get_mime_types, wp_upload_dir } from './functions';
+import { add_query_arg, mysql2date, remove_query_arg, size_format, wp_check_filetype, wp_get_mime_types, wp_upload_dir } from './functions';
 import { esc_attr, esc_html } from '../html';
 import { esc_url } from './formatting';
-import { add_shortcode, shortcode_atts, type ShortcodeAtts } from './shortcodes';
+import { add_shortcode, do_shortcode_tag, get_shortcode_regex, has_shortcode, shortcode_atts, shortcode_parse_atts, shortcode_tag_names, type ShortcodeAtts } from './shortcodes';
+import { is_admin } from '../wp-settings';
+import { tag_escape, wptexturize } from './formatting';
+import { wp_kses_allowed_post_tags } from './kses';
+import { sanitize_html_class } from './general-template';
 import { get_attachment_link } from './link-template';
-import { get_attached_file, get_post, get_post_meta, wp_get_attachment_metadata, wp_get_attachment_url, wp_mime_type_icon, type AttachmentMetadata } from './post';
+import { get_attached_file, get_attachments, get_post, get_post_meta, wp_get_attachment_metadata, wp_get_attachment_url, wp_mime_type_icon, type AttachmentMetadata } from './post';
 import { can_post } from './capabilities';
 import { wp_create_nonce } from './pluggable';
 import { get_user_by } from './user';
@@ -587,8 +592,11 @@ export async function wp_filter_content_tags(wp: WP, content: string, context = 
 export const wp_mediaelement_fallback = async (wp: WP, url: string) =>
 	apply_filters(wp, 'wp_mediaelement_fallback', `<a href="${esc_url(url)}">${esc_url(url)}</a>`, url);
 
+// The audio and video file extensions WordPress lists, before the wp_audio_extensions and wp_video_extensions filters.
+export const wp_get_audio_extension_list = ['mp3', 'ogg', 'flac', 'm4a', 'wav'];
+export const wp_get_video_extension_list = ['mp4', 'm4v', 'webm', 'ogv', 'flv'];
 // @ports wp-includes/media.php wp_get_audio_extensions 7.2
-export const wp_get_audio_extensions = async (wp: WP) => apply_filters<string[]>(wp, 'wp_audio_extensions', ['mp3', 'ogg', 'flac', 'm4a', 'wav']);
+export const wp_get_audio_extensions = async (wp: WP) => apply_filters<string[]>(wp, 'wp_audio_extensions', [...wp_get_audio_extension_list]);
 
 // @ports wp-includes/media.php get_attached_media 7.2 (get_children(): the first one, as the audio shortcode takes it)
 async function get_attached_media_first(wp: WP, type: string, post_id: number): Promise<Post | null> {
@@ -668,6 +676,370 @@ export async function wp_audio_shortcode(wp: WP, attr: ShortcodeAtts, content = 
 	return apply_filters(wp, 'wp_audio_shortcode', html, atts, audio, post_id, library);
 }
 add_shortcode('audio', async (wp, atts, content) => (await wp_audio_shortcode(wp, atts, content ?? '')) ?? '');
+
+// ---- Video (the [video] shortcode) ----
+
+// PHP's empty()
+const empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === 0 || v === '0' || (Array.isArray(v) && !v.length);
+
+// @ports wp-includes/media.php wp_get_video_extensions 7.2
+// The list of supported video formats.
+export const wp_get_video_extensions = async (wp: WP) => apply_filters<string[]>(wp, 'wp_video_extensions', [...wp_get_video_extension_list]);
+
+// static $instance: the video shortcodes of this request.
+const video_instances = new WeakMap<WP, number>();
+
+// @ports wp-includes/media.php wp_video_shortcode 7.2 (no shortcode_atts_video filters)
+// Builds the Video shortcode output: a MediaElement player for a file, a YouTube or a Vimeo URL, or the post's own attached
+// video when no source is given (null: none).
+export async function wp_video_shortcode(wp: WP, attr: ShortcodeAtts, content = ''): Promise<string | null> {
+	const cw = content_width(wp); // global $content_width
+	const post_id = wp.globals.post ? wp.globals.post.ID : 0;
+	const instance = (video_instances.get(wp) ?? 0) + 1;
+	video_instances.set(wp, instance);
+	// Filters the default video shortcode output.
+	const override = await apply_filters(wp, 'wp_video_shortcode_override', '', attr, content, instance);
+	if (override !== '') return override;
+	let video: Post | null = null;
+	const default_types = [...await wp_get_video_extensions(wp)];
+	const defaults_atts: Record<string, string | number> = { src: '', poster: '', loop: '', autoplay: '', muted: 'false', preload: 'metadata', width: 640, height: 360, class: 'wp-video-shortcode' };
+	for (const type of default_types) defaults_atts[type] = '';
+	const atts: Record<string, string | number> = {};
+	for (const [name, fallback] of Object.entries(defaults_atts)) atts[name] = attr.has(name) ? attr.get(name)! : fallback; // shortcode_atts()
+	const str = (k: string) => String(atts[k]);
+	const num = (v: string | number) => Number(v) || 0;
+	if (is_admin(wp)) {
+		// Shrink the video so it isn't huge in the admin.
+		if (num(atts.width) > num(defaults_atts.width)) {
+			atts.height = Math.round((num(atts.height) * num(defaults_atts.width)) / num(atts.width));
+			atts.width = defaults_atts.width;
+		}
+	} else if (cw && num(atts.width) > cw) {
+		// If the video is bigger than the theme.
+		atts.height = Math.round((num(atts.height) * cw) / num(atts.width));
+		atts.width = cw;
+	}
+	let is_vimeo = false;
+	let is_youtube = false;
+	const yt_pattern = /^https?:\/\/(?:www\.)?(?:youtube\.com\/watch|youtu\.be\/)/;
+	const vimeo_pattern = /^https?:\/\/(.+\.)?vimeo\.com\/.*/;
+	let primary = false;
+	if (!empty(atts.src)) {
+		is_vimeo = vimeo_pattern.test(str('src'));
+		is_youtube = yt_pattern.test(str('src'));
+		if (!is_youtube && !is_vimeo) {
+			const type = wp_check_filetype(str('src'), wp_get_mime_types());
+			if (!default_types.includes(String(type.ext || '').toLowerCase())) return `<a class="wp-embedded-video" href="${esc_url(str('src'))}">${esc_html(str('src'))}</a>`;
+		}
+		if (is_vimeo) wp_enqueue_script(wp, 'mediaelement-vimeo');
+		primary = true;
+		default_types.unshift('src');
+	} else {
+		for (const ext of default_types) {
+			if (!empty(atts[ext])) {
+				const type = wp_check_filetype(str(ext), wp_get_mime_types());
+				if (String(type.ext || '').toLowerCase() === ext) primary = true;
+			}
+		}
+	}
+	if (!primary) {
+		video = await get_attached_media_first(wp, 'video', post_id);
+		if (!video) return null;
+		atts.src = (await wp_get_attachment_url(wp, video)) || '';
+		if (empty(atts.src)) return null;
+		default_types.unshift('src');
+	}
+	// Filters the media library used for the video shortcode.
+	const library = await apply_filters(wp, 'wp_video_shortcode_library', 'mediaelement');
+	if (library === 'mediaelement' && did_action(wp, 'init')) {
+		wp_enqueue_style(wp, 'wp-mediaelement');
+		wp_enqueue_script(wp, 'wp-mediaelement');
+		wp_enqueue_script(wp, 'mediaelement-vimeo');
+	}
+	// MediaElement.js has issues with some URL formats for Vimeo and YouTube, so update the URL to prevent the ME.js player
+	// from breaking.
+	if (library === 'mediaelement') {
+		if (is_youtube) {
+			// Remove `feature` query arg and force SSL - see #40866.
+			atts.src = remove_query_arg(['feature'], str('src')).replace(/^\w+:\/\//, 'https://'); // set_url_scheme( …, 'https' )
+		} else if (is_vimeo) {
+			// Remove all query arguments and force SSL - see #40866.
+			const parsed_vimeo_url = new URL(str('src'));
+			const vimeo_src = `https://${parsed_vimeo_url.host}${parsed_vimeo_url.pathname}`;
+			// Add loop param for mejs bug - see #40977, not needed after #39686.
+			const loop = !empty(atts.loop) ? '1' : '0';
+			atts.src = add_query_arg({ loop }, vimeo_src);
+		}
+	}
+	// Filters the class attribute for the video shortcode output container.
+	atts.class = await apply_filters(wp, 'wp_video_shortcode_class', str('class'), atts);
+	const html_atts: Record<string, string | number | boolean> = {
+		class: str('class'), id: `video-${post_id}-${instance}`, width: Math.abs(Math.trunc(num(atts.width))), height: Math.abs(Math.trunc(num(atts.height))),
+		poster: esc_url(str('poster')), loop: wp_validate_boolean(str('loop')), autoplay: wp_validate_boolean(str('autoplay')),
+		muted: wp_validate_boolean(str('muted')), preload: str('preload'),
+	};
+	// These ones should just be omitted altogether if they are blank.
+	for (const a of ['poster', 'loop', 'autoplay', 'preload', 'muted']) if (empty(html_atts[a])) delete html_atts[a];
+	const attr_strings: string[] = [];
+	for (const [attribute_name, attribute_value] of Object.entries(html_atts)) {
+		if (['loop', 'autoplay', 'muted'].includes(attribute_name) && attribute_value === true) {
+			// Add boolean attributes without their value for true.
+			attr_strings.push(esc_attr(attribute_name));
+		} else if (attribute_name === 'preload' && !empty(attribute_value)) {
+			// Handle the preload attribute with specific allowed values.
+			if (['none', 'metadata', 'auto'].includes(String(attribute_value))) attr_strings.push(`${esc_attr(attribute_name)}="${esc_attr(String(attribute_value))}"`);
+		} else if (!empty(attribute_value)) {
+			// For non-boolean attributes, add them with their value.
+			attr_strings.push(`${esc_attr(attribute_name)}="${esc_attr(attribute_value === true ? '1' : String(attribute_value))}"`);
+		}
+	}
+	let html = `<video ${attr_strings.join(' ')} controls="controls">`;
+	let fileurl = '';
+	for (const fallback of default_types) {
+		if (!empty(atts[fallback])) {
+			if (fileurl === '') fileurl = str(fallback);
+			let type: string | false;
+			if (fallback === 'src' && is_youtube) type = 'video/youtube';
+			else if (fallback === 'src' && is_vimeo) type = 'video/vimeo';
+			else type = wp_check_filetype(str(fallback), wp_get_mime_types()).type;
+			const url = add_query_arg({ _: instance }, str(fallback));
+			html += `<source type="${type || ''}" src="${esc_url(url)}" />`;
+		}
+	}
+	if (!empty(content)) {
+		if (content.includes('\n')) content = content.replaceAll('\r\n', '').replaceAll('\n', '').replaceAll('\t', '');
+		html += content.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, ''); // trim()
+	}
+	if (library === 'mediaelement') html += await wp_mediaelement_fallback(wp, fileurl);
+	html += '</video>';
+	let width_rule = '';
+	if (!empty(atts.width)) width_rule = `width: ${Math.trunc(num(atts.width))}px;`;
+	const output = `<div style="${width_rule}" class="wp-video">${html}</div>`;
+	// Filters the output of the video shortcode.
+	return apply_filters(wp, 'wp_video_shortcode', output, atts, video, post_id, library);
+}
+add_shortcode('video', async (wp, atts, content) => (await wp_video_shortcode(wp, atts, content ?? '')) ?? '');
+
+// ---- Galleries (the [gallery] shortcode, get_post_galleries) ----
+
+// static $instance: the galleries of this request.
+const gallery_instances = new WeakMap<WP, number>();
+
+// current_theme_supports( 'html5', 'gallery' ): a block theme's default supports (_add_default_theme_supports) include it.
+async function supports_html5_gallery(wp: WP): Promise<boolean> {
+	const { wp_is_block_theme } = await import('../wp-content/themes');
+	if (wp_is_block_theme(wp)) return true;
+	const { get_theme_support } = await import('./theme');
+	const support = get_theme_support(wp, 'html5');
+	return Array.isArray(support) && Array.isArray(support[0]) && (support[0] as string[]).includes('gallery');
+}
+
+// @ports wp-includes/media.php gallery_shortcode 7.2 (no shortcode_atts_gallery filters; not in a feed; left to right)
+// Builds the Gallery shortcode output: the images attached to the post (or the ones it lists, `ids`), linked to their
+// attachment pages or files.
+export async function gallery_shortcode(wp: WP, raw: ShortcodeAtts): Promise<string> {
+	const post = wp.globals.post;
+	const instance = (gallery_instances.get(wp) ?? 0) + 1;
+	gallery_instances.set(wp, instance);
+	const attr = new Map(raw);
+	if (!empty(attr.get('ids'))) {
+		// 'ids' is explicitly ordered, unless you specify otherwise.
+		if (empty(attr.get('orderby'))) attr.set('orderby', 'post__in');
+		attr.set('include', attr.get('ids')!);
+	}
+	// Filters the default gallery shortcode output: a theme's own markup when it returns any.
+	let output: string = await apply_filters(wp, 'post_gallery', '', attr, instance);
+	if (!empty(output)) return output;
+	const html5 = await supports_html5_gallery(wp);
+	const atts = shortcode_atts({
+		order: 'ASC', orderby: 'menu_order ID', id: String(post ? post.ID : 0), itemtag: html5 ? 'figure' : 'dl', icontag: html5 ? 'div' : 'dt',
+		captiontag: html5 ? 'figcaption' : 'dd', columns: '3', size: 'thumbnail', include: '', exclude: '', link: '',
+	}, attr);
+	const id = Math.trunc(Number(atts.id)) || 0;
+	let attachments: Post[];
+	let post_parent_id = 0;
+	if (!empty(atts.include)) {
+		attachments = await get_attachments(wp, { include: atts.include, post_status: 'inherit', post_mime_type: 'image', order: atts.order, orderby: atts.orderby });
+	} else {
+		post_parent_id = id;
+		attachments = await get_attachments(wp, { post_parent: id, exclude: atts.exclude, post_status: 'inherit', post_mime_type: 'image', order: atts.order, orderby: atts.orderby });
+	}
+	if (post_parent_id) {
+		const post_parent = await get_post(wp, post_parent_id);
+		const { is_post_publicly_viewable } = await import('./canonical');
+		const { post_password_required } = await import('./post-template');
+		// Terminate the shortcode execution if the user cannot read the post or it is password-protected.
+		if (!post_parent) return ''; // ($post_parent->ID of null)
+		if (!(await is_post_publicly_viewable(wp, post_parent))) {
+			// (a visitor cannot read it; a logged-in user's read_post is not ported)
+			if (!wp.user) return '';
+			throw new Error("BINA's [gallery] of a post that is not public, for a logged-in user (current_user_can( 'read_post' )), is not ported yet.");
+		}
+		if (post_password_required(wp, post_parent)) return '';
+	}
+	if (!attachments.length) return '';
+	const itemtag_ = tag_escape(atts.itemtag), captiontag_ = tag_escape(atts.captiontag), icontag_ = tag_escape(atts.icontag);
+	const valid_tags = wp_kses_allowed_post_tags();
+	const itemtag = valid_tags.has(itemtag_) ? itemtag_ : 'dl';
+	const captiontag = valid_tags.has(captiontag_) ? captiontag_ : 'dd';
+	const icontag = valid_tags.has(icontag_) ? icontag_ : 'dt';
+	const columns = Math.trunc(parseFloat(atts.columns)) || 0;
+	const itemwidth = columns > 0 ? Math.floor(100 / columns) : 100;
+	const float = 'left'; // is_rtl() ? 'right' : 'left'
+	const selector = `gallery-${instance}`;
+	let gallery_style = '';
+	// Filters whether to print default gallery styles.
+	if (await apply_filters(wp, 'use_default_gallery_style', !html5)) {
+		gallery_style = `
+		<style>
+			#${selector} {
+				margin: auto;
+			}
+			#${selector} .gallery-item {
+				float: ${float};
+				margin-top: 10px;
+				text-align: center;
+				width: ${itemwidth}%;
+			}
+			#${selector} img {
+				border: 2px solid #cfcfcf;
+			}
+			#${selector} .gallery-caption {
+				margin-left: 0;
+			}
+			/* see gallery_shortcode() in wp-includes/media.php */
+		</style>\n\t\t`;
+	}
+	const size_class = sanitize_html_class(atts.size);
+	const gallery_div = `<div id='${selector}' class='gallery galleryid-${id} gallery-columns-${columns} gallery-size-${size_class}'>`;
+	// Filters the gallery shortcode's default CSS styles and opening HTML div container.
+	output = await apply_filters(wp, 'gallery_style', gallery_style + gallery_div);
+	const { wp_get_attachment_link } = await import('./post-template');
+	let i = 0;
+	for (const attachment of attachments) {
+		const att_id = attachment.ID;
+		const excerpt = attachment.post_excerpt.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, ''); // trim()
+		const image_attr: Record<string, string> = excerpt ? { 'aria-describedby': `${selector}-${att_id}` } : {};
+		let image_output: string;
+		if (!empty(atts.link) && atts.link === 'file') image_output = await wp_get_attachment_link(wp, att_id, atts.size, false, false, false, image_attr);
+		else if (!empty(atts.link) && atts.link === 'none') image_output = await wp_get_attachment_image(wp, attachment, atts.size, false, image_attr);
+		else image_output = await wp_get_attachment_link(wp, att_id, atts.size, true, false, false, image_attr);
+		const image_meta = await wp_get_attachment_metadata(wp, att_id);
+		let orientation = '';
+		if (image_meta && image_meta.height !== undefined && image_meta.width !== undefined) orientation = image_meta.height > image_meta.width ? 'portrait' : 'landscape';
+		output += `<${itemtag} class='gallery-item'>`;
+		output += `
+			<${icontag} class='gallery-icon ${orientation}'>
+				${image_output}
+			</${icontag}>`;
+		if (captiontag && excerpt) {
+			output += `
+				<${captiontag} class='wp-caption-text gallery-caption' id='${selector}-${att_id}'>
+				${wptexturize(attachment.post_excerpt, shortcode_tag_names(wp))}
+				</${captiontag}>`;
+		}
+		output += `</${itemtag}>`;
+		if (!html5 && columns > 0 && ++i % columns === 0) output += '<br style="clear: both" />';
+	}
+	if (!html5 && columns > 0 && i % columns !== 0) {
+		output += `
+			<br style='clear: both' />`;
+	}
+	output += `
+		</div>\n`;
+	return output;
+}
+add_shortcode('gallery', (wp, atts) => gallery_shortcode(wp, atts));
+
+// What get_post_galleries() gives for a gallery with $html false: its shortcode's attributes, its image sources (`src`), and
+// a block gallery's image IDs (`ids`).
+export type PostGallery = Record<string, string | string[]>;
+
+// @ports wp-includes/media.php get_post_galleries 7.2
+// Retrieves galleries from the passed post's content: each one's HTML, or its attributes and image sources.
+export async function get_post_galleries(wp: WP, post: Post | null, html: true): Promise<string[]>;
+export async function get_post_galleries(wp: WP, post: Post | null, html: false): Promise<PostGallery[]>;
+export async function get_post_galleries(wp: WP, post: Post | null, html: boolean): Promise<(string | PostGallery)[]> {
+	if (!post) return [];
+	const { has_block } = await import('./post-template');
+	const { parse_blocks } = await import('./class-wp-block-parser');
+	if (!has_shortcode(wp, post.post_content, 'gallery') && !has_block('gallery', post.post_content)) return [];
+	const galleries: (string | PostGallery)[] = [];
+	for (const m of post.post_content.matchAll(new RegExp(get_shortcode_regex(wp), 'gs'))) {
+		const shortcode = [...m].map(v => v ?? '');
+		if (shortcode[2] !== 'gallery') continue;
+		const srcs: string[] = [];
+		const shortcode_attrs = shortcode_parse_atts(shortcode[3]);
+		// Specify the post ID of the gallery we're viewing if the shortcode doesn't reference another post already.
+		if (!shortcode_attrs.has('id')) shortcode[3] += ` id="${Math.trunc(post.ID)}"`;
+		const gallery = await do_shortcode_tag(wp, shortcode);
+		if (html) galleries.push(gallery);
+		else {
+			for (const s of gallery.matchAll(/src=(['"])(.+?)\1/gis)) srcs.push(s[2]);
+			galleries.push({ ...Object.fromEntries(shortcode_attrs), src: [...new Set(srcs)] }); // array_values( array_unique( $srcs ) )
+		}
+	}
+	if (has_block('gallery', post.post_content)) {
+		const post_blocks = parse_blocks(post.post_content);
+		let block;
+		while ((block = post_blocks.shift())) {
+			const has_inner_blocks = block.innerBlocks.length > 0;
+			// Skip blocks with no blockName and no innerHTML.
+			if (!block.blockName) continue;
+			// Skip non-Gallery blocks.
+			if (block.blockName !== 'core/gallery') {
+				// Move inner blocks into the root array before skipping.
+				if (has_inner_blocks) post_blocks.push(...block.innerBlocks);
+				continue;
+			}
+			// New Gallery block format as HTML.
+			if (has_inner_blocks && html) {
+				galleries.push(`<figure>${block.innerBlocks.map(b => b.innerHTML).join(' ')}</figure>`);
+				continue;
+			}
+			const srcs: string[] = [];
+			const add_src = async (id: unknown) => {
+				const p = await get_post(wp, Number(id) || 0);
+				const url = p ? await wp_get_attachment_url(wp, p) : false;
+				if (typeof url === 'string' && !srcs.includes(url)) srcs.push(url);
+			};
+			// New Gallery block format as an array.
+			if (has_inner_blocks) {
+				const ids = block.innerBlocks.map(b => (b.attrs as Record<string, unknown> | null)?.id);
+				for (const id of ids) await add_src(id);
+				galleries.push({ ids: ids.map(v => (v === undefined || v === null ? '' : String(v))).join(','), src: srcs });
+				continue;
+			}
+			// Old Gallery block format as HTML.
+			if (html) {
+				galleries.push(block.innerHTML);
+				continue;
+			}
+			// Old Gallery block format as an array.
+			const ids = ((block.attrs as Record<string, unknown> | null)?.ids ?? []) as unknown[];
+			// If present, use the image IDs from the JSON blob as canonical.
+			if (ids.length) {
+				for (const id of ids) await add_src(id);
+				galleries.push({ ids: ids.join(','), src: srcs });
+				continue;
+			}
+			// Otherwise, extract srcs from the innerHTML.
+			for (const src of block.innerHTML.matchAll(/src=(['"])(.+?)\1/gis)) if (!srcs.includes(src[2])) srcs.push(src[2]);
+			galleries.push({ src: srcs });
+		}
+	}
+	// Filters the list of all found galleries in the given post.
+	return apply_filters(wp, 'get_post_galleries', galleries, post);
+}
+
+// @ports wp-includes/media.php get_post_gallery 7.2
+// Checks a specified post's content for gallery and, if present, return the first (false: none).
+export async function get_post_gallery(wp: WP, post: Post | null, html = true): Promise<string | PostGallery | false> {
+	const galleries = html ? await get_post_galleries(wp, post, true) : await get_post_galleries(wp, post, false);
+	const gallery = galleries.length ? galleries[0] : false; // reset( $galleries )
+	// Filters the first-found post gallery.
+	return apply_filters(wp, 'get_post_gallery', gallery, post, galleries);
+}
 
 // @ports wp-includes/media.php attachment_url_to_postid 7.2 (MySQL's case-insensitive match of the file: COLLATE NOCASE)
 export async function attachment_url_to_postid(wp: WP, url: string): Promise<number> {

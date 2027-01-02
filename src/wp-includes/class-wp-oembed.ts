@@ -85,8 +85,10 @@ export function get_provider(wp: WP, url: string, _args: { discover: boolean } =
 	return false;
 }
 
-// htmlspecialchars_decode() (ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401: PHP 8's default)
-const htmlspecialchars_decode = (s: string) => s.replace(/&quot;/g, '"').replace(/&#0*39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+// htmlspecialchars_decode() (ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401: PHP 8's default): &amp; &lt; &gt; &quot; (named: case
+// sensitive, no &apos;) and the five characters' decimal or hexadecimal references, in one pass
+const htmlspecialchars_decode = (s: string) => s.replace(/&(?:(amp|lt|gt|quot)|#0*(34|38|39|60|62)|#[xX]0*(22|26|27|3[cC]|3[eE]));/g,
+	(_m, name?: string, dec?: string, hex?: string) => name ? ({ amp: '&', lt: '<', gt: '>', quot: '"' } as Record<string, string>)[name] : String.fromCharCode(dec ? Number(dec) : parseInt(hex!, 16)));
 
 // @ports wp-includes/class-wp-oembed.php WP_oEmbed::discover 7.2
 // Attempts to discover link tags at the given URL for an oEmbed provider: the provider's endpoint, or false.

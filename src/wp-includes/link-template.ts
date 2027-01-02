@@ -148,7 +148,8 @@ export async function get_attachment_link(wp: WP, post: PostRow, leavename = fal
 	const permalinks = !!wp.options.get('permalink_structure');
 	if (force_plain || !parent_valid) link = '';
 	else if (permalinks && parent) {
-		const parentlink = get_permalink(wp, parent);
+		// get_permalink() of an attachment parent is its own attachment link (an image attached to an image: a cropped Site Icon)
+		const parentlink = parent.post_type === 'attachment' ? await get_attachment_link(wp, parent) : get_permalink(wp, parent);
 		const name = /^\d+$/.test(post.post_name) || (wp.options.get('permalink_structure') ?? '').includes('%category%') ? `attachment/${post.post_name}` : post.post_name;
 		if (!parentlink.includes('?')) link = `${parentlink.replace(/\/+$/, '')}/${leavename ? '%postname%' : name}/`;
 	} else if (permalinks && !leavename) link = home_url(wp, `${post.post_name}/`);

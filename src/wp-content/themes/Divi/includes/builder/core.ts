@@ -5,7 +5,7 @@ import type { WP } from '../../../../../wp-settings';
 import type { ThemeAjaxRequest } from '../../../../../wp-admin/admin-ajax';
 import { current_user_can } from '../../../../../wp-includes/capabilities';
 import { sanitize_text_field, wpautop, wptexturize } from '../../../../../wp-includes/formatting';
-import { delete_transient, get_option, update_option } from '../../../../../wp-includes/option';
+import { delete_transient, get_option, get_transient, update_option } from '../../../../../wp-includes/option';
 import { wp_verify_nonce } from '../../../../../wp-includes/pluggable';
 import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
 import { add_shortcode_condition, do_shortcode, shortcode_tag_names, shortcode_unautop } from '../../../../../wp-includes/shortcodes';
@@ -17,6 +17,7 @@ import { ajax_die, et_core_get_saved_google_fonts, et_core_get_websafe_fonts, et
 import { esc_html } from '../../../../../html';
 import { get_edit_post_link } from '../../../../../wp-includes/link-template';
 import { THEME } from '../../theme';
+import type { Post } from '../../../../../wp-includes/class-wp-query';
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_is_pagebuilder_used 4.27.6
 export async function et_pb_is_pagebuilder_used(wp: WP, page_id: number): Promise<boolean> {
@@ -394,6 +395,43 @@ export async function et_builder_bfb_enabled(wp: WP): Promise<boolean> {
 	else if (!(await et_pb_is_allowed(wp, 'use_visual_builder'))) enabled = false;
 	return enabled;
 }
+
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_show_bfb_welcome_modal 4.27.6 (once, after the backend
+// builder was turned on: the classic screen of a post using the builder; added as core.php loads, before the
+// portabilities' modals, which ET_Core_Portability adds on admin_init)
+add_action('admin_footer', 'et_builder_show_bfb_welcome_modal', async (wp: WP) => {
+	if (!(await et_builder_bfb_enabled(wp))) return '';
+	if (!['/wp-admin/post.php', '/wp-admin/post-new.php'].includes(wp.url.pathname)) return '';
+	if (wp.globals.use_block_editor !== false) return ''; // use_block_editor_for_post_type( get_post_type() )
+	const post = wp.globals.post as unknown as Post | undefined;
+	if (!post || !(await et_pb_is_pagebuilder_used(wp, post.ID))) return '';
+	if (php_empty(await get_transient(wp, 'et_builder_show_bfb_welcome_modal'))) return '';
+	await et_fb_delete_builder_assets(wp);
+	await et_fb_delete_builder_assets(wp);
+	await delete_transient(wp, 'et_builder_show_bfb_welcome_modal');
+	return `		<div class="et-core-modal-overlay et-builder-bfb-welcome-modal" style="z-index: 9999999999;">
+			<div class="et-core-modal">
+				<div class="et-core-modal-header">
+					<h3 class="et-core-modal-title">${esc_html('Welcome To The New Builder')}</h3>
+				</div>
+
+				<div class="et-core-modal-content">
+					<p>${esc_html('You are now using the latest Divi Builder experience! This new version of the builder comes with many interface enhancements that were previously only available in the Visual Builder. It also improves performance and takes advantage of the latest builder technology. You can still switch back to the Classic Builder in your Divi Theme Options, however, we recommend familiarizing yourself with the new version and everything it has to offer.')}</p>
+					<p><a href="https://www.elegantthemes.com/blog/theme-releases/introducing-the-new-divi-builder-experience" target="_blank">${esc_html('Learn more about the new experience here.')}</a></p>
+				</div>
+
+				<div class="et_pb_prompt_buttons">
+					<a href="#" class="et-core-modal-action" data-et-core-modal="close">${esc_html('Start Building')}</a>
+				</div>
+			</div>
+		</div> );
+		<script>
+			jQuery(function() {
+				etCore.modalOpen(jQuery('.et-builder-bfb-welcome-modal').first());
+			});
+		</script>
+		`;
+}, 10, THEME);
 
 // ---- Fonts ----
 
