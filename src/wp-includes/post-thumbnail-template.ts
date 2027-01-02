@@ -14,6 +14,9 @@ export const has_post_thumbnail = async (wp: WP, post_id: number) => (await get_
 // @ports wp-includes/post-thumbnail-template.php get_the_post_thumbnail 7.2 ('post-thumbnail' falls back to the full size)
 export async function get_the_post_thumbnail(wp: WP, post: Pick<Post, 'ID'>, size: SizeArg = 'post-thumbnail', attr: Record<string, string> = {}): Promise<string> {
 	const id = await get_post_thumbnail_id(wp, post.ID);
+	// @ports wp-includes/post-thumbnail-template.php update_post_thumbnail_cache 7.2 (in the loop: the global query's thumbnails_cached)
+	const q = wp.globals.wp_query;
+	if (id && q && (q.main ? wp.globals.in_the_loop : q.in_the_loop)) q.thumbnails_cached = true;
 	const attachment = id ? await get_post(wp, id) : null;
 	if (!attachment || attachment.post_type !== 'attachment') return '';
 	return wp_get_attachment_image(wp, attachment, size, false, attr, 'wp_get_attachment_image', true);

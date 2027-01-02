@@ -97,6 +97,7 @@ export async function get_blog_posts(wp: WP, fullwidth: boolean, args: Record<st
 		wp.globals.wp_query = query;
 		for (const post of query.posts) {
 			wp.globals.post = post; // $query->the_post(), ET_Post_Stack::replace()
+			query.in_the_loop = true;
 			const elements = await generate_postdata(wp, query, post);
 			const categories: SlidePost['categories'] = [];
 			for (const category of (await get_the_terms(wp, [post.ID], 'category')).get(post.ID) ?? []) {

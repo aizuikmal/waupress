@@ -212,6 +212,8 @@ export type WP_Query = Record<Flag, boolean> & {
 	queried_object: Post | Term | WP_User | null;
 	queried_object_id: number;
 	main: boolean;
+	in_the_loop?: boolean;        // a secondary query's loop running ($query->the_post()); the main one's is wp.globals.in_the_loop
+	thumbnails_cached?: boolean;  // update_post_thumbnail_cache() ran for it (a post thumbnail printed in its loop)
 };
 
 const FLAGS: Flag[] = ['is_single', 'is_page', 'is_singular', 'is_archive', 'is_category', 'is_tag', 'is_tax', 'is_author', 'is_date', 'is_year',
@@ -699,7 +701,10 @@ async function json_queried_object(wp: WP, flags: Record<string, boolean>, qv: R
 // what the module added); `global_query` that the loop ran with the query as the global $wp_query (generate_postdata() then asks
 // for its queried object). `extra`: the properties the module added to the query.
 export async function wp_query_json(wp: WP, q: WP_Query, o: { posts: Record<string, unknown>[]; global_query: boolean }, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-	const query = q.query;
+	// (a tax_query clause's `hierarchical` is ours: new_wp_query()'s, where WordPress asks the taxonomy)
+	const query = Array.isArray(q.query.tax_query)
+		? { ...q.query, tax_query: (q.query.tax_query as TaxClause[]).map(({ hierarchical: _h, ...clause }) => clause) }
+		: q.query;
 	for (const key of Object.keys(query)) if (!JSON_VARS.has(key)) throw new Error(`BINA's WP_Query object for the query var ${key} is not ported yet.`);
 	const qv: Record<string, unknown> = { ...query };
 	const fill = () => {
@@ -862,7 +867,7 @@ export async function wp_query_json(wp: WP, q: WP_Query, o: { posts: Record<stri
 		request, posts: o.posts, post_count: o.posts.length, current_post: -1, before_loop: false, in_the_loop: false,
 		...(o.posts.length ? { post: o.posts[0] } : {}),
 		comment_count: 0, current_comment: -1, found_posts, max_num_pages, max_num_comment_pages: 0,
-		...flags, thumbnails_cached: false,
+		...flags, thumbnails_cached: !!q.thumbnails_cached,
 		...extra,
 	};
 }
