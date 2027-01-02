@@ -34,14 +34,17 @@ const BUILDER_POST_TYPES = ['page', 'post', 'project'];
 const et_builder_enabled_for_post_type = (post_type: string) => BUILDER_POST_TYPES.includes(post_type);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::add_edit_link 4.27.6
-// (_can_edit_post: every post here uses the block editor; et_fb_get_vb_url comes with the Visual Builder)
+// (_can_edit_post: every post here uses the block editor)
 async function add_edit_link(wp: WP, actions: Record<string, string>, post: Post) {
 	if (!et_builder_enabled_for_post_type(post.post_type)) return actions;
 	if (Number(wp.options.get('page_for_posts')) === post.ID) return actions; // the blog page has no content to edit
 	let edit_url = post.post_type === 'et_pb_layout' ? get_edit_post_link(wp, post.ID) : get_permalink(wp, post);
-	if (await et_pb_is_pagebuilder_used(wp, post.ID)) throw new Error("Divi's Visual Builder link (et_fb_get_vb_url) is not ported yet.");
-	if (!(await et_pb_is_allowed(wp, 'divi_builder_control'))) return actions;
-	edit_url = add_query_arg({ et_fb_activation_nonce: wp_create_nonce(wp, `et_fb_activation_nonce_${post.ID}`) }, edit_url);
+	if (await et_pb_is_pagebuilder_used(wp, post.ID)) edit_url = add_query_arg({ et_fb: '1', PageSpeed: 'off' }, edit_url); // et_fb_get_vb_url( $edit_url )
+	else {
+		// Do not add Divi activation link when user lacks `Toggle Divi Builder` capability.
+		if (!(await et_pb_is_allowed(wp, 'divi_builder_control'))) return actions;
+		edit_url = add_query_arg({ et_fb_activation_nonce: wp_create_nonce(wp, `et_fb_activation_nonce_${post.ID}`) }, edit_url);
+	}
 	return { ...actions, divi: `<a href="${esc_url(edit_url)}" aria-label="${esc_attr(`Edit &#8220;${draft_or_post_title(post)}&#8221; in ${brand_theme(wp, 'Divi')}`)}">${brand_theme(wp, 'Edit With Divi')}</a>` };
 }
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::add_edit_link_filters 4.27.6

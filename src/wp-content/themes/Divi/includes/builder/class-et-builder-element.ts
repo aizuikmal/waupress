@@ -1528,13 +1528,12 @@ async function library_global_module_data(wp: WP, render_slug: string, function_
 	return { unsynced, is_global_template };
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::et_pb_fix_specialty_columns 4.27.6
+// (as PHP: its second str_replace() starts again from the match, so only the columns are renamed)
+const et_pb_fix_specialty_columns = (rows: string) => rows.replaceAll('et_pb_column ', 'et_pb_column_inner ').replaceAll('et_pb_column]', 'et_pb_column_inner]');
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::et_pb_maybe_fix_specialty_columns 4.27.6
-// (content its pattern does not match passes unchanged; a match goes to et_pb_fix_specialty_columns, not ported: throws)
 function et_pb_maybe_fix_specialty_columns(content: string): string {
-	if (/(\[et_pb_(row |row_inner) .*?\].*\[\/et_pb_(row |row_inner)\])/is.test(content)) {
-		throw new Error("BINA's specialty section rows (et_pb_fix_specialty_columns) in the Visual Builder are not ported yet.");
-	}
-	return content;
+	return content.replace(/(\[et_pb_(row |row_inner) .*?\].*\[\/et_pb_(row |row_inner)\])/gis, m => et_pb_fix_specialty_columns(m));
 }
 
 // ---- The module styles ----

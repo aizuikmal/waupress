@@ -466,6 +466,29 @@ export function wp_html_excerpt(str: string, count: number, more = ''): string {
 	return excerpt;
 }
 
+// @ports wp-includes/formatting.php convert_invalid_entities 7.2
+// Windows CP1252 code points written as entities (&#128; to &#159;) turned into their Unicode ones.
+const WP_HTMLTRANSWINUNI: Record<string, string> = {
+	'&#128;': '&#8364;', '&#129;': '', '&#130;': '&#8218;', '&#131;': '&#402;', '&#132;': '&#8222;', '&#133;': '&#8230;',
+	'&#134;': '&#8224;', '&#135;': '&#8225;', '&#136;': '&#710;', '&#137;': '&#8240;', '&#138;': '&#352;', '&#139;': '&#8249;',
+	'&#140;': '&#338;', '&#141;': '', '&#142;': '&#381;', '&#143;': '', '&#144;': '', '&#145;': '&#8216;', '&#146;': '&#8217;',
+	'&#147;': '&#8220;', '&#148;': '&#8221;', '&#149;': '&#8226;', '&#150;': '&#8211;', '&#151;': '&#8212;', '&#152;': '&#732;',
+	'&#153;': '&#8482;', '&#154;': '&#353;', '&#155;': '&#8250;', '&#156;': '&#339;', '&#157;': '', '&#158;': '&#382;', '&#159;': '&#376;',
+};
+export function convert_invalid_entities(content: string): string {
+	if (content.includes('&#1')) content = content.replace(/&#1[2-5]\d;/g, m => WP_HTMLTRANSWINUNI[m] ?? m); // strtr()
+	return content;
+}
+
+// @ports wp-includes/formatting.php balanceTags 7.2 (force_balance_tags when forced or the use_balanceTags option is on)
+export const balanceTags = (use_balance_tags: string | undefined, text: string, force = false) =>
+	force || use_balance_tags === '1' ? force_balance_tags(text) : text;
+
+// WordPress's default filters on content_save_pre and excerpt_save_pre (default-filters.php 7.2): convert_invalid_entities, then
+// balanceTags at 50. (wp_targeted_link_rel is deprecated since 6.7 and hooked nowhere; kses is added only for a user without
+// unfiltered_html, which the callers check.)
+export const content_save_pre = (use_balance_tags: string | undefined, content: string) => balanceTags(use_balance_tags, convert_invalid_entities(content));
+
 // @ports wp-includes/formatting.php force_balance_tags 7.2
 // Balances tags of string using a modified stack.
 export function force_balance_tags(text: string): string {
