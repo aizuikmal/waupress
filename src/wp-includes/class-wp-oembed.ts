@@ -1,7 +1,7 @@
 // ← wp-includes/class-wp-oembed.php: WP_oEmbed, the sanctioned oEmbed providers, which one a URL belongs to, and the embed
 // HTML a provider answers for a URL (get_html: fetched from its endpoint as JSON, turned into HTML, through the
-// oembed_dataparse and oembed_result filters), and the discovery of a provider in the page a URL no sanctioned provider matches.
-// Ported without the XML format (asked only when a provider answers 501 to JSON, or found only as XML by the discovery).
+// oembed_dataparse and oembed_result filters), and the discovery of a provider for any other URL (its page's oEmbed link tags).
+// Ported without the XML format (asked only when a provider answers 501 to JSON, or found by discovery: throws).
 import type { WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { esc_url } from './formatting';
@@ -85,30 +85,32 @@ export function get_provider(wp: WP, url: string, _args: { discover: boolean } =
 	return false;
 }
 
-// PHP's htmlspecialchars_decode() (ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401: PHP 8's default)
+// htmlspecialchars_decode() (ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401: PHP 8's default)
 const htmlspecialchars_decode = (s: string) => s.replace(/&quot;/g, '"').replace(/&#0*39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
-// @ports wp-includes/class-wp-oembed.php WP_oEmbed::discover 7.2 (no oembed_remote_get_args or oembed_linktypes filters; the whole
-// response is read, not its first 150 KB; an XML provider throws)
-// Attempts to discover link tags at the given URL for an oEmbed provider.
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::discover 7.2
+// Attempts to discover link tags at the given URL for an oEmbed provider: the provider's endpoint, or false.
 export async function discover(wp: WP, url: string): Promise<string | false> {
-	const found: Record<string, string> = {};
+	const providers: { json?: string; xml?: string } = {};
+	// Filters oEmbed remote get arguments.
+	const args = await apply_filters(wp, 'oembed_remote_get_args', { limit_response_size: 153600 }, url); // 150 KB
 	// Fetch URL content.
-	const request = await wp_safe_remote_get(wp, url);
+	const request = await wp_safe_remote_get(wp, url, args);
 	let html = wp_remote_retrieve_body(request);
 	if (html) {
-		const linktypes: Record<string, string> = { 'application/json+oembed': 'json', 'text/xml+oembed': 'xml', 'application/xml+oembed': 'xml' };
+		// Filters the link types that contain oEmbed provider URLs.
+		const linktypes: Record<string, 'json' | 'xml'> = await apply_filters(wp, 'oembed_linktypes', { 'application/json+oembed': 'json', 'text/xml+oembed': 'xml', 'application/xml+oembed': 'xml' });
 		// Strip <body>.
 		const html_head_end = html.toLowerCase().indexOf('</head>');
 		if (html_head_end > 0) html = html.slice(0, html_head_end);
 		// Do a quick check.
-		const tagfound = Object.keys(linktypes).some(linktype => html.toLowerCase().indexOf(linktype) > 0);
+		const tagfound = Object.keys(linktypes).some(linktype => html.toLowerCase().indexOf(linktype.toLowerCase()) > 0);
 		if (tagfound) {
-			for (const [, link] of html.matchAll(/<link([^<>]+?)\/?>/gi)) {
-				const atts = shortcode_parse_atts(link);
+			for (const link of html.matchAll(/<link([^<>]+?)\/?>/gi)) {
+				const atts = shortcode_parse_atts(link[1]);
 				const type = atts.get('type') ?? '', href = atts.get('href') ?? '';
 				if (type && linktypes[type] && href) {
-					found[linktypes[type]] = htmlspecialchars_decode(href);
+					providers[linktypes[type]] = htmlspecialchars_decode(href);
 					// Stop here if it's JSON (that's all we need).
 					if (linktypes[type] === 'json') break;
 				}
@@ -116,8 +118,8 @@ export async function discover(wp: WP, url: string): Promise<string | false> {
 		}
 	}
 	// JSON is preferred to XML.
-	if (found.json) return found.json;
-	if (found.xml) throw new Error(`BINA's oEmbed providers found as XML only (WP_oEmbed::discover, ${url}) are not ported yet.`);
+	if (providers.json) return providers.json;
+	if (providers.xml) return providers.xml;
 	return false;
 }
 

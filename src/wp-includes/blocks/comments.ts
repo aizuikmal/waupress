@@ -10,7 +10,7 @@ import { get_post } from '../post';
 export async function render_block_core_comments(wp: WP, _attributes: BlockAttrs, _content: string, block: WP_Block): Promise<string> {
 	if (block.context.postId === undefined) return '';
 	const post = await get_post(wp, Number(block.context.postId));
-	if (!post || (!comments_open(wp, post) && get_comments_number(post) === 0)) return '';
+	if (!post || (!comments_open(wp, post) && (await get_comments_number(wp, post)) === 0)) return '';
 	return block.render({ dynamic: false });
 }
 register_block_type('core/comments', { render_callback: render_block_core_comments, skip_inner_blocks: true });

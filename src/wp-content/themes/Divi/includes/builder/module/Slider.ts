@@ -1,17 +1,18 @@
 // ← wp-content/themes/Divi/includes/builder/module/Slider.php: ET_Builder_Module_Slider, the Slider module; its slides
 // (et_pb_slide) render inside it (SliderItem.ts) and read what it passes them. Ported with its default settings (its
-// overflow, hidden) and its main attributes (show_arrows, show_pagination, auto, auto_speed, auto_ignore_hover) and its
-// background (passed to its slides, with its parallax image and video): no custom button, overlays or navigation colors,
-// one value for every device.
+// overflow, hidden), its main attributes (show_arrows, show_pagination, auto, auto_speed, auto_ignore_hover, what shows on
+// phones), its background, overlays, header level and button icons (passed to its slides, with its parallax image and video)
+// and its navigation colors.
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import { esc_html } from '../../../../../../html';
-import { _render, add_classname, builder_state, get_parallax_image_background, is_inside_sticky_module, module_classname, module_id, set_style, video_background, type Element } from '../class-et-builder-element';
+import { _render, add_classname, builder_state, generate_responsive_hover_style, get_parallax_image_background, is_inside_sticky_module, module_classname, module_id, set_style, video_background, type Element } from '../class-et-builder-element';
 import { et_pb_multi_view_options, has_value, render_attrs } from './helpers/MultiViewOptions';
 import { generate_responsive_css, get_property_values } from './helpers/ResponsiveOptions';
 import { get_hover_enabled_field, get_hover_field } from './helpers/HoverOptions';
 import * as sticky_options from './helpers/StickyOptions';
+import { get_arrows_selector, get_dots_selector } from './helpers/Slider';
 
 // What the Slider passes its slides (global $et_pb_slider_item_num, $et_pb_slider_show_mobile, $et_pb_slider_custom_icon,
 // $et_pb_slider_button_rel, $et_pb_slider: the module's settings the slides inherit).
@@ -39,7 +40,9 @@ const PASSED_BACKGROUND = [
 ];
 
 // @ports wp-content/themes/Divi/includes/builder/module/Slider.php ET_Builder_Module_Slider::before_render 4.27.6
-function before_render(wp: WP, el: Element) {
+// @ports wp-content/themes/Divi/includes/builder/module/FullwidthSlider.php ET_Builder_Module_Fullwidth_Slider::before_render 4.27.6
+// (the Fullwidth Slider's passes no gradient sticky values)
+export function before_render(wp: WP, el: Element) {
 	const g = slider_globals(wp);
 	const p = (name: string) => el.props[name] ?? '';
 	g.et_pb_slider_item_num = 0;
@@ -54,7 +57,7 @@ function before_render(wp: WP, el: Element) {
 	const passed: Record<string, string> = { background_last_edited: p('background_last_edited'), background__hover_enabled: p('background__hover_enabled') };
 	for (const base of PASSED_BACKGROUND) {
 		for (const view of ['', '_tablet', '_phone', '__hover']) passed[base + view] = p(base + view);
-		if (base === 'background_color_gradient_repeat' || base === 'background_color_gradient_stops') passed[`${base}__sticky`] = p(`${base}__sticky`);
+		if (el.slug === 'et_pb_slider' && (base === 'background_color_gradient_repeat' || base === 'background_color_gradient_stops')) passed[`${base}__sticky`] = p(`${base}__sticky`);
 	}
 	const values = (name: string) => get_property_values(el.props, name);
 	Object.assign(passed, { header_level: p('header_level'), use_bg_overlay: p('use_bg_overlay') });
@@ -103,7 +106,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (auto === 'on') add_classname(el, ['et_slider_auto', `et_slider_speed_${auto_speed}`]);
 	if (auto_ignore_hover === 'on') add_classname(el, 'et_slider_auto_ignore_hover');
 	if (show_image_video_mobile === 'on') add_classname(el, 'et_pb_slider_show_image');
-	// The arrows' and dots' colors: no values with default settings.
+	generate_responsive_hover_style(wp, el, 'arrows_custom_color', get_arrows_selector(), 'color');
+	generate_responsive_hover_style(wp, el, 'dot_nav_custom_color', get_dots_selector(), 'background-color');
 	const multi_view_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_slider_no_arrows: { show_arrows: 'off' }, et_pb_slider_no_pagination: { show_pagination: 'off' } } });
 	const output = `<div${module_id(el)} class="${module_classname(el)}"${multi_view_data_attr}>\n\t\t\t\t<div class="et_pb_slides">\n\t\t\t\t\t${content}\n\t\t\t\t</div>\n\t\t\t\t${''}\n\t\t\t</div>\n\t\t\t`;
 	// Reset passed slider item value
@@ -111,10 +115,16 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	return output;
 }
 
+// The attributes the Slider and the Fullwidth Slider render (beyond their design settings).
+export const SLIDER_ALLOWED: Record<string, string[] | null> = {
+	show_arrows: ['on', 'off'], show_pagination: ['on', 'off'], auto: ['on', 'off'], auto_speed: null, auto_ignore_hover: ['on', 'off'], show_content_on_mobile: ['on', 'off'],
+	show_cta_on_mobile: ['on', 'off'], show_image_video_mobile: ['on', 'off'], use_bg_overlay: ['on', 'off'], use_text_overlay: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+};
+
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_slider', (wp, atts, content) => _render(wp, 'et_pb_slider', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { show_arrows: ['on', 'off'], show_pagination: ['on', 'off'], auto: ['on', 'off'], auto_speed: null, auto_ignore_hover: ['on', 'off'] },
+	allowed: SLIDER_ALLOWED,
 	defaults: {
 		show_arrows: 'on', show_pagination: 'on', show_content_on_mobile: 'on', show_cta_on_mobile: 'on', show_image_video_mobile: 'off', auto: 'off', auto_speed: '7000',
 		auto_ignore_hover: 'off', parallax: 'off', parallax_method: 'off', button_rel: '', custom_button: 'off', background_color: '', background_enable_color: 'on',

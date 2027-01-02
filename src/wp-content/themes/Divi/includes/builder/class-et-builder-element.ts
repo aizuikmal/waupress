@@ -567,7 +567,7 @@ const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_fullwidth_header: ['button_one_text', 'button_two_text', 'content', 'header_image_url', 'logo_image_url', 'subhead', 'title'],
 	et_pb_fullwidth_image: ['src'],
 	et_pb_fullwidth_portfolio: ['show_date', 'show_title', 'title'],
-	et_pb_fullwidth_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_meta', 'show_more_button', 'show_pagination'],
+	et_pb_fullwidth_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_image', 'show_meta', 'show_more_button', 'show_pagination'],
 	et_pb_fullwidth_post_title: { responsive: ['featured_image', 'meta', 'title'], hover: ['featured_image', 'meta', 'text_color', 'title'] },
 	et_pb_fullwidth_slider: ['show_arrows', 'show_pagination'],
 	et_pb_gallery: ['show_pagination', 'show_title_and_caption'],
@@ -578,7 +578,7 @@ const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_number_counter: ['number', 'percent_sign', 'title'],
 	et_pb_portfolio: ['show_categories', 'show_pagination', 'show_title'],
 	et_pb_post_nav: ['next_text', 'prev_text', 'show_next', 'show_prev'],
-	et_pb_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_meta', 'show_more_button', 'show_pagination'],
+	et_pb_post_slider: ['content_source', 'more_text', 'show_arrows', 'show_image', 'show_meta', 'show_more_button', 'show_pagination'],
 	et_pb_post_title: { responsive: ['featured_image', 'meta', 'title'], hover: ['featured_image', 'meta', 'text_color', 'title'] },
 	et_pb_pricing_table: ['button_text', 'content', 'currency', 'per', 'subtitle', 'sum', 'title'],
 	et_pb_pricing_tables: ['show_bullet'],
@@ -598,6 +598,9 @@ const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 };
 const multi_view_fields = (slug: string, kind: 'responsive' | 'hover'): string[] => { const f = MULTI_VIEW_FIELDS[slug]; return !f ? [] : Array.isArray(f) ? f : f[kind]; };
 
+// Whether a module has the sticky options (a sticky_position setting; module items have none).
+const has_sticky_options = (slug: string) => { const d = module_definition(slug); return !d || !!d.fields.sticky_position || 'sticky_position' in d.default_props; };
+
 // What BINA renders: an attribute the module lists in `allowed` (or a common one), a setting of the module (its fields, from
 // module-fields.json) left at its default (or a variant left empty / off), or a setting whose processing is ported. Anything
 // else is a feature not ported yet, named.
@@ -607,6 +610,12 @@ async function check_default_settings(wp: WP, slug: string, attrs: ShortcodeAtts
 	for (const [name, value] of attrs) {
 		// A dynamic content value ("@ET-DC@…@", in the Visual Builder: the public site checks the resolved value).
 		if (_is_dynamic_value(name, value, enabled_dynamic_attributes)) continue;
+		// A sticky position on a module without sticky options (its advanced fields' sticky off: a module item): shortcode_atts() leaves
+		// it out of the props, as _render does here.
+		if (name === 'sticky_position' && !has_sticky_options(slug)) continue;
+		// A positional attribute (shortcode_parse_atts' numbered values: what is left of a broken attribute, as when a "]" in a value
+		// ends the shortcode early): shortcode_atts() keeps only the module's own names.
+		if (/^\d+$/.test(name)) continue;
 		const variant = /^(.+?)(_tablet|_phone|_last_edited|__hover_enabled|__hover|__sticky_enabled|__sticky)$/.exec(name);
 		const mode = !variant ? '' : variant[2].startsWith('__hover') ? 'hover' : variant[2].startsWith('__sticky') ? 'sticky' : 'responsive';
 		if (variant && options[mode as 'responsive' | 'hover' | 'sticky']?.includes(variant[1])) continue;
@@ -996,6 +1005,9 @@ export async function _render(wp: WP, render_slug: string, attrs: ShortcodeAtts,
 		classname: [], content: '', content_unprocessed: content,
 		style_priority: DEFAULT_PRIORITY + (options.child ? 1 : 0), is_sticky_module: false, inside_sticky_module: false,
 	};
+	// shortcode_atts( $defaults, $attrs ): a module without sticky options has no sticky_position prop (the other attributes its
+	// defaults lack are kept here: the modules read only their own).
+	if (!has_sticky_options(el.slug)) delete el.props.sticky_position;
 	// Sticky: whether this module sticks ($is_inside_sticky_module from $is_parent_sticky_module); a sticky module makes the modules
 	// rendered in its content "inside" one ($is_parent_sticky_module is reset once it has rendered, below). Not for a global module's parent.
 	const sticky_state = builder_state(wp).globals as { is_parent_sticky_module?: boolean; is_inside_sticky_module?: boolean };
@@ -1277,7 +1289,7 @@ export function php_html_entity_decode(s: string, quotes: 'quotes' | 'compat' = 
 }
 
 // The modules whose before_render() render_as_builder_data() runs: those whose items' maybe_inherit_values() read what it keeps.
-const VB_BEFORE_RENDER = ['et_pb_slider', 'et_pb_pricing_tables'];
+const VB_BEFORE_RENDER = ['et_pb_slider', 'et_pb_fullwidth_slider', 'et_pb_pricing_tables'];
 const php_str_value = (v: unknown) => (v === null || v === undefined || v === false ? '' : v === true ? '1' : String(v));
 
 // get_default_props()'s values every element has besides its fields (in its order).
@@ -1710,6 +1722,14 @@ export async function generate_styles(wp: WP, el: Element, args: GenerateStylesA
 	}
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::generate_responsive_hover_style 4.27.6
+export function generate_responsive_hover_style(wp: WP, el: Element, option: string, selector: string, css_prop: string) {
+	const values = get_property_values(el.props, option);
+	const hover_value = hover_options.get_value(option, el.props);
+	generate_responsive_css(wp, values, selector, css_prop, el.slug, '', 'color');
+	if (hover_value) set_style(wp, el.slug, { selector: hover_options.add_hover_to_selectors(selector), declaration: `${css_prop}: ${hover_value};` });
+}
+
 // ---- The design settings (process_additional_options) ----
 
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::process_additional_options 4.27.6
@@ -1831,6 +1851,19 @@ port_setting(name => /^sticky_(position|offset_top|offset_bottom|limit_top|limit
 // grid motion.
 port_setting(name => /^scroll_(vertical_motion|horizontal_motion|fade|scaling|rotating|blur)(_enable)?$/.test(name)
 	|| ['motion_trigger_start', 'motion_trigger_end', 'enable_grid_motion'].includes(name));
+
+// The widths of a module's extra sizing groups (advanced_fields['max_width']['extra']: the Slider's content width and max width),
+// process_max_width_options() prints them as the module's own.
+port_setting((name, _field, slug) => {
+	const extra = (module_definition(slug)?.advanced_fields.max_width as { extra?: Record<string, unknown> } | undefined)?.extra;
+	if (!extra || typeof extra !== 'object') return false;
+	return Object.keys(extra).some(prefix => name === `${prefix}_width` || name === `${prefix}_max_width`);
+});
+
+// The slider modules' overlay, text overlay radius and navigation colors (the Sliders pass their own to their slides, which
+// print them; the Post Sliders print their own).
+const SLIDER_OVERLAY_SETTINGS = ['bg_overlay_color', 'text_overlay_color', 'text_border_radius', 'arrows_custom_color', 'dot_nav_custom_color'];
+port_setting((name, _field, slug) => ['et_pb_slider', 'et_pb_fullwidth_slider', 'et_pb_slide', 'et_pb_post_slider', 'et_pb_fullwidth_post_slider'].includes(slug) && SLIDER_OVERLAY_SETTINGS.includes(name));
 
 // The module whose settings an element's processing reads: the render slug's (another module's callback renders with that
 // module's advanced fields, as process_additional_options() swaps $module), else the element's own.

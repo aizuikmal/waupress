@@ -15,7 +15,8 @@ import { get_background_layout_attrs, get_background_layout_class } from './help
 import { et_pb_multi_view_options, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 
 // @ports wp-content/themes/Divi/includes/builder/module/Audio.php ET_Builder_Module_Audio::get_audio 4.27.6
-// (remove_all_filters( 'wp_audio_shortcode…' ): none are added here)
+// (remove_all_filters( 'wp_audio_shortcode…' ): none are added here). The file goes into the attribute as it is: a double quote in
+// it (saved as %22) ends the attribute early, and the shortcode parser reads what follows as it reads any other attributes.
 // The player for the audio file; also the Visual Builder's computed field.
 export const get_audio = (wp: WP, args: Record<string, unknown> = {}) => do_shortcode(wp, `[audio src="${String(args.audio ?? '')}" /]`);
 
@@ -87,9 +88,5 @@ add_shortcode('et_pb_audio', async (wp, atts, content) => _render(wp, 'et_pb_aud
 	defaults: {
 		audio: '', title: '', artist_name: '', album_name: '', image_url: '', title_level: 'h2', background_color: await et_builder_accent_color(wp), use_background_color: 'on',
 		text_orientation: 'center', background_layout: 'dark', module_id: '',
-	},
-	before_render: (_wp, el) => {
-		// get_audio() puts the file in a shortcode's attribute: a quote or bracket would end it.
-		if (/["\]]/.test(el.props.audio)) throw new Error(`BINA's [et_pb_audio] audio="${el.props.audio}" is not ported yet.`);
 	},
 }), THEME);

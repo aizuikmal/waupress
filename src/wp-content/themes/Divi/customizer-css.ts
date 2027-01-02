@@ -533,12 +533,28 @@ export async function et_divi_customizer_css(wp: WP): Promise<string> {
 	css_output.push(await apply_filters(wp, 'et_divi_theme_customizer_css_output', o));
 
 	// --------->>> BEGIN FONTS CSS <<<---------
+	// (imported here: functions.ts and the builder's core.ts load after this file, so static imports would move their callbacks)
+	const { et_pb_get_specific_default_font } = await import('./functions');
+	const { et_builder_get_font_family } = await import('./includes/builder/core');
+	const font_family = async (font: string) => sanitize_text_field(await et_builder_get_font_family(wp, font));
 	const fonts: string[] = [];
 	for (const name of ['heading_font', 'body_font', 'all_buttons_font', 'primary_nav_font', 'secondary_nav_font', 'slide_nav_font']) {
-		fonts.push(sanitize_text_field(await str(name, 'none'))); // et_pb_get_specific_default_font(): the locale's default (en_US: as set)
+		fonts.push(sanitize_text_field(et_pb_get_specific_default_font(await str(name, 'none'))));
 	}
-	if (fonts.some(f => !is_none(f))) throw new Error("Divi's Customizer fonts (et_builder_get_font_family) are not ported yet.");
-	css_output.push(await apply_filters(wp, 'et_divi_fonts_css_output', ''));
+	const [et_gf_heading_font, et_gf_body_font, et_gf_buttons_font, et_gf_primary_nav_font, et_gf_secondary_nav_font, et_gf_slide_nav_font] = fonts;
+	// (each rule as the template indents it: the minifier keeps one tab of the first one's, after the parts' "\n")
+	let fonts_css = '';
+	if (fonts.some(f => !is_none(f))) {
+		if (!is_none(et_gf_heading_font)) {
+			fonts_css += `\t\t\t\t${['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map(h => css(h)).join(',\n')} { ${await font_family(et_gf_heading_font)} }`;
+		}
+		if (!is_none(et_gf_body_font)) fonts_css += `\t\t\t\tbody, ${css('input')}, ${css('textarea')}, ${css('select')} { ${await font_family(et_gf_body_font)} }`;
+		if (!is_none(et_gf_buttons_font)) fonts_css += `\t\t\t\t${css('.et_pb_button', false)} { ${await font_family(et_gf_buttons_font)} }`;
+		if (!is_none(et_gf_primary_nav_font)) fonts_css += `\t\t\t\t#main-header, #et-top-navigation { ${await font_family(et_gf_primary_nav_font)} }`;
+		if (!is_none(et_gf_secondary_nav_font)) fonts_css += `\t\t\t\t#top-header .container { ${await font_family(et_gf_secondary_nav_font)} }`;
+		if (!is_none(et_gf_slide_nav_font)) fonts_css += `\t\t\t\t.et_slide_in_menu_container, .et_slide_in_menu_container .et-search-field{ ${await font_family(et_gf_slide_nav_font)} }`;
+	} // <<<--------- END FONTS CSS --------->>>
+	css_output.push(await apply_filters(wp, 'et_divi_fonts_css_output', fonts_css));
 
 	// The sidebar width (kept apart so the Customizer's preview can switch it).
 	if (!empty(use_sidebar_width) && sidebar_width !== 21 && sidebar_width >= 19 && sidebar_width <= 33) {

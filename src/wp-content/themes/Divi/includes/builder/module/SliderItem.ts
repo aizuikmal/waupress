@@ -1,16 +1,16 @@
 // ← wp-content/themes/Divi/includes/builder/module/SliderItem.php: ET_Builder_Module_Slider_Item, a Slider module's slide
-// (et_pb_slide). Ported with its default settings (the accent color background, light text, media centered) and its main
-// attributes (heading, button_text, button_link, url_new_window, an image outside the media library and its alt,
-// alignment, background_color, a background_image, background_layout, the content, header_level), the background and text
-// overlays, the text border radius and the arrows' and dots' colors (inherited from the Slider per device and sticky): no
-// video or custom button.
+// (et_pb_slide). Ported with its default settings (the accent color background, light text, media centered), its main
+// attributes (heading, button_text, button_link, url_new_window, an image and its alt, a video URL's oEmbed, alignment,
+// background_layout, the content), its overlays and navigation colors, and what it inherits from its Slider. A video file
+// (wp_video_shortcode) throws.
 import { is_admin, type WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
-import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { add_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
+import { autoembed } from '../../../../../../wp-includes/class-wp-embed';
 import { THEME } from '../../../theme';
 import {
-	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_css_filters, generate_styles, get_module_order_class, get_parallax_image_background,
+	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_module_order_class, get_parallax_image_background,
 	module_classname, remove_classname, render_button, set_style, video_background, type Element,
 	generate_image_css_filters,
 } from '../class-et-builder-element';
@@ -18,31 +18,29 @@ import { get_property_values, is_responsive_enabled } from './helpers/Responsive
 import * as sticky_options from './helpers/StickyOptions';
 import { et_core_is_fb_enabled, et_fb_is_enabled } from '../frontend-builder/init';
 import { version_compare as migration_version_compare } from './settings/Migration';
-import { get_arrows_selector, get_dots_selector } from './PostSlider';
 import { et_builder_get_global_color_info } from '../core';
 import { et_builder_accent_color, et_builder_get_oembed, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_name_by_mode, get_values, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
 import { get_image_attachment_class } from './Image';
 import { slider_globals } from './Slider';
+import { get_arrows_selector, get_dots_selector } from './helpers/Slider';
 import { module_definition } from '../module-fields';
 
 // ET_Builder_Element::HIDE_ON_MOBILE
 const HIDE_ON_MOBILE = 'et-hide-mobile';
 
-// wp_get_video_extensions(): the video files WordPress's video embed handler takes (wp_embed_handler_video).
-const VIDEO_URL = /^https?:\/\/.+?\.(mp4|m4v|webm|ogv|flv)$/i;
-
-// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::get_video_embed 4.27.6 (a
-// video file's player, wp_video_shortcode(), throws)
-// The slide's video (the Visual Builder's computed field): a video file's player, else its oEmbed.
+// @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::get_video_embed 4.27.6 (a local
+// video file, wp_video_shortcode, is not ported yet)
+// The slide's video (also the Visual Builder's computed field): its oEmbed.
 export async function get_video_embed(wp: WP, args: Record<string, unknown> = {}): Promise<string> {
 	const video_url = esc_url(String(args.video_url ?? ''));
 	// Bail early if video URL is empty.
 	if (video_url === '' || video_url === '0') return '';
-	// $wp_embed->autoembed( $video_url ) has the [video] shortcode for a URL alone on its line that is a video file's.
-	const is_local_video = /^\s*https?:\/\/[^\s<>"]+\s*$/im.test(video_url) && VIDEO_URL.test(video_url.trim());
-	if (is_local_video) throw new Error("BINA's video file in a slide (wp_video_shortcode) is not ported yet.");
+	const post_id = wp.globals.post?.ID ?? 0; // get_post() in WP_Embed::shortcode
+	const embed = await autoembed(wp, post_id, video_url);
+	const is_local_video = has_shortcode(wp, embed, 'video');
+	if (is_local_video) throw new Error(`BINA's [et_pb_slide] video files (wp_video_shortcode, ${video_url}) are not ported yet.`);
 	// (preg_replace() on false: '')
 	let video_embed = (await et_builder_get_oembed(wp, video_url)) || '';
 	video_embed = video_embed.replace(/<embed /g, '<embed wmode="transparent" ');
@@ -114,13 +112,14 @@ async function maybe_inherit_values(wp: WP, el: Element) {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::multi_view_filter_value 4.27.6
-// (no video)
-function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): string {
-	const name = args.name ?? '';
-	if (name === 'heading') return _esc_attr(mv.el, name, 'full');
-	if (name === 'button_text' && args.context === 'content') return _esc_attr(mv.el, name, 'limited');
+const filter_value = (wp: WP) => async (raw_value: string, args: FilterArgs, mv: MultiView): Promise<string> => {
+	const name = args.name ?? '', mode = args.mode, context = args.context;
+	if (name === 'heading') return _esc_attr(mv.el, get_name_by_mode(name, mode), 'full');
+	if (name === 'button_text' && context === 'content') return _esc_attr(mv.el, get_name_by_mode(name, mode), 'limited');
+	if (name === 'image' && context === 'classes') return raw_value ? raw_value : get_values(mv, 'video_url', false)[mode] ?? '';
+	if (name === 'video_url') return get_video_embed(wp, { video_url: esc_url(raw_value) });
 	return raw_value;
-}
+};
 
 // @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::get_slider_item_background_color 4.27.6
 function get_slider_item_background_color(wp: WP, el: Element): string {
@@ -132,7 +131,7 @@ function get_slider_item_background_color(wp: WP, el: Element): string {
 // @ports wp-content/themes/Divi/includes/builder/module/SliderItem.php ET_Builder_Module_Slider_Item::render 4.27.6 (default
 // settings and the main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
-	const multi_view = et_pb_multi_view_options(el, filter_value);
+	const multi_view = et_pb_multi_view_options(el, filter_value(wp));
 	const { alignment, button_link, url_new_window, image_alt, use_bg_overlay, use_text_overlay, header_level } = el.props;
 	const button_text = _esc_attr(el, 'button_text', 'limited');
 	const video = await video_background(wp, el);
@@ -159,22 +158,31 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		url_new_window, custom_icon: custom_slide_icon, custom_icon_tablet: custom_slide_icon_tablet, custom_icon_phone: custom_slide_icon_phone, display_button: true,
 		multi_view_data: await render_attrs(wp, multi_view, { content: '{{button_text}}', visibility: { button_text: '__not_empty' } }),
 	});
-	// Background Overlay Color. (The selector points to module item, thus current module is definitely not sticky.)
 	if (use_bg_overlay === 'on') {
-		await generate_styles(wp, el, { hover: false, base_attr_name: 'bg_overlay_color', selector: '%%order_class%%.et_pb_slide .et_pb_slide_overlay_container', css_property: 'background-color',
-			render_slug, type: 'color', is_sticky_module: false });
+		// Background Overlay Color.
+		await generate_styles(wp, el, {
+			hover: false, base_attr_name: 'bg_overlay_color', selector: '%%order_class%%.et_pb_slide .et_pb_slide_overlay_container', css_property: 'background-color', render_slug, type: 'color',
+			// The selector points to module item, thus current module is definitely not sticky.
+			is_sticky_module: false,
+		});
 	}
 	if (background_color !== '' && el.props.background_enable_color !== 'off') {
 		set_style(wp, render_slug, { selector: '%%order_class%%', declaration: `background-color: ${esc_html(background_color)};` });
 	}
-	// Text Overlay Color.
 	if (is_text_overlay_applied) {
-		await generate_styles(wp, el, { hover: false, base_attr_name: 'text_overlay_color', selector: '%%order_class%%.et_pb_slide .et_pb_text_overlay_wrapper', css_property: 'background-color',
-			render_slug, type: 'color', is_sticky_module: false });
+		// Text Overlay Color.
+		await generate_styles(wp, el, {
+			hover: false, base_attr_name: 'text_overlay_color', selector: '%%order_class%%.et_pb_slide .et_pb_text_overlay_wrapper', css_property: 'background-color', render_slug, type: 'color',
+			// The selector points to module item, thus current module is definitely not sticky.
+			is_sticky_module: false,
+		});
 	}
 	// Text Border Radius.
-	await generate_styles(wp, el, { hover: false, base_attr_name: 'text_border_radius', selector: '%%order_class%%.et_pb_slide .et_pb_text_overlay_wrapper', css_property: 'border-radius',
-		render_slug, type: 'range', is_sticky_module: false });
+	await generate_styles(wp, el, {
+		hover: false, base_attr_name: 'text_border_radius', selector: '%%order_class%%.et_pb_slide .et_pb_text_overlay_wrapper', css_property: 'border-radius', render_slug, type: 'range',
+		// The selector points to module item, thus current module is definitely not sticky.
+		is_sticky_module: false,
+	});
 	let image = '';
 	if (has_value(multi_view, 'image')) {
 		const image_attrs: Record<string, string> = { src: '{{image}}', alt: esc_attr(image_alt) };
@@ -183,25 +191,38 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		const image_html = await render_element(wp, multi_view, { tag: 'img', attrs: image_attrs, required: 'image' });
 		image = await render_element(wp, multi_view, { tag: 'div', content: image_html, attrs: { class: 'et_pb_slide_image' }, required: 'image' });
 	}
+	if (has_value(multi_view, 'video_url')) {
+		image = await render_element(wp, multi_view, { tag: 'div', content: '{{video_url}}', attrs: { class: 'et_pb_slide_video' } });
+	}
 	// Images: Add CSS Filters and Mix Blend Mode rules (none with default settings).
 	add_classname(el, generate_image_css_filters(wp, el, render_slug));
 	// Background layout class names.
 	add_classname(el, get_background_layout_class(el.props));
 	// Module classnames
-	if (has_value(multi_view, 'image')) add_classname(el, 'et_pb_slide_with_image');
+	if (has_value(multi_view, 'image') || has_value(multi_view, 'video_url')) add_classname(el, 'et_pb_slide_with_image');
+	if (has_value(multi_view, 'video_url')) add_classname(el, 'et_pb_slide_with_video');
 	if (alignment !== 'bottom') add_classname(el, `et_pb_media_alignment_${alignment}`);
 	if (use_bg_overlay === 'on') add_classname(el, 'et_pb_slider_with_overlay');
 	if (use_text_overlay === 'on') add_classname(el, 'et_pb_slider_with_text_overlay');
 	if (g.et_pb_slider_item_num === 1) add_classname(el, 'et-pb-active-slide');
-	// The arrows' and dots' colors. Selector is started by slider parent's DOM, hence sticky classname prefix depends to whether the
-	// slider parent is sticky or not.
 	const parent_class = g.et_pb_slider?.order_class ?? 'et_pb_slider';
-	const prefix = `.${parent_class}[data-active-slide="${get_module_order_class(wp, render_slug) || ''}"]`;
-	const is_slider_sticky = !!g.et_pb_slider?.is_sticky_module;
-	await generate_styles(wp, el, { base_attr_name: 'arrows_custom_color', selector: get_arrows_selector(prefix), hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
-		css_property: 'color', render_slug, type: 'color', is_sticky_module: is_slider_sticky });
-	await generate_styles(wp, el, { base_attr_name: 'dot_nav_custom_color', selector: get_dots_selector(prefix), hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
-		css_property: 'background-color', render_slug, type: 'color', is_sticky_module: is_slider_sticky });
+	const order_class = get_module_order_class(wp, render_slug) || '';
+	const prefix = `.${parent_class}[data-active-slide="${order_class}"]`;
+	const is_slider_sticky = !!(g.et_pb_slider?.is_sticky_module ?? false);
+	await generate_styles(wp, el, {
+		base_attr_name: 'arrows_custom_color', selector: get_arrows_selector(prefix), hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: 'color', render_slug, type: 'color',
+		// Selector is started by slider parent's DOM, hence sticky classname prefix depends
+		// to whether the slider parent is sticky or not.
+		is_sticky_module: is_slider_sticky,
+	});
+	await generate_styles(wp, el, {
+		base_attr_name: 'dot_nav_custom_color', selector: get_dots_selector(prefix), hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: 'background-color', render_slug, type: 'color',
+		// Selector is started by slider parent's DOM, hence sticky classname prefix depends
+		// to whether the slider parent is sticky or not.
+		is_sticky_module: is_slider_sticky,
+	});
 	// Remove automatically added classnames
 	remove_classname(el, ['et_pb_module']);
 	let heading = has_value(multi_view, 'heading') ? '{{heading}}' : '';
@@ -231,14 +252,14 @@ const STYLED = ['bg_overlay_color', 'text_overlay_color', 'text_border_radius', 
 add_shortcode('et_pb_slide', async (wp, atts, content) => _render(wp, 'et_pb_slide', atts, content ?? '', render, {
 	is_structure_element: false, child: true,
 	allowed: {
-		heading: null, button_text: null, button_link: null, url_new_window: ['on', 'off'], image: null, image_alt: null, alignment: ['center', 'bottom'],
+		admin_title: null, heading: null, button_text: null, button_link: null, url_new_window: ['on', 'off'], image: null, image_alt: null, video_url: null, alignment: ['center', 'bottom'],
 		header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_bg_overlay: ['on', 'off'], use_text_overlay: ['on', 'off'],
 		...Object.fromEntries(STYLED.map(n => [n, null])),
 	}, // (the background, every variant: the background processor's)
 	responsive: STYLED, hover: ['arrows_custom_color', 'dot_nav_custom_color'], sticky: STYLED,
 	defaults: {
 		heading: '', button_text: '', button_link: '#', url_new_window: 'off', image: '', image_alt: '', alignment: 'center', video_url: '', button_rel: '',
-		custom_button: 'off', use_bg_overlay: '', use_text_overlay: '', header_level: 'h2', text_border_radius: '', background_color: await et_builder_accent_color(wp),
+		custom_button: 'off', use_bg_overlay: '', use_text_overlay: '', header_level: '', text_border_radius: '', background_color: await et_builder_accent_color(wp),
 		use_background_color: 'on', background_enable_color: 'on', background_layout: 'dark', module_id: '',
 	},
 	maybe_inherit_values,
