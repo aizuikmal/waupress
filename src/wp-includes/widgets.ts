@@ -38,7 +38,8 @@ export type Sidebar = {
 	name: string; id: string; description: string; class: string; before_widget: string; after_widget: string;
 	before_title: string; after_title: string; before_sidebar: string; after_sidebar: string; show_in_rest: boolean;
 };
-export type WidgetArgs = Partial<Sidebar> & { widget_id: string; widget_name: string; before_widget: string; after_widget: string };
+// (`number`: the widget object's $this->number where it is not the widget id's: the_widget()'s -1)
+export type WidgetArgs = Partial<Sidebar> & { widget_id: string; widget_name: string; before_widget: string; after_widget: string; number?: string };
 export type Instance = Record<string, PhpValue>;
 // A WP_Widget subclass: what WordPress registers (widget-types.json, npm run upstream widgets) and, where ported, what it does.
 export type WidgetType = {
@@ -451,7 +452,7 @@ export async function the_widget(wp: WP, type: WidgetType, given: Instance, args
 	a.before_widget = a.before_widget.replace('%s', type.classname);
 	const instance = await apply_filters(wp, 'widget_display_callback', given, type, a) as Instance | false;
 	if (instance === false) return '';
-	return call_widget(wp, type, { widget_id: '', widget_name: type.name, ...a } as WidgetArgs, instance);
+	return call_widget(wp, type, { widget_id: '', widget_name: type.name, ...a, number: '-1' } as WidgetArgs, instance); // ($widget_obj->_set( -1 ))
 }
 // $widget_object->id as WP_Widget::_register() leaves it: its last saved instance's number (1 when it has none).
 export async function widget_object_id(wp: WP, type: WidgetType): Promise<string> {

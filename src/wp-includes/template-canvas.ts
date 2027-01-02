@@ -367,3 +367,41 @@ export async function template_canvas(wp: WP): Promise<Response> {
 	for (const c of wp.cookies) headers.append('Set-Cookie', c);
 	return new Response(page_html, { status, headers });
 }
+
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-widget-types-controller.php WP_REST_Widget_Types_Controller::render_legacy_widget_preview_iframe 7.2
+// The Legacy Widget block's preview in the block widget editor: a page of the public site's head and footer (a REST request's:
+// no query run, no toolbar) around the widget (the core/legacy-widget block for its type and instance).
+export async function render_legacy_widget_preview_iframe(wp: WP, id_base: string, instance: unknown): Promise<string> {
+	const { empty_wp_query } = await import('./class-wp-query');
+	const { get_body_class } = await import('./general-template');
+	const { render_block_core_legacy_widget } = await import('./blocks/legacy-widget');
+	wp.globals.wp_query ??= empty_wp_query();
+	wp_register_front_end_assets(wp);
+	enqueue_block_styles_assets(wp);
+	const head = await wp_head(wp);
+	const body_class = (await get_body_class(wp, wp.globals.wp_query, false)).join(' ');
+	const widget = await render_block_core_legacy_widget(wp, { idBase: id_base, instance: instance as never });
+	const footer = await wp_footer(wp);
+	return `\t\t<!doctype html>
+		<html lang="en-US">
+		<head>
+			<meta charset="UTF-8" />
+			<meta name="viewport" content="width=device-width, initial-scale=1" />
+			<link rel="profile" href="https://gmpg.org/xfn/11" />
+			${head}			<style>
+				/* Reset theme styles */
+				html, body, #page, #content {
+					padding: 0 !important;
+					margin: 0 !important;
+				}
+			</style>
+		</head>
+		<body class="${body_class}">
+		<div id="page" class="site">
+			<div id="content" class="site-content">
+				${widget}			</div><!-- #content -->
+		</div><!-- #page -->
+		${footer}		</body>
+		</html>
+		`;
+}

@@ -22,7 +22,7 @@ export const WP_Widget_Categories: WidgetImpl = {
 		if (title) out += (args.before_title ?? '') + title + (args.after_title ?? '');
 		if (!php_empty(instance.dropdown)) {
 			out += `<form action="${esc_url(wp.options.get('home') ?? wp.siteurl)}" method="get">`;
-			const dropdown_id = first_dropdown_done.has(wp) ? `categories-dropdown-${widget_number(args.widget_id)}` : 'cat';
+			const dropdown_id = first_dropdown_done.has(wp) ? `categories-dropdown-${widget_number(args.widget_id, args.number)}` : 'cat';
 			first_dropdown_done.add(wp);
 			out += `<label class="screen-reader-text" for="${esc_attr(dropdown_id)}">${title}</label>`;
 			out += await wp_dropdown_categories(wp, { orderby: 'name', show_count: count, hierarchical, show_option_none: 'Select Category', id: dropdown_id });

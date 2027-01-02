@@ -266,6 +266,12 @@ const COMPUTED_CALLS: [string, string[] | string, Record<string, string>][] = [
 	['et_pb_gallery', ['__gallery'], { gallery_ids: '36,32', gallery_orderby: '', gallery_captions: '', fullwidth: 'on', orientation: 'portrait', show_pagination: 'on' }],
 	['et_pb_post_slider', ['__posts'], { ...POST_SLIDER, posts_number: '3' }],
 	['et_pb_fullwidth_post_slider', ['__posts'], { ...POST_SLIDER, posts_number: '2', orderby: 'title_asc', offset_number: '1' }],
+	// (limited to categories: News, with its child Updates; Reviews less Updates)
+	['et_pb_post_slider', ['__posts'], { ...POST_SLIDER, posts_number: '2', include_categories: '2' }],
+	['et_pb_fullwidth_post_slider', ['__posts'], { ...POST_SLIDER, posts_number: '3', include_categories: '3,-4', orderby: 'date_asc' }],
+	['et_pb_portfolio', ['__projects'], { posts_number: '10', include_categories: '{{project_category}}', fullwidth: 'on', __page: '' }],
+	['et_pb_fullwidth_portfolio', ['__projects'], { posts_number: '', include_categories: '{{project_category}}' }],
+	['et_pb_filterable_portfolio', ['__project_terms', '__projects'], { show_pagination: 'on', posts_number: '10', include_categories: '{{project_category}}', fullwidth: 'on' }],
 	['et_pb_portfolio', ['__projects'], { posts_number: '10', include_categories: '', fullwidth: 'on', __page: '' }],
 	['et_pb_portfolio', ['__projects'], { posts_number: '2', include_categories: '', fullwidth: 'off', __page: '2' }],
 	['et_pb_fullwidth_portfolio', ['__projects'], { posts_number: '', include_categories: '' }],
@@ -499,14 +505,18 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 	})).json()) as { id: number }).id;
 	try {
 		const menus: Record<string, number> = {};
+		const project_categories: Record<string, number> = {};
 		for (const base of [REF, OURS]) {
 			// (the projects a run stopped part-way left behind: removed first)
 			const left = (await (await fetch(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } })).json()) as { id: number; title: { rendered: string } }[];
 			for (const project of Array.isArray(left) ? left.filter(p => COMPUTED_PROJECTS.includes(p.title.rendered)) : []) {
 				await fetch(`${base}/wp-json/wp/v2/project/${project.id}?force=true`, { method: 'DELETE', headers: { cookie: sessions[base].cookie, 'X-WP-Nonce': sessions[base].nonce } });
 			}
+			// A project category the first two projects are in (the portfolios limited to it).
+			project_categories[base] = await rest(base, 'POST', '/wp/v2/project_category', { name: `${COMPUTED_SLUG} projects` });
+			made[base].push({ type: 'project_category', id: project_categories[base] });
 			for (const [i, title] of COMPUTED_PROJECTS.entries()) {
-				made[base].push({ type: 'project', id: await rest(base, 'POST', '/wp/v2/project', { title, content: `<p>${title}.</p>`, status: 'publish', date_gmt: `2026-11-0${i + 1}T10:00:00` }) });
+				made[base].push({ type: 'project', id: await rest(base, 'POST', '/wp/v2/project', { title, content: `<p>${title}.</p>`, status: 'publish', date_gmt: `2026-11-0${i + 1}T10:00:00`, ...(i < 2 ? { project_category: [project_categories[base]] } : {}) }) });
 			}
 			menus[base] = await rest(base, 'POST', '/wp/v2/menus', { name: `${COMPUTED_SLUG} menu` });
 			made[base].push({ type: 'menus', id: menus[base] });
@@ -532,7 +542,7 @@ test('Divi: the modules\' computed settings in the Visual Builder (et_pb_process
 				const body = jq_param({
 					action: 'et_pb_process_computed_property', et_pb_process_computed_property_nonce: d.nonces.computedProperty, conditional_tags: d.conditionalTags,
 					current_page: d.currentPage, post_type: d.postType, request_type: d.requestType, computed_property, module_type,
-					depends_on: Object.fromEntries(Object.entries(depends_on).map(([k, v]) => [k, v.replace('{{menu}}', String(menus[base]))])),
+					depends_on: Object.fromEntries(Object.entries(depends_on).map(([k, v]) => [k, v.replace('{{menu}}', String(menus[base])).replace('{{project_category}}', String(project_categories[base]))])),
 				});
 				// (ours names what stops it when asked: src/index.ts)
 				const res = await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: sessions[base].cookie, ...(base === OURS ? { 'x-wau-not-ported': 'list' } : {}) } });

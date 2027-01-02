@@ -31,7 +31,7 @@ export const WP_Widget_Recent_Comments: WidgetImpl = {
 			AND c.comment_type NOT IN ('note', 'reaction') ORDER BY c.comment_date_gmt DESC, c.comment_ID DESC LIMIT ?`).bind(number).all<Comment>()).results;
 		output += args.before_widget;
 		if (title) output += (args.before_title ?? '') + title + (args.after_title ?? '');
-		const recent_comments_id = first_instance_done.has(wp) ? `recentcomments-${widget_number(args.widget_id)}` : 'recentcomments';
+		const recent_comments_id = first_instance_done.has(wp) ? `recentcomments-${widget_number(args.widget_id, args.number)}` : 'recentcomments';
 		first_instance_done.add(wp);
 		const format = (await current_theme_supports_html5(wp, 'navigation-widgets')) ? 'html5' : 'xhtml';
 		if (format === 'html5') {

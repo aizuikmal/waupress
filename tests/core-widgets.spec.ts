@@ -6,6 +6,7 @@
 // the run's starting data is put back after.
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { OURS, REF } from './compare';
 import { getRawOption, wpcli } from './sites';
 import globalSetup from './global-setup';
@@ -53,6 +54,28 @@ function sameRest(path: string, data: unknown, method = 'POST') {
 	const out = execFileSync('npx', ['tsx', 'tools/restdiff.ts', path, '--all', `--method=${method}`, `--data=${JSON.stringify(data)}`], { encoding: 'utf8' });
 	expect.soft(out.startsWith('identical:'), out).toBe(true);
 }
+// A logged-in admin's REST session on a site.
+async function session(base: string): Promise<{ cookie: string; nonce: string }> {
+	const body = new URLSearchParams({ log: 'admin', pwd: 'admin', 'wp-submit': 'Log In', testcookie: '1' });
+	const res = await fetch(`${base}/wp-login.php`, { method: 'POST', body, redirect: 'manual', headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
+	return { cookie, nonce: await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
+}
+// The Legacy Widget block's preview as the block widget editor asks for it: the instance encoded by the site (encode), then its
+// preview page (render), on both sites; the answers with the hosts and the random ids the page draws put aside.
+async function sameRender(id_base: string, raw: Record<string, unknown> | null) {
+	const answers: string[] = [];
+	for (const base of [REF, OURS]) {
+		const { cookie, nonce } = await session(base);
+		const post = async (path: string, data: unknown) => fetch(`${base}/wp-json${path}`, { method: 'POST', headers: { cookie, 'X-WP-Nonce': nonce, 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+		const instance = raw === null ? undefined : ((await (await post(`/wp/v2/widget-types/${id_base}/encode`, { instance: { raw }, number: 1 })).json()) as { instance: unknown }).instance;
+		const res = await post(`/wp/v2/widget-types/${id_base}/render`, instance === undefined ? {} : { instance });
+		const host = base.replace(/^https?:\/\//, '');
+		answers.push(`${res.status} ${((await res.json()) as { preview?: string }).preview ?? ''}`.replaceAll(host, 'HOST').replace(/(nonce|_wpnonce)(["']?[:=]\s*["']?)[0-9a-f]{10}/gi, '$1$2NONCE'));
+	}
+	if (answers[0] !== answers[1]) writeFileSync(`tests/out/core-widgets-render-${id_base}.json`, JSON.stringify({ ref: answers[0], ours: answers[1] }, null, 1));
+	expect.soft(answers[1], `${id_base} render`).toBe(answers[0]);
+}
 const permalink = (slug: string) => new URL(wpcli('eval', `echo get_permalink(get_page_by_path('${slug}', OBJECT, 'post'));`)).pathname;
 const form = (id: string, number: number, fields: Record<string, string>) => new URLSearchParams(Object.entries(fields).map(([k, v]) => [`widget-${id}[${number}][${k}]`, v] as [string, string])).toString();
 
@@ -87,6 +110,11 @@ test('Core widgets: the media widgets in Divi\'s sidebars, their forms, previews
 			expect.soft(getRawOption(OURS, option), option).toBe(getRawOption(REF, option));
 		}
 		sameHtml(permalink('a-walk-in-the-park'));
+		// The Legacy Widget block's previews: a media widget, a classic one with a dropdown (its ids), Divi's own, none given.
+		await sameRender('media_image', { url: 'https://example.com/r.png', alt: 'R', title: 'Rendered' });
+		await sameRender('archives', { title: 'Months', dropdown: 1, count: 1 });
+		await sameRender('aboutmewidget', { title: 'Me', aboutText: 'Hello' });
+		await sameRender('meta', null);
 	} finally {
 		restore();
 	}

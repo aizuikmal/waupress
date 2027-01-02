@@ -523,7 +523,7 @@ const JSON_FLAGS = ['is_single', 'is_preview', 'is_page', 'is_archive', 'is_date
 	'is_tax', 'is_search', 'is_feed', 'is_comment_feed', 'is_trackback', 'is_home', 'is_privacy_policy', 'is_404', 'is_embed', 'is_paged', 'is_admin', 'is_attachment',
 	'is_singular', 'is_robots', 'is_favicon', 'is_sitemap', 'is_random', 'is_posts_page', 'is_post_type_archive'];
 // The query vars wp_query_json() follows through parse_query() and get_posts(); another one throws.
-const JSON_VARS = new Set(['posts_per_page', 'post_type', 'post_status', 'perm', 'paged', 'offset', 'orderby', 'order', 'nopaging', 'post__not_in', 'et_is_home']);
+const JSON_VARS = new Set(['posts_per_page', 'post_type', 'post_status', 'perm', 'paged', 'offset', 'orderby', 'order', 'nopaging', 'post__not_in', 'et_is_home', 'tax_query', 'cat']);
 // get_post_stati(): the statuses in their registration order.
 const POST_STATI = ['publish', 'future', 'draft', 'pending', 'private', 'trash', 'auto-draft', 'inherit'];
 // WP_Query::parse_orderby()'s columns for the orderby values wp_query_json() follows.
@@ -534,6 +534,158 @@ const ORDERBY_COLUMNS: Record<string, string> = {
 };
 const php_int = (v: unknown) => (typeof v === 'number' ? Math.trunc(v) : typeof v === 'boolean' ? Number(v) : parseInt(String(v ?? ''), 10) || 0);
 const php_empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === 0 || v === '0' || (Array.isArray(v) && !v.length);
+
+// ---- WP_Tax_Query as wp_query_json() prints it, for the clauses Divi's modules give (tax_query, cat) ----
+type TaxClause = Record<string, unknown>;
+// urldecode()
+const urldecode = (s: string) => { try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch { return s.replace(/\+/g, ' '); } };
+// @ports wp-includes/class-wp-query.php WP_Query::parse_tax_query 7.2 (a tax_query given and cat: what wp_query_json() follows)
+function json_parse_tax_query(qv: Record<string, unknown>): TaxClause[] {
+	const tax_query: TaxClause[] = Array.isArray(qv.tax_query) && qv.tax_query.length ? [...qv.tax_query as TaxClause[]] : [];
+	// If query string 'cat' is an array, implode it.
+	if (Array.isArray(qv.cat)) qv.cat = qv.cat.join(',');
+	// Category stuff.
+	if (!php_empty(qv.cat)) {
+		const cat_array = urldecode(String(qv.cat)).split(/[,\s]+/).map(c => php_int(c)).sort((a, b) => a - b);
+		qv.cat = cat_array.join(',');
+		const cat_in = cat_array.filter(c => c > 0), cat_not_in = cat_array.filter(c => c < 0).map(Math.abs);
+		if (cat_in.length) tax_query.push({ taxonomy: 'category', terms: cat_in, field: 'term_id', include_children: true });
+		if (cat_not_in.length) tax_query.push({ taxonomy: 'category', terms: cat_not_in, field: 'term_id', operator: 'NOT IN', include_children: true });
+	}
+	return tax_query;
+}
+// @ports wp-includes/class-wp-tax-query.php WP_Tax_Query::__construct 7.2
+// @ports wp-includes/class-wp-tax-query.php WP_Tax_Query::sanitize_query 7.2 (first-order clauses; nested ones and a relation throw)
+// @ports wp-includes/class-wp-tax-query.php WP_Tax_Query::is_first_order_clause 7.2
+function wp_tax_query(clauses: TaxClause[]): { queries: TaxClause[]; relation: string; queried_terms: Record<string, Record<string, unknown>> } {
+	const defaults = { taxonomy: '', terms: [] as unknown[], field: 'term_id', operator: 'IN', include_children: true };
+	const queries: TaxClause[] = [];
+	const queried_terms: Record<string, Record<string, unknown>> = {};
+	for (const query of clauses) {
+		const first_order = query && typeof query === 'object' && !Array.isArray(query)
+			&& (!Object.keys(query).length || ['terms', 'taxonomy', 'include_children', 'field', 'operator'].some(k => k in query));
+		if (!first_order) throw new Error("BINA's WP_Query object with a nested tax_query (or a relation) is not ported yet.");
+		const cleaned: TaxClause = { ...defaults, ...query };
+		cleaned.terms = Array.isArray(cleaned.terms) ? cleaned.terms : cleaned.terms === null || cleaned.terms === undefined ? [] : [cleaned.terms]; // (array)
+		queries.push(cleaned);
+		// The queried terms: each taxonomy's first terms and field, when not excluded.
+		if (!php_empty(cleaned.taxonomy) && cleaned.operator !== 'NOT IN') {
+			const taxonomy = String(cleaned.taxonomy);
+			const q = (queried_terms[taxonomy] ??= {});
+			if (!php_empty(cleaned.terms) && !('terms' in q)) q.terms = cleaned.terms;
+			if (!php_empty(cleaned.field) && !('field' in q)) q.field = cleaned.field;
+		}
+	}
+	return { queries, relation: 'AND', queried_terms };
+}
+// @ports wp-includes/taxonomy.php _get_term_hierarchy 7.2
+async function _get_term_hierarchy(wp: WP, taxonomy: string): Promise<Record<string, number[]>> {
+	const saved = maybe_unserialize(wp.options.get(`${taxonomy}_children`) ?? null);
+	if (saved && typeof saved === 'object') return Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, Object.values(v as Record<string, unknown>).map(Number)]));
+	const { results } = await wp.db.prepare('SELECT term_id, parent FROM wp_term_taxonomy WHERE taxonomy = ? ORDER BY term_id').bind(taxonomy).all<{ term_id: number; parent: number }>();
+	const children: Record<string, number[]> = {};
+	for (const r of results) if (r.parent > 0) (children[r.parent] ??= []).push(r.term_id);
+	return children;
+}
+// @ports wp-includes/taxonomy.php get_term_children 7.2
+async function get_term_children(wp: WP, term_id: number, taxonomy: string): Promise<number[]> {
+	const terms = await _get_term_hierarchy(wp, taxonomy);
+	if (!terms[term_id]) return [];
+	let children = [...terms[term_id]];
+	for (const child of terms[term_id]) {
+		if (child === term_id) continue;
+		if (terms[child]) children = [...children, ...(await get_term_children(wp, child, taxonomy))];
+	}
+	return children;
+}
+// @ports wp-includes/class-wp-tax-query.php WP_Tax_Query::transform_query 7.2 (the terms by term_id or term_taxonomy_id; the
+// terms found as WP_Term_Query finds them with no order: by their term_taxonomy_id)
+async function transform_query(wp: WP, query: TaxClause, resulting_field: 'term_id' | 'term_taxonomy_id'): Promise<void> {
+	const terms_in = query.terms as unknown[];
+	if (!terms_in.length || query.field === resulting_field) return;
+	const terms = terms_in.filter(t => !php_empty(t));
+	if (!terms.length) { query.terms = []; query.field = resulting_field; return; }
+	const by = query.field === 'slug' ? 't.slug' : query.field === 'name' ? 't.name' : query.field === 'term_taxonomy_id' ? 'tt.term_taxonomy_id' : 't.term_id';
+	const values = by === 't.slug' || by === 't.name' ? terms.map(String) : [...new Set(terms.map(t => Math.abs(php_int(t))))];
+	const { results } = values.length ? await wp.db.prepare(`SELECT t.term_id, tt.term_taxonomy_id FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = ? AND ${by} IN (${values.map(() => '?').join(',')}) ORDER BY tt.term_taxonomy_id`)
+		.bind(String(query.taxonomy), ...values).all<{ term_id: number; term_taxonomy_id: number }>() : { results: [] };
+	if (query.operator === 'AND' && results.length < terms_in.length) throw new Error("BINA's WP_Query object with a tax_query AND of terms that do not all exist is not ported yet.");
+	query.terms = results.map(r => r[resulting_field]);
+	query.field = resulting_field;
+}
+// @ports wp-includes/class-wp-tax-query.php WP_Tax_Query::get_sql 7.2 (primary table wp_posts, its ID)
+// @ports wp-includes/class-wp-tax-query.php WP_Tax_Query::get_sql_for_query 7.2 (one level, AND)
+// @ports wp-includes/class-wp-tax-query.php WP_Tax_Query::get_sql_for_clause 7.2 (IN and NOT IN; AND, EXISTS and NOT EXISTS throw)
+// @ports wp-includes/class-wp-tax-query.php WP_Tax_Query::clean_query 7.2
+// @ports wp-includes/class-wp-tax-query.php WP_Tax_Query::find_compatible_table_alias 7.2 (an AND relation: none)
+async function tax_query_sql(wp: WP, queries: TaxClause[]): Promise<{ join: string; where: string }> {
+	const { get_taxonomy } = await import('./taxonomy');
+	const joins: string[] = [], wheres: string[] = [];
+	let aliases = 0;
+	for (const original of queries) {
+		const clause: TaxClause = { ...original }; // (get_sql_clauses() works on a copy of the queries)
+		const no_results = () => { joins.push(''); wheres.push('0 = 1'); };
+		// clean_query()
+		const taxonomy = get_taxonomy(wp, String(clause.taxonomy));
+		if (php_empty(clause.taxonomy) || !taxonomy) {
+			if (php_empty(clause.taxonomy) && clause.field === 'term_taxonomy_id') throw new Error("BINA's WP_Query object with a tax_query of term_taxonomy_ids without a taxonomy is not ported yet.");
+			no_results(); continue;
+		}
+		clause.terms = clause.field === 'slug' || clause.field === 'name' ? [...new Set((clause.terms as unknown[]).map(String))] : [...new Set((clause.terms as unknown[]).filter(t => ['string', 'number', 'boolean'].includes(typeof t)).map(t => Math.abs(php_int(t))))];
+		if (taxonomy.hierarchical && clause.include_children) {
+			await transform_query(wp, clause, 'term_id');
+			let children: number[] = [];
+			for (const term of clause.terms as number[]) { children = [...children, ...(await get_term_children(wp, term, String(clause.taxonomy)))]; children.push(term); }
+			clause.terms = children;
+		}
+		await transform_query(wp, clause, 'term_taxonomy_id');
+		const terms = clause.terms as number[];
+		const operator = String(clause.operator).toUpperCase();
+		if (operator === 'IN') {
+			if (!terms.length) { no_results(); continue; }
+			const i = aliases++;
+			const alias = i ? `tt${i}` : 'wp_term_relationships';
+			joins.push(` LEFT JOIN wp_term_relationships${i ? ` AS ${alias}` : ''} ON (wp_posts.ID = ${alias}.object_id)`);
+			wheres.push(`${alias}.term_taxonomy_id IN (${terms.join(',')})`);
+		} else if (operator === 'NOT IN') {
+			if (!terms.length) { wheres.push(''); continue; }
+			wheres.push(`wp_posts.ID NOT IN (\n\t\t\t\tSELECT object_id\n\t\t\t\tFROM wp_term_relationships\n\t\t\t\tWHERE term_taxonomy_id IN (${terms.join(',')})\n\t\t\t)`);
+		} else throw new Error(`BINA's WP_Query object with a tax_query ${operator} clause is not ported yet.`);
+	}
+	const join = [...new Set(joins.filter(Boolean))].join(' ');
+	const where_chunks = wheres.filter(Boolean);
+	return { join, where: where_chunks.length ? ` AND ( \n  ${where_chunks.join(' \n  AND \n  ')}\n)` : '' };
+}
+
+// @ports wp-includes/class-wp-query.php WP_Query::get_queried_object 7.2 (as wp_query_json() prints it: a category's term, with
+// _make_cat_compat()'s properties, or another taxonomy's first queried term; nothing for the home page)
+// @ports wp-includes/category.php _make_cat_compat 7.2
+async function json_queried_object(wp: WP, flags: Record<string, boolean>, qv: Record<string, unknown>, tax: ReturnType<typeof wp_tax_query>): Promise<Record<string, unknown>> {
+	if (!(flags.is_category || flags.is_tag || flags.is_tax)) return { queried_object: null, queried_object_id: null };
+	const term_row = async (taxonomy: string, by: string, value: unknown) => wp.db.prepare(`SELECT t.term_id, t.name, t.slug, t.term_group, tt.term_taxonomy_id, tt.taxonomy, tt.description, tt.parent, tt.count FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = ? AND ${by} = ?`)
+		.bind(taxonomy, value as string | number).first<Record<string, unknown>>();
+	let term: Record<string, unknown> | null = null;
+	if (flags.is_category) {
+		if (!php_empty(qv.cat)) term = await term_row('category', 't.term_id', php_int(qv.cat));
+		else if (!php_empty(qv.category_name)) term = await term_row('category', 't.slug', String(qv.category_name));
+	} else if (flags.is_tag) throw new Error("BINA's WP_Query object queried for a tag is not ported yet.");
+	else {
+		const [matched_taxonomy] = Object.keys(tax.queried_terms);
+		const query = matched_taxonomy ? tax.queried_terms[matched_taxonomy] : null;
+		const first = (query?.terms as unknown[] | undefined)?.[0];
+		if (query && first !== undefined) {
+			const by = query.field === 'term_id' || query.field === 'id' ? 't.term_id' : query.field === 'slug' ? 't.slug' : query.field === 'name' ? 't.name' : 'tt.term_taxonomy_id';
+			// (get_term() for term_id; get_term_by() for the others, which reads 'id' as term_id)
+			term = await term_row(matched_taxonomy, by, by === 't.slug' || by === 't.name' ? String(first) : php_int(first));
+		}
+	}
+	if (!term) return {};
+	const out: Record<string, unknown> = { ...term, filter: 'raw' };
+	if (flags.is_category && out.taxonomy === 'category') {
+		Object.assign(out, { cat_ID: out.term_id, category_count: out.count, category_description: out.description, cat_name: out.name, category_nicename: out.slug, category_parent: out.parent });
+	}
+	return { queried_object: out, queried_object_id: out.term_id };
+}
 
 // @ports wp-includes/class-wp-query.php WP_Query::parse_query 7.2 (what its query vars and flags become for the vars of JSON_VARS)
 // @ports wp-includes/class-wp-query.php WP_Query::get_posts 7.2 (its query vars, the request it makes (the split query of IDs when
@@ -560,8 +712,14 @@ export async function wp_query_json(wp: WP, q: WP_Query, o: { posts: Record<stri
 	for (const key of ['page_id', 'year', 'monthnum', 'day', 'w', 'paged', 'attachment_id']) qv[key] = Math.abs(php_int(qv[key]));
 	const flags: Record<string, boolean> = Object.fromEntries(JSON_FLAGS.map(f => [f, false]));
 	const post_type_obj = typeof qv.post_type === 'string' && qv.post_type !== '' ? get_post_type_object(wp, qv.post_type) : null;
+	// parse_tax_query(): a category, a tag or another taxonomy queried (not excluded) makes the query that archive.
+	let tax = wp_tax_query(json_parse_tax_query(qv));
+	for (const clause of tax.queries) {
+		if (clause.operator === 'NOT IN') continue;
+		if (clause.taxonomy === 'category') flags.is_category = true; else if (clause.taxonomy === 'post_tag') flags.is_tag = true; else flags.is_tax = true;
+	}
 	if (post_type_obj?.has_archive) flags.is_post_type_archive = true;
-	if (flags.is_post_type_archive) flags.is_archive = true;
+	if (flags.is_post_type_archive || flags.is_category || flags.is_tag || flags.is_tax) flags.is_archive = true;
 	if (qv.paged !== '' && php_int(qv.paged) > 1) flags.is_paged = true;
 	if (is_admin(wp)) flags.is_admin = true;
 	if (!(flags.is_singular || flags.is_archive || flags.is_search || flags.is_feed || flags.is_trackback || flags.is_404 || flags.is_admin || flags.is_robots || flags.is_favicon || flags.is_sitemap)) flags.is_home = true;
@@ -592,6 +750,37 @@ export async function wp_query_json(wp: WP, q: WP_Query, o: { posts: Record<stri
 	if (!('comments_per_page' in qv) || php_int(qv.comments_per_page) === 0) qv.comments_per_page = wp.options.get('comments_per_page') ?? '50';
 	qv.no_found_rows = 'no_found_rows' in qv ? !!qv.no_found_rows : false;
 	if (qv.fields === '') qv.fields = 'all';
+	// Taxonomies (not for a singular query): the tax query again, its SQL, then what the back-compat query vars take from it.
+	let tax_sql = { join: '', where: '' };
+	if (!flags.is_singular) {
+		tax = wp_tax_query(json_parse_tax_query(qv));
+		tax_sql = await tax_query_sql(wp, tax.queries);
+	}
+	if (flags.is_tax && php_empty(qv.post_type)) throw new Error("BINA's WP_Query object of a taxonomy without a post type is not ported yet.");
+	if (Object.keys(tax.queried_terms).length) {
+		if (!('taxonomy' in qv)) {
+			for (const [queried_taxonomy, items] of Object.entries(tax.queried_terms)) {
+				const first = (items.terms as unknown[] | undefined)?.[0];
+				if (php_empty(first)) continue;
+				if (!['category', 'post_tag'].includes(queried_taxonomy)) {
+					qv.taxonomy = queried_taxonomy;
+					if (items.field === 'slug') qv.term = first; else qv.term_id = first;
+					break; // Take the first one we find.
+				}
+			}
+		}
+		// 'cat', 'category_name', 'tag_id'.
+		for (const [queried_taxonomy, items] of Object.entries(tax.queried_terms)) {
+			const first = (items.terms as unknown[] | undefined)?.[0];
+			if (php_empty(first)) continue;
+			if (queried_taxonomy === 'post_tag') throw new Error("BINA's WP_Query object queried for a tag is not ported yet.");
+			if (queried_taxonomy === 'category') {
+				const by = items.field === 'slug' ? 't.slug' : items.field === 'name' ? 't.name' : items.field === 'term_taxonomy_id' ? 'tt.term_taxonomy_id' : 't.term_id';
+				const the_cat = await wp.db.prepare(`SELECT t.term_id, t.slug FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = 'category' AND ${by} = ?`).bind(by === 't.slug' || by === 't.name' ? String(first) : php_int(first)).first<{ term_id: number; slug: string }>();
+				if (the_cat) { qv.cat = the_cat.term_id; qv.category_name = the_cat.slug; }
+			}
+		}
+	}
 	const rand = qv.orderby === 'rand';
 	if (!('order' in qv)) qv.order = rand ? '' : 'DESC';
 	else qv.order = rand ? '' : String(qv.order).toUpperCase() === 'ASC' ? 'ASC' : 'DESC'; // parse_order()
@@ -600,6 +789,8 @@ export async function wp_query_json(wp: WP, q: WP_Query, o: { posts: Record<stri
 		qv.post__not_in = [...(qv.post__not_in as number[])].sort((a, b) => a - b);
 		where += ` AND wp_posts.ID NOT IN (${(qv.post__not_in as number[]).map(id => Math.abs(php_int(id))).join(',')})`;
 	}
+	where += tax_sql.where;
+	const groupby = tax.queries.length ? 'GROUP BY wp_posts.ID' : '';
 	// Order by.
 	let orderby: string;
 	if (php_empty(qv.orderby)) orderby = `wp_posts.post_date ${qv.order}`;
@@ -653,7 +844,7 @@ export async function wp_query_json(wp: WP, q: WP_Query, o: { posts: Record<stri
 	const found_rows = !qv.no_found_rows && limits ? 'SQL_CALC_FOUND_ROWS' : '';
 	// The split query (the IDs first, then their posts) when there are limits under 500 posts.
 	const fields = limits && (qv.posts_per_page as number) < 500 ? 'wp_posts.ID' : 'wp_posts.*';
-	const request = `SELECT ${found_rows}  ${fields}\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1 ${where}\n\t\t\t\t\t \n\t\t\t\t\t ${orderby ? `ORDER BY ${orderby}` : ''}\n\t\t\t\t\t ${limits}`;
+	const request = `SELECT ${found_rows}  ${fields}\n\t\t\t\t\t FROM wp_posts ${tax_sql.join}\n\t\t\t\t\t WHERE 1=1 ${where}\n\t\t\t\t\t ${groupby}\n\t\t\t\t\t ${orderby ? `ORDER BY ${orderby}` : ''}\n\t\t\t\t\t ${limits}`;
 	// set_found_posts(): FOUND_ROWS() with limits, else the posts fetched (before the sticky posts); none for no posts.
 	let found_posts = 0, max_num_pages = 0;
 	if (!qv.no_found_rows && q.posts.length) {
@@ -663,11 +854,11 @@ export async function wp_query_json(wp: WP, q: WP_Query, o: { posts: Record<stri
 	if (o.global_query && flags.is_post_type_archive) throw new Error("BINA's WP_Query object queried for its post type archive is not ported yet.");
 	return {
 		query, query_vars: qv,
-		tax_query: { queries: [], relation: 'AND', queried_terms: [], primary_table: 'wp_posts', primary_id_column: 'ID' },
+		tax_query: { queries: tax.queries, relation: tax.relation, queried_terms: Object.keys(tax.queried_terms).length ? tax.queried_terms : [], primary_table: flags.is_singular ? null : 'wp_posts', primary_id_column: flags.is_singular ? null : 'ID' },
 		meta_query: { queries: [], relation: null, meta_table: null, meta_id_column: null, primary_table: null, primary_id_column: null },
 		date_query: false,
 		// (generate_postdata(): get_queried_object() on the module's query, nothing for the home page)
-		...(o.global_query ? { queried_object: null, queried_object_id: null } : {}),
+		...(o.global_query ? await json_queried_object(wp, flags, qv, tax) : {}),
 		request, posts: o.posts, post_count: o.posts.length, current_post: -1, before_loop: false, in_the_loop: false,
 		...(o.posts.length ? { post: o.posts[0] } : {}),
 		comment_count: 0, current_comment: -1, found_posts, max_num_pages, max_num_comment_pages: 0,
