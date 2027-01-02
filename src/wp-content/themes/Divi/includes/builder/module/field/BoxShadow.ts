@@ -112,6 +112,9 @@ export function has_inset(attrs: Props, advanced_options: Record<string, unknown
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/field/BoxShadow.php _action_et_pb_box_shadow_overlay 4.27.6
+// (BoxShadow.php loads with the builder's modules: not in a REST request, which prints the site's footer only for the Legacy
+// Widget block's preview)
 add_action('wp_footer', '_action_et_pb_box_shadow_overlay', (wp: WP) => {
+	if (wp.globals.rest_page) return;
 	wp_localize_script(wp, COMBINED_SCRIPT_HANDLE, 'et_pb_box_shadow_elements', box_shadow_elements(wp));
 }, 10, THEME);
