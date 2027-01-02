@@ -31,9 +31,7 @@ export const ET_CORE_VERSION = '4.27.6';
 // Order on that request in PHP: et_setup_theme (after_setup_theme 10: et_core_maybe_set_updated), et_core_init
 // (after_setup_theme 9999999), the builder's loading (init PHP_INT_MIN: framework.php's one-time migrations) and its init 1
 // and 9 callbacks, then check_theme_switched (init 99: after_switch_theme), wp_loaded (wp-admin) or wp (the public site), and
-// admin_init. Our bootstrap has no init before it finishes a theme switch, so it fires after_setup_theme right before, and
-// the init callbacks that come before check_theme_switched run at the end of after_setup_theme, at ET_INIT( <their init
-// priority> ) (theme.ts), in the same order.
+// admin_init. Our bootstrap fires them in that order on every request (wp-settings.ts).
 
 // defined( 'ET_CORE_UPDATED' ): this request is the first with a new core version (or the first one at all).
 const core_updated = new WeakSet<WP>();
@@ -360,6 +358,22 @@ export async function et_core_get_et_account(wp: WP): Promise<{ et_username: Php
 	const options = await get_option(wp, 'et_automatic_updates_options', []);
 	const o = options && typeof options === 'object' && !Array.isArray(options) ? options as Record<string, PhpValue> : {};
 	return { et_username: o.username ?? '', et_api_key: o.api_key ?? '', status: await get_option(wp, 'et_account_status', 'not_active') };
+}
+
+// @ports wp-content/themes/Divi/core/functions.php et_core_get_post_builder_meta 4.27.6 (get_post_meta( $post_id ): the raw values,
+// keys in the order their first row was added, each key's values in order; the builder's keys but its A/B testing ones)
+export async function et_core_get_post_builder_meta(wp: WP, post_id: number): Promise<{ key: string; value: string }[]> {
+	const { results } = await wp.db.prepare('SELECT meta_key, meta_value FROM wp_postmeta WHERE post_id = ? ORDER BY meta_id').bind(post_id).all<{ meta_key: string; meta_value: string }>();
+	const by_key = new Map<string, string[]>();
+	for (const row of results) by_key.set(row.meta_key, [...(by_key.get(row.meta_key) ?? []), row.meta_value]);
+	const meta: { key: string; value: string }[] = [];
+	for (const [key, values] of by_key) {
+		if (!key.startsWith('_et_pb_') && !key.startsWith('_et_builder_')) continue;
+		// Do not copy A/B meta as it is post-specific.
+		if (key.startsWith('_et_pb_ab_')) continue;
+		for (const value of values) meta.push({ key, value });
+	}
+	return meta;
 }
 
 // ---- Ajax answers ----

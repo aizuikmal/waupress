@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/theme-before-wrappers.php, theme-after-header.php, theme-footer.php, theme-after-footer.php and
 // theme-after-wrappers.php: the partials Divi prints around the Theme Builder's layouts (includes/theme-builder.ts), duplicating
 // header.php's and footer.php's wrappers. No product tour (it needs the Visual Builder). theme-header.php (a template with the
-// theme's own header and a Theme Builder footer) is not ported yet.
+// theme's own header and a Theme Builder body or footer): theme-header.ts.
 import type { WP } from '../../../wp-settings';
 import { do_action } from '../../../wp-includes/plugin';
 import { main_footer } from './footer';

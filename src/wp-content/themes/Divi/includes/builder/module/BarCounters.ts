@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/includes/builder/module/BarCounters.php: ET_Builder_Module_Bar_Counters, the Bar Counters module;
-// its bars (et_pb_counter) render inside it (BarCountersItem.ts) and read what it passes them. Ported with its default
-// settings (the accent color bars, light background layout) and its main attribute (use_percentages): no bar or background
-// colors, one value for every device. Its background's parallax image, video, pattern and mask render in each bar
+// its bars (et_pb_counter) render inside it (BarCountersItem.ts) and read what it passes them. Ported with its settings
+// (use_percentages, the bar color, text orientation and background layout per device, hover and sticky; the design settings:
+// the generic processors). Its background's parallax image, video, pattern and mask render in each bar
 // (BarCountersItem.ts).
 import type { WP } from '../../../../../../wp-settings';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -83,7 +83,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // color, read per request).
 add_shortcode('et_pb_counters', async (wp, atts, content) => _render(wp, 'et_pb_counters', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { use_percentages: ['on', 'off'] },
+	allowed: { use_percentages: ['on', 'off'], bar_bg_color: null, text_orientation: ['left', 'center', 'right', 'justified'], background_layout: ['light', 'dark'] },
+	responsive: ['bar_bg_color', 'use_percentages', 'text_orientation', 'background_layout'], hover: ['bar_bg_color', 'use_percentages', 'background_layout'],
+	sticky: ['bar_bg_color', 'background_layout'],
 	defaults: {
 		bar_bg_color: await et_builder_accent_color(wp), use_percentages: 'on', background_color: '', background_enable_color: 'on', use_background_color_gradient: 'off',
 		background_image: '', text_orientation: '', background_layout: 'light', module_id: '',

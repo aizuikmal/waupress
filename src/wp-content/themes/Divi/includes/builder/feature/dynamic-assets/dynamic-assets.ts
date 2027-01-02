@@ -17,17 +17,26 @@ export async function et_is_dynamic_front_end_request(wp: WP): Promise<boolean> 
 	return !(q.is_paged && (await et_get_option(wp, 'divi_blog_style', 'off')) === 'on');
 }
 
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_preview_page_disable_dynamic_assets 4.27.6 (its filters on `wp`
+// for the builder's preview page: et_disable_js_on_demand true, et_use_dynamic_css and et_should_generate_dynamic_assets false,
+// Critical CSS off (et_builder_critical_css_enabled), no feature cache, all the modules' data loaded; here each function asks)
+// ($wp_query->get( 'et_pb_preview' ): the URL's query var, with a preview nonce: is_et_pb_preview())
+export const et_pb_preview_page_disables_dynamic_assets = (wp: WP) =>
+	wp.url.searchParams.get('et_pb_preview') === 'true' && wp.url.searchParams.has('et_pb_preview_nonce');
+
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/dynamic-assets.php et_should_generate_dynamic_assets 4.27.6
 // (et-cache is always writable here)
-export const et_should_generate_dynamic_assets = (wp: WP) => et_is_dynamic_front_end_request(wp);
+export const et_should_generate_dynamic_assets = async (wp: WP) => !et_pb_preview_page_disables_dynamic_assets(wp) && await et_is_dynamic_front_end_request(wp);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/dynamic-assets.php et_use_dynamic_css 4.27.6
 export async function et_use_dynamic_css(wp: WP): Promise<boolean> {
+	if (et_pb_preview_page_disables_dynamic_assets(wp)) return false;
 	return (await et_get_option(wp, 'divi_dynamic_css', 'on')) === 'on' && await et_should_generate_dynamic_assets(wp);
 }
 
 // @ports wp-content/themes/Divi/includes/builder/feature/dynamic-assets/dynamic-assets.php et_disable_js_on_demand 4.27.6
 export async function et_disable_js_on_demand(wp: WP): Promise<boolean> {
+	if (et_pb_preview_page_disables_dynamic_assets(wp)) return true;
 	return (await et_get_option(wp, 'divi_dynamic_js_libraries', 'on')) !== 'on' || !(await et_is_dynamic_front_end_request(wp));
 }
 

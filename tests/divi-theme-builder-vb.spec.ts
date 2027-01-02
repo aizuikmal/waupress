@@ -9,7 +9,9 @@
 // 13h: the same for a body layout (a Text and a Post Content module) and a footer layout, all three in the Default Website
 // Template, each opened from its Edit button; then the Visual Builder on a page under that template (/<page>/?et_fb=1: the
 // page.php template, the header and footer layouts rendered empty for the app, its unified styles named after the layouts:
-// et-core-unified-vb-tb-<header>-tb-<body>-tb-<footer>-<page>): HTML identical, the screen, and its save.
+// et-core-unified-vb-tb-<header>-tb-<body>-tb-<footer>-<page>): HTML identical, the screen, and its save. The body layout has
+// custom CSS of its own (made but never printed in the builder). Then the same builder page on the site, logged out (its unified
+// styles with the layouts': the first view writes them, the next prints them): HTML identical both times, and the screen.
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -27,21 +29,19 @@ const FOOTER = `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column t
 const PAGE_SLUG = 'bina-tb-vb-page';
 const PAGE = `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}][et_pb_text ${V}]<p>Hello from the page</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`;
 const DATE = '2026-12-01 10:00:00';
+const BODY_CSS = '.et-l--body .et_pb_text_inner { letter-spacing: 1px; }';
 const B = { _builder_version: '4.27.6', _module_preset: 'default', global_colors_info: '{}' };
 // The layout's builder data as the app sends it back: the Text module's new content.
 const EDITED = [{ type: 'et_pb_section', attrs: { ...B }, content: [{ type: 'et_pb_row', attrs: { ...B }, content: [
 	{ type: 'et_pb_column', attrs: { ...B, type: '4_4' }, content: [{ type: 'et_pb_text', attrs: { ...B }, content: '<p>Edited <em>in the Theme Builder</em>.</p>' }] },
 ] }] }];
 
-async function fetch_retry(url: string, init?: RequestInit): Promise<Response> {
-	try { return await fetch(url, init); } catch { await new Promise(r => setTimeout(r, 2000)); return fetch(url, init); }
-}
 async function cookie(base: string): Promise<string> {
-	const login = () => fetch_retry(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login();
 	const c = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
-	await fetch_retry(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie: c } }); // Divi's one-time migrations
+	await fetch(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie: c } }); // Divi's one-time migrations
 	return c;
 }
 function rows(base: string, query: string): Record<string, string>[] {
@@ -185,7 +185,7 @@ test('Divi: a header layout in the Visual Builder of the Theme Builder', async (
 		const paths = Object.fromEntries([REF, OURS].map(base => { const u = new URL(made.get(base)!.url.replaceAll('&amp;', '&')); return [base, u.pathname + u.search]; }));
 		expect(paths[OURS].replaceAll(made.get(OURS)!.id, 'ID'), 'the layout\'s builder URL').toBe(paths[REF].replaceAll(made.get(REF)!.id, 'ID'));
 		// The first view writes the cached files (and turns the product tour off for the user).
-		for (const base of [REF, OURS]) expect((await fetch_retry(base + paths[base], { headers: { cookie: cookies[base] } })).status, `${base}: the first view`).toBe(200);
+		for (const base of [REF, OURS]) expect((await fetch(base + paths[base], { headers: { cookie: cookies[base] } })).status, `${base}: the first view`).toBe(200);
 		const ids = [made.get(REF)!.id, made.get(OURS)!.id];
 		const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', paths[REF], '--login', '--brand', '--all'], { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, OURS_PATH: paths[OURS] } });
 		if (!out.startsWith('identical:')) {
@@ -196,11 +196,11 @@ test('Divi: a header layout in the Visual Builder of the Theme Builder', async (
 		// The save, as the app posts it (ETBuilderBackendDynamic.nonces.renderSave).
 		const answers: Record<string, unknown> = {};
 		for (const base of [REF, OURS]) {
-			const html = await (await fetch_retry(base + paths[base], { headers: { cookie: cookies[base] } })).text();
+			const html = await (await fetch(base + paths[base], { headers: { cookie: cookies[base] } })).text();
 			const nonce = html.match(/"renderSave":"([0-9a-f]{10})"/)?.[1];
 			expect(nonce, `${base}: the save nonce`).toBeTruthy();
 			const body = new URLSearchParams({ action: 'et_fb_ajax_save', et_fb_save_nonce: nonce!, post_id: made.get(base)!.id, 'options[status]': 'publish', modules: JSON.stringify(EDITED), layout_type: '' });
-			answers[base] = await (await fetch_retry(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: cookies[base] } })).json();
+			answers[base] = await (await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: cookies[base] } })).json();
 		}
 		expect(answers[OURS], 'the save answer').toEqual(answers[REF]);
 		expect((answers[REF] as { success: boolean }).success, 'the reference saved').toBe(true);
@@ -236,11 +236,11 @@ async function builder_page(paths: Record<string, string>, ids: string[]) {
 async function save(paths: Record<string, string>, post_ids: Record<string, string>, cookies: Record<string, string>) {
 	const answers: Record<string, unknown> = {};
 	for (const base of [REF, OURS]) {
-		const html = await (await fetch_retry(base + paths[base], { headers: { cookie: cookies[base] } })).text();
+		const html = await (await fetch(base + paths[base], { headers: { cookie: cookies[base] } })).text();
 		const nonce = html.match(/"renderSave":"([0-9a-f]{10})"/)?.[1];
 		expect(nonce, `${base}: the save nonce`).toBeTruthy();
 		const body = new URLSearchParams({ action: 'et_fb_ajax_save', et_fb_save_nonce: nonce!, post_id: post_ids[base], 'options[status]': 'publish', modules: JSON.stringify(EDITED), layout_type: '' });
-		answers[base] = await (await fetch_retry(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: cookies[base] } })).json();
+		answers[base] = await (await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', body, headers: { cookie: cookies[base] } })).json();
 	}
 	expect(answers[OURS], `${paths[REF]}: the save answer`).toEqual(answers[REF]);
 	expect((answers[REF] as { success: boolean }).success, 'the reference saved').toBe(true);
@@ -275,9 +275,11 @@ test('Divi: body and footer layouts in the Visual Builder of the Theme Builder, 
 				const id = Number(layouts[base][area].id);
 				sql(base, `UPDATE wp_posts SET post_content = '${content.replace(/'/g, "''")}', post_date = '${DATE}', post_date_gmt = '${DATE}', post_modified = '${DATE}', post_modified_gmt = '${DATE}' WHERE ID = ${id}`);
 			}
+			// The body layout's own custom CSS (in its builder, and in the page's styles on the site).
+			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${Number(layouts[base].body.id)}, '_et_pb_custom_css', '${BODY_CSS}')`);
 			// The page under the template (a builder page, as divi-visual-builder.spec.ts makes it).
-			const nonce = await (await fetch_retry(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie: cookies[base] } })).text();
-			const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
+			const nonce = await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie: cookies[base] } })).text();
+			const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
 				method: 'POST', headers: { cookie: cookies[base], 'X-WP-Nonce': nonce, 'Content-Type': 'application/json' },
 				body: JSON.stringify({ title: PAGE_SLUG, slug: PAGE_SLUG, content: PAGE, status: 'publish', date_gmt: '2026-12-01T10:00:00' }),
 			});
@@ -293,7 +295,7 @@ test('Divi: body and footer layouts in the Visual Builder of the Theme Builder, 
 			const paths = Object.fromEntries([REF, OURS].map(base => { const u = new URL(layouts[base][area].url.replaceAll('&amp;', '&')); return [base, u.pathname + u.search]; }));
 			expect(paths[OURS].replaceAll(layouts[OURS][area].id, 'ID'), `the ${area} layout's builder URL`).toBe(paths[REF].replaceAll(layouts[REF][area].id, 'ID'));
 			// The first view writes the cached files (and turns the product tour off for the user).
-			for (const base of [REF, OURS]) expect((await fetch_retry(base + paths[base], { headers: { cookie: cookies[base] } })).status, `${base}: the ${area} layout's first view`).toBe(200);
+			for (const base of [REF, OURS]) expect((await fetch(base + paths[base], { headers: { cookie: cookies[base] } })).status, `${base}: the ${area} layout's first view`).toBe(200);
 			const post_ids = Object.fromEntries([REF, OURS].map(base => [base, layouts[base][area].id]));
 			await builder_page(paths, ids);
 			await compare(browser, `divi-tb-vb-${area}`, (page, base) => open(page, base, i + 1), {});
@@ -305,10 +307,23 @@ test('Divi: body and footer layouts in the Visual Builder of the Theme Builder, 
 			if (base === REF) wpcli('cache', 'flush');
 		}
 		const paths = Object.fromEntries([REF, OURS].map(base => [base, `/${PAGE_SLUG}/?et_fb=1&PageSpeed=off`]));
-		for (const base of [REF, OURS]) expect((await fetch_retry(base + paths[base], { headers: { cookie: cookies[base] } })).status, `${base}: the page's first view`).toBe(200);
+		for (const base of [REF, OURS]) expect((await fetch(base + paths[base], { headers: { cookie: cookies[base] } })).status, `${base}: the page's first view`).toBe(200);
 		await builder_page(paths, ids);
 		await compare(browser, 'divi-tb-vb-page', (page, base) => open_page(page, base, paths[base]), { mask: ['#wp-admin-bar-wp-logo'] });
 		await save(paths, pages, cookies);
+		// The builder page on the site, logged out, under the template: its unified styles (the Customizer's CSS, the layouts' and
+		// its own) in et-core-unified-tb-<header>-tb-<body>-tb-<footer>-<page>; the first view writes the files, the next one prints them.
+		const site_ids = `--ids=${[REF, OURS].map(base => [...['header', 'body', 'footer'].map(a => layouts[base][a].id), pages[base]].join(',')).join(':')}`;
+		for (const when of ['the first view', 'a later view']) {
+			const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', `/${PAGE_SLUG}/`, '--all', '--brand', site_ids], { encoding: 'utf8', maxBuffer: 1 << 28 });
+			expect(out.startsWith('identical:'), `/${PAGE_SLUG}/ on the site, ${when}: ${out.slice(0, 20_000)}`).toBe(true);
+		}
+		await compare(browser, 'divi-tb-vb-page-site', async (page, base) => {
+			await page.goto(`${base}/${PAGE_SLUG}/`);
+			await page.waitForLoadState('load');
+			await page.evaluate('document.fonts.ready');
+			await page.waitForTimeout(600);
+		});
 	} finally {
 		if (process.env.KEEP) writeFileSync(KEPT, JSON.stringify({ before, made: [...made] }));
 		else await cleanup(browser, before, made);

@@ -862,7 +862,7 @@ export async function et_theme_builder_filter_resolve_default_dynamic_content(wp
 add_filter('et_builder_resolve_dynamic_content', 'et_theme_builder_filter_resolve_default_dynamic_content', et_theme_builder_filter_resolve_default_dynamic_content, 11, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/local-library.php is_et_theme_builder_template_preview 4.27.6
-function is_et_theme_builder_template_preview(wp: WP): boolean {
+export function is_et_theme_builder_template_preview(wp: WP): boolean {
 	const preview = wp.globals.wp_query?.query_vars.et_pb_preview ?? wp.url.searchParams.get('et_pb_preview');
 	return preview === 'true' && wp.url.searchParams.has('et_pb_preview_nonce') && wp.url.searchParams.has('item_id');
 }
@@ -876,3 +876,8 @@ async function et_builder_get_current_builder_type(wp: WP): Promise<'fe' | 'tb' 
 	if (await et_core_is_fb_enabled(wp)) return 'vb';
 	return 'fe';
 }
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-content.php et_builder_filter_resolve_dynamic_post_content_field 4.27.6
+// Resolve a dynamic group post content field for the builder (et_builder_ajax_resolve_post_content).
+add_filter('et_builder_resolve_dynamic_post_content_field', 'et_builder_filter_resolve_dynamic_post_content_field',
+	(wp: WP, field: string, settings: Settings, post_id: number, overrides: Record<string, string> = {}, is_content = false) => et_builder_resolve_dynamic_content(wp, field, settings, post_id, 'edit', overrides, is_content), 10, THEME);

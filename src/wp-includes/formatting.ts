@@ -5,6 +5,15 @@ import { wp_allowed_protocols, wp_kses_bad_protocol, wp_kses_normalize_entities 
 export const wp_strip_all_tags = (s: string) =>
 	s.replace(/<(script|style)[^>]*?>.*?<\/\1>/gis, '').replace(/<[^>]*>/g, '').trim();
 
+// @ports wp-includes/formatting.php wp_unslash 7.2 (stripslashes_deep: a backslash before a character goes, "\0" is NUL, as
+// PHP's stripslashes(); arrays walked)
+export function wp_unslash<T>(value: T): T {
+	if (typeof value === 'string') return value.replace(/\\([\s\S]?)/g, (_m, c: string) => (c === '0' ? '\0' : c)) as T;
+	if (Array.isArray(value)) return value.map(wp_unslash) as T;
+	if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, wp_unslash(v)])) as T;
+	return value;
+}
+
 // @ports wp-includes/formatting.php sanitize_text_field 7.2 (_sanitize_text_fields: tags, line breaks, extra spaces, octets)
 export function sanitize_text_field(str: string): string {
 	let filtered = str;

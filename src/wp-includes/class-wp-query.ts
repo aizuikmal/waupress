@@ -2,7 +2,8 @@
 import { apply_filters, do_action } from './plugin';
 import type { WP } from '../wp-settings';
 import { can_post, current_user_can } from './capabilities';
-import { get_post_status } from './post';
+import { get_post_status, get_post_type_object } from './post';
+import { is_admin } from '../wp-settings';
 import { maybe_unserialize } from '../php';
 import type { Term } from './taxonomy';
 import { get_user_by, type WP_User } from './user';
@@ -13,6 +14,20 @@ export type Post = {
 	post_name: string; post_modified: string; post_modified_gmt: string; post_parent: number; guid: string;
 	menu_order: number; post_type: string; post_mime_type: string; comment_count: number;
 };
+
+// @ports wp-includes/class-wp-post.php WP_Post 7.2 (its public properties as json_encode() prints the object: a post as
+// get_post() keeps it, "raw"; the author and the comment count as the strings the database gives)
+export function wp_post_json(post: Post): Record<string, unknown> {
+	const row = post as Post & Partial<Record<'to_ping' | 'pinged' | 'post_content_filtered', string>>;
+	return {
+		ID: post.ID, post_author: String(post.post_author), post_date: post.post_date, post_date_gmt: post.post_date_gmt, post_content: post.post_content,
+		post_title: post.post_title, post_excerpt: post.post_excerpt, post_status: post.post_status, comment_status: post.comment_status,
+		ping_status: post.ping_status, post_password: post.post_password, post_name: post.post_name, to_ping: row.to_ping ?? '', pinged: row.pinged ?? '',
+		post_modified: post.post_modified, post_modified_gmt: post.post_modified_gmt, post_content_filtered: row.post_content_filtered ?? '',
+		post_parent: Number(post.post_parent), guid: post.guid, menu_order: Number(post.menu_order), post_type: post.post_type, post_mime_type: post.post_mime_type,
+		comment_count: String(post.comment_count), filter: 'raw',
+	};
+}
 
 export type QueryVars = {
 	post_type: string;
@@ -452,7 +467,6 @@ export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
 	// @ports wp-includes/class-wp-query.php WP_Query::set_found_posts 7.2
 	if (limit) {
 		q.found_posts = (await wp.db.prepare(`SELECT COUNT(*) n FROM wp_posts p WHERE ${sql_where}`).bind(...args).first<{ n: number }>())?.n ?? 0;
-		if (v.offset !== undefined && v.offset !== '' && !isNaN(Number(v.offset))) q.found_posts = Math.max(0, q.found_posts - absint(v.offset) + (page - 1) * 0);
 		q.max_num_pages = Math.ceil(q.found_posts / v.posts_per_page);
 	} else { q.found_posts = q.posts.length; q.max_num_pages = q.posts.length ? 1 : 0; }
 
@@ -497,6 +511,170 @@ export async function get_posts(wp: WP, q: WP_Query): Promise<void> {
 const current_mysql = (wp: WP) => new Date(Date.now() + Number(wp.options.get('gmt_offset') ?? 0) * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
 // @ports wp-includes/formatting.php sanitize_title_for_query 7.2
 const sanitize_title_for_query = (s: string) => decodeURIComponent(s).toLowerCase();
+
+// @ports wp-includes/class-wp-query.php WP_Query::fill_query_vars 7.2
+const FILL_KEYS = ['error', 'm', 'p', 'post_parent', 'subpost', 'subpost_id', 'attachment', 'attachment_id', 'name', 'pagename', 'page_id', 'second', 'minute', 'hour', 'day',
+	'monthnum', 'year', 'w', 'category_name', 'tag', 'cat', 'tag_id', 'author', 'author_name', 'feed', 'tb', 'paged', 'meta_key', 'meta_value', 'preview', 's', 'sentence',
+	'title', 'fields', 'menu_order', 'embed'];
+const FILL_ARRAY_KEYS = ['category__in', 'category__not_in', 'category__and', 'post__in', 'post__not_in', 'post_name__in', 'tag__in', 'tag__not_in', 'tag__and',
+	'tag_slug__in', 'tag_slug__and', 'post_parent__in', 'post_parent__not_in', 'author__in', 'author__not_in', 'search_columns'];
+// The flags json_encode() prints, in the order WP_Query declares them.
+const JSON_FLAGS = ['is_single', 'is_preview', 'is_page', 'is_archive', 'is_date', 'is_year', 'is_month', 'is_day', 'is_time', 'is_author', 'is_category', 'is_tag',
+	'is_tax', 'is_search', 'is_feed', 'is_comment_feed', 'is_trackback', 'is_home', 'is_privacy_policy', 'is_404', 'is_embed', 'is_paged', 'is_admin', 'is_attachment',
+	'is_singular', 'is_robots', 'is_favicon', 'is_sitemap', 'is_random', 'is_posts_page', 'is_post_type_archive'];
+// The query vars wp_query_json() follows through parse_query() and get_posts(); another one throws.
+const JSON_VARS = new Set(['posts_per_page', 'post_type', 'post_status', 'perm', 'paged', 'offset', 'orderby', 'order', 'nopaging', 'post__not_in', 'et_is_home']);
+// get_post_stati(): the statuses in their registration order.
+const POST_STATI = ['publish', 'future', 'draft', 'pending', 'private', 'trash', 'auto-draft', 'inherit'];
+// WP_Query::parse_orderby()'s columns for the orderby values wp_query_json() follows.
+const ORDERBY_COLUMNS: Record<string, string> = {
+	post_name: 'post_name', post_author: 'post_author', post_date: 'post_date', post_title: 'post_title', post_modified: 'post_modified', post_parent: 'post_parent',
+	post_type: 'post_type', name: 'post_name', author: 'post_author', date: 'post_date', title: 'post_title', modified: 'post_modified', parent: 'post_parent',
+	type: 'post_type', ID: 'ID', menu_order: 'menu_order', comment_count: 'comment_count',
+};
+const php_int = (v: unknown) => (typeof v === 'number' ? Math.trunc(v) : typeof v === 'boolean' ? Number(v) : parseInt(String(v ?? ''), 10) || 0);
+const php_empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === 0 || v === '0' || (Array.isArray(v) && !v.length);
+
+// @ports wp-includes/class-wp-query.php WP_Query::parse_query 7.2 (what its query vars and flags become for the vars of JSON_VARS)
+// @ports wp-includes/class-wp-query.php WP_Query::get_posts 7.2 (its query vars, the request it makes (the split query of IDs when
+// there are limits under 500 posts) and its found posts, for the vars of JSON_VARS: a post type and explicit statuses)
+// @ports wp-includes/class-wp-query.php WP_Query::set_found_posts 7.2
+// @ports wp-includes/class-wp-query.php WP_Query::parse_order 7.2
+// @ports wp-includes/class-wp-query.php WP_Query::parse_orderby 7.2 (the columns of ORDERBY_COLUMNS)
+// What json_encode() prints for a WP_Query (the Visual Builder's computed fields send the queries of Divi's modules whole): its
+// public properties as PHP's parse_query() and get_posts() leave them. `q` is the query new_wp_query() ran on `q.query`, which
+// gives the posts and their count; `posts` the posts as the module's loop left them (each WP_Post object, wp_post_json(), with
+// what the module added); `global_query` that the loop ran with the query as the global $wp_query (generate_postdata() then asks
+// for its queried object). `extra`: the properties the module added to the query.
+export async function wp_query_json(wp: WP, q: WP_Query, o: { posts: Record<string, unknown>[]; global_query: boolean }, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+	const query = q.query;
+	for (const key of Object.keys(query)) if (!JSON_VARS.has(key)) throw new Error(`BINA's WP_Query object for the query var ${key} is not ported yet.`);
+	const qv: Record<string, unknown> = { ...query };
+	const fill = () => {
+		for (const key of FILL_KEYS) qv[key] ??= '';
+		for (const key of FILL_ARRAY_KEYS) qv[key] ??= [];
+	};
+	// parse_query()
+	fill();
+	qv.p = php_int(qv.p);
+	for (const key of ['page_id', 'year', 'monthnum', 'day', 'w', 'paged', 'attachment_id']) qv[key] = Math.abs(php_int(qv[key]));
+	const flags: Record<string, boolean> = Object.fromEntries(JSON_FLAGS.map(f => [f, false]));
+	const post_type_obj = typeof qv.post_type === 'string' && qv.post_type !== '' ? get_post_type_object(wp, qv.post_type) : null;
+	if (post_type_obj?.has_archive) flags.is_post_type_archive = true;
+	if (flags.is_post_type_archive) flags.is_archive = true;
+	if (qv.paged !== '' && php_int(qv.paged) > 1) flags.is_paged = true;
+	if (is_admin(wp)) flags.is_admin = true;
+	if (!(flags.is_singular || flags.is_archive || flags.is_search || flags.is_feed || flags.is_trackback || flags.is_404 || flags.is_admin || flags.is_robots || flags.is_favicon || flags.is_sitemap)) flags.is_home = true;
+	if (flags.is_home && wp.options.get('show_on_front') === 'page' && Number(wp.options.get('page_on_front') ?? 0)) throw new Error("BINA's WP_Query object with a static front page is not ported yet.");
+	if (typeof qv.post_type === 'string' && qv.post_type !== '') qv.post_type = qv.post_type.toLowerCase().replace(/[^a-z0-9_-]/g, ''); // sanitize_key()
+	if (!php_empty(qv.post_status)) {
+		qv.post_status = Array.isArray(qv.post_status) ? [...new Set((qv.post_status as string[]).map(s => String(s).toLowerCase().replace(/[^a-z0-9_-]/g, '')))].sort() : String(qv.post_status).replace(/[^a-z0-9_,-]/g, '');
+	}
+	// pre_get_posts: Divi's modules mark their query as the home page's (et_is_home), as it is on the front end without categories.
+	if (qv.et_is_home === true) flags.is_home = true;
+	// get_posts()
+	fill();
+	qv.ignore_sticky_posts ??= false;
+	qv.suppress_filters ??= false;
+	qv.cache_results ??= true;
+	qv.update_post_term_cache ??= true;
+	qv.update_menu_item_cache ??= false;
+	if (!('lazy_load_term_meta' in qv)) qv.lazy_load_term_meta = qv.update_post_term_cache;
+	else if (qv.lazy_load_term_meta) qv.update_post_term_cache = true;
+	qv.update_post_meta_cache ??= true;
+	if (!('post_type' in qv)) qv.post_type = flags.is_search ? 'any' : '';
+	const post_type = qv.post_type as string;
+	if (php_empty(qv.posts_per_page)) qv.posts_per_page = wp.options.get('posts_per_page') ?? '10';
+	if (!('nopaging' in qv)) qv.nopaging = php_int(qv.posts_per_page) === -1;
+	qv.posts_per_page = php_int(qv.posts_per_page);
+	if ((qv.posts_per_page as number) < -1) qv.posts_per_page = Math.abs(qv.posts_per_page as number);
+	else if (qv.posts_per_page === 0) qv.posts_per_page = 1;
+	if (!('comments_per_page' in qv) || php_int(qv.comments_per_page) === 0) qv.comments_per_page = wp.options.get('comments_per_page') ?? '50';
+	qv.no_found_rows = 'no_found_rows' in qv ? !!qv.no_found_rows : false;
+	if (qv.fields === '') qv.fields = 'all';
+	const rand = qv.orderby === 'rand';
+	if (!('order' in qv)) qv.order = rand ? '' : 'DESC';
+	else qv.order = rand ? '' : String(qv.order).toUpperCase() === 'ASC' ? 'ASC' : 'DESC'; // parse_order()
+	let where = '';
+	if (!php_empty(qv.post__not_in)) {
+		qv.post__not_in = [...(qv.post__not_in as number[])].sort((a, b) => a - b);
+		where += ` AND wp_posts.ID NOT IN (${(qv.post__not_in as number[]).map(id => Math.abs(php_int(id))).join(',')})`;
+	}
+	// Order by.
+	let orderby: string;
+	if (php_empty(qv.orderby)) orderby = `wp_posts.post_date ${qv.order}`;
+	else if (qv.orderby === 'none') orderby = '';
+	else {
+		const orderby_array: string[] = [];
+		for (const key of String(qv.orderby).split(' ')) {
+			if (key === 'rand') { orderby_array.push('RAND()'); continue; }
+			if (!ORDERBY_COLUMNS[key]) throw new Error(`BINA's WP_Query object ordered by "${key}" is not ported yet.`);
+			orderby_array.push(`wp_posts.${ORDERBY_COLUMNS[key]}`);
+		}
+		orderby = orderby_array.join(` ${qv.order}, `);
+		if (orderby === '') orderby = `wp_posts.post_date ${qv.order}`;
+		else if (qv.order !== '') orderby += ` ${qv.order}`;
+	}
+	// The post type and its statuses.
+	let post_type_where: string, post_type_object;
+	if (post_type === 'any' || Array.isArray(post_type)) throw new Error("BINA's WP_Query object for several post types is not ported yet.");
+	else if (post_type !== '') { post_type_where = ` AND wp_posts.post_type = '${post_type.replace(/'/g, "\\'")}'`; post_type_object = get_post_type_object(wp, post_type); }
+	else { post_type_where = " AND wp_posts.post_type = 'post'"; post_type_object = get_post_type_object(wp, 'post'); }
+	const read_private_cap = post_type_object ? post_type_object.cap.read_private_posts : `read_private_${post_type}s`;
+	if (php_empty(qv.post_status)) throw new Error("BINA's WP_Query object without explicit statuses is not ported yet.");
+	where += post_type_where;
+	const q_status = (Array.isArray(qv.post_status) ? [...(qv.post_status as string[])] : String(qv.post_status).split(',')).sort();
+	if (q_status.includes('any')) throw new Error("BINA's WP_Query object for any status is not ported yet.");
+	let r_status: string[] = [];
+	let p_status: string[] = [];
+	for (const status of POST_STATI) if (q_status.includes(status)) (status === 'private' ? p_status : r_status).push(`wp_posts.post_status = '${status}'`);
+	if (php_empty(qv.perm) || qv.perm !== 'readable') { r_status = [...r_status, ...p_status]; p_status = []; }
+	const statuswheres: string[] = [];
+	if (r_status.length) {
+		if (qv.perm === 'editable') throw new Error("BINA's WP_Query object for editable posts is not ported yet.");
+		statuswheres.push(`(${r_status.join(' OR ')})`);
+	}
+	if (p_status.length) {
+		statuswheres.push(qv.perm === 'readable' && !(await current_user_can(wp, read_private_cap)) ? `(wp_posts.post_author = ${wp.user?.ID ?? 0} AND (${p_status.join(' OR ')}))` : `(${p_status.join(' OR ')})`);
+	}
+	if (statuswheres.length) where += ` AND (${statuswheres.join(' OR ')})`;
+	// Paging.
+	let limits = '';
+	if (php_empty(qv.nopaging) && !flags.is_singular) {
+		const page = Math.abs(php_int(qv.paged)) || 1;
+		let pgstrt: string;
+		// If 'offset' is provided, it takes precedence over 'paged'.
+		if ('offset' in qv && qv.offset !== '' && qv.offset !== null && !isNaN(Number(qv.offset))) {
+			qv.offset = Math.abs(php_int(qv.offset));
+			pgstrt = `${qv.offset}, `;
+		} else pgstrt = `${Math.abs((page - 1) * (qv.posts_per_page as number))}, `;
+		limits = `LIMIT ${pgstrt}${qv.posts_per_page}`;
+	}
+	const found_rows = !qv.no_found_rows && limits ? 'SQL_CALC_FOUND_ROWS' : '';
+	// The split query (the IDs first, then their posts) when there are limits under 500 posts.
+	const fields = limits && (qv.posts_per_page as number) < 500 ? 'wp_posts.ID' : 'wp_posts.*';
+	const request = `SELECT ${found_rows}  ${fields}\n\t\t\t\t\t FROM wp_posts \n\t\t\t\t\t WHERE 1=1 ${where}\n\t\t\t\t\t \n\t\t\t\t\t ${orderby ? `ORDER BY ${orderby}` : ''}\n\t\t\t\t\t ${limits}`;
+	// set_found_posts(): FOUND_ROWS() with limits, else the posts fetched (before the sticky posts); none for no posts.
+	let found_posts = 0, max_num_pages = 0;
+	if (!qv.no_found_rows && q.posts.length) {
+		found_posts = q.found_posts;
+		if (limits) max_num_pages = Math.max(0, Math.ceil(found_posts / (qv.posts_per_page as number)));
+	}
+	if (o.global_query && flags.is_post_type_archive) throw new Error("BINA's WP_Query object queried for its post type archive is not ported yet.");
+	return {
+		query, query_vars: qv,
+		tax_query: { queries: [], relation: 'AND', queried_terms: [], primary_table: 'wp_posts', primary_id_column: 'ID' },
+		meta_query: { queries: [], relation: null, meta_table: null, meta_id_column: null, primary_table: null, primary_id_column: null },
+		date_query: false,
+		// (generate_postdata(): get_queried_object() on the module's query, nothing for the home page)
+		...(o.global_query ? { queried_object: null, queried_object_id: null } : {}),
+		request, posts: o.posts, post_count: o.posts.length, current_post: -1, before_loop: false, in_the_loop: false,
+		...(o.posts.length ? { post: o.posts[0] } : {}),
+		comment_count: 0, current_comment: -1, found_posts, max_num_pages, max_num_comment_pages: 0,
+		...flags, thumbnails_cached: false,
+		...extra,
+	};
+}
 
 // @ports wp-includes/class-wp-query.php WP_Query::query 7.2
 export async function new_wp_query(wp: WP, query: QV, main = false): Promise<WP_Query> {

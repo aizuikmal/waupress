@@ -68,7 +68,13 @@ const BUILDER_PAGE = '[et_pb_section fb_built="1" _builder_version="4.27.6" _mod
 function untrash_first_post() {
 	for (const base of [REF, OURS]) {
 		sql(base, `UPDATE wp_posts SET post_status = COALESCE((SELECT meta_value FROM wp_postmeta WHERE post_id = 1 AND meta_key = '_wp_trash_meta_status' LIMIT 1), 'publish'), post_name = REPLACE(post_name, '__trashed', '') WHERE ID = 1 AND post_status = 'trash'`);
-		sql(base, `DELETE FROM wp_postmeta WHERE post_id = 1 AND meta_key IN ('_wp_trash_meta_status', '_wp_trash_meta_time', '_wp_desired_post_slug')`);
+		// Its comments back to the statuses the trash kept (wp_untrash_post_comments; 'post-trashed' ones unapproved): left
+		// 'post-trashed', Divi counts none (et_comment_count) while the post says one.
+		const kept = String((base === REF
+			? JSON.parse(wpcli('eval', `global $wpdb; echo json_encode($wpdb->get_results("SELECT meta_value FROM wp_postmeta WHERE post_id = 1 AND meta_key = '_wp_trash_meta_comments_status'", ARRAY_A));`)) as { meta_value: string }[]
+			: d1("SELECT meta_value FROM wp_postmeta WHERE post_id = 1 AND meta_key = '_wp_trash_meta_comments_status'") as { meta_value: string }[])[0]?.meta_value ?? '');
+		for (const [, id, status] of kept.matchAll(/i:(\d+);s:\d+:"([^"]*)";/g)) sql(base, `UPDATE wp_comments SET comment_approved = '${status === 'post-trashed' ? '0' : status}' WHERE comment_ID = ${id}`);
+		sql(base, `DELETE FROM wp_postmeta WHERE post_id = 1 AND meta_key IN ('_wp_trash_meta_status', '_wp_trash_meta_time', '_wp_desired_post_slug', '_wp_trash_meta_comments_status')`);
 		// (its modified time is the trash's or the untrash's, a second apart on the two sites: put back to its date on both)
 		sql(base, 'UPDATE wp_posts SET post_modified = post_date, post_modified_gmt = post_date_gmt WHERE ID = 1');
 	}
@@ -225,10 +231,7 @@ test('Divi: the backend builder frame in the classic editor, booted, and a save 
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${made[base]}, '_et_pb_use_builder', 'on')`);
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${made[base]}, '_et_pb_show_page_creation', 'off')`);
 			// The first view: Divi turns the product tour off for the user and writes its cached files (on GET).
-			// (once more when the connection drops: the reference's keep-alive sockets close under a loaded machine, as in
-			// divi-visual-builder.spec)
-			const get = () => fetch(base + BFB_FRAME, { headers: { cookie: s.cookie } });
-			const first = await get().catch(async () => { await new Promise(r => setTimeout(r, 2000)); return get(); });
+			const first = await fetch(base + BFB_FRAME, { headers: { cookie: s.cookie } });
 			expect(first.status, `${base}: the frame's first view`).toBe(200);
 		}
 		// The frame's HTML.

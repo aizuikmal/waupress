@@ -14,7 +14,7 @@ import { get_edit_post_link, get_permalink } from '../../../../../../wp-includes
 import { wp_create_nonce } from '../../../../../../wp-includes/pluggable';
 import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
 import { admin_url } from '../../../../../../wp-settings';
-import { THEME } from '../../../theme';
+import { BUILDER_FRAMEWORK, THEME } from '../../../theme';
 import { brand_theme } from '../../../../../../brand';
 import type { PhpValue } from '../../../../../../php';
 import { get_post_meta } from '../../../../../../wp-includes/post';
@@ -44,8 +44,8 @@ async function add_edit_link(wp: WP, actions: Record<string, string>, post: Post
 	return { ...actions, divi: `<a href="${esc_url(edit_url)}" aria-label="${esc_attr(`Edit &#8220;${draft_or_post_title(post)}&#8221; in ${brand_theme(wp, 'Divi')}`)}">${brand_theme(wp, 'Edit With Divi')}</a>` };
 }
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::add_edit_link_filters 4.27.6
-add_filter('page_row_actions', 'ET_GB_Block_Editor_Integration::add_edit_link', add_edit_link, 10, THEME);
-add_filter('post_row_actions', 'ET_GB_Block_Editor_Integration::add_edit_link', add_edit_link, 10, THEME);
+add_filter('page_row_actions', 'ET_GB_Block_Editor_Integration::add_edit_link', add_edit_link, 10, BUILDER_FRAMEWORK);
+add_filter('post_row_actions', 'ET_GB_Block_Editor_Integration::add_edit_link', add_edit_link, 10, BUILDER_FRAMEWORK);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::add_new_button 4.27.6
 add_action('admin_print_scripts-edit.php', 'ET_GB_Block_Editor_Integration::add_new_button', (wp: WP, typenow = 'post') => {
@@ -64,11 +64,11 @@ add_action('admin_print_scripts-edit.php', 'ET_GB_Block_Editor_Integration::add_
 			});
 		</script>
 		`;
-}, 10, THEME);
+}, 10, BUILDER_FRAMEWORK);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::display_post_states 4.27.6
 add_filter('display_post_states', 'ET_GB_Block_Editor_Integration::display_post_states', async (wp: WP, states: string[], post: Post) =>
-	(await et_pb_is_pagebuilder_used(wp, post.ID) ? [...states.filter(s => s !== 'Gutenberg'), brand_theme(wp, 'Divi')] : states), 10, THEME);
+	(await et_pb_is_pagebuilder_used(wp, post.ID) ? [...states.filter(s => s !== 'Gutenberg'), brand_theme(wp, 'Divi')] : states), 10, BUILDER_FRAMEWORK);
 
 // ---- The editor (post.php, post-new.php) ----
 
@@ -132,7 +132,7 @@ add_action('enqueue_block_editor_assets', 'ET_GB_Block_Editor_Integration::enque
 	// the step registered (the Divi Layout block's and the placeholder's)
 	const { wp_enqueue_style } = await import('../../../../../../wp-includes/class-wp-scripts');
 	wp_enqueue_style(wp, 'et-block-layout-editor', 'et-block-placeholder-editor');
-}, 4, THEME);
+}, 4, BUILDER_FRAMEWORK);
 
 // What the callbacks the integration's step adds to admin_footer print (dump; by their priority, then as added; here all
 // at 10, after the theme's other footer callbacks).
@@ -141,12 +141,12 @@ add_action('admin_footer', 'ET_GB_Block_Editor_Integration (dumped admin_footer 
 	if (!footer_due.has(wp)) return '';
 	const { fill_dumped } = dumped_assets;
 	return [...divi_editor_dump(editor_post(wp).post_type).footer].map(([p, , h], i) => ({ p, i, h })).sort((a, b) => a.p - b.p || a.i - b.i).map(x => fill_dumped(wp, x.h.replaceAll('{{post}}', String(editor_post(wp).ID)))).join('');
-}, 10, THEME);
+}, 10, BUILDER_FRAMEWORK);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::init_hooks 4.27.6
 // (et_builder_load_library() on the editing pages, and the rest of what init leaves registered and queued there, from the
-// dump: wp-admin has no init action yet, so it is applied before anything else on the editor's first add_meta_boxes call,
-// its queue put first, where init's is)
+// dump, which is made for the post being edited: applied before anything else on the editor's first add_meta_boxes call, once
+// post.php has the post, its queue put first, where init's is)
 add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::init_hooks (init)', (wp: WP) => {
 	if (!is_editing_page(wp)) return;
 	// (the same for every post type: the dump's post and page agree)
@@ -154,7 +154,7 @@ add_action('add_meta_boxes', 'ET_GB_Block_Editor_Integration::init_hooks (init)'
 	const init = DIVI_EDITOR.init;
 	apply_dumped_assets(wp, { ...init, queue: { scripts: [], styles: [] } });
 	for (const kind of ['scripts', 'styles'] as const) wp.assets[kind].queue = [...init.queue[kind].filter(h => !wp.assets[kind].queue.includes(h)), ...wp.assets[kind].queue];
-}, -1e9, THEME);
+}, -1e9, BUILDER_FRAMEWORK);
 
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::add_meta_boxes 4.27.6
 // (_is_block_editor_page: posts and pages open in the block editor here)
@@ -168,7 +168,7 @@ export const et_gb_block_editor_integration_hooks = () => add_action('add_meta_b
 	const { et_single_settings_meta_box } = await import('../../../functions');
 	remove_meta_box(wp, 'et_settings_meta_box', post_type, 'side');
 	add_meta_box(wp, 'et_settings_meta_box_gutenberg', esc_html(brand_theme(wp, 'Divi Page Settings')), et_single_settings_meta_box, post_type, 'side', 'high');
-}, 10, THEME);
+}, 10, BUILDER_FRAMEWORK);
 
 // et_code_snippets_admin_enqueue_scripts on the editor's pages (the backend builder on): the Code Snippets app as the dump has
 // it there (ET_Code_Snippets_App::load_js; no React swap on these pages)
@@ -204,20 +204,11 @@ export async function et_ai_admin_enqueue_scripts(wp: WP) {
 // @ports wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.php ET_GB_Block_Editor_Integration::update_post_metadata 4.27.6
 // (a REST update of a page: Divi's two meta keys are not written when their value is the one stored, '' for none)
 const rest_page_update = new WeakSet<WP>();
-add_action('rest_insert_page', 'ET_GB_Block_Editor_Integration::rest_insert_page', (wp: WP) => { rest_page_update.add(wp); }, 10, THEME);
+add_action('rest_insert_page', 'ET_GB_Block_Editor_Integration::rest_insert_page', (wp: WP) => { rest_page_update.add(wp); }, 10, BUILDER_FRAMEWORK);
 add_filter('update_post_metadata', 'ET_GB_Block_Editor_Integration::update_post_metadata', async (wp: WP, result: unknown, object_id: number, meta_key: string, meta_value: unknown) => {
 	if (!rest_page_update.has(wp) || !['_et_pb_use_builder', '_et_pb_old_content'].includes(meta_key)) return result;
 	return (await get_post_meta(wp, object_id, meta_key)) === meta_value ? true : result; // get_metadata( …, true ) === $meta_value
-}, 10, THEME);
-
-// et_builder_load_framework() decides at init whether the builder's modules load; wp-admin has no init action yet, and the
-// editor's media settings (mceViewL10n's shortcodes) are made before admin_enqueue_scripts: decided here, on the first filter
-// post.php and post-new.php run (use_block_editor_for_post_type).
-add_filter('use_block_editor_for_post_type', 'et_builder_load_framework (post.php)', async (wp: WP, use: boolean) => {
-	const { et_builder_should_load_framework } = await import('../core');
-	wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp);
-	return use;
-}, -1e9, THEME);
+}, 10, BUILDER_FRAMEWORK);
 
 // ---- ET_GB_Editor_Typography (feature/gutenberg/EditorTypography.php) ----
 

@@ -224,3 +224,17 @@ test('Divi: Theme Options saved and reset (ePanel)', async ({ browser }) => {
 		execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'ipsum'], { stdio: 'inherit' });
 	}
 });
+
+// ---- 13h: branded, no Updates tab ----
+
+// With the theme's branding on (BRAND_THEME=1) the Theme Options have no "Updates" tab (the vendor account's username and
+// API key, Divi 5 updates, version rollback), as there is no Dashboard or Support Center; off, the list is the reference's.
+test('Divi: Theme Options without the Updates tab when branded', () => {
+	const lists = JSON.parse(execFileSync('npx', ['tsx', 'tests/epanel-tabs.ts'], { encoding: 'utf8' })) as Record<string, { tabs: string[]; main_tabs: string[]; ids: string[] }>;
+	const updates = ['et_automatic_updates_options_username', 'et_automatic_updates_options_api_key', 'et_enable_divi5_updates', 'et_version_rollback'];
+	expect(lists['0'].tabs).toContain('updates');
+	expect(lists['0'].ids).toEqual(expect.arrayContaining(updates));
+	expect(lists['1'].tabs).toEqual(lists['0'].tabs.filter(t => t !== 'updates'));
+	expect(lists['1'].main_tabs).toEqual(lists['0'].main_tabs.filter(t => t !== 'updates'));
+	expect(lists['1'].ids).toEqual(lists['0'].ids.filter(id => !updates.includes(id)));
+});

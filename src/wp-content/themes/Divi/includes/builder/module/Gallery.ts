@@ -2,11 +2,12 @@
 // images (gallery_ids) in a grid with Divi's thumbnails (wp_get_attachment_image_src at 400x284, or 400x516 portrait), their
 // titles and captions, the hover overlay and the pagination. Ported with its default settings and its main attributes for the
 // grid and the slider (gallery_ids, fullwidth, auto, auto_speed, posts_number, orientation, show_title_and_caption,
-// show_pagination, title_level, gallery_orderby, the overlay's colors, the images' filters): one value for every device. A
-// custom hover icon throws.
+// show_pagination, title_level, gallery_orderby, the overlay's colors, the images' filters): one value for every device, but
+// the hover icon's.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
-import { wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
+import { intval } from '../../../../../../php';
+import { wp_post_json, wp_query, type Post } from '../../../../../../wp-includes/class-wp-query';
 import { esc_url, wptexturize } from '../../../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../../../wp-includes/media';
 import { get_post_meta } from '../../../../../../wp-includes/post';
@@ -63,6 +64,14 @@ async function get_gallery(wp: WP, args: { gallery_ids: string; gallery_orderby:
 	return attachments;
 }
 
+// get_gallery() as the Visual Builder's computed field: its settings through wp_parse_args(), the attachments as json_encode()
+// prints them (each WP_Post with its alt text and image sources).
+export async function get_gallery_computed(wp: WP, args: Record<string, unknown>) {
+	const a = { gallery_ids: '', gallery_orderby: '', gallery_captions: '', fullwidth: 'off', orientation: 'landscape', ...args } as Record<string, string>;
+	return (await get_gallery(wp, { gallery_ids: a.gallery_ids, gallery_orderby: a.gallery_orderby, fullwidth: a.fullwidth, orientation: a.orientation }))
+		.map(({ image_alt_text, image_src_full, image_src_thumb, ...post }) => ({ ...wp_post_json(post as Post), image_alt_text, image_src_full, image_src_thumb }));
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-element.php ET_Builder_Element::render_image 4.27.6 (attributes
 // given)
 export async function render_image(wp: WP, img_src: string, image_attrs_raw: Record<string, string>): Promise<string> {
@@ -94,7 +103,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const hover_icon_values = get_property_values(el.props, 'hover_icon');
 	const hover_icon_tablet = hover_icon_values.tablet ?? '';
 	const hover_icon_phone = hover_icon_values.phone ?? '';
-	const hover_icon_sticky = sticky_options.get_value('hover_icon', el.props) ?? '';
+	const hover_icon_sticky = sticky_options.get_value('hover_icon', el.props);
 	// validate $orientation, it should be either 'landscape' or 'portrait', default to 'landscape'.
 	const orientation = el.props.orientation === 'portrait' ? 'portrait' : 'landscape';
 	// Zoom Icon Color, Hover Overlay Color: no values with default settings.
@@ -105,7 +114,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (!attachments.length) return '';
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
-	const per_page = Math.trunc(Number.parseInt(posts_number, 10)) || 0;
+	const per_page = intval(posts_number);
 	posts_number = String(per_page === 0 ? 4 : per_page);
 	// Module classnames
 	add_classname(el, [get_text_orientation_classname(el)]);
@@ -122,7 +131,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Images: Add CSS Filters and Mix Blend Mode rules (if set).
 	const generate_css_filters_item = generate_image_css_filters(wp, el, render_slug);
 	// Overlay output.
-	const overlay_output = fullwidth === 'on' ? '' : render_overlay({ icon: hover_icon, icon_tablet: hover_icon_tablet, icon_phone: hover_icon_phone, icon_sticky: hover_icon_sticky });
+	const overlay_output = fullwidth === 'on' ? '' : await render_overlay(wp, { icon: hover_icon, icon_tablet: hover_icon_tablet, icon_phone: hover_icon_phone, icon_sticky: hover_icon_sticky });
 	if (fullwidth !== 'on') {
 		// Overlay Icon Styles.
 		await generate_styles(wp, el, { hover: false, utility_arg: 'icon_font_family', render_slug, base_attr_name: 'hover_icon', important: true, selector: '%%order_class%% .et_overlay:before', processor: 'process_extended_icon' });

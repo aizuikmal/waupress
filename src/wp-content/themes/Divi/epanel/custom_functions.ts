@@ -6,9 +6,7 @@ import { wp_list_categories, get_categories } from '../../../../wp-includes/cate
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
 import { get_option, update_option } from '../../../../wp-includes/option';
-import { get_comments } from '../../../../wp-includes/comment';
-import { separate_comments } from '../../../../wp-includes/class-walker-comment';
-import { maybe_serialize, type PhpValue } from '../../../../php';
+import { is_numeric, maybe_serialize, type PhpValue } from '../../../../php';
 import { add_action, add_filter, apply_filters } from '../../../../wp-includes/plugin';
 import { THEME } from '../theme';
 import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../wp-includes/class-wp-scripts';
@@ -33,6 +31,20 @@ add_filter('the_excerpt', 'do_shortcode', (wp: WP, excerpt: string) => do_shortc
 // by default on the editing screens)
 add_filter('default_hidden_meta_boxes', 'et_show_hidden_metaboxes', (_wp: WP, hidden: string[], screen: { base: string }) =>
 	(screen.base === 'post' || screen.base === 'page' ? ['slugdiv', 'trackbacksdiv', 'commentstatusdiv', 'commentsdiv', 'authordiv', 'revisionsdiv'] : hidden), 10, THEME);
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_comment_count 4.27.6
+// modify the comment counts to only reflect the number of comments minus pings
+add_filter('get_comments_number', 'et_comment_count', async (wp: WP, count: number, post_id: number) => {
+	const is_doing_ajax = wp.url.pathname === '/wp-admin/admin-ajax.php';
+	if (!is_admin(wp) || is_doing_ajax) {
+		// (loaded here: this file loads early)
+		const { get_comments } = await import('../../../../wp-includes/comment');
+		const { separate_comments } = await import('../../../../wp-includes/class-walker-comment');
+		const get_comments_list = (await get_comments(wp, { post_id, status: 'approve' })).comments;
+		return separate_comments(get_comments_list).comment.length;
+	}
+	return count;
+}, 0, THEME);
 
 // PHP's empty() and (string) of an option value.
 export const php_empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === '0' || v === 0
@@ -140,8 +152,7 @@ export const et_get_product_setting = (wp: WP, name: string, default_value: PhpV
 export const et_update_product_setting = (wp: WP, name: string, value: PhpValue, shortname = 'divi') =>
 	update_option_if_changed(wp, `et_${shortname}_${name}`, value, 'off');
 
-// @ports wp-content/themes/Divi/epanel/custom_functions.php et_sync_custom_css_options 4.27.6 (on init: here the public
-// site's, the only requests that fire init yet)
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_sync_custom_css_options 4.27.6 (on init)
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_back_sync_custom_css_options 4.27.6 (WordPress's custom CSS copied
 // into ePanel's divi_custom_css whenever it is saved)
 add_filter('update_custom_css_data', 'et_back_sync_custom_css_options', async (wp: WP, data: { css?: string }) => {
@@ -239,20 +250,39 @@ export async function get_thumbnail(wp: WP, custom_field = ''): Promise<{ thumb:
 	return out;
 }
 
+// A count setting passed on as it is (a Blog module's excerpt length), as PHP 8 compares an int with it: a number, or a numeric
+// string, as numbers; any other string with the int as a string (strcmp).
+type Amount = number | string;
+const amount_cmp = (n: number, v: Amount): number => {
+	if (typeof v === 'number' || is_numeric(v)) return Math.sign(n - Number(v));
+	return String(n) < v ? -1 : String(n) > v ? 1 : 0;
+};
+// $amount + 1: a string's leading number (PHP warns, out of sight on these sites); a string without one stops with a TypeError.
+function amount_plus_one(v: Amount): number {
+	if (typeof v === 'number') return v + 1;
+	const m = /^[ \t\n\r\v\f]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(v);
+	if (!m) throw new Error(`Divi's truncate_post() of an amount "${v}" (PHP stops: Unsupported operand types) is not ported yet.`);
+	return Number(m[0].trim()) + 1;
+}
+
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_wp_trim_words 4.27.6 (counts characters, as Divi does)
-export function et_wp_trim_words(text: string, num_words = 55, more: string | null = null): string {
+export function et_wp_trim_words(text: string, num_words: Amount = 55, more: string | null = null): string {
 	more ??= esc_html('&hellip;');
 	text = text.replace(/<span class="et-pb-icon .*<\/span>/, '');
 	text = text.replace(/<(script|style)[^>]*?>.*?<\/\1>/gis, '').replace(/<[^>]*>/g, '').trim(); // wp_strip_all_tags
 	text = text.replace(/[\n\r\t ]+/g, ' ').replace(/^ +| +$/g, '');
-	const chars = [...text];
-	if (chars.length > num_words) return chars.slice(0, num_words).join('') + more;
-	return chars.join('');
+	// preg_match_all( '/./u' ), array_slice( …, 0, $num_words + 1 ): a fraction's integer part, a negative length from the end
+	const words_array = [...text].slice(0, Math.trunc(amount_plus_one(num_words)));
+	if (amount_cmp(words_array.length, num_words) > 0) {
+		words_array.pop();
+		return words_array.join('') + more;
+	}
+	return words_array.join('');
 }
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php truncate_post 4.27.6 (the global post; the result returned, whether
 // printed or not; characters, not words; no et_truncate_post_use_custom_content or et_truncate_post filters)
-export async function truncate_post(wp: WP, amount: number, strip_shortcodes = false): Promise<string> {
+export async function truncate_post(wp: WP, amount: Amount, strip_shortcodes = false): Promise<string> {
 	const post = wp.globals.post!;
 	if (post_password_required(wp, post)) return get_the_password_form(wp, post); // the_password_form, Divi's own (et_password_form)
 	const excerpt = post.post_excerpt; // the_excerpt filters
@@ -264,7 +294,7 @@ export async function truncate_post(wp: WP, amount: number, strip_shortcodes = f
 		truncate = et_strip_shortcodes(wp, truncate);
 		truncate = truncate.replace(/@ET-DC@(.*?)@/g, ''); // et_builder_strip_dynamic_content()
 	} else truncate = await apply_the_content(wp, truncate);
-	const ellipsis = truncate.length <= amount ? '' : '...';
+	const ellipsis = amount_cmp(new TextEncoder().encode(truncate).length, amount) <= 0 ? '' : '...'; // strlen(): bytes
 	truncate = et_wp_trim_words(truncate, amount, '').replace(/[ \t\n\r\0\x0B]+$/, '');
 	if (ellipsis) {
 		const words = truncate.split(' ');
@@ -438,18 +468,6 @@ add_action('wp_head', 'head_addons', async (wp: WP) => {
 	if ((await et_get_option(wp, 'divi_custom_colors')) === 'on') throw new Error("Divi's ePanel custom colors are not ported yet.");
 	return brand_theme(wp, '<meta content="Divi v.4.27.6" name="generator"/>');
 }, 7, THEME);
-
-//modify the comment counts to only reflect the number of comments minus pings
-// @ports wp-content/themes/Divi/epanel/custom_functions.php et_comment_count 4.27.6 (the post's id is always given)
-add_filter('get_comments_number', 'et_comment_count', async (wp: WP, count: number, post_id: number) => {
-	const is_doing_ajax = wp.url.pathname.endsWith('/admin-ajax.php'); // DOING_AJAX
-	if (!is_admin(wp) || is_doing_ajax) {
-		const { comments: get_comments_result } = await get_comments(wp, { post_id, status: 'approve' });
-		const comments_by_type = separate_comments(get_comments_result);
-		return comments_by_type.comment.length;
-	}
-	return count;
-}, 0, THEME);
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_custom_posts_per_page 4.27.6 (the main query of the public
 // site: Divi's posts per page for categories, tags, searches and archives; its own search form's filters; no WooCommerce)

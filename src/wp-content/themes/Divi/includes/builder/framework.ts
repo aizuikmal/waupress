@@ -1,9 +1,10 @@
 // ← wp-content/themes/Divi/includes/builder/framework.php: the data the builder's front-end script reads, localized on
 // Divi's combined script (wp_enqueue_scripts 11).
 import { is_admin, type WP } from '../../../../../wp-settings';
-import { wp_enqueue_script, wp_localize_script, wp_register_script } from '../../../../../wp-includes/class-wp-scripts';
+import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../../wp-includes/class-wp-scripts';
+import { esc_url } from '../../../../../wp-includes/formatting';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
-import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
+import { add_action, add_filter, apply_filters, hook_group_off } from '../../../../../wp-includes/plugin';
 import { et_builder_email_maybe_migrate_accounts, et_builder_framework_returns_early, et_builder_maybe_enable_inline_styles, et_builder_post_is_of_custom_post_type, et_builder_should_load_framework, et_pb_is_pagebuilder_used } from './core';
 import { ET_CORE_UPDATED } from '../../core/functions';
 import { get_post_meta } from '../../../../../wp-includes/post';
@@ -12,7 +13,7 @@ import { add_query_arg, wp_json_encode } from '../../../../../wp-includes/functi
 import { modules_js_data } from './class-et-builder-element';
 import { et_core_is_fb_enabled } from './frontend-builder/init';
 import { et_get_option, php_empty } from '../../epanel/custom_functions';
-import { ET_INIT, PHP_INT_MIN_PRIORITY, THEME } from '../../theme';
+import { BUILDER_FRAMEWORK, THEME } from '../../theme';
 // What framework.php loads, in its order (their callbacks run after functions.php's at the same priority).
 import './core';
 import './functions';
@@ -21,6 +22,7 @@ import './feature/JQueryBody';
 import './module/field/BoxShadow';
 import './feature/BlockEditorIntegration';
 import './feature/Library';
+import './feature/post-content';
 import '../../core/components/Portability';
 import '../../core/components/PageResource'; // core's components (loaded by Divi's core in PHP)
 
@@ -126,6 +128,21 @@ add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP
 		accent_color: await apply_filters(wp, 'et_builder_accent_color', await et_get_option(wp, 'accent_color', '#7EBEC5')),
 		waypoints_options: await apply_filters(wp, 'et_builder_waypoints_options', []),
 	});
+	// Only load this during builder preview screen session (its origin: the home URL's scheme, host and port; the theme's
+	// style.css is enqueued already: et_builder_has_theme_style_enqueued())
+	const { is_et_pb_preview } = await import('./core');
+	if (is_et_pb_preview(wp)) {
+		const home = new URL(wp.siteurl);
+		const preview_origin = `${home.protocol}//${home.host}`;
+		wp_register_style(wp, 'et-builder-preview-style', `${builder_uri(wp)}/styles/preview.css`, [], version); // wp_enqueue_style( handle, src, … )
+		wp_enqueue_style(wp, 'et-builder-preview-style');
+		wp_register_script(wp, 'et-builder-preview-script', `${builder_uri(wp)}/frontend-builder/build/frontend-builder-preview.js`, ['jquery'], version, true);
+		wp_enqueue_script(wp, 'et-builder-preview-script');
+		wp_localize_script(wp, 'et-builder-preview-script', 'et_preview_params', {
+			preview_origin: esc_url(preview_origin),
+			alert_origin_not_matched: `Unauthorized access. Preview cannot be accessed outside ${esc_url(wp.siteurl)}.`,
+		});
+	}
 }, 11, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_pb_content_main_query 4.27.6 (the_content and et_builder_render_layout)
@@ -156,17 +173,23 @@ add_filter('comment_class', 'et_pb_add_non_builder_comment_class', (wp: WP, clas
 // ---- The builder's one-time migrations (they write et_divi) ----
 // The global presets' classes are loaded with dynamic imports when they run: they add no hooks.
 
-// @ports wp-content/themes/Divi/et-pagebuilder/et-pagebuilder.php et_setup_builder 4.27.6 (init PHP_INT_MIN: see ET_INIT. What loading
-// framework.php does that writes: core.php's custom CSS safety check, then Settings.php and History.php, whose classes are made
-// as they load, and migrate their storage)
-add_action('after_setup_theme', 'et_setup_builder', async (wp: WP) => {
+// @ports wp-content/themes/Divi/et-pagebuilder/et-pagebuilder.php et_setup_builder 4.27.6 (init 0, et_setup_builder_based_on_priority
+// outside WP-CLI. What loading framework.php does that writes: core.php's custom CSS safety check, then Settings.php and
+// History.php, whose classes are made as they load, and migrate their storage; then its last line, et_builder_load_framework():
+// whether the builder's modules load, core.ts)
+add_action('init', 'et_setup_builder', async (wp: WP) => {
 	// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_maybe_enable_inline_styles 4.27.6 (the file-level call)
 	if (ET_CORE_UPDATED(wp) && php_empty(await et_get_option(wp, 'static_css_custom_css_safety_check_done', false))) await et_builder_maybe_enable_inline_styles(wp);
 	const { migrate_presets_storage } = await import('./feature/global-presets/Settings');
 	await migrate_presets_storage(wp);
 	const { presets_history_instance } = await import('./feature/global-presets/History');
 	await presets_history_instance(wp);
-}, ET_INIT(PHP_INT_MIN_PRIORITY), THEME);
+	// framework.php's ajax block: on an admin-ajax request for none of the builder's actions it returns before its last line,
+	// so neither et_builder_load_framework()'s files (their hooks: BUILDER_FRAMEWORK) nor the builder's modules load.
+	const returns_early = await et_builder_framework_returns_early(wp);
+	if (returns_early) hook_group_off(wp, BUILDER_FRAMEWORK);
+	wp.globals.et_builder_framework_loaded = !returns_early && await et_builder_should_load_framework(wp);
+}, 0, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_add_main_elements 4.27.6 (what writes: the modules load
 // with all their data while Custom Defaults are not migrated (et_builder_framework_loaded's et_builder_should_load_all_module_data),
@@ -195,7 +218,9 @@ for (const [hook, admin] of [['wp_loaded', true], ['wp', false]] as const) {
 }
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_get_modules_js_data 4.27.6
-add_action('wp_footer', 'et_builder_get_modules_js_data', async (wp: WP) => {
+// (added where framework.php adds it: after the dynamic assets' callbacks (class-dynamic-assets.php, required before), when
+// functions.ts calls et_builder_get_modules_js_data_hook())
+export const et_builder_get_modules_js_data_hook = () => add_action('wp_footer', 'et_builder_get_modules_js_data', async (wp: WP) => {
 	if (await et_core_is_fb_enabled(wp)) return '';
 	const { animation, link_options } = modules_js_data(wp);
 	if (!animation.length && !link_options.length) return '';

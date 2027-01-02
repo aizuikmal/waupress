@@ -1,13 +1,14 @@
 // ← wp-includes/class-wp-oembed.php: WP_oEmbed, the sanctioned oEmbed providers, which one a URL belongs to, and the embed
 // HTML a provider answers for a URL (get_html: fetched from its endpoint as JSON, turned into HTML, through the
-// oembed_dataparse and oembed_result filters). Ported without discovery (a URL no sanctioned provider matches) and without
-// the XML format (asked only when a provider answers 501 to JSON).
+// oembed_dataparse and oembed_result filters), and the discovery of a provider for any other URL (its page's oEmbed link tags).
+// Ported without the XML format (asked only when a provider answers 501 to JSON, or found by discovery: throws).
 import type { WP } from '../wp-settings';
 import { esc_attr, esc_html } from '../html';
 import { esc_url } from './formatting';
 import { add_late_action, apply_filters } from './plugin';
 import { add_query_arg } from './functions';
 import { wp_remote_retrieve_body, wp_remote_retrieve_response_code, wp_safe_remote_get } from './http';
+import { shortcode_parse_atts } from './shortcodes';
 import { wp_embed_defaults } from './embed';
 
 // The data object an oEmbed provider answers (json_decode()'s stdClass).
@@ -72,21 +73,61 @@ const providers = (host: string): [RegExp, string][] => [
 	[/https?:\/\/(www\.)?canva\.com\/design\/.*\/view.*/i, 'https://canva.com/_oembed'],
 ];
 
-// @ports wp-includes/class-wp-oembed.php WP_oEmbed::get_provider 7.2 (discover false: the sanctioned providers only)
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::get_provider 7.2 (the sanctioned providers: its discovery, when `discover`
+// is on, is get_data()'s, discover() being asynchronous)
 // @ports wp-includes/class-wp-oembed.php WP_oEmbed::__construct 7.2 (the providers)
 // The provider's endpoint for a URL, or false.
-export function get_provider(wp: WP, url: string, args: { discover: boolean } = { discover: true }): string | false {
+export function get_provider(wp: WP, url: string, _args: { discover: boolean } = { discover: true }): string | false {
 	const host = encodeURIComponent(wp.options.get('home') ?? wp.siteurl).replace(/%20/g, '+'); // urlencode( home_url() )
 	for (const [match_mask, endpoint] of providers(host)) {
 		if (match_mask.test(url)) return endpoint.replace('{format}', 'json'); // JSON is easier to deal with than XML.
 	}
-	if (args.discover) throw new Error(`oEmbed discovery (WP_oEmbed::discover, ${url}) is not ported yet.`);
+	return false;
+}
+
+// htmlspecialchars_decode() (ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401: PHP 8's default)
+const htmlspecialchars_decode = (s: string) => s.replace(/&quot;/g, '"').replace(/&#0*39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+// @ports wp-includes/class-wp-oembed.php WP_oEmbed::discover 7.2
+// Attempts to discover link tags at the given URL for an oEmbed provider: the provider's endpoint, or false.
+export async function discover(wp: WP, url: string): Promise<string | false> {
+	const providers: { json?: string; xml?: string } = {};
+	// Filters oEmbed remote get arguments.
+	const args = await apply_filters(wp, 'oembed_remote_get_args', { limit_response_size: 153600 }, url); // 150 KB
+	// Fetch URL content.
+	const request = await wp_safe_remote_get(wp, url, args);
+	let html = wp_remote_retrieve_body(request);
+	if (html) {
+		// Filters the link types that contain oEmbed provider URLs.
+		const linktypes: Record<string, 'json' | 'xml'> = await apply_filters(wp, 'oembed_linktypes', { 'application/json+oembed': 'json', 'text/xml+oembed': 'xml', 'application/xml+oembed': 'xml' });
+		// Strip <body>.
+		const html_head_end = html.toLowerCase().indexOf('</head>');
+		if (html_head_end > 0) html = html.slice(0, html_head_end);
+		// Do a quick check.
+		const tagfound = Object.keys(linktypes).some(linktype => html.toLowerCase().indexOf(linktype.toLowerCase()) > 0);
+		if (tagfound) {
+			for (const link of html.matchAll(/<link([^<>]+?)\/?>/gi)) {
+				const atts = shortcode_parse_atts(link[1]);
+				const type = atts.get('type') ?? '', href = atts.get('href') ?? '';
+				if (type && linktypes[type] && href) {
+					providers[linktypes[type]] = htmlspecialchars_decode(href);
+					// Stop here if it's JSON (that's all we need).
+					if (linktypes[type] === 'json') break;
+				}
+			}
+		}
+	}
+	// JSON is preferred to XML.
+	if (providers.json) return providers.json;
+	if (providers.xml) return providers.xml;
 	return false;
 }
 
 // @ports wp-includes/class-wp-oembed.php WP_oEmbed::get_data 7.2
 export async function get_data(wp: WP, url: string, args: Record<string, unknown> = {}): Promise<OEmbedData | false> {
-	const provider = get_provider(wp, url, { discover: args.discover === undefined ? true : !!args.discover });
+	let provider = get_provider(wp, url, { discover: false });
+	// (get_provider()'s discovery)
+	if (!provider && (args.discover === undefined || !!args.discover)) provider = await discover(wp, url);
 	if (!provider) return false;
 	return fetch_oembed(wp, provider, url, args);
 }
