@@ -124,7 +124,8 @@ add_action('wp_enqueue_scripts', 'et_builder_load_modules_styles', async (wp: WP
 		ab_bounce_rate: bounce !== '' ? bounce : 5,
 		is_cache_plugin_active: 'no', // et_pb_detect_cache_plugins()
 		is_shortcode_tracking: await meta('_et_pb_enable_shortcode_tracking'),
-		tinymce_uri: `${builder_uri(wp)}/frontend-builder/assets/vendors`,
+		// (ET_FB_ASSETS_URI: frontend-builder/init.php loads on the wp action, which a REST request never reaches)
+		tinymce_uri: wp.globals.rest_page ? '' : `${builder_uri(wp)}/frontend-builder/assets/vendors`,
 		accent_color: await apply_filters(wp, 'et_builder_accent_color', await et_get_option(wp, 'accent_color', '#7EBEC5')),
 		waypoints_options: await apply_filters(wp, 'et_builder_waypoints_options', []),
 	});
