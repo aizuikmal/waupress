@@ -9,7 +9,7 @@ import { wp_hash } from '../../pluggable';
 import { do_action } from '../../plugin';
 import { CREATABLE, DELETABLE, EDITABLE, READABLE, rest_authorization_required_code, rest_ensure_response, rest_error, rest_url, route, type WP_REST_Request, type WP_REST_Response } from '../../rest-api';
 import {
-	get_widget_object, next_widget_id_number, registered_widgets, retrieve_widgets, widget_delete_instance, widget_save_settings, widget_settings, widget_update_callback,
+	get_widget_object, next_widget_id_number, register_one, registered_widgets, retrieve_widgets, widget_delete_instance, widget_save_settings, widget_settings, widget_update_callback,
 	wp_assign_widget_to_sidebar, wp_find_widgets_sidebar, wp_get_sidebars_widgets, wp_parse_widget_id, wp_render_widget, wp_render_widget_control,
 } from '../../widgets';
 
@@ -142,6 +142,8 @@ async function save_widget(wp: WP, req: WP_REST_Request, sidebar_id: string): Pr
 			else await widget_save_settings(wp, type);
 		}
 	}
+	// Register any multi-widget that the update callback just created.
+	if (number !== undefined) await register_one(wp, id);
 	await do_action(wp, 'rest_after_save_widget', id, sidebar_id, req, creating);
 	return id;
 }

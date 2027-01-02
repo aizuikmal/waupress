@@ -137,13 +137,28 @@ async function save_settings(wp: WP, type: WidgetType, settings: Record<string, 
 // @ports wp-includes/class-wp-widget.php WP_Widget::_register 7.2
 // $wp_registered_widgets: one widget per saved instance of each type ("block-2" is widget_block[2]); a type with none
 // is registered once with the number 1, as a template.
+// Its order is the request's: the widgets registered when it began (widgets_init), then those registered since, as they were
+// (WP_Widget::_register_one() after a REST save: register_one).
 export async function registered_widgets(wp: WP): Promise<Map<string, { type: WidgetType; number: number }>> {
 	const out = new Map<string, { type: WidgetType; number: number }>();
 	for (const type of widget_factory(wp)) {
 		const numbers = Object.keys(await get_settings(wp, type)).filter(n => /^\d+$/.test(n)).map(Number);
 		for (const number of numbers.length ? numbers : [1]) out.set(`${type.id_base}-${number}`, { type, number });
 	}
-	return out;
+	const order = registration_order.get(wp);
+	if (!order) { registration_order.set(wp, [...out.keys()]); return out; }
+	const sorted = new Map<string, { type: WidgetType; number: number }>();
+	for (const id of order) { const w = out.get(id); if (w) sorted.set(id, w); }
+	for (const [id, w] of out) if (!sorted.has(id)) sorted.set(id, w);
+	return sorted;
+}
+// array_keys( $wp_registered_widgets ) as the request has built it.
+const registration_order = new WeakMap<WP, string[]>();
+// @ports wp-includes/class-wp-widget.php WP_Widget::_register_one 7.2 (where it goes in $wp_registered_widgets: at the end)
+export async function register_one(wp: WP, id: string) {
+	if (!registration_order.has(wp)) await registered_widgets(wp);
+	const order = registration_order.get(wp)!;
+	if (!order.includes(id)) order.push(id);
 }
 
 // A widget id's type and instance, when it is a registered widget with a saved instance.
