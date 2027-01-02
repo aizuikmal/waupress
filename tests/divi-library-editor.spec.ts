@@ -43,13 +43,8 @@ async function login(page: Page, base: string) {
 	await page.click('#wp-submit');
 	await page.waitForURL(/wp-admin/);
 }
-// fetch(), once more when a kept-alive connection was closed by the server meanwhile (wp-cli runs between requests take longer
-// than Apache's keep-alive).
-async function fetch2(url: string, init?: RequestInit): Promise<Response> {
-	try { return await fetch(url, init); } catch { await new Promise(r => setTimeout(r, 2000)); return fetch(url, init); }
-}
 async function session(base: string): Promise<string> {
-	const login = () => fetch2(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login(); // the first request after an activation
 	return (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
@@ -97,7 +92,7 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 	try {
 		// The items, as the Library list's "Add New Layout" makes them (its nonce from the list's own page), then their content.
 		for (const base of [REF, OURS]) {
-			const page = await (await fetch2(base + LIBRARY, { headers: { cookie: cookies[base] } })).text();
+			const page = await (await fetch(base + LIBRARY, { headers: { cookie: cookies[base] } })).text();
 			const nonce = page.match(/"et_admin_load_nonce":"([0-9a-f]{10})"/)![1];
 			for (const [name, type, scope, content, module_type] of KINDS) {
 				const options = JSON.stringify([
@@ -105,7 +100,7 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 					{ field_id: 'et_pb_template_global', field_val: scope }, { field_id: 'et_builder_layout_built_for_post_type', field_val: 'page' },
 					...(module_type ? [{ field_id: 'et_module_type', field_val: module_type }] : []),
 				]);
-				const res = await fetch2(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', headers: { cookie: cookies[base] }, body: new URLSearchParams([['action', 'et_pb_add_new_layout'], ['et_admin_load_nonce', nonce], ['et_layout_options', options]]) });
+				const res = await fetch(`${base}/wp-admin/admin-ajax.php`, { method: 'POST', headers: { cookie: cookies[base] }, body: new URLSearchParams([['action', 'et_pb_add_new_layout'], ['et_admin_load_nonce', nonce], ['et_layout_options', options]]) });
 				const body = await res.text();
 				const id = (JSON.parse(body) as { post_id: number }).post_id;
 				expect(id, `${base}: ${name}: ${body}`).toBeGreaterThan(0);
@@ -132,7 +127,7 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 		// (b) Each item's frame (its first view turns the product tour off for the user and writes the builder's cached files).
 		for (let i = 0; i < KINDS.length; i++) {
 			for (const base of [REF, OURS]) {
-				const res = await fetch2(base + frame(i), { headers: { cookie: cookies[base] } });
+				const res = await fetch(base + frame(i), { headers: { cookie: cookies[base] } });
 				expect(res.status, `${base}: ${KINDS[i][0]}'s frame`).toBe(200);
 			}
 			html_identical({ [REF]: frame(i), [OURS]: frame(i) }, ids(i), ['--login', '--brand', '--all'], normalise_vb);
@@ -183,7 +178,9 @@ test('Divi: the Divi Library item editor (post.php, its backend builder frame, a
 			// The screen the redirect opens: "Post updated." (a layout has no messages of its own), no View link (not viewable).
 			const after = edit_path(i);
 			// (the save's time on each site: the builder's last-modified field, the last edit, the revisions' dates and ages; their ids)
-			const saved_times = (line: string) => line.replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, 'DATE').replace(/[A-Z][a-z]+ \d{1,2}, \d{4} @ \d\d:\d\d:\d\d/g, 'DATE').replace(/(Last edited by [^<]* on )[A-Z][a-z]+ \d{1,2}, \d{4} at \d{1,2}:\d\d [ap]m/, '$1DATE').replace(/\d+ (?:seconds?|mins?|hours?)(?= ago)/g, 'AGE').replace(/revision\.php\?revision=\d+/g, 'revision.php?revision=REV');
+			// (htmldiff numbers this test's ids wherever they stand alone, a date's or a time's two digits too: "11:#1:10")
+			const n = '(?:\\d+|#\\d+)';
+			const saved_times = (line: string) => line.replace(new RegExp(`${n}-${n}-${n} ${n}:${n}:${n}`, 'g'), 'DATE').replace(new RegExp(`[A-Z][a-z]+ ${n}, ${n} @ ${n}:${n}:${n}`, 'g'), 'DATE').replace(new RegExp(`(Last edited by [^<]* on )[A-Z][a-z]+ ${n}, ${n} at ${n}:${n} [ap]m`), '$1DATE').replace(new RegExp(`${n} (?:seconds?|mins?|hours?)(?= ago)`, 'g'), 'AGE').replace(/revision\.php\?revision=(?:\d+|#\d+)/g, 'revision.php?revision=REV');
 			html_identical({ [REF]: `${after[REF]}&message=1`, [OURS]: `${after[OURS]}&message=1` }, ids(i), ['--login', '--brand', '--all'], saved_times);
 		}
 	} finally {

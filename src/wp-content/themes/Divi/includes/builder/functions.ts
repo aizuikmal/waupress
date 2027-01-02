@@ -8,7 +8,7 @@ import { esc_attr, esc_html } from '../../../../../html';
 import { do_shortcode, get_shortcode_regex, has_shortcode, shortcode_callback, shortcode_parse_atts, shortcode_tag_names } from '../../../../../wp-includes/shortcodes';
 import type { Post, QueryVars, WP_Query } from '../../../../../wp-includes/class-wp-query';
 import { get_post_author, get_the_author } from '../../../../../wp-includes/author-template';
-import { comments_open, get_comments_number } from '../../../../../wp-includes/comment-template';
+import { comments_open } from '../../../../../wp-includes/comment-template';
 import { add_query_arg, number_format_i18n, wp_json_encode } from '../../../../../wp-includes/functions';
 import { get_the_time } from '../../../../../wp-includes/general-template';
 import { get_terms, get_the_term_list } from '../../../../../wp-includes/taxonomy';
@@ -28,7 +28,7 @@ import { et_builder_get_all_global_colors, et_builder_portability_link, et_pb_ge
 import { et_pb_build_extended_font_icon_value, et_pb_maybe_old_divi_font_icon } from './feature/icon-manager/ExtendedFontIcons';
 import { builder_state, convert_smart_quotes_and_amp, fb_processing, get_media_query, get_style, is_theme_builder_layout, module_slugs, set_fb_processing, set_style, type BuilderData } from './class-et-builder-element';
 import { generate_responsive_css, get_property_values } from './module/helpers/ResponsiveOptions';
-import { et_get_option, et_update_option, php_empty, strval } from '../../epanel/custom_functions';
+import { et_comment_count, et_get_option, et_update_option, php_empty, strval } from '../../epanel/custom_functions';
 import { admin_page } from '../../../../../wp-admin/admin-header';
 import { current_user_can } from '../../../../../wp-includes/capabilities';
 import { wp_roles } from '../../../../../wp-includes/user';
@@ -953,8 +953,8 @@ export async function et_pb_get_the_author_posts_link(wp: WP, post: Post): Promi
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_get_comments_popup_link 4.27.6 (no comments_number filters)
-export function et_pb_get_comments_popup_link(wp: WP, post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): string {
-	const number = get_comments_number(post);
+export async function et_pb_get_comments_popup_link(wp: WP, post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): Promise<string> {
+	const number = await et_comment_count(wp, post); // (get_comments_number(), Divi's filter on it)
 	if (number === 0 && !comments_open(wp, post) && post.ping_status !== 'open') return ''; // pings_open()
 	let output: string;
 	if (number > 1) output = (more === false ? '% Comments' : more).replaceAll('%', number_format_i18n(number));
@@ -973,7 +973,7 @@ export async function et_pb_postinfo_meta(wp: WP, post: Post, postinfo: string[]
 		// do not output anything if no categories retrieved.
 		if (categories_list !== '') postinfo_meta.push(categories_list);
 	}
-	if (postinfo.includes('comments')) postinfo_meta.push(et_pb_get_comments_popup_link(wp, post, comment_zero, comment_one, comment_more));
+	if (postinfo.includes('comments')) postinfo_meta.push(await et_pb_get_comments_popup_link(wp, post, comment_zero, comment_one, comment_more));
 	return postinfo_meta.filter(Boolean).join(' | ');
 }
 

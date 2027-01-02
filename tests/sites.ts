@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { REF } from './compare';
 import { query } from '../tools/local-site';
+import './keep-alive'; // fetch() without kept-alive sockets (tests/keep-alive.ts)
 
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025';
 

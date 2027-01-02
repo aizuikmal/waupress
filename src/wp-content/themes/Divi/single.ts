@@ -2,14 +2,14 @@
 import { esc_attr, esc_html } from '../../../html';
 import type { WP } from '../../../wp-settings';
 import { have_posts, the_post } from '../../../wp-includes/class-wp-query';
-import { comments_open, get_comments_number } from '../../../wp-includes/comment-template';
+import { comments_open } from '../../../wp-includes/comment-template';
 import { comments_template } from '../../../wp-includes/class-walker-comment';
 import { esc_url } from '../../../wp-includes/formatting';
 import { get_post_meta } from '../../../wp-includes/post';
 import { get_the_title, post_password_required, the_content, wp_link_pages } from '../../../wp-includes/post-template';
 import { apply_filters, do_action } from '../../../wp-includes/plugin';
 import { get_footer, get_header, get_sidebar } from '..';
-import { et_get_option, get_thumbnail, print_thumbnail, strval } from './epanel/custom_functions';
+import { et_comment_count, et_get_option, get_thumbnail, print_thumbnail, strval } from './epanel/custom_functions';
 import { et_divi_post_meta } from './functions';
 import { et_pb_post_format } from './includes/builder/functions';
 import { et_pb_is_pagebuilder_used } from './includes/builder/core';
@@ -55,7 +55,7 @@ export async function single_php(wp: WP): Promise<string> {
 			out += '</div>';
 		}
 		out += await do_action(wp, 'et_after_post');
-		if ((comments_open(wp, post) || get_comments_number(post)) && (await et_get_option(wp, 'divi_show_postcomments', 'on')) === 'on') out += await comments_template(wp, post);
+		if ((comments_open(wp, post) || (await et_comment_count(wp, post))) && (await et_get_option(wp, 'divi_show_postcomments', 'on')) === 'on') out += await comments_template(wp, post);
 		out += '\t\t\t\t\t</div>\n\t\t\t\t</article>\n\n\t\t\t';
 	}
 	out += `\t\t\t</div>\n\n\t\t\t${await get_sidebar(wp)}\t\t</div>\n\t</div>\n\t`;

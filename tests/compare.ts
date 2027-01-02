@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import { SECRETS_FILE } from '../tools/local-site';
+import './keep-alive'; // fetch() without kept-alive sockets (tests/keep-alive.ts)
 
 export const REF = process.env.REF_URL ?? 'http://localhost:8081';
 export const OURS = process.env.OURS_URL ?? 'http://localhost:8084';

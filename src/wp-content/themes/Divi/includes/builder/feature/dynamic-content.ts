@@ -15,7 +15,7 @@ import type { PhpValue } from '../../../../../../php';
 import type { Post } from '../../../../../../wp-includes/class-wp-query';
 import { get_queried_object } from '../../../../../../wp-includes/class-wp-query';
 import { current_user_can, user_can } from '../../../../../../wp-includes/capabilities';
-import { get_comments_link, get_comments_number } from '../../../../../../wp-includes/comment-template';
+import { get_comments_link } from '../../../../../../wp-includes/comment-template';
 import { esc_url, sanitize_text_field, wptexturize } from '../../../../../../wp-includes/formatting';
 import { current_time_mysql, mysql2date, wp_json_encode } from '../../../../../../wp-includes/functions';
 import { get_search_query, get_the_archive_title, get_the_date } from '../../../../../../wp-includes/general-template';
@@ -28,7 +28,7 @@ import { do_shortcode, has_shortcode, type ShortcodeAtts } from '../../../../../
 import { get_object_taxonomies, get_taxonomy, get_term_link, get_term_meta, get_terms_query, get_the_terms, type Term } from '../../../../../../wp-includes/taxonomy';
 import { get_user_by, get_user_meta, type WP_User } from '../../../../../../wp-includes/user';
 import { THEME } from '../../../theme';
-import { et_get_option } from '../../../epanel/custom_functions';
+import { et_comment_count, et_get_option } from '../../../epanel/custom_functions';
 import { et_builder_bfb_enabled, et_pb_is_allowed } from '../core';
 import { get_theme_builder_layout_id, is_theme_builder_layout } from '../class-et-builder-element';
 import { ET_THEME_BUILDER_TEMPLATE_POST_TYPE, et_theme_builder_get_layout_post_types, et_theme_builder_is_layout_post_type } from '../frontend-builder/theme-builder/theme-builder';
@@ -640,7 +640,7 @@ export async function et_builder_filter_resolve_default_dynamic_content(wp: WP, 
 		case 'post_comment_count': {
 			if (!post) break;
 			const link = array_get(settings, 'link_to_comments_page', await def(wp, post_id, name, 'link_to_comments_page')) === 'on';
-			content = esc_html(String(get_comments_number(post)));
+			content = esc_html(String(await et_comment_count(wp, post))); // (get_comments_number(), Divi's filter on it)
 			if (link) {
 				content = `<a href="${esc_url(get_comments_link(wp, post))}">${await et_builder_wrap_dynamic_content(wp, post_id, name, content, settings)}</a>`;
 				wrapped = true;

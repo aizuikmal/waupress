@@ -29,15 +29,12 @@ async function edit(page: Page, base: string, path: string) {
 	await page.waitForTimeout(1200);
 }
 type Session = { cookie: string; nonce: string };
-// fetch(), once more when the kept-alive socket it reused was closed by the server meanwhile ("other side closed"): the sync
-// wp-cli runs before it (the activation) block the event loop for longer than Apache's KeepAliveTimeout (5 s).
-const fetch_retry = (url: string, init?: RequestInit) => fetch(url, init).catch(() => fetch(url, init));
 async function session(base: string): Promise<Session> {
-	const login = () => fetch_retry(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login(); // the first request after an activation
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
-	return { cookie, nonce: await (await fetch_retry(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
+	return { cookie, nonce: await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
 }
 // The page's HTML on both sites, identical once this test's page id is numbered on each side.
 function html_identical(path: Record<string, string>, ids: Record<string, number>) {
@@ -71,7 +68,13 @@ const BUILDER_PAGE = '[et_pb_section fb_built="1" _builder_version="4.27.6" _mod
 function untrash_first_post() {
 	for (const base of [REF, OURS]) {
 		sql(base, `UPDATE wp_posts SET post_status = COALESCE((SELECT meta_value FROM wp_postmeta WHERE post_id = 1 AND meta_key = '_wp_trash_meta_status' LIMIT 1), 'publish'), post_name = REPLACE(post_name, '__trashed', '') WHERE ID = 1 AND post_status = 'trash'`);
-		sql(base, `DELETE FROM wp_postmeta WHERE post_id = 1 AND meta_key IN ('_wp_trash_meta_status', '_wp_trash_meta_time', '_wp_desired_post_slug')`);
+		// Its comments back to the statuses the trash kept (wp_untrash_post_comments; 'post-trashed' ones unapproved): left
+		// 'post-trashed', Divi counts none (et_comment_count) while the post says one.
+		const kept = String((base === REF
+			? JSON.parse(wpcli('eval', `global $wpdb; echo json_encode($wpdb->get_results("SELECT meta_value FROM wp_postmeta WHERE post_id = 1 AND meta_key = '_wp_trash_meta_comments_status'", ARRAY_A));`)) as { meta_value: string }[]
+			: d1("SELECT meta_value FROM wp_postmeta WHERE post_id = 1 AND meta_key = '_wp_trash_meta_comments_status'") as { meta_value: string }[])[0]?.meta_value ?? '');
+		for (const [, id, status] of kept.matchAll(/i:(\d+);s:\d+:"([^"]*)";/g)) sql(base, `UPDATE wp_comments SET comment_approved = '${status === 'post-trashed' ? '0' : status}' WHERE comment_ID = ${id}`);
+		sql(base, `DELETE FROM wp_postmeta WHERE post_id = 1 AND meta_key IN ('_wp_trash_meta_status', '_wp_trash_meta_time', '_wp_desired_post_slug', '_wp_trash_meta_comments_status')`);
 		// (its modified time is the trash's or the untrash's, a second apart on the two sites: put back to its date on both)
 		sql(base, 'UPDATE wp_posts SET post_modified = post_date, post_modified_gmt = post_date_gmt WHERE ID = 1');
 	}
@@ -228,10 +231,7 @@ test('Divi: the backend builder frame in the classic editor, booted, and a save 
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${made[base]}, '_et_pb_use_builder', 'on')`);
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${made[base]}, '_et_pb_show_page_creation', 'off')`);
 			// The first view: Divi turns the product tour off for the user and writes its cached files (on GET).
-			// (once more when the connection drops: the reference's keep-alive sockets close under a loaded machine, as in
-			// divi-visual-builder.spec)
-			const get = () => fetch(base + BFB_FRAME, { headers: { cookie: s.cookie } });
-			const first = await get().catch(async () => { await new Promise(r => setTimeout(r, 2000)); return get(); });
+			const first = await fetch(base + BFB_FRAME, { headers: { cookie: s.cookie } });
 			expect(first.status, `${base}: the frame's first view`).toBe(200);
 		}
 		// The frame's HTML.

@@ -201,16 +201,11 @@ const set_option_row = (base: string, value: string | null) => {
 // slug -> the page's featured image (featured_media)
 const FEATURED: Record<string, number> = { 'bina-case-post-title-3': 32, 'bina-case-post-title-4': 32, 'bina-case-fullwidth-post-title-3': 36 };
 
-// fetch(), once more when the connection drops (a loaded machine: a kept-alive socket closes under the request).
-async function fetch_retry(url: string, init?: RequestInit): Promise<Response> {
-	try { return await fetch(url, init); } catch { await new Promise(r => setTimeout(r, 2000)); return fetch(url, init); }
-}
-
 type Session = { cookie: string; nonce: string };
 // {{media:<id>}} and {{media:<id>:<size>}} in a case's content: that attachment's URL on the site (the full image, or a size).
 async function media_urls(base: string, s: Session, content: string): Promise<string> {
 	for (const [placeholder, id, size] of [...content.matchAll(/\{\{media:(\d+)(?::([\w-]+))?\}\}/g)]) {
-		const media = (await (await fetch_retry(`${base}/wp-json/wp/v2/media/${id}?context=edit&_fields=source_url,media_details`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as
+		const media = (await (await fetch(`${base}/wp-json/wp/v2/media/${id}?context=edit&_fields=source_url,media_details`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as
 			{ source_url: string; media_details: { sizes: Record<string, { source_url: string }> } };
 		content = content.replaceAll(placeholder, size ? media.media_details.sizes[size].source_url : media.source_url);
 	}
@@ -219,7 +214,7 @@ async function media_urls(base: string, s: Session, content: string): Promise<st
 // A menu for a case ({{menu}} in its content), made over REST on a site as tests/rest-menus.spec.ts makes one: a page, a
 // sub-menu item under it and a custom link. Its ids (the page's and the items'), to number in the HTML, and the menu's id.
 async function make_menu(base: string, s: Session, slug: string): Promise<{ menu: number; ids: Record<string, number> }> {
-	const call = async (method: string, path: string, data?: unknown) => ((await (await fetch_retry(`${base}/wp-json${path}`, {
+	const call = async (method: string, path: string, data?: unknown) => ((await (await fetch(`${base}/wp-json${path}`, {
 		method, headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: data === undefined ? undefined : JSON.stringify(data),
 	})).json()) as { id: number }).id;
 	const page = await call('POST', '/wp/v2/pages', { title: `${slug} page`, slug: `${slug}-page`, content: '<p>A page in the menu.</p>', status: 'publish', date_gmt: '2026-12-01T10:00:00' });
@@ -230,12 +225,12 @@ async function make_menu(base: string, s: Session, slug: string): Promise<{ menu
 	return { menu, ids: { page, page_item, sub_item, link_item } };
 }
 async function session(base: string): Promise<Session> {
-	const login = () => fetch_retry(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login();
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
-	await fetch_retry(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } }); // Divi's one-time migrations (see divi-customizer.spec)
-	return { cookie, nonce: await (await fetch_retry(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
+	await fetch(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } }); // Divi's one-time migrations (see divi-customizer.spec)
+	return { cookie, nonce: await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
 }
 
 // The page's HTML on both sites (tools/htmldiff.ts), identical once the ids of the pages this test made are numbered
@@ -255,21 +250,21 @@ function html_identical(path: string, login: boolean, made: Record<string, Recor
 test('BINA pages: the structure elements and the batch-1 to batch-4 modules', async ({ browser }) => {
 	// This test's pages are deleted while Divi is not the theme: a REST delete renders the page first (its `previous`), and on
 	// the reference a Post Content module rendering its own page that way never returns, so the page would stay.
-	const remove = async (base: string, s: Session, id: number, type = 'pages') => { await fetch_retry(`${base}/wp-json/wp/v2/${type}/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
+	const remove = async (base: string, s: Session, id: number, type = 'pages') => { await fetch(`${base}/wp-json/wp/v2/${type}/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
 	// This test's own pages a run stopped part-way left behind (a page made on one site only is not in `made`): removed first.
 	for (const base of [REF, OURS]) {
 		const s = await session(base);
-		const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; slug: string }[];
+		const left = (await (await fetch(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; slug: string }[];
 		for (const page of left.filter(page => page.slug.startsWith('bina-case-'))) await remove(base, s, page.id);
-		const left_menus = (await (await fetch_retry(`${base}/wp-json/wp/v2/menus?per_page=100&_fields=id,name`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; name: string }[];
-		for (const menu of left_menus.filter(menu => menu.name.startsWith('bina-case-'))) await fetch_retry(`${base}/wp-json/wp/v2/menus/${menu.id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
+		const left_menus = (await (await fetch(`${base}/wp-json/wp/v2/menus?per_page=100&_fields=id,name`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; name: string }[];
+		for (const menu of left_menus.filter(menu => menu.name.startsWith('bina-case-'))) await fetch(`${base}/wp-json/wp/v2/menus/${menu.id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
 	}
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 	// The projects a run stopped part-way left behind (the project post type exists with Divi active): removed first.
 	for (const base of [REF, OURS]) {
 		const s = sessions[base];
-		const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; title: { rendered: string } }[];
+		const left = (await (await fetch(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; title: { rendered: string } }[];
 		for (const project of Array.isArray(left) ? left.filter(p => PROJECTS.includes(p.title.rendered)) : []) await remove(base, s, project.id, 'project');
 	}
 	const made: Record<string, Record<string, number>> = {};
@@ -280,7 +275,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 		for (const [key, ids] of Object.entries(menus)) {
 			for (const [base, id] of Object.entries(ids)) {
 				const s = sessions[base];
-				await fetch_retry(`${base}/wp-json/wp/v2/menus/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
+				await fetch(`${base}/wp-json/wp/v2/menus/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
 				await remove(base, s, menu_ids[`${key}:page`][base]);
 			}
 			delete menus[key];
@@ -292,7 +287,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 		for (const [i, title] of PROJECTS.entries()) {
 			for (const base of [REF, OURS]) {
 				const s = sessions[base];
-				const res = await fetch_retry(`${base}/wp-json/wp/v2/project`, {
+				const res = await fetch(`${base}/wp-json/wp/v2/project`, {
 					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
 					body: JSON.stringify({ title, content: `<p>${title}.</p>`, status: 'publish', date_gmt: `2026-11-0${i + 1}T10:00:00` }),
 				});
@@ -312,7 +307,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 					for (const [name, id] of Object.entries(ids)) (menu_ids[`${slug}:${name}`] ??= {})[base] = id;
 					page_content = page_content.replaceAll('{{menu}}', String(menu));
 				}
-				const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
+				const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
 					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
 					body: JSON.stringify({ title: slug, slug, content: page_content, status: 'publish', date_gmt: '2026-12-01T10:00:00', ...(FEATURED[slug] ? { featured_media: FEATURED[slug] } : {}), ...(COMMENTS_OPEN.has(slug) ? { comment_status: 'open' } : {}) }),
 				});

@@ -12,7 +12,7 @@ import { get_comment_pages_count, have_comments, separate_comments, wp_list_comm
 import { get_option } from '../../../wp-includes/option';
 import { get_post } from '../../../wp-includes/post';
 import { post_password_required } from '../../../wp-includes/post-template';
-import { strval } from './epanel/custom_functions';
+import { et_comment_count, strval } from './epanel/custom_functions';
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_custom_comments_display 4.27.6
 export async function et_custom_comments_display(wp: WP, comment: Comment, args: ListCommentsArgs, depth: number): Promise<string> {
@@ -47,7 +47,8 @@ export async function comments_php(wp: WP): Promise<string> {
 	const paged = get_comment_pages_count(wp) > 1 && wp.options.get('page_comments') === '1';
 	const navigation = (where: string) => `\t\t\t<div class="comment_navigation_${where} clearfix">\n\t\t\t\t<div class="nav-previous">${get_previous_comments_link(wp, '<span class="meta-nav">&larr;</span> Older Comments', null, '') ?? ''}</div>\n\t\t\t\t<div class="nav-next">${get_next_comments_link(wp, 'Newer Comments <span class="meta-nav">&rarr;</span>', state.max_pages, null, '') ?? ''}</div>\n\t\t\t</div>\n\t\t`;
 	let out = '\n\n<section id="comment-wrap">\n';
-	if (have_comments(wp) && by_type.comment?.length) out += `\t<h1 id="comments" class="page_title">${comments_number(post, esc_html('0 Comments'), esc_html('1 Comment'), `% ${esc_html('Comments')}`)}</h1>\n`;
+	// (comments_number() counts with Divi's filter on get_comments_number: et_comment_count)
+	if (have_comments(wp) && by_type.comment?.length) out += `\t<h1 id="comments" class="page_title">${comments_number({ ...post, comment_count: await et_comment_count(wp, post) }, esc_html('0 Comments'), esc_html('1 Comment'), `% ${esc_html('Comments')}`)}</h1>\n`;
 	out += '\t';
 	if (have_comments(wp)) {
 		out += '\t\t';
