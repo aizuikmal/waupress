@@ -21,7 +21,7 @@ WAUPRESS - PROGRESS                                     updated 2026-12-26
  15   Email drivers                    [ ]     [ ]     [ ]     Cloudflare Email, Resend, Gmail API, SMTP; keyed in by the site owner
  16   Driver ecosystem                 [ ]     [ ]     [ ]     Turso, S3, Vercel Blob, ...; WauHost DB/storage not started; test on our CF account + home52 Node container
 
- NOW   2026-12-29: 11 helpers on 18 lanes: tb-library, shared-orientation+icons, blog-gallery-2, wp-embeds+epanel, vb-settings, sliders+epanel-tail, vb-computed, init on every request, child-module settings (children-a/-b), modules-c | plan: ~/.claude/plans/valiant-crafting-mccarthy.md (Feature 13)
+ NOW   2027-01-02: origin/main 0b9662a (vb-settings, children-a, suite-stability, sliders+epanel-tail, modules-d, ajax-framework merged); helpers merging main into blog-gallery-2 (dc52 L14/15) and wp-embeds (ryzen0 L8/10) | plan: ~/.claude/plans/valiant-crafting-mccarthy.md (Feature 13)
  NEXT  13b-13h | then 14 plugins, 15 email drivers, 16 drivers (each its own plan) | 12b Cloudflare real test deploy (asks Aizu)
  LATER divi-lists.spec.ts only passes after an earlier spec made an auto-draft (fails alone, on Workers too) | Theme Options "Updates" tab asks for the vendor account (hide when branded) | Posts list: the reference prints the editor's prefetch links on edit.php?s=… with Divi (seen 10e3, not checked further) | Revisions: 3 the reference saves and ours doesn't in a full run (see decisions) | BINA modules still throwing: Audio, Gallery, Video, Video Slider, Signup, Post Slider, Fullwidth Portfolio (oEmbed, library images, [audio]) | Divi: its one-time migrations (Library, presets, email providers; they write et_divi) | Customizer: scheduled changesets, its own revisions, Site Logo width | Users: application passwords (the reference has them off without HTTPS), the new-password strength meter check | Settings: Policy Guide tab, language packs | Terms: term meta, custom taxonomies, Most Used tag cloud in the classic editor | Login: confirmaction (privacy), production email | Admin: notices, color scheme setting, command palette menu items | Front end: feeds, attachment pages (when enabled), comment emails, wp_navigation menus | Media: EXIF/IPTC metadata, PDF previews, audio/video players and playlists, galleries, client-side video, the 7.2 featured-image field's set/replace flow | Editor: lock takeover dialog, schedule/private UI checks, non-admin roles
  TODO  https://886f39xfhu.publish.my  (npm run todo:publish)
@@ -30,6 +30,11 @@ WAUPRESS - PROGRESS                                     updated 2026-12-26
  ONLINE https://waupress-dev.aizu-ikmal.workers.dev (npx wrangler deploy --env dev; pinned to Singapore by the database: 2.7-3.7 s a page)
 
  DECISIONS MADE IN LOOP (low-risk, took the recommended option)
+ 2027-01-02 merge  Merged vb-settings, children-a, portability-tb-fix (pushed ef38e6f), then suite-stability, sliders,
+                  modules-d, ajax-framework: sliders' get_comments_number filter (et_comment_count, as PHP) kept over
+                  suite-stability's helper. wordpress.org reordered its translations list (pt_BR after pt_PT): 6 Divi
+                  dumps edited for that one entry (a fresh dump off lane 1's ref picked up other state). TB VB body
+                  12.25% = lane 7 only (scroll offset; passes on L6/L12/L13). Pushed 0b9662a.
  2026-12-29 merge  Merged flakes, child-sticky, portability, long-tail-2 (dynamic assets: main's copy kept, same logic);
                   full suite sharded over 6 lanes (37 min instead of 1.6 h): 187/188, the 1 a dropped socket, rerun 6/6.
  2026-12-26 road Aizu: users migrate their own sites (not us). Order: 13 finish BINA, then plugins (gradual, directory +
