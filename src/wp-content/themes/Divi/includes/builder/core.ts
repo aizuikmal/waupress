@@ -258,21 +258,37 @@ export async function et_builder_portability_link(wp: WP, context: string, view:
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_load_framework 4.27.6 (the builder's shortcodes, its
 // modules and ab-testing.php's [et_pb_split_track], exist only when the framework loads: always outside wp-admin, on the
-// wp-admin pages et_builder_should_load_framework lists. Decided on init, by et_setup_builder: framework.ts)
+// wp-admin pages et_builder_should_load_framework lists, not on an ajax request framework.php returns from. Decided on init 0, by
+// et_setup_builder: framework.ts)
 add_shortcode_condition(THEME, (wp, tag) => !tag.startsWith('et_pb_') || wp.globals.et_builder_framework_loaded !== false);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php 4.27.6 (its ajax block: an admin-ajax.php request, outside the
 // Customizer, for none of the builder's actions returns from framework.php there, so et_builder_load_framework() never runs:
-// builder/functions.php is not loaded and no wp_loaded callbacks are added; core.php, Settings.php, History.php and the Library
-// loaded before it. A heartbeat loads it when it carries data[et]. The extra lists of et_builder_load_requests (Divi Cloud, AI,
-// onboarding: each callback returns its own list) are not merged: their actions are not ported)
-const BUILDER_LOAD_REQUESTS = ['et_pb_get_backbone_template', 'et_pb_get_backbone_templates', 'et_pb_process_computed_property', 'et_fb_ajax_render_shortcode',
-	'et_fb_ajax_save', 'et_fb_get_shortcode_from_fb_object', 'et_fb_get_html_from_shortcode', 'et_fb_ajax_drop_autosave', 'et_fb_get_saved_layouts', 'et_fb_save_layout',
-	'et_fb_get_cloud_item_content', 'et_fb_update_layout', 'et_pb_execute_content_shortcodes', 'et_pb_ab_builder_data', 'et_pb_create_ab_tables', 'et_pb_update_stats_table',
-	'et_pb_ab_clear_cache', 'et_pb_ab_clear_stats', 'et_fb_prepare_shortcode', 'et_fb_process_imported_content', 'et_fb_get_saved_templates', 'et_fb_retrieve_builder_data',
-	'et_fb_update_builder_assets', 'et_pb_process_custom_font', 'et_builder_email_add_account', 'et_builder_email_remove_account', 'et_builder_email_get_lists',
-	'et_builder_save_settings', 'save_epanel', 'save_epanel_temp', 'et_builder_library_get_layout', 'et_builder_library_update_terms', 'et_builder_toggle_cloud_status',
-	'et_builder_library_save_temp_layout', 'et_builder_library_remove_temp_layout', 'et_builder_library_clear_temp_presets', 'update-theme'];
+// builder/functions.php, BlockEditorIntegration.php and the frontend builder's files are not loaded (their hooks: BUILDER_FRAMEWORK),
+// nor the modules (their shortcodes); core.php, Settings.php, History.php and the Library loaded before it. A heartbeat loads it
+// when it carries data[et]; et_load_builder_modules=1 forces it. No Easy Digital Downloads, WooCommerce or WPML; no memory limit,
+// no ajax cache (et_builder_ajax_use_cache))
+const BUILDER_LOAD_REQUESTS = [
+	'et_pb_get_backbone_template', 'et_pb_get_backbone_templates', 'et_pb_process_computed_property', 'et_fb_ajax_render_shortcode', 'et_fb_ajax_save',
+	'et_fb_get_shortcode_from_fb_object', 'et_fb_get_html_from_shortcode', 'et_fb_ajax_drop_autosave', 'et_fb_get_saved_layouts', 'et_fb_save_layout',
+	'et_fb_get_cloud_item_content', 'et_fb_update_layout', 'et_pb_execute_content_shortcodes', 'et_pb_ab_builder_data', 'et_pb_create_ab_tables',
+	'et_pb_update_stats_table', 'et_pb_ab_clear_cache', 'et_pb_ab_clear_stats', 'et_fb_prepare_shortcode', 'et_fb_process_imported_content',
+	'et_fb_get_saved_templates', 'et_fb_retrieve_builder_data', 'et_fb_update_builder_assets', 'et_pb_process_custom_font',
+	'et_builder_email_add_account', 'et_builder_email_remove_account', 'et_builder_email_get_lists', 'et_builder_save_settings', 'save_epanel',
+	'save_epanel_temp', 'et_builder_library_get_layout', 'et_builder_library_update_terms', 'et_builder_toggle_cloud_status',
+	'et_builder_library_save_temp_layout', 'et_builder_library_remove_temp_layout', 'et_builder_library_clear_temp_presets',
+	'et_builder_library_update_item', 'et_builder_library_convert_item', 'et_theme_builder_library_update_item',
+	'et_theme_builder_library_save_temp_layout', 'et_theme_builder_library_remove_temp_layout', 'et_theme_builder_library_get_preset_items',
+	'et_theme_builder_library_get_set_items', 'et_builder_library_upload_thumbnail', 'et_builder_library_get_cloud_token',
+	'et_builder_library_get_layouts_data', 'et_theme_builder_library_get_items_data', 'et_theme_builder_library_update_terms',
+	'et_theme_builder_library_get_item', 'et_fb_fetch_attachments', 'et_pb_get_saved_templates', 'et_builder_resolve_post_content',
+	'et_builder_activate_bfb_auto_draft', 'et_builder_toggle_bfb', 'et_fb_error_report', 'et_core_portability_import', 'et_core_version_rollback',
+	'update-theme', 'et_safe_mode_update', 'et_core_portability_export', 'et_core_portability_import_default_presets',
+	'et_builder_migrate_module_customizer_phase_two', 'et_builder_save_global_presets_history', 'et_builder_retrieve_global_presets_history',
+	'et_theme_builder_api_export_theme_builder_step', 'et_theme_builder_api_import_theme_builder_step', 'et_pb_submit_subscribe_form',
+	'et_builder_get_woocommerce_tabs', 'et_builder_global_colors_save', 'et_builder_default_colors_update', 'et_builder_ajax_save_domain_token',
+	'et_fb_fetch_before_after_components', 'et_code_snippets_library_get_items', 'et_builder_global_colors_get', 'et_update_customizer_fonts',
+	'et_ai_shortcode_string_to_object'];
 // $_REQUEST's posted form, read once per request from a copy of the request (the ajax handler reads the request itself later).
 const forms = new WeakMap<WP, Promise<FormData | null>>();
 const request_form = (wp: WP): Promise<FormData | null> => {
@@ -285,24 +301,50 @@ export async function et_builder_framework_returns_early(wp: WP): Promise<boolea
 	let returns = false;
 	if (wp.url.pathname === '/wp-admin/admin-ajax.php') {
 		const form = await request_form(wp);
-		const field = (name: string) => (form?.get(name) as string | null) ?? wp.url.searchParams.get(name);
-		if (field('wp_customize') !== 'on') { // is_customize_preview()
-			const action = field('action');
-			if (action === 'heartbeat') returns = !form || ![...form.keys()].some(k => k === 'data[et]' || k.startsWith('data[et]['));
-			else returns = field('et_load_builder_modules') !== '1' && !BUILDER_LOAD_REQUESTS.includes(action ?? '');
+		const posted = (name: string) => (form?.get(name) as string | null) ?? null;
+		if (!(await is_customize_ajax(wp))) {
+			const action = posted('action');
+			const force_builder_load = posted('et_load_builder_modules') === '1';
+			const has_et_data = [...(form?.keys() ?? []), ...wp.url.searchParams.keys()].some(k => k === 'data[et]' || k.startsWith('data[et]['));
+			returns = action === 'heartbeat' ? !has_et_data : !force_builder_load && !(await et_builder_load_on_ajax(wp));
 		}
 	}
 	framework_returns.set(wp, returns);
 	return returns;
 }
 
-// framework.php's ET_BUILDER_LOAD_ON_AJAX: an admin-ajax.php request for one of the builder's actions, outside the Customizer:
-// init.php then loads view.php and assets.php for it.
-export async function et_builder_load_on_ajax(wp: WP): Promise<boolean> {
-	if (wp.url.pathname !== '/wp-admin/admin-ajax.php') return false;
-	const form = await request_form(wp);
-	const field = (name: string) => (form?.get(name) as string | null) ?? wp.url.searchParams.get(name);
-	return field('wp_customize') !== 'on' && BUILDER_LOAD_REQUESTS.includes(field('action') ?? '');
+// @ports wp-content/themes/Divi/cloud/cloud-app.php ET_Cloud_App::updateAjaxCallsList 4.27.6
+// @ports wp-content/themes/Divi/ai-app/ai-app.php ET_AI_App::update_ajax_calls_list 4.27.6
+// (core.php loads cloud-app.php and ai-app.php where the framework loads, before framework.php's ajax block. Each returns its
+// own list in place of the one it is given, so the last one added wins: the AI's; the onboarding's, added on after_setup_theme
+// before them, is lost, so its ajax actions do not load the framework)
+add_filter('et_builder_load_requests', 'ET_Cloud_App::updateAjaxCallsList', () => ({ action: ['et_cloud_update_tokens'] }), 10, THEME);
+add_filter('et_builder_load_requests', 'ET_AI_App::update_ajax_calls_list', () => ({ action: ['et_builder_update_et_account_local', 'et_ai_upload_image', 'et_ai_layout_save_defaults', 'et_ai_shortcode_string_to_object'] }), 10, THEME);
+
+// $_POST, and $_REQUEST ($_GET, then $_POST over it)
+const request_field = async (wp: WP, name: string) => ((await request_form(wp))?.get(name) as string | null) ?? wp.url.searchParams.get(name);
+const is_customize_ajax = async (wp: WP) => (await request_field(wp, 'wp_customize')) === 'on'; // is_customize_preview()
+
+// framework.php's ET_BUILDER_LOAD_ON_AJAX: an admin-ajax.php request, outside the Customizer, whose $_REQUEST has a value of
+// the builder's list: the default ajax request exceptions, then the third parties' (et_builder_load_requests: built-in exceptions
+// are not removable) and the legacy action-only list (et_builder_load_actions). init.php then loads view.php and assets.php for it.
+const load_on_ajax = new WeakMap<WP, Promise<boolean>>();
+export function et_builder_load_on_ajax(wp: WP): Promise<boolean> {
+	if (!load_on_ajax.has(wp)) load_on_ajax.set(wp, (async () => {
+		if (wp.url.pathname !== '/wp-admin/admin-ajax.php' || await is_customize_ajax(wp)) return false;
+		const requests: Record<string, string[]> = { action: [...BUILDER_LOAD_REQUESTS] };
+		const custom = await apply_filters(wp, 'et_builder_load_requests', {} as Record<string, string[]>);
+		for (const [query_string, values] of Object.entries(custom ?? {})) requests[query_string] = [...values, ...(requests[query_string] ?? [])];
+		const load_actions = await apply_filters(wp, 'et_builder_load_actions', [] as string[]);
+		if (load_actions.length) requests.action = [...load_actions, ...requests.action];
+		for (const [query_string, values] of Object.entries(requests)) {
+			if (!Array.isArray(values)) continue;
+			const value = await request_field(wp, query_string);
+			if (value !== null && values.includes(value)) return true;
+		}
+		return false;
+	})());
+	return load_on_ajax.get(wp)!;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_should_load_framework 4.27.6 (no WP-CLI, imports,

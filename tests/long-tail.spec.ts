@@ -208,6 +208,10 @@ $s = get_option('sidebars_widgets');
 $s['sidebar-1'] = ['search-2', 'meta-2', 'recent-posts-2', 'recent-comments-2', 'archives-2', 'archives-3', 'categories-2', 'categories-3', 'categories-4', 'pages-2', 'nav_menu-2', 'text-2', 'text-3', 'custom_html-2', 'tag_cloud-2', 'tag_cloud-3', 'calendar-2'];
 $s['sidebar-2'] = ['aboutmewidget-2', 'adsensewidget-2', 'advwidget-2'];
 update_option('sidebars_widgets', $s);
+// The Widgets screen's save clears Divi's et-cache files (widget_update_callback); update_option() does not, so a page file the
+// reference kept from an earlier test (made with other widgets) would still be served: cleared as that save would. (Ours makes
+// its files again when the widgets change.)
+ET_Core_PageResource::remove_static_resources('all', 'all', true);
 `;
 
 // (each answer checked, the test failing at the end with every difference)

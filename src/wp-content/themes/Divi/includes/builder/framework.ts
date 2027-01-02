@@ -4,7 +4,7 @@ import { is_admin, type WP } from '../../../../../wp-settings';
 import { wp_enqueue_script, wp_enqueue_style, wp_localize_script, wp_register_script, wp_register_style } from '../../../../../wp-includes/class-wp-scripts';
 import { esc_url } from '../../../../../wp-includes/formatting';
 import { wp_create_nonce } from '../../../../../wp-includes/pluggable';
-import { add_action, add_filter, apply_filters } from '../../../../../wp-includes/plugin';
+import { add_action, add_filter, apply_filters, hook_group_off } from '../../../../../wp-includes/plugin';
 import { et_builder_email_maybe_migrate_accounts, et_builder_framework_returns_early, et_builder_maybe_enable_inline_styles, et_builder_post_is_of_custom_post_type, et_builder_should_load_framework, et_pb_is_pagebuilder_used } from './core';
 import { ET_CORE_UPDATED } from '../../core/functions';
 import { get_post_meta } from '../../../../../wp-includes/post';
@@ -13,7 +13,7 @@ import { add_query_arg, wp_json_encode } from '../../../../../wp-includes/functi
 import { modules_js_data } from './class-et-builder-element';
 import { et_core_is_fb_enabled } from './frontend-builder/init';
 import { et_get_option, php_empty } from '../../epanel/custom_functions';
-import { THEME } from '../../theme';
+import { BUILDER_FRAMEWORK, THEME } from '../../theme';
 // What framework.php loads, in its order (their callbacks run after functions.php's at the same priority).
 import './core';
 import './functions';
@@ -184,7 +184,11 @@ add_action('init', 'et_setup_builder', async (wp: WP) => {
 	await migrate_presets_storage(wp);
 	const { presets_history_instance } = await import('./feature/global-presets/History');
 	await presets_history_instance(wp);
-	wp.globals.et_builder_framework_loaded = await et_builder_should_load_framework(wp);
+	// framework.php's ajax block: on an admin-ajax request for none of the builder's actions it returns before its last line,
+	// so neither et_builder_load_framework()'s files (their hooks: BUILDER_FRAMEWORK) nor the builder's modules load.
+	const returns_early = await et_builder_framework_returns_early(wp);
+	if (returns_early) hook_group_off(wp, BUILDER_FRAMEWORK);
+	wp.globals.et_builder_framework_loaded = !returns_early && await et_builder_should_load_framework(wp);
 }, 0, THEME);
 
 // @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_add_main_elements 4.27.6 (what writes: the modules load

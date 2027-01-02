@@ -42,7 +42,7 @@ export type Globals = {
 	emoji_detection: boolean;                           // print_emoji_detection_script ran in wp_head: the loader prints in the footer
 	late_styles: LateStyles | null;                     // a classic theme's styles printed late, for the head (wp_hoist_late_printed_styles)
 	before_loop: boolean;                               // $wp_query->before_loop: the main loop has not started
-	et_builder_framework_loaded?: boolean;              // Divi: et_builder_should_load_framework() on this request (init)
+	et_builder_framework_loaded?: boolean;              // Divi: the builder's modules load on this request (init 0: et_setup_builder)
 	comments?: import('./wp-includes/class-walker-comment').CommentsState; // the comments comments_template() loaded ($wp_query->comments)
 	admin_menu?: import('./wp-admin/includes/plugin').AdminMenu; // $menu, $submenu and the admin page hooks (wp-admin/menu.php)
 	block_editor_screen?: { block_theme: boolean };      // get_current_screen()->is_block_editor() on an admin page
@@ -75,6 +75,7 @@ export type WP = {
 	// `partials`: a render-partials request's posted partials
 	loaded_theme?: string;                       // the theme whose code this request runs, when not the active one (plugin.ts)
 	hooks_removed?: Map<string, Set<string>>;     // remove_action / remove_filter on this request (plugin.ts)
+	hook_groups_off?: Set<string>;               // the theme's hook groups this request does not load (plugin.ts hook_group)
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	hooks_added?: Map<string, { name: string; fn: (wp: WP, ...args: any[]) => unknown; priority: number; theme: string; order: number }[]>; // add_request_filter (plugin.ts)
 	hooks_unset?: Set<string>;                    // hooks taken out whole on this request: unset( $wp_filter[ $hook ] ) (plugin.ts)

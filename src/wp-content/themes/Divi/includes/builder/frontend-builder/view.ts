@@ -6,7 +6,7 @@ import { esc_attr } from '../../../../../../html';
 import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
 import { force_balance_tags } from '../../../../../../wp-includes/formatting';
 import { add_sidebar_buffer } from '../../../../../../wp-includes/widgets';
-import { THEME } from '../../../theme';
+import { BUILDER_FRAMEWORK } from '../../../theme';
 import { et_builder_load_on_ajax, et_pb_is_pagebuilder_used } from '../core';
 import { et_fb_enqueue_assets } from './assets';
 import { ET_FB_ENABLED, et_builder_bfb_enabled, et_builder_tb_enabled, not_ported_builder_types } from './init';
@@ -37,8 +37,8 @@ export function register_view_hooks() {
 		if (n > 1) throw new Error("BINA's Visual Builder with more than one app on the page (et_fb_fallback_content) is not ported yet.");
 		return `<div id="et-fb-app"${klass}></div>`;
 	};
-	add_filter('the_content', 'et_fb_app_boot', et_fb_app_boot, 1, THEME);
-	add_filter('et_builder_render_layout', 'et_fb_app_boot', et_fb_app_boot, 1, THEME);
+	add_filter('the_content', 'et_fb_app_boot', et_fb_app_boot, 1, BUILDER_FRAMEWORK);
+	add_filter('et_builder_render_layout', 'et_fb_app_boot', et_fb_app_boot, 1, BUILDER_FRAMEWORK);
 
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_dynamic_sidebar_ob_start 4.27.6
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_dynamic_sidebar_after_ob_get_clean 4.27.6
@@ -52,7 +52,7 @@ export function register_view_hooks() {
 		await not_ported_builder_types(wp);
 		if (wp.url.searchParams.has('cloudItem')) throw new Error("BINA's Divi Cloud item editor is not ported yet.");
 		return [...classes, 'et-fb', ...((await et_builder_bfb_enabled(wp)) ? ['et-bfb'] : []), ...(await et_builder_tb_enabled(wp) ? ['et-tb'] : [])];
-	}, 10, THEME);
+	}, 10, BUILDER_FRAMEWORK);
 
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_builder_inject_preboot_script 4.27.6 (no ET_DEBUG,
 	// no extension being debugged; build/preboot.js as the theme ships it)
@@ -72,7 +72,7 @@ export function register_view_hooks() {
 			${await res.text()}
 		</script>
 	`;
-	}, 0, THEME);
+	}, 0, BUILDER_FRAMEWORK);
 
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/view.php et_fb_wp_footer 4.27.6 (the audio shortcode filters
 	// it removes are not added here)
@@ -80,7 +80,7 @@ export function register_view_hooks() {
 		if (!(await ET_FB_ENABLED(wp))) return '';
 		await et_fb_enqueue_assets(wp);
 		return '';
-	}, 10, THEME);
+	}, 10, BUILDER_FRAMEWORK);
 
 	// view.php's other callbacks change nothing on the pages ported so far: et_fb_wp_nav_menu (et_core_fix_unclosed_html_tags: the
 	// menus printed here have no unclosed tags), et_fb_dynamic_sidebar_ob_start / _after_ob_get_clean (force_balance_tags on

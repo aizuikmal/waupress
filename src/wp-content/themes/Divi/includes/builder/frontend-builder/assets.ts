@@ -11,7 +11,7 @@ import { wp_enqueue_script, wp_override_extra } from '../../../../../../wp-inclu
 import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
 import { get_post } from '../../../../../../wp-includes/post';
 import { apply_dumped_assets, type DumpedAssets } from '../../../core/dumped-assets';
-import { THEME } from '../../../theme';
+import { BUILDER_FRAMEWORK } from '../../../theme';
 import { vb_dump, vb_tb_dump } from './dump';
 import { et_fb_backend_helpers } from './helpers';
 import { ET_FB_ENABLED, et_builder_bfb_enabled, et_builder_tb_enabled, not_ported_builder_types } from './init';
@@ -122,7 +122,7 @@ export function register_assets_hooks() {
 		const { wp_enqueue_media } = await import('../../../../../../wp-includes/media');
 		await wp_enqueue_media(wp);
 		apply_dumped_assets(wp, vb_dump().steps.assets_head);
-	}, 99999999, THEME);
+	}, 99999999, BUILDER_FRAMEWORK);
 
 	// @ports wp-includes/media.php wp_enqueue_media 7.2 (its add_action( 'wp_footer', 'wp_print_media_templates' ): added while
 	// wp_enqueue_scripts runs, so after every callback on wp_footer 10 added before, et_fb_wp_footer among them)
@@ -131,7 +131,7 @@ export function register_assets_hooks() {
 		// (imported here: media.ts adds hooks when it loads)
 		const { wp_print_media_templates } = await import('../../../../../../wp-includes/media');
 		return wp_print_media_templates(wp);
-	}, 10, THEME);
+	}, 10, BUILDER_FRAMEWORK);
 
 	// @ports wp-content/themes/Divi/includes/builder/framework.php et_builder_enqueue_assets_main 4.27.6 (the dumped step)
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/assets.php et_fb_disable_admin_bar_style 4.27.6 (the toolbar's
@@ -147,7 +147,7 @@ export function register_assets_hooks() {
 		apply_dumped_assets(wp, step);
 		const bar = wp.assets.style_after.get('admin-bar');
 		if (bar) wp.assets.style_after.set('admin-bar', bar.filter(css => !css.includes('html { margin-top: 32px !important; }')));
-	}, 99999999, THEME);
+	}, 99999999, BUILDER_FRAMEWORK);
 
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/assets.php et_fb_app_src 4.27.6
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/assets.php et_fb_app_only_bundle_deps 4.27.6 (the dump's list)
@@ -157,7 +157,7 @@ export function register_assets_hooks() {
 		if (handle === 'et-frontend-builder') return tag.replaceAll('src=', `data-et-vb-app-src="${esc_url(src.replace('boot.js', 'bundle.js'))}" src=`);
 		if (vb_dump().app_only_deps.includes(handle)) return `<script data-et-vb-app-src="${esc_url(src)}"></script>`;
 		return tag;
-	}, 10, THEME);
+	}, 10, BUILDER_FRAMEWORK);
 
 	// @ports wp-content/themes/Divi/includes/builder/functions.php et_builder_maybe_ensure_heartbeat_script 4.27.6 (wp_footer 19, the
 	// Visual Builder: heartbeat is queued as the app's dependency; autosave is not, so it is queued, as WordPress registers it)
@@ -167,7 +167,7 @@ export function register_assets_hooks() {
 		if (wp.url.searchParams.get('et_bfb') === '1') return '';
 		wp_enqueue_script(wp, 'autosave');
 		return '';
-	}, 19, THEME);
+	}, 19, BUILDER_FRAMEWORK);
 
 	// @ports wp-content/themes/Divi/includes/builder/frontend-builder/assets.php et_fb_output_wp_auth_check_html 4.27.6
 	add_action('wp_print_footer_scripts', 'et_fb_output_wp_auth_check_html', async (wp: WP) => {
@@ -175,7 +175,7 @@ export function register_assets_hooks() {
 		// (imported here: admin-header.ts adds hooks when it loads)
 		const { wp_auth_check_html } = await import('../../../../../../wp-admin/admin-header');
 		return wp_auth_check_html(wp).replaceAll('<button type="button"', '<a href="#"').replaceAll('</button>', '</a>');
-	}, 5, THEME);
+	}, 5, BUILDER_FRAMEWORK);
 
 	// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_update_builder_assets 4.27.6 (no modules cache file here)
 	// (added with the other hooks: functions.php adds it when it loads, and it is the only callback on its hook)
@@ -190,5 +190,5 @@ export function register_assets_hooks() {
 		const helpers = await et_fb_get_dynamic_asset(wp, 'helpers', post_type, true);
 		const definitions = await et_fb_get_dynamic_asset(wp, 'definitions', post_type, true);
 		return die(JSON.stringify({ helpers, definitions }).replaceAll('/', '\\/')); // wp_json_encode(): escaped slashes
-	}, 10, THEME);
+	}, 10, BUILDER_FRAMEWORK);
 }
