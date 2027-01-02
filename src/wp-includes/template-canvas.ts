@@ -392,6 +392,8 @@ export async function render_legacy_widget_preview_iframe(wp: WP, id_base: strin
 	const { empty_wp_query } = await import('./class-wp-query');
 	const { get_body_class } = await import('./general-template');
 	const { render_block_core_legacy_widget } = await import('./blocks/legacy-widget');
+	// (the block widget editor, which asks for it, exists for a classic theme only: no Widgets screen with a block theme)
+	if (block(wp)) throw new Error("The Legacy Widget block's preview with a block theme (its head in a REST request) is not ported yet.");
 	wp.globals.wp_query ??= empty_wp_query();
 	wp.globals.rest_page = true;
 	wp_register_front_end_assets(wp);
