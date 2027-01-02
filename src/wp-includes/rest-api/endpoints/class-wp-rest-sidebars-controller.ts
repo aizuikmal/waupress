@@ -14,6 +14,20 @@ const permission = async (wp: WP) => (await current_user_can(wp, 'edit_theme_opt
 	? true as const
 	: rest_error('rest_cannot_manage_widgets', 'Sorry, you are not allowed to manage widgets on this site.', rest_authorization_required_code(wp));
 
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-sidebars-controller.php WP_REST_Sidebars_Controller::retrieve_widgets 7.2
+// (once a request: $widgets_retrieved)
+const widgets_retrieved = new WeakSet<WP>();
+const controller_retrieve_widgets = async (wp: WP) => {
+	if (widgets_retrieved.has(wp)) return;
+	widgets_retrieved.add(wp);
+	await retrieve_widgets(wp);
+};
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-sidebars-controller.php WP_REST_Sidebars_Controller::get_items_permissions_check 7.2
+// (no sidebar is show_in_rest: each one looked at, then the capability)
+const get_items_permission = async (wp: WP) => { await controller_retrieve_widgets(wp); await wp_get_sidebars_widgets(wp); return permission(wp); };
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-sidebars-controller.php WP_REST_Sidebars_Controller::get_item_permissions_check 7.2
+const get_item_permission = async (wp: WP) => { await controller_retrieve_widgets(wp); return permission(wp); };
+
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-sidebars-controller.php WP_REST_Sidebars_Controller::prepare_item_for_response 7.2
 // The schema's properties in order: what is set, else the property's default.
 async function prepare_item_for_response(wp: WP, raw: { id: string; name?: string }, req: WP_REST_Request): Promise<WP_REST_Response> {
@@ -43,7 +57,7 @@ async function prepare_item_for_response(wp: WP, raw: { id: string; name?: strin
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-sidebars-controller.php WP_REST_Sidebars_Controller::get_items 7.2
 async function get_items(wp: WP, req: WP_REST_Request) {
 	if (req.method === 'HEAD') return rest_ensure_response([]);
-	await retrieve_widgets(wp);
+	await controller_retrieve_widgets(wp);
 	const data: WP_REST_Response[] = [];
 	for (const id of Object.keys(await wp_get_sidebars_widgets(wp))) {
 		const sidebar = wp_get_sidebar(wp, id);
@@ -54,7 +68,7 @@ async function get_items(wp: WP, req: WP_REST_Request) {
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-sidebars-controller.php WP_REST_Sidebars_Controller::get_item 7.2
 async function get_item(wp: WP, req: WP_REST_Request) {
-	await retrieve_widgets(wp);
+	await controller_retrieve_widgets(wp);
 	const sidebar = wp_get_sidebar(wp, String(req.params.id));
 	if (!sidebar) return rest_error('rest_sidebar_not_found', 'No sidebar exists with that id.', 404);
 	return prepare_item_for_response(wp, sidebar, req);
@@ -83,6 +97,6 @@ async function update_item(wp: WP, req: WP_REST_Request) {
 }
 
 export const routes = [
-	route('/wp/v2/sidebars', { methods: READABLE, callback: get_items, permission }),
-	route('/wp/v2/sidebars/(?P<id>[\\w-]+)', { methods: READABLE, callback: get_item, permission }, { methods: EDITABLE, callback: update_item, permission }),
+	route('/wp/v2/sidebars', { methods: READABLE, callback: get_items, permission: get_items_permission }),
+	route('/wp/v2/sidebars/(?P<id>[\\w-]+)', { methods: READABLE, callback: get_item, permission: get_item_permission }, { methods: EDITABLE, callback: update_item, permission }),
 ];

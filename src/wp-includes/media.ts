@@ -11,7 +11,10 @@ import { esc_url } from './formatting';
 import { add_shortcode, do_shortcode_tag, get_shortcode_regex, has_shortcode, shortcode_atts, shortcode_parse_atts, shortcode_tag_names, type ShortcodeAtts } from './shortcodes';
 import { is_admin } from '../wp-settings';
 import { tag_escape, wptexturize } from './formatting';
-import { wp_kses_allowed_post_tags } from './kses';
+import { wp_kses, wp_kses_allowed_post_tags } from './kses';
+import { intval } from '../php';
+import { current_theme_supports_html5 } from './general-template';
+import { wp_unique_prefixed_id } from './functions';
 import { sanitize_html_class } from './general-template';
 import { get_attachment_link } from './link-template';
 import { get_attached_file, get_attachments, get_post, get_post_meta, wp_get_attachment_metadata, wp_get_attachment_url, wp_mime_type_icon, type AttachmentMetadata } from './post';
@@ -676,6 +679,51 @@ export async function wp_audio_shortcode(wp: WP, attr: ShortcodeAtts, content = 
 	return apply_filters(wp, 'wp_audio_shortcode', html, atts, audio, post_id, library);
 }
 add_shortcode('audio', async (wp, atts, content) => (await wp_audio_shortcode(wp, atts, content ?? '')) ?? '');
+
+// ---- Captions (the [caption] shortcode) ----
+
+// @ports wp-includes/media.php img_caption_shortcode 7.2 (no img_caption_shortcode or img_caption_shortcode_width filters)
+// An image with its caption: a figure (a theme with html5 captions) or a div.
+export async function img_caption_shortcode(wp: WP, attr: ShortcodeAtts, content = ''): Promise<string> {
+	attr = new Map(attr);
+	// New-style shortcode with the caption inside the shortcode with the link and image tags.
+	if (!attr.has('caption')) {
+		const m = /((?:<a [^>]+>\s*)?<img [^>]+>(?:\s*<\/a>)?)(.*)/is.exec(content);
+		if (m) { content = m[1]; attr.set('caption', m[2].trim()); }
+	} else if (attr.get('caption')!.includes('<')) attr.set('caption', wp_kses(attr.get('caption')!, 'post'));
+	const atts = shortcode_atts({ id: '', caption_id: '', align: 'alignnone', width: '', caption: '', class: '' }, attr); // (no shortcode_atts_caption filters)
+	const width_att = intval(atts.width);
+	if (width_att < 1 || php_empty_string(atts.caption)) return content;
+	let id = '', caption_id = '', describedby = '', unique_id_value = '', caption_id_value = '';
+	if (atts.id) {
+		atts.id = sanitize_html_class(atts.id);
+		unique_id_value = wp_unique_prefixed_id(wp, `${atts.id}-`).replace(/-1$/, '');
+		id = `id="${esc_attr(unique_id_value)}" `;
+	}
+	if (atts.caption_id) {
+		// User explicitly provided a caption_id - make it unique.
+		atts.caption_id = sanitize_html_class(atts.caption_id);
+		caption_id_value = wp_unique_prefixed_id(wp, `${atts.caption_id}-`).replace(/-1$/, '');
+	} else if (unique_id_value) {
+		// Derive from the already-unique figure ID - guaranteed unique, no need for second call.
+		caption_id_value = `caption-${unique_id_value.replaceAll('_', '-')}`;
+	}
+	if (caption_id_value) {
+		caption_id = `id="${esc_attr(caption_id_value)}" `;
+		describedby = `aria-describedby="${esc_attr(caption_id_value)}" `;
+	}
+	const klass = `wp-caption ${atts.align} ${atts.class}`.trim();
+	const html5 = await current_theme_supports_html5(wp, 'caption');
+	// HTML5 captions never added the extra 10px to the image width.
+	const caption_width = html5 ? width_att : 10 + width_att;
+	const style = caption_width ? `style="width: ${caption_width}px" ` : '';
+	const { do_shortcode } = await import('./shortcodes');
+	if (html5) return `<figure ${id}${describedby}${style}class="${esc_attr(klass)}">${await do_shortcode(wp, content)}<figcaption ${caption_id}class="wp-caption-text">${atts.caption}</figcaption></figure>`;
+	return `<div ${id}${style}class="${esc_attr(klass)}">${(await do_shortcode(wp, content)).replaceAll('<img ', `<img ${describedby}`)}<p ${caption_id}class="wp-caption-text">${atts.caption}</p></div>`;
+}
+const php_empty_string = (s: string) => s === '' || s === '0';
+add_shortcode('wp_caption', (wp, atts, content) => img_caption_shortcode(wp, atts, content ?? ''));
+add_shortcode('caption', (wp, atts, content) => img_caption_shortcode(wp, atts, content ?? ''));
 
 // ---- Video (the [video] shortcode) ----
 

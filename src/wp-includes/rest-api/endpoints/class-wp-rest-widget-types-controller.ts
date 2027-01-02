@@ -1,6 +1,6 @@
 // ← wp-includes/rest-api/endpoints/class-wp-rest-widget-types-controller.php
 // /wp/v2/widget-types: the kinds of widget (WP_Widget subclasses) WordPress and the theme register, and the Legacy Widget
-// block's helpers: encode (a widget's form and preview for an instance) and render (its preview page, not ported yet).
+// block's helpers: encode (a widget's form and preview for an instance) and render (its preview page).
 import { Buffer } from 'node:buffer';
 import { parse_str, unserialize, serialize, type PhpValue } from '../../../php';
 import type { WP } from '../../../wp-settings';
@@ -9,7 +9,7 @@ import { html_entity_decode } from '../../class-wp-scripts';
 import { wp_hash } from '../../pluggable';
 import { apply_filters } from '../../plugin';
 import { CREATABLE, READABLE, rest_authorization_required_code, rest_ensure_response, rest_error, rest_url, route, type WP_REST_Request, type WP_REST_Response } from '../../rest-api';
-import { get_widget_object, registered_widgets, widget_form, wp_parse_widget_id, type WidgetType } from '../../widgets';
+import { get_widget_object, registered_widgets, the_widget, widget_form, wp_parse_widget_id, type WidgetType } from '../../widgets';
 
 type Instance = Record<string, PhpValue>;
 
@@ -87,24 +87,18 @@ async function encode_form_data(wp: WP, req: WP_REST_Request) {
 	const serialized = serialize(instance);
 	const out: Record<string, unknown> = {
 		form: (await widget_form(wp, type, number, instance)).trim(),
-		preview: (await the_widget(wp, type, instance)).trim(),
+		preview: (await the_widget(wp, type, instance, { widget_id: '' })).trim(),
 		instance: { encoded: Buffer.from(serialized, 'utf8').toString('base64'), hash: wp_hash(wp, serialized) } as Record<string, unknown>,
 	};
 	if (type.show_instance_in_rest) (out.instance as Record<string, unknown>).raw = instance;
 	return rest_ensure_response(out);
 }
 
-// @ports wp-includes/widgets.php the_widget 7.2 (the default arguments)
-async function the_widget(wp: WP, type: WidgetType, instance: Instance): Promise<string> {
-	if (!type.widget) throw new Error(`The ${type.name} widget (${type.id_base}) is not ported yet.`);
-	return type.widget(wp, {
-		widget_id: '', widget_name: type.name, before_widget: `<div class="widget ${type.classname}">`, after_widget: '</div>',
-		before_title: '<h2 class="widgettitle">', after_title: '</h2>',
-	}, instance);
+// @ports wp-includes/rest-api/endpoints/class-wp-rest-widget-types-controller.php WP_REST_Widget_Types_Controller::render 7.2
+async function render(wp: WP, req: WP_REST_Request): Promise<WP_REST_Response> {
+	const { render_legacy_widget_preview_iframe } = await import('../../template-canvas');
+	return rest_ensure_response({ preview: await render_legacy_widget_preview_iframe(wp, String(req.params.id), req.params.instance ?? null) });
 }
-
-// @ports wp-includes/rest-api/endpoints/class-wp-rest-widget-types-controller.php WP_REST_Widget_Types_Controller::render 7.2 (not yet)
-const render = async (): Promise<WP_REST_Response> => { throw new Error("The Legacy Widget block's preview (widget-types render) is not ported yet."); };
 
 const permission = (wp: WP) => check_read_permission(wp);
 export const routes = [

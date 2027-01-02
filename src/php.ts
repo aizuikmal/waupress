@@ -126,7 +126,7 @@ export function intval(s: string): number {
 // ---- strtotime() ----
 // PHP's strtotime() reads a string with timelib's scanner (parse_date.re): at each position the longest of its formats (the
 // first one written on a tie), separators ( .,\t and new lines) skipped, then the date and time it set, the rest filled from
-// now. Ported: the formats that name a whole date, alone or with a time of day, in the UTC time zone WordPress sets. A string
+// now. Ported: the formats that name a whole date, alone or with a time of day, or a time of day alone (today's), in the UTC time zone WordPress sets. A string
 // that sets the date or the time twice is an error (false). Anything else (a time without a date, relative dates, words, time
 // zones, other formats) throws: timelib may read it in ways not ported here.
 const T_MONTHS: Record<string, number> = {
@@ -217,7 +217,12 @@ export function strtotime(time: string): number | false {
 		}
 	}
 	if (error) return false;
-	if (!date) throw new Error(`PHP's strtotime() of "${time}" (no date: today's) is not ported yet.`);
+	// timelib_fill_holes(): no date is today's (UTC, WordPress's default time zone); no date and no time is now.
+	if (!date) {
+		const now = new Date();
+		date = { y: now.getUTCFullYear(), m: now.getUTCMonth() + 1, d: now.getUTCDate() };
+		clock ??= { h: now.getUTCHours(), i: now.getUTCMinutes(), s: now.getUTCSeconds() };
+	}
 	const t = new Date(0);
 	t.setUTCFullYear(date.y, date.m - 1, date.d);
 	if (clock) t.setUTCHours(clock.h, clock.i, clock.s);
@@ -231,9 +236,32 @@ export function strtotime(time: string): number | false {
 export class PhpObject extends Map<string, Php> {}
 export type Php = null | boolean | number | string | Php[] | Map<string, Php>;
 
-// @ports PHP json_decode ($assoc: objects as arrays, else as objects; null when the text is not JSON)
-export function json_decode(s: string, assoc = false): Php {
-	let i = 0;
+// A float as PHP holds it where its kind shows (json_encode() prints 1.0 as 1, 1e-5 as 1.0e-5): what json_decode() makes of a
+// number written with a fraction or an exponent, or of an integer beyond PHP_INT_MAX, when asked for PHP's numbers.
+export class PhpFloat { constructor(readonly value: number) {} }
+// @ports PHP php_gcvt 8.3 (main/snprintf.c, serialize_precision -1: the shortest digits that give the float back, zend_dtoa mode 0;
+// what json_encode() and var_export() print for a float)
+export function php_float_repr(d: number): string {
+	if (d === 0) return Object.is(d, -0) ? '-0' : '0';
+	const neg = d < 0;
+	const [mantissa, exp] = Math.abs(d).toExponential().split('e');
+	const digits = mantissa.replace('.', '');
+	let decpt = Number(exp) + 1;
+	let out: string;
+	if (decpt < 0 ? decpt < -3 : decpt > 17) {
+		// exponential format (e.g. 1.0e+00)
+		--decpt;
+		out = `${digits[0]}.${digits.slice(1) || '0'}e${decpt < 0 ? '-' : '+'}${Math.abs(decpt)}`;
+	} else if (decpt < 0) out = `0.${'0'.repeat(-decpt)}${digits}`;
+	else if (decpt === 0) out = `0.${digits}`;
+	else out = digits.length > decpt ? `${digits.slice(0, decpt)}.${digits.slice(decpt)}` : digits + '0'.repeat(decpt - digits.length);
+	return (neg ? '-' : '') + out;
+}
+
+// @ports PHP json_decode ($assoc: objects as arrays, else as objects; null when the text is not JSON or nests deeper than
+// $depth; `php_numbers`: floats as PhpFloat and integers beyond 2^53 as bigint, as PHP tells them apart)
+export function json_decode(s: string, assoc = false, depth = 512, php_numbers = false): Php {
+	let i = 0, level = 0;
 	const ws = () => { while (i < s.length && ' \t\n\r'.includes(s[i])) i++; };
 	const fail = () => { throw new SyntaxError('json'); };
 	const str = (): string => {
@@ -241,16 +269,19 @@ export function json_decode(s: string, assoc = false): Php {
 		const m = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/.exec(s.slice(start));
 		if (!m) fail();
 		i += m![0].length;
+		// (a lone UTF-16 surrogate: JSON_ERROR_UTF16)
+		if (/\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F][0-9a-fA-F]{2})|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}/.test(m![0].replace(/\\\\/g, '  '))) fail();
 		return JSON.parse(m![0]) as string;
 	};
 	const value = (): Php => {
 		ws();
 		const c = s[i];
+		if ((c === '{' || c === '[') && ++level > depth) fail();
 		if (c === '{') {
 			i++;
 			const out: Map<string, Php> = assoc ? new Map() : new PhpObject();
 			ws();
-			if (s[i] === '}') { i++; return out; }
+			if (s[i] === '}') { i++; level--; return out; }
 			for (;;) {
 				ws();
 				if (s[i] !== '"') fail();
@@ -261,6 +292,7 @@ export function json_decode(s: string, assoc = false): Php {
 				ws();
 				if (s[i] === ',') { i++; continue; }
 				if (s[i++] !== '}') fail();
+				level--;
 				return out;
 			}
 		}
@@ -268,12 +300,13 @@ export function json_decode(s: string, assoc = false): Php {
 			i++;
 			const out: Php[] = [];
 			ws();
-			if (s[i] === ']') { i++; return out; }
+			if (s[i] === ']') { i++; level--; return out; }
 			for (;;) {
 				out.push(value());
 				ws();
 				if (s[i] === ',') { i++; continue; }
 				if (s[i++] !== ']') fail();
+				level--;
 				return out;
 			}
 		}
@@ -281,7 +314,13 @@ export function json_decode(s: string, assoc = false): Php {
 		const m = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(s.slice(i));
 		if (!m) fail();
 		i += m![0].length;
-		return m![0] === 'true' ? true : m![0] === 'false' ? false : m![0] === 'null' ? null : Number(m![0]);
+		const t = m![0];
+		if (t === 'true' || t === 'false' || t === 'null') return t === 'true' ? true : t === 'false' ? false : null;
+		if (!php_numbers) return Number(t);
+		if (/[.eE]/.test(t)) return new PhpFloat(Number(t)) as unknown as Php;
+		const n = BigInt(t);
+		if (n > 9223372036854775807n || n < -9223372036854775808n) return new PhpFloat(Number(t)) as unknown as Php;
+		return (Number.isSafeInteger(Number(n)) ? Number(n) : n) as unknown as Php;
 	};
 	try {
 		const v = value();

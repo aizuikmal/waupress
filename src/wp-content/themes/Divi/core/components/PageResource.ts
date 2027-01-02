@@ -341,6 +341,8 @@ async function et_core_is_builder_used_on_current_request(wp: WP): Promise<boole
 // Divi writes the file once and serves it until the cache is cleared; here the CSS is made on every request and the
 // file rewritten when it changes, so it is never stale.
 add_action('wp_head', 'ET_Core_PageResource::head_late_output_cb', async (wp: WP) => {
+	// (et_divi_add_customizer_css runs on the wp action, which a REST request never reaches: no resource to print)
+	if (wp.globals.rest_page) return '';
 	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
 	const in_vb = await (await import('../../includes/builder/frontend-builder/init')).ET_FB_ENABLED(wp);
 	const q = wp.globals.wp_query!;

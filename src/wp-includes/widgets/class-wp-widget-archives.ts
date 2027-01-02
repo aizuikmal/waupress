@@ -17,7 +17,7 @@ export const WP_Widget_Archives: WidgetImpl = {
 		let out = args.before_widget;
 		if (title) out += (args.before_title ?? '') + title + (args.after_title ?? '');
 		if (dropdown) {
-			const dropdown_id = `archives-dropdown-${widget_number(args.widget_id)}`;
+			const dropdown_id = `archives-dropdown-${widget_number(args.widget_id, args.number)}`;
 			// (PHP drops the newline after each ?>)
 			out += `		<label class="screen-reader-text" for="${esc_attr(dropdown_id)}">${title}</label>
 		<select id="${esc_attr(dropdown_id)}" name="archive-dropdown">

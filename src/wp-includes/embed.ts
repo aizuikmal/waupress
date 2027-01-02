@@ -11,7 +11,8 @@ import { esc_url } from './formatting';
 import { wp_enqueue_script } from './class-wp-scripts';
 import { autoembed } from './class-wp-embed';
 import type { PhpValue } from '../php';
-import { wp_allowed_protocols, wp_kses_hair, type KsesHairAttr } from './kses';
+import { wp_allowed_protocols, wp_kses, wp_kses_hair, type AllowedHtml, type KsesHairAttr } from './kses';
+import { wp_generate_password } from './pluggable';
 import { get_html, get_provider, type OEmbedData } from './class-wp-oembed';
 import { url_to_postid } from './rewrite';
 
@@ -120,14 +121,40 @@ async function wp_filter_oembed_iframe_title_attribute(wp: WP, result: string | 
 	}
 }
 
-// @ports wp-includes/embed.php wp_filter_oembed_result 7.2 (a trusted provider's HTML, unchanged; an untrusted one's, which only
-// discovery or a pre_oembed_result filter gives, throws)
-// Filters the given oEmbed HTML: an untrusted provider's is filtered heavily for security.
-function wp_filter_oembed_result(wp: WP, result: string | false, data: OEmbedData, url: string): string | false {
+// @ports wp-includes/embed.php wp_filter_oembed_result 7.2
+// Filters the given oEmbed HTML: an untrusted provider's (found by discovery, or this site's own posts) is filtered heavily for
+// security: a blockquote and an iframe, the iframe sandboxed and tied to the blockquote by a secret.
+export function wp_filter_oembed_result(wp: WP, result: string | false, data: OEmbedData, url: string): string | false {
 	if (result === false || !['rich', 'video'].includes(data.type as string)) return result;
 	// Don't modify the HTML for trusted providers.
 	if (get_provider(wp, url, { discover: false }) !== false) return result;
-	throw new Error(`BINA's oEmbed HTML from an untrusted provider (wp_filter_oembed_result, ${url}) is not ported yet.`);
+	const allowed_html: AllowedHtml = {
+		a: { href: true },
+		blockquote: {},
+		iframe: { src: true, width: true, height: true, frameborder: true, marginwidth: true, marginheight: true, scrolling: true, title: true },
+	};
+	let html = wp_kses(result, allowed_html);
+	const content = /(<blockquote>[\s\S]*?<\/blockquote>)?[\s\S]*(<iframe[\s\S]*?><\/iframe>)/.exec(html);
+	// We require at least the iframe to exist.
+	if (!content || !content[2]) return false;
+	html = (content[1] ?? '') + content[2];
+	const results = / src=(['"])(.*?)\1/.exec(html);
+	if (results) {
+		const secret = wp_generate_password(10, false);
+		const src = esc_url(`${results[2]}#?secret=${secret}`);
+		const q = results[1];
+		html = html.replaceAll(results[0], ` src=${q}${src}${q} data-secret=${q}${secret}${q}`);
+		html = html.replaceAll('<blockquote', `<blockquote data-secret="${secret}"`);
+	}
+	allowed_html.blockquote['data-secret'] = true;
+	allowed_html.iframe['data-secret'] = true;
+	html = wp_kses(html, allowed_html);
+	if (content[1]) {
+		// We have a blockquote to fall back on. Hide the iframe by default.
+		html = html.replaceAll('<iframe', '<iframe style="position: absolute; visibility: hidden;"');
+		html = html.replaceAll('<blockquote', '<blockquote class="wp-embedded-content"');
+	}
+	return html.replace(/<iframe/gi, '<iframe class="wp-embedded-content" sandbox="allow-scripts" security="restricted"');
 }
 
 // @ports wp-includes/embed.php wp_filter_pre_oembed_result 7.2 (this site's own posts throw)

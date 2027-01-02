@@ -41,6 +41,7 @@ export type Globals = {
 	loop_index: number;                                 // the classic loop's position in the main query (the_post)
 	emoji_detection: boolean;                           // print_emoji_detection_script ran in wp_head: the loader prints in the footer
 	late_styles: LateStyles | null;                     // a classic theme's styles printed late, for the head (wp_hoist_late_printed_styles)
+	rest_page?: boolean;                                // a page of the site's head and footer made in a REST request (wp_is_rest_endpoint(): no block assets on demand)
 	before_loop: boolean;                               // $wp_query->before_loop: the main loop has not started
 	et_builder_framework_loaded?: boolean;              // Divi: the builder's modules load on this request (init 0: et_setup_builder)
 	comments?: import('./wp-includes/class-walker-comment').CommentsState; // the comments comments_template() loaded ($wp_query->comments)
@@ -48,6 +49,7 @@ export type Globals = {
 	block_editor_screen?: { block_theme: boolean };      // get_current_screen()->is_block_editor() on an admin page
 	parent_file?: string; submenu_file?: string;         // the admin menu entries a page opens ($parent_file, $submenu_file), for the filters on them
 	customize_rendered?: { sidebars: string[]; widgets: string[] }; // WP_Customize_Widgets' tally of what the preview printed
+	sidebars_widgets?: Record<string, string[]>;         // global $sidebars_widgets: what wp_get_sidebars_widgets() or retrieve_widgets() last set
 	post_data?: Record<string, import('./php').PhpValue>; // $_POST, for the hooks that read it (save_post callbacks during post.php's editpost)
 	use_block_editor?: boolean;                         // post.php / post-new.php: use_block_editor_for_post() for the post being edited
 	default_editor_enqueued?: boolean;                  // wp_enqueue_editor() ran: the default editor's scripts print after the footer scripts

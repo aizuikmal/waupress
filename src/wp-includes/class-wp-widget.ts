@@ -3,7 +3,8 @@ import { esc_html } from '../html';
 import { wptexturize } from './formatting';
 
 // $this->number: the widget's number, from its id (archives-2).
-export const widget_number = (widget_id: string) => /-(\d+)$/.exec(widget_id)?.[1] ?? '-1'; // (the_widget(): -1)
+// `number`: what the caller set it to (the_widget(): -1).
+export const widget_number = (widget_id: string, number?: string) => number ?? /-(\d+)$/.exec(widget_id)?.[1] ?? '-1';
 // PHP's empty() of an instance value.
 export const php_empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === '0' || v === 0;
 

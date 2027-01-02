@@ -1,12 +1,13 @@
 // ← wp-includes/rest-api.php, rest-api/class-wp-rest-request.php, class-wp-rest-response.php
 // The REST API's helpers. Routes and dispatch live in rest-api/class-wp-rest-server.ts, the
 // endpoints in rest-api/endpoints/, one file per WordPress controller.
-import type { PhpValue } from '../php';
+import { intval, is_numeric, type PhpValue } from '../php';
 import { home_url, type WP } from '../wp-settings';
 import registered from './rest-api/registered.json' with { type: 'json' };
 import themes from './themes.json' with { type: 'json' };
 import { get_post_type_object } from './post';
 import { get_taxonomy } from './taxonomy';
+import { sanitize_url } from './formatting';
 
 // A request as the endpoints see it: params = URL query, then the JSON or form body, then the route's
 // named groups (WP_REST_Request::get_params order: URL, body, defaults; route params win).
@@ -228,3 +229,147 @@ export const ACTIVE_THEME = (registered as { theme: string }).theme;
 // A route's schema with the active theme's additions when it has some (Divi registers post meta for every post type).
 export const get_theme_item_schema = (wp: WP, collection: string): Schema | undefined =>
 	(BY_THEME.get(wp.theme_json.src.slug)?.get(`OPTIONS ${collection}`)?.body as { schema?: Schema } | undefined)?.schema ?? get_item_schema(collection);
+
+// ---- Values checked and cleaned by their JSON schema (rest_validate_value_from_schema, rest_sanitize_value_from_schema) ----
+// Ported for the schemas of the widgets that keep their instance by one (WP_Widget_Media): the types null, boolean, integer,
+// number, string and array (with items), enum, minimum / maximum (exclusive too), minLength / maxLength, minItems / maxItems
+// and the uri format. A keyword outside these (anyOf, oneOf, objects, patterns, other formats) throws.
+export type ValueSchema = { type?: string | string[]; enum?: unknown[]; items?: ValueSchema; minimum?: number; maximum?: number; exclusiveMinimum?: boolean;
+	exclusiveMaximum?: boolean; minLength?: number; maxLength?: number; minItems?: number; maxItems?: number; format?: string; [key: string]: unknown };
+export type SchemaError = { code: string; message: string; data?: { param: string } };
+const schema_error = (code: string, message: string, param?: string): SchemaError => (param === undefined ? { code, message } : { code, message, data: { param } });
+const is_scalar = (v: unknown) => ['string', 'number', 'boolean'].includes(typeof v);
+const php_string = (v: unknown) => (v === true ? '1' : v === false || v === null || v === undefined ? '' : String(v));
+const check_schema_keywords = (args: ValueSchema) => {
+	for (const k of ['anyOf', 'oneOf', 'properties', 'additionalProperties', 'patternProperties', 'pattern', 'multipleOf', 'uniqueItems']) {
+		if (k in args) throw new Error(`rest_validate_value_from_schema with ${k} is not ported yet.`);
+	}
+	if (Array.isArray(args.type) || args.type === 'object') throw new Error(`rest_validate_value_from_schema of the type ${JSON.stringify(args.type)} is not ported yet.`);
+	if (args.format !== undefined && args.format !== 'uri') throw new Error(`rest_validate_value_from_schema with the format ${args.format} is not ported yet.`);
+};
+
+// @ports wp-includes/rest-api.php rest_is_boolean 7.2
+export const rest_is_boolean = (v: unknown) => typeof v === 'boolean' || (typeof v === 'string' ? ['false', 'true', '0', '1'].includes(v.toLowerCase()) : typeof v === 'number' && (v === 0 || v === 1));
+// @ports wp-includes/rest-api.php rest_sanitize_boolean 7.2
+export const rest_sanitize_boolean = (v: unknown): boolean => {
+	if (typeof v === 'string' && ['false', '0'].includes(v.toLowerCase())) return false;
+	return v !== '' && v !== '0' && v !== 0 && v !== false && v !== null && v !== undefined && !(Array.isArray(v) && !v.length) && !(typeof v === 'object' && v !== null && !Object.keys(v).length);
+};
+const value_is_numeric = (v: unknown) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && is_numeric(v));
+// @ports wp-includes/rest-api.php rest_is_integer 7.2
+export function rest_is_integer(v: unknown): boolean {
+	if (typeof v === 'number' && Number.isInteger(v)) return true;
+	if (typeof v === 'string' && /^\s*[+-]?[0-9]+\s*$/.test(v)) return true;
+	if (!value_is_numeric(v)) return false;
+	const f = Number(typeof v === 'string' ? v.trim() : v);
+	return Math.floor(f) === f;
+}
+// @ports wp-includes/functions.php wp_is_numeric_array 7.2
+const wp_is_numeric_array = (v: unknown) => Array.isArray(v) || (typeof v === 'object' && v !== null && Object.keys(v).every(k => /^-?\d+$/.test(k)));
+// @ports wp-includes/rest-api.php rest_is_array 7.2
+export const rest_is_array = (v: unknown) => wp_is_numeric_array(is_scalar(v) ? wp_parse_list(php_string(v)) : v);
+// @ports wp-includes/rest-api.php rest_sanitize_array 7.2
+export function rest_sanitize_array(v: unknown): unknown[] {
+	if (is_scalar(v)) return wp_parse_list(php_string(v));
+	if (!v || typeof v !== 'object') return [];
+	return Object.values(v);
+}
+// @ports wp-includes/rest-api.php rest_are_values_equal 7.2 (scalars and lists)
+const rest_are_values_equal = (a: unknown, b: unknown): boolean => {
+	if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => rest_are_values_equal(x, b[i]));
+	return a === b;
+};
+// @ports wp-includes/rest-api.php rest_validate_enum 7.2
+function rest_validate_enum(value: unknown, args: ValueSchema, param: string): SchemaError | true {
+	const sanitized = rest_sanitize_value_from_schema(value, args, param);
+	if (args.enum!.some(e => rest_are_values_equal(sanitized, e))) return true;
+	const values = args.enum!.map(e => (is_scalar(e) ? php_string(e) : JSON.stringify(e)));
+	if (values.length === 1) return schema_error('rest_not_in_enum', `${param} is not ${values[0]}.`);
+	// wp_sprintf( '%l' ): a list joined with commas, "and" before the last
+	return schema_error('rest_not_in_enum', `${param} is not one of ${values.length === 2 ? values.join(' and ') : `${values.slice(0, -1).join(', ')}, and ${values[values.length - 1]}`}.`);
+}
+// @ports wp-includes/rest-api.php rest_validate_number_value_from_schema 7.2 (no multipleOf)
+function rest_validate_number_value_from_schema(value: unknown, args: ValueSchema, param: string): SchemaError | true {
+	if (!value_is_numeric(value)) return schema_error('rest_invalid_type', `${param} is not of type ${args.type}.`, param);
+	const v = Number(typeof value === 'string' ? value.trim() : value);
+	const { minimum: min, maximum: max } = args;
+	const xmin = !!args.exclusiveMinimum, xmax = !!args.exclusiveMaximum;
+	const d = (n: number) => Math.trunc(n); // sprintf( '%d' )
+	if (min !== undefined && max === undefined) {
+		if (xmin && v <= min) return schema_error('rest_out_of_bounds', `${param} must be greater than ${d(min)}`);
+		if (!xmin && v < min) return schema_error('rest_out_of_bounds', `${param} must be greater than or equal to ${d(min)}`);
+	}
+	if (max !== undefined && min === undefined) {
+		if (xmax && v >= max) return schema_error('rest_out_of_bounds', `${param} must be less than ${d(max)}`);
+		if (!xmax && v > max) return schema_error('rest_out_of_bounds', `${param} must be less than or equal to ${d(max)}`);
+	}
+	if (min !== undefined && max !== undefined) {
+		const out = (xmin ? v <= min : v < min) || (xmax ? v >= max : v > max);
+		if (out) {
+			const words = xmin && xmax ? ['(exclusive)', '(exclusive)'] : xmin ? ['(exclusive)', '(inclusive)'] : xmax ? ['(inclusive)', '(exclusive)'] : ['(inclusive)', '(inclusive)'];
+			return schema_error('rest_out_of_bounds', `${param} must be between ${d(min)} ${words[0]} and ${d(max)} ${words[1]}`);
+		}
+	}
+	return true;
+}
+// @ports wp-includes/rest-api.php rest_validate_value_from_schema 7.2 (see ValueSchema)
+// @ports wp-includes/rest-api.php rest_validate_null_value_from_schema 7.2
+// @ports wp-includes/rest-api.php rest_validate_boolean_value_from_schema 7.2
+// @ports wp-includes/rest-api.php rest_validate_array_value_from_schema 7.2 (no uniqueItems)
+// @ports wp-includes/rest-api.php rest_validate_string_value_from_schema 7.2 (no pattern)
+// @ports wp-includes/rest-api.php rest_validate_integer_value_from_schema 7.2
+export function rest_validate_value_from_schema(value: unknown, args: ValueSchema, param = ''): SchemaError | true {
+	check_schema_keywords(args);
+	let valid: SchemaError | true = true;
+	switch (args.type) {
+		case 'null': if (value !== null) valid = schema_error('rest_invalid_type', `${param} is not of type null.`, param); break;
+		case 'boolean': if (!rest_is_boolean(value)) valid = schema_error('rest_invalid_type', `${param} is not of type boolean.`, param); break;
+		case 'array': {
+			if (!rest_is_array(value)) { valid = schema_error('rest_invalid_type', `${param} is not of type array.`, param); break; }
+			const list = rest_sanitize_array(value);
+			if (args.items) {
+				for (const [index, v] of list.entries()) {
+					const item = rest_validate_value_from_schema(v, args.items, `${param}[${index}]`);
+					if (item !== true) return item;
+				}
+			}
+			const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
+			if (args.minItems !== undefined && list.length < args.minItems) valid = schema_error('rest_too_few_items', `${param} must contain at least ${items(args.minItems)}.`);
+			else if (args.maxItems !== undefined && list.length > args.maxItems) valid = schema_error('rest_too_many_items', `${param} must contain at most ${items(args.maxItems)}.`);
+			break;
+		}
+		case 'number': valid = rest_validate_number_value_from_schema(value, args, param); break;
+		case 'string': {
+			if (typeof value !== 'string') { valid = schema_error('rest_invalid_type', `${param} is not of type string.`, param); break; }
+			const chars = (n: number) => `${n} character${n === 1 ? '' : 's'}`;
+			const length = [...value].length; // mb_strlen
+			if (args.minLength !== undefined && length < args.minLength) valid = schema_error('rest_too_short', `${param} must be at least ${chars(args.minLength)} long.`);
+			else if (args.maxLength !== undefined && length > args.maxLength) valid = schema_error('rest_too_long', `${param} must be at most ${chars(args.maxLength)} long.`);
+			break;
+		}
+		case 'integer':
+			valid = rest_validate_number_value_from_schema(value, args, param);
+			if (valid === true && !rest_is_integer(value)) valid = schema_error('rest_invalid_type', `${param} is not of type integer.`, param);
+			break;
+	}
+	if (valid !== true) return valid;
+	if (args.enum?.length) return rest_validate_enum(value, args, param);
+	return true;
+}
+// @ports wp-includes/rest-api.php rest_sanitize_value_from_schema 7.2 (see ValueSchema)
+export function rest_sanitize_value_from_schema(value: unknown, args: ValueSchema, param = ''): unknown {
+	check_schema_keywords(args);
+	if (args.type === 'array') {
+		const list = rest_sanitize_array(value);
+		return args.items ? list.map((v, index) => rest_sanitize_value_from_schema(v, args.items!, `${param}[${index}]`)) : list;
+	}
+	if (args.type === 'null') return null;
+	if (args.type === 'integer') return typeof value === 'string' ? intval(value) : typeof value === 'number' ? Math.trunc(value) : value === true ? 1 : 0;
+	if (args.type === 'number') return typeof value === 'string' ? (is_numeric(value) ? Number(value.trim()) : Number(NUMERIC_FLOAT.exec(value)?.[0] ?? 0)) : Number(value ?? 0);
+	if (args.type === 'boolean') return rest_sanitize_boolean(value);
+	if (args.format === 'uri' && (args.type === undefined || args.type === 'string')) return sanitize_url(php_string(value));
+	if (args.type === 'string') return php_string(value);
+	return value;
+}
+// (float) of a string: its leading number
+const NUMERIC_FLOAT = /^[ \t\n\r\v\f]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/;

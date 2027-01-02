@@ -27,6 +27,10 @@ import { WP_Widget_Text } from './widgets/class-wp-widget-text';
 import { WP_Widget_Custom_HTML } from './widgets/class-wp-widget-custom-html';
 import { WP_Widget_Tag_Cloud } from './widgets/class-wp-widget-tag-cloud';
 import { WP_Widget_Calendar } from './widgets/class-wp-widget-calendar';
+import { WP_Widget_Media_Image } from './widgets/class-wp-widget-media-image';
+import { WP_Widget_Media_Gallery } from './widgets/class-wp-widget-media-gallery';
+import { WP_Widget_Media_Audio } from './widgets/class-wp-widget-media-audio';
+import { WP_Widget_Media_Video } from './widgets/class-wp-widget-media-video';
 import { add_late_action } from './plugin';
 import { is_customize_preview } from './customize-preview';
 
@@ -34,7 +38,8 @@ export type Sidebar = {
 	name: string; id: string; description: string; class: string; before_widget: string; after_widget: string;
 	before_title: string; after_title: string; before_sidebar: string; after_sidebar: string; show_in_rest: boolean;
 };
-export type WidgetArgs = Partial<Sidebar> & { widget_id: string; widget_name: string; before_widget: string; after_widget: string };
+// (`number`: the widget object's $this->number where it is not the widget id's: the_widget()'s -1)
+export type WidgetArgs = Partial<Sidebar> & { widget_id: string; widget_name: string; before_widget: string; after_widget: string; number?: string };
 export type Instance = Record<string, PhpValue>;
 // A WP_Widget subclass: what WordPress registers (widget-types.json, npm run upstream widgets) and, where ported, what it does.
 export type WidgetType = {
@@ -56,6 +61,7 @@ export const widget_factory = (wp: WP) => [...widget_types.values()].filter(t =>
 const DEFAULT_WIDGETS: Record<string, WidgetImpl> = {
 	pages: WP_Widget_Pages, archives: WP_Widget_Archives, meta: WP_Widget_Meta, search: WP_Widget_Search, text: WP_Widget_Text, categories: WP_Widget_Categories,
 	'recent-posts': WP_Widget_Recent_Posts, 'recent-comments': WP_Widget_Recent_Comments, nav_menu: WP_Nav_Menu_Widget, custom_html: WP_Widget_Custom_HTML, tag_cloud: WP_Widget_Tag_Cloud, calendar: WP_Widget_Calendar,
+	media_image: WP_Widget_Media_Image, media_gallery: WP_Widget_Media_Gallery, media_audio: WP_Widget_Media_Audio, media_video: WP_Widget_Media_Video,
 };
 for (const [id_base, impl] of Object.entries(DEFAULT_WIDGETS)) Object.assign(widget_types.get(id_base)!, impl);
 // A theme's widget class (register_widget): what it does, once ported.
@@ -87,8 +93,10 @@ export async function wp_get_sidebars_widgets(wp: WP): Promise<Record<string, st
 			out[k] = Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.values(v).map(String) : [];
 		}
 	}
+	wp.globals.sidebars_widgets = clone_sidebars(out); // (the global, less array_version)
 	return out;
 }
+const clone_sidebars = (s: Record<string, string[]>) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, [...v]]));
 
 // A sidebar's id from dynamic_sidebar()'s argument: a number is "sidebar-N"; a name finds its sidebar.
 function sidebar_index(wp: WP, index: number | string): string {
@@ -130,13 +138,28 @@ async function save_settings(wp: WP, type: WidgetType, settings: Record<string, 
 // @ports wp-includes/class-wp-widget.php WP_Widget::_register 7.2
 // $wp_registered_widgets: one widget per saved instance of each type ("block-2" is widget_block[2]); a type with none
 // is registered once with the number 1, as a template.
+// Its order is the request's: the widgets registered when it began (widgets_init), then those registered since, as they were
+// (WP_Widget::_register_one() after a REST save: register_one).
 export async function registered_widgets(wp: WP): Promise<Map<string, { type: WidgetType; number: number }>> {
 	const out = new Map<string, { type: WidgetType; number: number }>();
 	for (const type of widget_factory(wp)) {
 		const numbers = Object.keys(await get_settings(wp, type)).filter(n => /^\d+$/.test(n)).map(Number);
 		for (const number of numbers.length ? numbers : [1]) out.set(`${type.id_base}-${number}`, { type, number });
 	}
-	return out;
+	const order = registration_order.get(wp);
+	if (!order) { registration_order.set(wp, [...out.keys()]); return out; }
+	const sorted = new Map<string, { type: WidgetType; number: number }>();
+	for (const id of order) { const w = out.get(id); if (w) sorted.set(id, w); }
+	for (const [id, w] of out) if (!sorted.has(id)) sorted.set(id, w);
+	return sorted;
+}
+// array_keys( $wp_registered_widgets ) as the request has built it.
+const registration_order = new WeakMap<WP, string[]>();
+// @ports wp-includes/class-wp-widget.php WP_Widget::_register_one 7.2 (where it goes in $wp_registered_widgets: at the end)
+export async function register_one(wp: WP, id: string) {
+	if (!registration_order.has(wp)) await registered_widgets(wp);
+	const order = registration_order.get(wp)!;
+	if (!order.includes(id)) order.push(id);
 }
 
 // A widget id's type and instance, when it is a registered widget with a saved instance.
@@ -343,16 +366,23 @@ async function wp_map_sidebars_widgets(wp: WP, existing: Record<string, string[]
 export async function retrieve_widgets(wp: WP, theme_changed: boolean | 'customize' = false): Promise<Record<string, string[]>> {
 	const registered = registered_sidebars(wp).map(s => s.id).sort();
 	const allowed = await registered_widget_ids(wp);
-	let sidebars = await wp_get_sidebars_widgets(wp);
+	// global $sidebars_widgets: as the request's last wp_get_sidebars_widgets() (or retrieve_widgets()) left it, which may be
+	// older than the option (wp_set_sidebars_widgets() does not change it): a widget assigned since is lost from it.
+	let sidebars = wp.globals.sidebars_widgets ? clone_sidebars(wp.globals.sidebars_widgets) : await wp_get_sidebars_widgets(wp);
 	const { get_theme_mod } = await import('./class-wp-customize-manager');
 	if (!Array.isArray(await get_theme_mod(wp, 'sidebars_widgets')) && typeof (await get_theme_mod(wp, 'sidebars_widgets')) !== 'object') {
 		if (!Object.keys(sidebars).length) return {};
-		if (JSON.stringify(Object.keys(sidebars).sort()) === JSON.stringify(registered)) return _wp_remove_unregistered_widgets(sidebars, allowed);
+		if (JSON.stringify(Object.keys(sidebars).sort()) === JSON.stringify(registered)) {
+			sidebars = _wp_remove_unregistered_widgets(sidebars, allowed);
+			wp.globals.sidebars_widgets = clone_sidebars(sidebars);
+			return sidebars;
+		}
 	}
 	sidebars = await wp_map_sidebars_widgets(wp, _wp_remove_unregistered_widgets(sidebars, allowed));
 	const shown = Object.values(sidebars).flat();
 	const lost = allowed.filter(id => !shown.includes(id) && !(Number(/-(\d+)$/.exec(id)?.[1]) < 2));
 	sidebars.wp_inactive_widgets = [...lost, ...sidebars.wp_inactive_widgets];
+	wp.globals.sidebars_widgets = clone_sidebars(sidebars);
 	if (theme_changed !== 'customize') await wp_set_sidebars_widgets(wp, sidebars);
 	return sidebars;
 }
@@ -415,6 +445,21 @@ export async function wp_render_widget(wp: WP, widget_id: string, sidebar_id: st
 	return call_widget(wp, w.type, { ...sidebar, widget_id, widget_name: w.type.name, before_widget: before, after_widget: sidebar?.after_widget ?? '' }, instance as Instance);
 }
 
+// @ports wp-includes/widgets.php the_widget 7.2 (no the_widget action)
+// A widget of a type, outside any sidebar, with the given instance: the default arguments, those given over them.
+export async function the_widget(wp: WP, type: WidgetType, given: Instance, args: Partial<WidgetArgs> = {}): Promise<string> {
+	const a = { before_widget: '<div class="widget %s">', after_widget: '</div>', before_title: '<h2 class="widgettitle">', after_title: '</h2>', ...args };
+	a.before_widget = a.before_widget.replace('%s', type.classname);
+	const instance = await apply_filters(wp, 'widget_display_callback', given, type, a) as Instance | false;
+	if (instance === false) return '';
+	return call_widget(wp, type, { widget_id: '', widget_name: type.name, ...a, number: '-1' } as WidgetArgs, instance); // ($widget_obj->_set( -1 ))
+}
+// $widget_object->id as WP_Widget::_register() leaves it: its last saved instance's number (1 when it has none).
+export async function widget_object_id(wp: WP, type: WidgetType): Promise<string> {
+	const numbers = Object.keys(await get_settings(wp, type)).filter(n => /^\d+$/.test(n));
+	return `${type.id_base}-${numbers.length ? numbers[numbers.length - 1] : 1}`;
+}
+
 // The field ids and names a widget's form uses: WP_Widget::get_field_id and get_field_name.
 const fields = (id_base: string, number: number | string) => (name: string) => ({
 	id: `widget-${id_base}-${number}-${name.replaceAll('[]', '').replaceAll('[', '-').replaceAll(']', '').replace(/^-+|-+$/g, '')}`,
@@ -457,6 +502,8 @@ export async function widget_delete_instance(wp: WP, type: WidgetType, number: n
 }
 
 export { get_widget_object, get_settings as widget_settings };
+// WP_Widget::update_callback with no instance in the request: the settings saved as they are.
+export const widget_save_settings = async (wp: WP, type: WidgetType) => save_settings(wp, type, await get_settings(wp, type));
 
 // The widget numbers the Customizer's pane prints for each registered widget: a saved instance's own number, -1 for a
 // type with none (WP_Widget::_register_one's template). Taken before customize_convert_widget_settings writes.

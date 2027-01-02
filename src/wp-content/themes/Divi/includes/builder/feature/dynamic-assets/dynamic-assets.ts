@@ -10,6 +10,8 @@ const query_of = (wp: WP) => wp.globals.wp_query!;
 // (a public page: not a feed (no trackbacks here), the Customizer's preview, a post preview, the Visual Builder or paged blog
 // posts in full)
 export async function et_is_dynamic_front_end_request(wp: WP): Promise<boolean> {
+	// (a REST request: REST_REQUEST; the one that prints the site's head here is the Legacy Widget block's preview)
+	if (wp.globals.rest_page) return false;
 	const q = query_of(wp);
 	if (q.is_feed || is_customize_preview(wp) || q.is_preview) return false;
 	// (imported here: frontend-builder/ loads after this file, so a static import would move other modules' callbacks)
