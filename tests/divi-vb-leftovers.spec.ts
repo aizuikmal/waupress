@@ -13,6 +13,7 @@
 // Pages are this spec's own (slug bina-vb-left-*), removed in the database after (with their revisions and meta).
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { OURS, REF } from './compare';
 import { d1, getRawOption, putRawOption, sql, wpcli } from './sites';
 
@@ -69,11 +70,14 @@ function normalise(line: string, ids: number[]): string {
 		.replace(/("time":")\d+"/g, '$1TIME"')
 		.replace(new RegExp(`(?<![\\w.])(?:${ids.join('|')})(?![\\w]|\\.\\d)`, 'g'), 'PAGE_ID');
 }
+// While porting: both sides of a part that differs, written whole (tests/out/vbl-<name>.json).
+const keep = (name: string, ref: unknown, ours: unknown) => { if (JSON.stringify(ref) !== JSON.stringify(ours)) writeFileSync(`tests/out/vbl-${name}.json`, JSON.stringify({ ref, ours }, null, 1)); };
 // A page's HTML on both sites (each its own path), identical once normalised.
 function html_identical(path: Record<string, string>, ids: number[], extra: string[] = []) {
 	const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path[REF], '--login', '--brand', '--all', ...extra], { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, OURS_PATH: path[OURS] } });
 	if (out.startsWith('identical:')) return;
 	const lines = (sign: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => normalise(l.slice(1), ids));
+	keep(`html-${path[REF].replace(/\W+/g, '-')}`, lines('-'), lines('+'));
 	expect(lines('+'), out.slice(0, 20_000)).toEqual(lines('-'));
 }
 type Dynamic = { shortcode_object: unknown[]; nonces: Record<string, string>; conditionalTags: unknown; currentPage: unknown; postType: string; [k: string]: unknown };
@@ -150,6 +154,8 @@ test('Divi: a module rendered in the Visual Builder with other shortcodes and a 
 		const objects = [
 			// other shortcodes in a Text module's content: stripped (their own content kept for enclosing ones)
 			[{ type: 'et_pb_text', attrs: { ...B }, content: '<p>One [gallery ids="1,2"] two [caption id="c1" width="100"]Cap[/caption] three [embed]https://example.com/[/embed].</p>' }],
+			// a builder shortcode in the content
+			[{ type: 'et_pb_text', attrs: { ...B }, content: '<p>Outer</p>[et_pb_button button_text="Go" button_url="https://example.com/" _builder_version="4.27.6"][/et_pb_button]' }],
 			// a builder shortcode in the content, with a positional attribute between named ones
 			[{ type: 'et_pb_text', attrs: { ...B }, content: '<p>Outer</p>[et_pb_button button_text="Go" flagged button_url="https://example.com/" _builder_version="4.27.6"][/et_pb_button]' }],
 		];
@@ -166,6 +172,7 @@ test('Divi: a module rendered in the Visual Builder with other shortcodes and a 
 				answers[base].push(`${res.status} ${normalise(await res.text(), Object.values(ids))}`);
 			}
 		}
+		keep('render', answers[REF], answers[OURS]);
 		expect(answers[OURS]).toEqual(answers[REF]);
 	});
 });
@@ -212,8 +219,9 @@ test('Divi: the backend builder frame on a builder page without a section', asyn
 			sql(base, `INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (${ids[base]}, '_et_pb_show_page_creation', 'off')`);
 			const frame = `/${slug}/?et_fb=1&et_bfb=1&PageSpeed=off`;
 			expect((await fetch(base + frame, { headers: { cookie: sessions[base].cookie } })).status, `${base}: the frame's first view`).toBe(200);
-			dynamic[base] = JSON.parse(normalise(JSON.stringify(await backend_dynamic(base, sessions[base], frame)), Object.values(ids)).replaceAll(base.replace(/^https?:\/\//, ''), 'SITE'));
+			dynamic[base] = JSON.parse(normalise(JSON.stringify(await backend_dynamic(base, sessions[base], frame)), Object.values(ids)).replaceAll('PAGE_ID', '0').replaceAll(base.replace(/^https?:\/\//, ''), 'SITE'));
 		}
+		keep('bfb', dynamic[REF], dynamic[OURS]);
 		expect(dynamic[OURS], 'ETBuilderBackendDynamic').toEqual(dynamic[REF]);
 		expect(meta(OURS, ids[OURS]), 'the post meta (reference second)').toEqual(meta(REF, ids[REF]));
 	});
@@ -226,8 +234,9 @@ test('Divi: the Pages list with a builder page (Edit With Divi)', async () => {
 		for (const base of [REF, OURS]) {
 			ids[base] = await make_page(base, sessions[base], `${PREFIX}list`, wrap(`[et_pb_text ${V}]<p>Listed.</p>[/et_pb_text]`));
 			const html = await (await fetch(`${base}/wp-admin/edit.php?post_type=page&s=${PREFIX}list`, { headers: { cookie: sessions[base].cookie } })).text();
-			row[base] = normalise(html.match(new RegExp(`<tr id="post-${ids[base]}"[\\s\\S]*?</tr>`))?.[0] ?? `${base}: no row`, [ids[base]]).replaceAll(base.replace(/^https?:\/\//, ''), 'SITE');
+			row[base] = normalise(html.match(new RegExp(`<tr id="post-${ids[base]}"[\\s\\S]*?</tr>`))?.[0] ?? `${base}: no row`, [ids[base]]).replaceAll(`inline_${ids[base]}`, 'inline_ID').replaceAll(base.replace(/^https?:\/\//, ''), 'SITE');
 		}
+		keep('list', row[REF], row[OURS]);
 		expect(row[OURS]).toBe(row[REF]);
 	});
 });
