@@ -246,16 +246,13 @@ export async function et_fb_backend_helpers(wp: WP, boot = true) {
 	// array_merge( dynamic helpers, et_fb_get_builder_shortcode_object() ): the dump's helpers keep the key in its place.
 	// (a Divi Library item's layout type: et_fb_get_layout_type)
 	const layout_type = post.post_type === 'et_pb_layout' ? (await get_the_terms(wp, [post.ID], 'layout_type')).get(post.ID)?.[0]?.slug ?? '' : '';
-	const { shortcode_object, ...autosave } = await et_fb_get_builder_shortcode_object(wp, post, layout_type);
+	const fields_data = await et_fb_get_builder_shortcode_object(wp, post, layout_type);
 	if (!('shortcode_object' in helpers)) throw new Error('The Visual Builder dump has no shortcode_object.');
-	helpers.shortcode_object = shortcode_object as never;
-	// (a newer autosave's keys, new to the helpers: array_merge() adds them after shortcode_object, the merge's last key; cachedAssets
-	// and boot come after the merge)
-	if (Object.keys(autosave).length) {
-		const after = Object.entries(helpers).slice(Object.keys(helpers).indexOf('shortcode_object') + 1);
-		for (const [k] of after) delete helpers[k];
-		Object.assign(helpers, autosave, Object.fromEntries(after));
-	}
+	// (the dump's shortcode_object is where array_merge() put the fields' keys, after the dynamic helpers' own: a newer autosave's
+	// keys come first there, in their order; cachedAssets and boot after the merge)
+	const after = Object.entries(helpers).slice(Object.keys(helpers).indexOf('shortcode_object'));
+	for (const [k] of after) delete helpers[k];
+	Object.assign(helpers, fields_data, Object.fromEntries(after.filter(([k]) => k !== 'shortcode_object')));
 	if (!boot) delete helpers.boot;
 	wp_localize_script(wp, 'et-dynamic-asset-helpers', 'ETBuilderBackendDynamic', helpers);
 }
