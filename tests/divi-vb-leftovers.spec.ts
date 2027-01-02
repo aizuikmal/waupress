@@ -69,6 +69,7 @@ function normalise(line: string, ids: number[]): string {
 		.replace(/("date_time":")\d{4}-\d\d-\d\d \d\d:\d\d"/g, '$1TIME"')
 		.replace(/("time":")\d+"/g, '$1TIME"')
 		.replace(/(from_post(?:%3D|=))\d+/g, '$1ID')
+		.replace(/((?:_wp)?nonce=)[0-9a-f]{10}(?![0-9a-f])/g, '$1NONCE')
 		.replace(new RegExp(`(?<![\\w.])(?:${ids.join('|')})(?![\\w]|\\.\\d)`, 'g'), 'PAGE_ID');
 }
 // While porting: both sides of a part that differs, written whole (tests/out/vbl-<name>.json).
