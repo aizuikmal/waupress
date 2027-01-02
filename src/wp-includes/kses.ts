@@ -3,6 +3,7 @@
 import { decode, read_character_reference } from './html-api/class-wp-html-decoder';
 import POST_TAGS_JSON from './kses-allowed-post-tags.json' with { type: 'json' };
 import { WP_HTML_Tag_Processor } from './html-api/class-wp-html-tag-processor';
+import { json_decode, php_float_repr, PhpFloat } from '../php';
 
 const ALLOWED = new Set(('background background-color background-image background-position background-repeat background-size background-attachment ' +
 	'background-blend-mode background-clip -webkit-background-clip -webkit-text-fill-color border border-radius border-width border-color border-style ' +
@@ -560,12 +561,13 @@ function read_block_delimiter(text: string): BlockDelimiter | null {
 	return { type: has_void_flag ? 'void' : has_closer ? 'closer' : 'opener', block_type: block_type.includes('/') ? block_type : `core/${block_type}`, json };
 }
 
-// A PHP value as json_decode( …, JSON_OBJECT_AS_ARRAY ) makes it: objects are ordered arrays (a Map keeps the keys' order and
-// PHP's integer keys apart from string ones only as strings: enough to encode them back).
-type PhpJson = string | number | boolean | null | PhpJson[] | Map<string, PhpJson>;
-const from_json = (v: unknown): PhpJson => (Array.isArray(v) ? v.map(from_json) : v && typeof v === 'object' ? new Map(Object.entries(v).map(([k, x]) => [k, from_json(x)])) : v as PhpJson);
+// A PHP value as json_decode( …, JSON_OBJECT_AS_ARRAY ) makes it (php.ts json_decode, PHP's numbers): objects are ordered arrays
+// (Maps, integer-like keys kept in place), floats PhpFloat, integers past 2^53 bigint.
+type PhpJson = string | number | bigint | PhpFloat | boolean | null | PhpJson[] | Map<string, PhpJson>;
+// (json_encode() fails on INF and NAN: wp_json_encode() returns false)
+class JsonEncodeFailure extends Error {}
 // wp_json_encode( …, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ): an array with the keys 0…n-1 in order is a list, an empty
-// one is [] (also from {}).
+// one is [] (also from {}); a float as PHP prints it (serialize_precision -1).
 function php_json_encode(v: PhpJson): string {
 	if (v instanceof Map) {
 		const keys = [...v.keys()];
@@ -573,12 +575,19 @@ function php_json_encode(v: PhpJson): string {
 		return `{${keys.map(k => `${JSON.stringify(k).replace(/[\u2028\u2029]/g, c => `\\u${c.charCodeAt(0).toString(16)}`)}:${php_json_encode(v.get(k)!)}`).join(',')}}`;
 	}
 	if (Array.isArray(v)) return `[${v.map(php_json_encode).join(',')}]`;
-	if (typeof v === 'number' && !Number.isInteger(v)) throw new Error('wp_kses on a block attribute that is a fraction (PHP\'s float encoding) is not ported yet.');
+	if (v instanceof PhpFloat) {
+		if (!Number.isFinite(v.value)) throw new JsonEncodeFailure();
+		return php_float_repr(v.value);
+	}
+	if (typeof v === 'bigint') return String(v);
 	return JSON.stringify(v).replace(/[\u2028\u2029]/g, c => `\\u${c.charCodeAt(0).toString(16)}`);
 }
-// @ports wp-includes/blocks.php serialize_block_attributes 7.2
-const serialize_block_attributes = (attributes: PhpJson) => php_json_encode(attributes)
-	.replace(/\\\\|--|<|>|&|\\"/g, m => ({ '\\\\': '\\u005c', '--': '\\u002d\\u002d', '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\\"': '\\u0022' })[m]!);
+// @ports wp-includes/blocks.php serialize_block_attributes 7.2 (wp_json_encode()'s false: strtr() of it is '')
+const serialize_block_attributes = (attributes: PhpJson) => {
+	let json: string;
+	try { json = php_json_encode(attributes); } catch (e) { if (e instanceof JsonEncodeFailure) return ''; throw e; }
+	return json.replace(/\\\\|--|<|>|&|\\"/g, m => ({ '\\\\': '\\u005c', '--': '\\u002d\\u002d', '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\\"': '\\u0022' })[m]!);
+};
 
 // @ports wp-includes/blocks.php filter_block_kses_value 7.2 (keys and string values through wp_kses; a template part's tagName
 // kept only when it is an allowed element)
@@ -791,7 +800,9 @@ function wp_sanitize_html_kses(content: string, specified_allowed_html: AllowedH
 					// Filter block attributes for opening delimiters.
 					let attributes: PhpJson | null = null;
 					if (delimiter.type !== 'closer' && delimiter.json !== null) {
-						try { const parsed: unknown = JSON.parse(delimiter.json); attributes = parsed !== null && typeof parsed === 'object' ? from_json(parsed) : null; } catch { attributes = null; }
+						// WP_Block_Processor::allocate_and_return_parsed_attributes(): json_decode( …, 512, JSON_OBJECT_AS_ARRAY )
+						const parsed = json_decode(delimiter.json, true, 512, true) as PhpJson;
+						attributes = parsed instanceof Map || Array.isArray(parsed) ? parsed : null;
 					}
 					const voider = delimiter.type === 'void' ? '/' : '';
 					if (delimiter.type !== 'closer' && attributes !== null) attributes = filter_block_kses_value(attributes, specified_allowed_html, delimiter.block_type);

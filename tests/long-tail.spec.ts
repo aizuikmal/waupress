@@ -266,6 +266,10 @@ const KSES_CASES: [string, string | Record<string, Record<string, unknown>>][] =
 	['<strong>Join</strong> <a href="https://example.com/" target="_blank" rel="noopener">here</a> <em>now</em> <img src="x.png">', { a: { href: {}, title: {}, target: {}, rel: {} }, strong: {}, em: {}, span: { class: {}, maxlen: {} } }],
 	['<span class="1234567890123">too long</span><span class="ok">ok</span><input type="5">', { span: { class: { maxlen: 10 } }, input: { type: { maxval: 4 } } }],
 	['<p>Text & more &copy &#0039; &#X27; &unknown; <br/>line</p>', 'post'],
+	// Block attributes that are floats (PHP prints them as serialize_precision -1 has them), big integers, integer-like keys in
+	// their place, a lone surrogate (not JSON to PHP), too deep, INF.
+	['<!-- wp:cover {"dimRatio":50,"focalPoint":{"x":0.5,"y":0.25},"minHeight":1.0,"scale":1e-5,"tiny":0.0001,"big":1e17,"bigger":12345678901234567890,"exact":9007199254740993,"neg":-0.0,"e":2.5E+3,"b":1,"2":"two","0":"zero"} --><div class="wp-block-cover"></div><!-- /wp:cover -->', 'post'],
+	['<!-- wp:a {"x":[1.5,-3.75e-7,123456789012345678]} /--><!-- wp:b {"s":"\\ud800"} /--><!-- wp:c {"ok":"\\ud83d\\ude00"} /--><!-- wp:d {"inf":1e400} /-->', 'post'],
 ];
 // et_get_allowed_localization_html_elements(): what et_get_safe_localization() lets through.
 const LOCALIZATION = Object.fromEntries(Object.entries({ a: ['href', 'title', 'target', 'rel'], b: [], br: [], em: [], p: [], span: [], div: [], strong: [], code: [] })
