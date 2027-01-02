@@ -490,7 +490,8 @@ async function remove_post_static_resources(wp: WP, post_id: number) {
 	await do_action(wp, 'et_core_static_resources_removed', post_id);
 }
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::save_post_cb 4.27.6 (a Divi Library
-// layout that is a global module, row or section clears every page's resources: all of et-cache, as remove_static_resources)
+// layout that is a global module, row or section clears every page's resources: all of et-cache, the feature caches and the
+// post meta caches)
 // @ports wp-content/themes/Divi/core/components/PageResource.php ET_Core_PageResource::remove_static_resources 4.27.6 (not during an
 // autosave; a user who can edit posts)
 add_action('save_post', 'ET_Core_PageResource::save_post_cb', async (wp: WP, post_id: number, post: Post) => {
@@ -501,7 +502,11 @@ add_action('save_post', 'ET_Core_PageResource::save_post_cb', async (wp: WP, pos
 		const slugs = async (taxonomy: string) => (await wp.db.prepare(`SELECT t.slug FROM wp_term_relationships r JOIN wp_term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id
 			JOIN wp_terms t ON t.term_id = tt.term_id WHERE r.object_id = ? AND tt.taxonomy = ?`).bind(post_id, taxonomy).all<{ slug: string }>()).results.map(r => r.slug);
 		const scope = await slugs('scope'), types = await slugs('layout_type');
-		if (scope.includes('global') && types.some(t => ['module', 'row', 'section'].includes(t))) return remove_all_static_resources(wp);
+		// (post 'all': absint() 0, so as for no post the feature caches and every post's meta caches go too)
+		if (scope.includes('global') && types.some(t => ['module', 'row', 'section'].includes(t))) {
+			await remove_all_static_resources(wp);
+			return purge_feature_caches(wp);
+		}
 	}
 	await remove_post_static_resources(wp, post_id);
 }, 10, THEME);
