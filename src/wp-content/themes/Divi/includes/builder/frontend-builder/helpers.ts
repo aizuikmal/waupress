@@ -7,7 +7,8 @@
 // where that page's own values (ID, title, slug, dates, content, the URL it was opened at) are placeholders filled here, and
 // the user's and the time's values are set here. The spec compares the whole blob with the reference's.
 import type { WP } from '../../../../../../wp-settings';
-import { esc_html } from '../../../../../../html';
+import { esc_attr, esc_html } from '../../../../../../html';
+import { get_the_title } from '../../../../../../wp-includes/post-template';
 import type { Post } from '../../../../../../wp-includes/class-wp-query';
 import { get_terms_query, get_the_terms } from '../../../../../../wp-includes/taxonomy';
 import { et_get_option, strval } from '../../../epanel/custom_functions';
@@ -150,7 +151,7 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	const library = !tb && post.post_type === 'et_pb_layout';
 	if (!library && (tb ? !et_theme_builder_is_layout_post_type(post.post_type) : post.post_type !== 'page')) throw new Error(`BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'the layouts\'' : 'a page\'s'}).`);
 	if (library && wp.url.searchParams.get('cloudItem')) throw new Error("BINA's Visual Builder on a Divi Cloud item is not ported yet.");
-	for (const v of [post.post_title, post.post_name]) if (NEEDS_ESCAPING.test(v)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
+	if (NEEDS_ESCAPING.test(post.post_name)) throw new Error("BINA's Visual Builder data for a slug that needs escaping is not ported yet.");
 	const current_url = wp.url.href;
 	// helpers.php's own $current_url: esc_url( HTTP_HOST ) is '' for a host with a port, so 'http://' and the escaped request
 	// URI (the logout redirect and the Customizer link carry it, encoded).
@@ -180,6 +181,14 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 		.replaceAll('{{current_url_enc}}', json_inner(encodeURIComponent(current_url))) // rawurlencode(): the same for a URL's characters
 		.replaceAll('{{siteurl_enc}}', json_inner(encodeURIComponent(wp.siteurl)));
 	const helpers = fill_dumped(wp, JSON.parse(text)) as Record<string, unknown>;
+	// The page's title, each as PHP gives it: postTitle esc_attr( $post->post_title ) (wp_localize_script decodes it again),
+	// currentPage's esc_html( get_the_title() ) (et_fb_current_page_params), the page settings' the title as stored
+	// (ET_Builder_Settings::get_settings_values).
+	helpers.postTitle = esc_attr(post.post_title);
+	// A page made from another one (?from_post, et_fb_maybe_get_bfb_initial_content copies its content).
+	if ('hasPredefinedContent' in helpers) helpers.hasPredefinedContent = wp.url.searchParams.has('from_post') && wp.url.searchParams.get('from_post') !== 'empty' ? 'yes' : 'no';
+	(helpers.currentPage as Record<string, unknown>).title = esc_html(get_the_title(post, wp));
+	((helpers.pageSettingsValues as Record<string, Record<string, unknown>>).post_content).et_pb_post_settings_title = post.post_title;
 	// The page itself, and what the user and the time decide.
 	helpers.postMeta = post_meta(post);
 	helpers.getTaxonomies = await et_fb_get_taxonomy_terms(wp, Object.keys(helpers.getTaxonomyLabels as Record<string, unknown>));
@@ -239,9 +248,13 @@ export async function et_fb_backend_helpers(wp: WP, boot = true) {
 	// array_merge( dynamic helpers, et_fb_get_builder_shortcode_object() ): the dump's helpers keep the key in its place.
 	// (a Divi Library item's layout type: et_fb_get_layout_type)
 	const layout_type = post.post_type === 'et_pb_layout' ? (await get_the_terms(wp, [post.ID], 'layout_type')).get(post.ID)?.[0]?.slug ?? '' : '';
-	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post, layout_type);
+	const fields_data = await et_fb_get_builder_shortcode_object(wp, post, layout_type);
 	if (!('shortcode_object' in helpers)) throw new Error('The Visual Builder dump has no shortcode_object.');
-	helpers.shortcode_object = shortcode_object;
+	// (the dump's shortcode_object is where array_merge() put the fields' keys, after the dynamic helpers' own: a newer autosave's
+	// keys come first there, in their order; cachedAssets and boot after the merge)
+	const after = Object.entries(helpers).slice(Object.keys(helpers).indexOf('shortcode_object'));
+	for (const [k] of after) delete helpers[k];
+	Object.assign(helpers, fields_data, Object.fromEntries(after.filter(([k]) => k !== 'shortcode_object')));
 	if (!boot) delete helpers.boot;
 	wp_localize_script(wp, 'et-dynamic-asset-helpers', 'ETBuilderBackendDynamic', helpers);
 }

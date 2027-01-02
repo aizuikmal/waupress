@@ -259,13 +259,16 @@ export function has_shortcode(wp: WP, content: string, tag: string): boolean {
 	return false;
 }
 
-// @ports wp-includes/shortcodes.php strip_shortcodes 7.2
-export async function strip_shortcodes(wp: WP, content: string): Promise<string> {
+// @ports wp-includes/shortcodes.php strip_shortcodes 7.2 (strip_shortcodes_tagnames: a caller's filter, as the one it adds around
+// the call)
+export async function strip_shortcodes(wp: WP, content: string, strip_shortcodes_tagnames?: (tags_to_remove: string[]) => string[]): Promise<string> {
 	if (!content.includes('[')) return content;
 	const tags = shortcode_tags(wp);
 	if (!tags.size) return content;
 	const present = new Set([...content.matchAll(/\[([^<>&/[\]\x00-\x20=]+)/g)].map(m => m[1]));
-	const tagnames = [...tags.keys()].filter(t => present.has(t));
+	let tags_to_remove = [...tags.keys()];
+	if (strip_shortcodes_tagnames) tags_to_remove = strip_shortcodes_tagnames(tags_to_remove);
+	const tagnames = tags_to_remove.filter(t => present.has(t));
 	if (!tagnames.length) return content;
 	content = await do_shortcodes_in_html_tags(wp, content, true, tagnames);
 	// @ports wp-includes/shortcodes.php strip_shortcode_tag 7.2

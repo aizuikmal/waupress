@@ -5,7 +5,7 @@ import { admin_url, is_admin, wp_doing_ajax } from '../../../../../wp-settings';
 import { add_action, add_filter, apply_filters, do_action } from '../../../../../wp-includes/plugin';
 import { delete_post_meta, get_attachments, get_post, get_post_meta, update_post_meta, wp_delete_post_revision, wp_get_attachment_url, wp_get_post_autosave, wp_update_post } from '../../../../../wp-includes/post';
 import { esc_attr, esc_html } from '../../../../../html';
-import { do_shortcode, get_shortcode_regex, has_shortcode, shortcode_atts, shortcode_callback, shortcode_exists, shortcode_parse_atts, shortcode_tag_names, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
+import { do_shortcode, get_shortcode_regex, has_shortcode, shortcode_atts, shortcode_callback, shortcode_exists, shortcode_parse_atts, shortcode_tag_names, strip_shortcodes, type ShortcodeAtts } from '../../../../../wp-includes/shortcodes';
 import { get_post_gallery, wp_get_attachment_image } from '../../../../../wp-includes/media';
 import { generate_postdata, type Post, type QueryVars, type WP_Query } from '../../../../../wp-includes/class-wp-query';
 import { get_post_author, get_the_author } from '../../../../../wp-includes/author-template';
@@ -19,7 +19,8 @@ import { apply_the_content, get_the_content, get_the_title, has_block, post_pass
 import { get_url_in_content } from '../../../../../wp-includes/formatting';
 import type { WP_Admin_Bar } from '../../../../../wp-includes/admin-bar';
 import { can_post } from '../../../../../wp-includes/capabilities';
-import { esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../../../wp-includes/formatting';
+import { balanceTags, convert_invalid_entities, esc_url, sanitize_text_field, sanitize_textarea_field } from '../../../../../wp-includes/formatting';
+import { wp_filter_kses, wp_filter_post_kses, wp_kses_post } from '../../../../../wp-includes/kses';
 import { get_provider } from '../../../../../wp-includes/class-wp-oembed';
 import { wp_oembed_get } from '../../../../../wp-includes/embed';
 import { wp_embed_cached_html } from '../../../../../wp-includes/class-wp-embed';
@@ -1692,7 +1693,9 @@ async function et_fb_add_additional_attrs(wp: WP, processed_attrs: Map<string, s
 // Library item (its layout type: a module or a row wrapped in a section) or a Theme Builder layout; no et_fb_load_raw_post_content
 // filters; a newer autosave throws). In the Visual Builder of a page with Theme Builder layouts the object is the areas' (header,
 // the body with the post in its Post Content module, footer).
-export async function et_fb_get_builder_shortcode_object(wp: WP, post: Post, layout_type = ''): Promise<{ shortcode_object: BuilderData[] | string }> {
+// What et_fb_get_builder_shortcode_object returns, in its keys' order (the user's newer autosave's data first, when there is one).
+export type ShortcodeObjectFields = { autosave_shortcode_object?: BuilderData[] | string; has_newer_autosave?: boolean; shortcode_object: BuilderData[] | string };
+export async function et_fb_get_builder_shortcode_object(wp: WP, post: Post, layout_type = ''): Promise<ShortcodeObjectFields> {
 	if (fb_processing(wp)) throw new Error('et_fb_get_builder_shortcode_object while a shortcode object is being built.');
 	const { et_builder_tb_enabled } = await import('./frontend-builder/init');
 	const { et_builder_bfb_enabled } = await import('./core');
@@ -1706,7 +1709,20 @@ export async function et_fb_get_builder_shortcode_object(wp: WP, post: Post, lay
 		const layout = theme_builder_layouts?.[key];
 		if (layout && layout.id !== 0 && layout.enabled && layout.override) area_content[key] = (await get_post(wp, layout.id))?.post_content ?? '';
 	}
-	if (await wp_get_post_autosave(wp, post.ID, wp.user?.ID ?? 0)) throw new Error("BINA's autosaves in the Visual Builder (has_newer_autosave) are not ported yet.");
+	// if autosave exists here, return it with the real content, autosave.js and getServerSavedPostData() will look for it.
+	// (gmdate( 'U', strtotime( post_modified ) ): the times compared to the second)
+	const fields_data = {} as ShortcodeObjectFields; // (shortcode_object set last: its key after the autosave's, as in PHP)
+	const autosave = await wp_get_post_autosave(wp, post.ID, wp.user?.ID ?? 0);
+	if (autosave) {
+		const seconds = (mysql: string) => Math.floor(Date.parse(mysql.replace(' ', 'T') + 'Z') / 1000);
+		if (seconds(autosave.post_modified) > seconds(post.post_modified)) {
+			fields_data.autosave_shortcode_object = await et_fb_process_shortcode(wp, autosave.post_content);
+			fields_data.has_newer_autosave = true;
+		} else fields_data.has_newer_autosave = false;
+		// Delete the autosave, becuase we will present the option to use the autosave to the user, and they will use it or not
+		// we need to delete the db copy now.
+		await wp_delete_post_revision(wp, autosave.ID);
+	}
 	let post_content = post.post_content;
 	switch (layout_type) {
 		case 'module': {
@@ -1721,13 +1737,14 @@ export async function et_fb_get_builder_shortcode_object(wp: WP, post: Post, lay
 			post_content = `[et_pb_section]${post_content}[/et_pb_section]`;
 			break;
 	}
-	post_content = await et_fb_maybe_get_bfb_initial_content(wp, post_content);
+	post_content = await et_fb_maybe_get_bfb_initial_content(wp, post_content, post.ID);
 	// Process main post content fields data.
 	const post_fields_data = await et_fb_process_shortcode(wp, post_content);
 	// In Visual Builder get All Theme Builder Areas.
 	if (!(await et_pb_is_allowed(wp, 'theme_builder')) || is_theme_builder || is_backend_builder || !theme_builder_layouts) {
 		// In Theme Builder and Backend Builder show only main post.
-		return { shortcode_object: post_fields_data };
+		fields_data.shortcode_object = post_fields_data;
+		return fields_data;
 	}
 	const q = wp.globals.wp_query!;
 	const processed_fields_data: (BuilderData[] | string)[] = [];
@@ -1757,7 +1774,8 @@ export async function et_fb_get_builder_shortcode_object(wp: WP, post: Post, lay
 	// Build the shortcode_object from Theme Builder Areas.
 	const shortcode_object: BuilderData[] = [];
 	for (const processed_field_data of processed_fields_data) if (Array.isArray(processed_field_data)) shortcode_object.push(...processed_field_data);
-	return { shortcode_object };
+	fields_data.shortcode_object = shortcode_object;
+	return fields_data;
 }
 
 // The globals et_fb_generate_post_content_module_selector() keeps its place in (they outlive the call, as in PHP).
@@ -1829,15 +1847,38 @@ function et_fb_generate_tb_body_area_with_post_content(theme_builder_body_fields
 	return theme_builder_body_fields;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_maybe_get_bfb_initial_content 4.27.6 (content with a section;
-// a page created from another one (?from_post) and the backend builder's first activation throw)
-async function et_fb_maybe_get_bfb_initial_content(wp: WP, content: string): Promise<string> {
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_maybe_get_bfb_initial_content 4.27.6 (no
+// et_builder_skip_content_activation filters: WooCommerce's)
+async function et_fb_maybe_get_bfb_initial_content(wp: WP, content: string, post_id: number): Promise<string> {
 	const from_post = sanitize_text_field(wp.url.searchParams.get('from_post') ?? '');
-	if (from_post && from_post !== 'empty') throw new Error("BINA's Visual Builder for a page made from another one (?from_post) is not ported yet.");
+	if (from_post !== '' && from_post !== '0' && from_post !== 'empty') {
+		// (get_post() of a number, or of nothing: a missing post's content is null)
+		const copy_content_from = /^\d+$/.test(from_post) ? await get_post(wp, Number(from_post)) : null;
+		const existing_content = copy_content_from?.post_content;
+		if (existing_content !== undefined && existing_content !== '' && has_shortcode(wp, existing_content, 'et_pb_section')) return existing_content;
+	}
+	// process the content only for BFB.
 	const { et_builder_bfb_enabled } = await import('./core');
 	if (!(await et_builder_bfb_enabled(wp))) return content;
+	// If content already has a section, it means builder is active and activation has to be
+	// skipped to avoid nested and unwanted builder structure.
 	if (has_shortcode(wp, content, 'et_pb_section')) return content;
-	throw new Error("BINA's backend builder activated on content without a section (its old content kept) is not ported yet.");
+	// Save old content. (update_post_meta() unslashes the value, and answers false when it is the one stored)
+	const saved_old_content = strval(await get_post_meta(wp, post_id, '_et_pb_old_content'));
+	let save_old_content = false;
+	if (content !== '') {
+		const value = stripslashes(content);
+		save_old_content = saved_old_content !== value;
+		if (save_old_content) await update_post_meta(wp, post_id, '_et_pb_old_content', value);
+	}
+	if (save_old_content !== true && saved_old_content !== content && content !== '') return content;
+	const text_module = content !== '' ? `[et_pb_text admin_label="Text"]${content}[/et_pb_text]` : '';
+	// Re-format content.
+	return `[et_pb_section admin_label="section"]
+			[et_pb_row admin_label="row"]
+				[et_pb_column type="4_4"]${text_module}[/et_pb_column]
+			[/et_pb_row]
+		[/et_pb_section]`;
 }
 
 // ---- The Visual Builder's ajax: render, save, load (10h2) ----
@@ -1936,7 +1977,10 @@ export async function et_fb_process_to_shortcode(wp: WP, object: PhpValue, optio
 			const base = attribute.replace(/(.*)(_tablet|_phone)$/, '$1');
 			return base !== attribute && str_of(attrs[`${base}_last_edited`]).split('|')[0] === 'on'; // et_pb_get_responsive_status()
 		};
-		for (const [raw_attribute, raw_value] of Object.entries(attrs)) {
+		// (in PHP's order: a positional attribute's integer key where the shortcode had it, et_pb_parse_shortcode_to_array)
+		const order = attrs_order.get(rec(item.attrs));
+		const entries = order ? [...order.filter(k => k in attrs), ...Object.keys(attrs).filter(k => !order.includes(k))].map(k => [k, attrs[k]] as const) : Object.entries(attrs);
+		for (const [raw_attribute, raw_value] of entries) {
 			if (raw_attribute.startsWith('__')) continue; // computed fields
 			if (raw_attribute === 'post_content_module_attrs') continue;
 			const attribute = sanitize_text_field(raw_attribute);
@@ -1982,16 +2026,20 @@ export async function et_fb_process_to_shortcode(wp: WP, object: PhpValue, optio
 	return output;
 }
 
-// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_parse_shortcode_to_array 4.27.6 (positional attributes throw: a
-// JavaScript object would put them first)
+// The keys of an attributes array in PHP's order, where a JavaScript object would not keep it (a positional attribute's integer
+// key first): et_fb_process_to_shortcode writes them in this order.
+const attrs_order = new WeakMap<object, string[]>();
+
+// @ports wp-content/themes/Divi/includes/builder/functions.php et_pb_parse_shortcode_to_array 4.27.6
 export function et_pb_parse_shortcode_to_array(wp: WP, content: string): Item[] | string {
 	if (!content.includes('[')) return content;
 	const names = [...content.matchAll(/\[([^<>&/\[\]\x00-\x20=]+)/g)].map(m => m[1]);
 	const out: Item[] = [];
 	for (const match of content.matchAll(new RegExp(get_shortcode_regex(wp, names), 'g'))) {
 		const attr = shortcode_parse_atts(match[3]);
-		if ([...attr.keys()].some(k => /^\d+$/.test(k))) throw new Error(`BINA's positional shortcode attributes ([${match[2]}]) are not ported yet.`);
-		const data: Item = { type: match[2], attrs: Object.fromEntries(attr) };
+		const attrs = Object.fromEntries(attr) as Item;
+		if ([...attr.keys()].some(k => /^\d+$/.test(k))) attrs_order.set(attrs, [...attr.keys()]);
+		const data: Item = { type: match[2], attrs };
 		if (!php_empty_value(match[5])) data.content = et_pb_parse_shortcode_to_array(wp, match[5]);
 		out.push(data);
 	}
@@ -2004,13 +2052,13 @@ export async function et_pb_sanitize_shortcode(wp: WP, content: string, force_va
 	return et_fb_process_to_shortcode(wp, et_pb_parse_shortcode_to_array(wp, content) as PhpValue, { force_valid_slugs: force_valid_builder_slugs });
 }
 
+// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_strip_non_builder_shortcodes_tagnames 4.27.6 (no
+// et_pb_valid_builder_shortcodes filters)
+const et_pb_strip_non_builder_shortcodes_tagnames = (tags_to_remove: string[]) => tags_to_remove.filter(t => !module_slugs.includes(t));
+
 // @ports wp-content/themes/Divi/includes/builder/core.php et_pb_enforce_builder_shortcode 4.27.6
-// @ports wp-content/themes/Divi/includes/builder/core.php et_pb_strip_non_builder_shortcodes_tagnames 4.27.6 (content with a
-// shortcode that is not the builder's throws: strip_shortcodes() with a tag list is not ported)
 async function et_pb_enforce_builder_shortcode(wp: WP, content: string): Promise<string> {
-	const others = shortcode_tag_names(wp).filter(t => !module_slugs.includes(t));
-	const present = new Set([...content.matchAll(/\[([^<>&/\[\]\x00-\x20=]+)/g)].map(m => m[1]));
-	if (others.some(t => present.has(t))) throw new Error("BINA's other shortcodes in builder content (et_pb_enforce_builder_shortcode) are not ported yet.");
+	content = await strip_shortcodes(wp, content, et_pb_strip_non_builder_shortcodes_tagnames);
 	return et_pb_sanitize_shortcode(wp, content, true);
 }
 
@@ -2102,10 +2150,9 @@ export async function et_builder_update_settings(wp: WP, settings: Item, post_id
 			}
 			case 'codemirror':
 			case 'textarea':
-				// Allow HTML content on Excerpt field (wp_kses_post: not ported for text yet).
-				if (setting_key === 'et_pb_post_settings_excerpt') {
-					if (raw_setting_value !== '') throw new Error(`BINA's page setting ${setting_key} (wp_kses_post) is not ported yet.`);
-				} else setting_value = sanitize_textarea_field(raw_setting_value);
+				// Allow HTML content on Excerpt field.
+				if (setting_key === 'et_pb_post_settings_excerpt') setting_value = wp_kses_post(raw_setting_value);
+				else setting_value = sanitize_textarea_field(raw_setting_value);
 				break;
 			case 'categories':
 				setting_value = raw_setting_value.split(',').map(v => Math.trunc(Number.parseInt(v, 10)) || 0);
@@ -2134,12 +2181,42 @@ export async function et_builder_update_settings(wp: WP, settings: Item, post_id
 		const bad = Object.keys(update).find(k => !allowed.includes(k));
 		if (bad) throw new Error(`BINA's page setting for the post's ${bad} is not ported yet.`);
 		const post = await get_post(wp, post_id);
+		// sanitize_post( …, 'db' ) in wp_insert_post: title_save_pre (trim, then wp_filter_kses for a user without unfiltered_html),
+		// excerpt_save_pre (convert_invalid_entities, wp_filter_post_kses without unfiltered_html, balanceTags).
+		const unfiltered = await current_user_can(wp, 'unfiltered_html');
+		if ('post_title' in update) {
+			update.post_title = update.post_title.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+			if (!unfiltered) update.post_title = wp_filter_kses(update.post_title);
+		}
+		if ('post_excerpt' in update) {
+			let excerpt = convert_invalid_entities(update.post_excerpt);
+			if (!unfiltered) excerpt = wp_filter_post_kses(excerpt);
+			update.post_excerpt = balanceTags(wp.options.get('use_balanceTags'), excerpt);
+		}
 		// wp_update_post() only when something changes here (each update is a revision in WordPress too).
-		if (post && Object.entries(update).some(([k, v]) => String((post as unknown as Record<string, unknown>)[k]) !== v)) {
-			if ('post_title' in update && update.post_title !== post.post_title) throw new Error("BINA's post title changed from the Visual Builder (wp_update_post's title filters) is not ported yet.");
-			await wp_update_post(wp, post_id, update);
+		if (post && Object.entries(update).some(([k, v]) => String((post as unknown as Record<string, unknown>)[k]) !== v)) await wp_update_post(wp, post_id, update);
+	}
+}
+
+// PHP's addslashes().
+const addslashes = (s: string) => s.replace(/[\\'"\0]/g, c => (c === '\0' ? '\\0' : `\\${c}`));
+
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-content.php et_builder_sanitize_dynamic_content_fields 4.27.6
+// @ports wp-content/themes/Divi/includes/builder/feature/dynamic-content.php et_builder_get_dynamic_contents 4.27.6
+// (wp_insert_post_data: the content given and returned unslashed here) A user without unfiltered_html: each dynamic content item
+// with HTML turned on saved with it off.
+async function et_builder_sanitize_dynamic_content_fields(wp: WP, post_content_being_saved: string): Promise<string> {
+	const dynamic_content_items = post_content_being_saved.match(/@ET-DC@(.*?)@/g) ?? []; // ET_THEME_BUILDER_DYNAMIC_CONTENT_REGEX
+	if (!dynamic_content_items.length) return post_content_being_saved;
+	if (await current_user_can(wp, 'unfiltered_html')) return post_content_being_saved;
+	for (const dynamic_content_item of dynamic_content_items) {
+		const dynamic_content_item_parsed = et_builder_parse_dynamic_content(dynamic_content_item);
+		if (dynamic_content_item_parsed.get_settings('enable_html') !== '') {
+			dynamic_content_item_parsed.set_settings('enable_html', 'off');
+			post_content_being_saved = post_content_being_saved.replaceAll(dynamic_content_item, dynamic_content_item_parsed.serialize());
 		}
 	}
+	return post_content_being_saved;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/functions.php et_fb_ajax_save 4.27.6 (a post, page, Divi Library item or Theme
@@ -2171,13 +2248,21 @@ add_action('wp_ajax_et_fb_ajax_save', 'et_fb_ajax_save', async (wp: WP, r: Theme
 			await update_post_meta(wp, post_id, '_et_pb_use_builder', 'on');
 			post_content = await et_fb_process_to_shortcode(wp, shortcode_data, options, layout_type, true, true);
 		}
-		// sanitize_post_field( 'post_content', …, 'db' ): content_save_pre for a user with unfiltered_html (no kses); targeted link
-		// rel and invalid entities are not ported.
-		if (!(await current_user_can(wp, 'unfiltered_html'))) throw new Error("BINA's Visual Builder save without unfiltered_html (kses) is not ported yet.");
-		if (/target=["']?_blank/i.test(post_content) || /&#(1[2-5]\d);/.test(post_content)) throw new Error("BINA's content_save_pre (wp_targeted_link_rel, convert_invalid_entities) is not ported yet.");
-		sanitized_content = post_content;
-		// wp_update_post() unslashes what it is given (wp_insert_post): the backslashes et_fb_process_to_shortcode doubled.
-		update = (await wp_update_post(wp, post_id, { post_content: stripslashes(post_content), ...(status ? { post_status: status } : {}) })) ? post_id : false;
+		// sanitize_post_field( 'post_content', …, 'db' ) of the slashed content: content_save_pre (and for a user without
+		// unfiltered_html kses_init_filters' wp_filter_post_kses, which unslashes, filters and slashes again; wp_filter_global_styles_post
+		// before it leaves what is not a global styles' JSON as it is).
+		const unfiltered = await current_user_can(wp, 'unfiltered_html');
+		const use_balance_tags = wp.options.get('use_balanceTags');
+		const save_pre = (slashed: boolean, c: string) => {
+			c = convert_invalid_entities(c);
+			if (!unfiltered) c = slashed ? addslashes(wp_filter_post_kses(stripslashes(c))) : wp_filter_post_kses(c);
+			return balanceTags(use_balance_tags, c);
+		};
+		sanitized_content = save_pre(true, post_content);
+		// wp_update_post() unslashes what it is given (wp_insert_post: the backslashes et_fb_process_to_shortcode doubled), after
+		// sanitize_post() ran content_save_pre on it; then wp_insert_post_data (et_builder_sanitize_dynamic_content_fields).
+		const saved_content = await et_builder_sanitize_dynamic_content_fields(wp, stripslashes(save_pre(true, post_content)));
+		update = (await wp_update_post(wp, post_id, { post_content: saved_content, ...(status ? { post_status: status } : {}) })) ? post_id : false;
 	}
 	// A global module of the Divi Library: its unsynced options (selective sync). (stripslashes(): r.post is unslashed already)
 	if (layout_type === 'module' && 'unsyncedGlobalSettings' in r.post && str_of(r.post.unsyncedGlobalSettings) !== 'none') {
@@ -2246,8 +2331,9 @@ add_action('wp_ajax_et_fb_retrieve_builder_data', 'et_fb_retrieve_builder_data',
 	// et_fb_get_builder_definitions( $post_type ) as JSON: the cached file's object, the site URL with its protocol again.
 	const definitions = file.slice('window.ETBuilderBackend=jQuery.extend(true,'.length, -',window.ETBuilderBackend)'.length)
 		.replaceAll('{{siteurl_noproto}}', wp.siteurl.replaceAll('/', '\\/'));
-	const { shortcode_object } = await et_fb_get_builder_shortcode_object(wp, post, layout_type);
-	return die(`${definitions.slice(0, -1)},"shortcode_object":${wp_json_encode(shortcode_object)}}`);
+	// (array_merge: the fields' keys after the definitions', in their order)
+	const fields = Object.entries(await et_fb_get_builder_shortcode_object(wp, post, layout_type)).map(([k, v]) => `,${JSON.stringify(k)}:${wp_json_encode(v as PhpValue)}`).join('');
+	return die(`${definitions.slice(0, -1)}${fields}}`);
 }, 10, BUILDER_FRAMEWORK);
 
 // The computed fields' callbacks (by the name the dump gives them), each its own port; another one throws. A callback gets the

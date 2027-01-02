@@ -8,7 +8,7 @@ comments naming a gap are left out), one line each: where, what it says, its cla
   submission and email (Feature 15), DOMDocument, the Elegant Themes account).
 - **C**: dead or unreachable in practice (legacy data, no caller, a no-JS path, settings no screen offers).
 
-Totals: 308 throws. A 234 (187 held by another helper, 47 free), B 27, C 47.
+Totals: 298 throws. A 219 (172 held by another helper, 47 free), B 27, C 52.
 
 Ported on the long-tail-2 branch (tests/long-tail.spec.ts), so no longer listed: Divi's Blank Page and single project templates,
 the Portfolio modules limited to project categories, posts split into pages (<!--nextpage-->, wp_link_pages, the canonical
@@ -16,6 +16,11 @@ link), Divi's post info line, Divi's legacy ePanel shortcodes, builder posts wit
 links, several-word quick search and post type archives, the classic widgets (Search, Meta, Recent Posts, Recent Comments,
 Archives, Categories, Pages, Navigation Menu, Text, Custom HTML, Tag Cloud, Calendar; Divi's About Me, Adsense, Advertisement) and the
 HTML 4.01 entities in builder data.
+
+Ported on the vb-leftovers branch (tests/divi-vb-leftovers.spec.ts): the Visual Builder's save through content_save_pre, the page
+settings' title and excerpt, other shortcodes and positional attributes in rendered modules, the user's newer autosave, ?from_post,
+the backend builder on content without a section, specialty sections, titles that need escaping, the Pages list's Edit With Divi,
+the save by a user without unfiltered_html (kses).
 
 | Where | Message | Class | Reason |
 |---|---|---|---|
@@ -174,9 +179,8 @@ HTML 4.01 entities in builder data.
 | `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:979` | BINA's free form CSS (custom_css_free_form) is not ported yet. | A | Custom CSS free form. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:1184` | BINA's [${this_slug}] in the Visual Builder is not ported yet (not in the dump). | A | Visual Builder cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:1213` | BINA's filtered defaults ([${render_slug}] ${key}) in the Visual Builder are not ported yet. | C | Only modules of WooCommerce or third parties use filter defaults. |
-| `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:1231` | BINA's composite settings ([${render_slug}] ${key}) in the Visual Builder are not ported yet. | A | Visual Builder cases. Held by vb-settings. |
+| `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:1231` | BINA's composite settings ([${render_slug}] ${key}) in the Visual Builder are not ported yet. | C | No module's default props is an array (module-fields.json: every get_default_props() value is a string or a conditional default), and shortcode attributes are strings. |
 | `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:1240` | BINA's filtered defaults ([${render_slug}] ${key}) in the Visual Builder are not ported yet. | C | Only modules of WooCommerce or third parties use filter defaults. |
-| `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:1301` | BINA's specialty section rows (et_pb_fix_specialty_columns) in the Visual Builder are not ported yet. | A | Visual Builder cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:1461` | BINA's hover values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet. | A | Hover/sticky values through style processors. Held by child-sticky. |
 | `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:1472` | BINA's sticky values through a style processor ([${a.render_slug}] ${a.base_attr_name}) are not ported yet. | A | Hover/sticky values through style processors. Held by child-sticky. |
 | `wp-content/themes/Divi/includes/builder/class-et-builder-element.ts:2636` | BINA's font icons saved by index (%%n%%: content from older builders) are not ported yet. | C | Font icons stored as %%n%% by Divi 2.x. |
@@ -210,11 +214,10 @@ HTML 4.01 entities in builder data.
 | `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:119` | BINA's page settings of a Theme Builder layout with an excerpt, or a title that needs escaping, are not ported yet. | A | Theme Builder cases. Held by tb-library. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:130` | BINA's Visual Builder outside a single post or page is not ported yet. | A | Theme Builder cases. Held by tb-library. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:132` | BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'the layouts\'' : 'a page\'s'}). | A | Theme Builder cases. Held by tb-library. |
-| `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:133` | BINA's Visual Builder data for a title or slug that needs escaping is not ported yet. | A | Theme Builder cases. Held by tb-library. |
+| `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:133` | BINA's Visual Builder data for a slug that needs escaping is not ported yet. | C | A slug is sanitize_title()'s: lowercase letters, digits, hyphens and percent-encoded octets, none of which needs escaping in the data. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:204` | BINA's Visual Builder without a post is not ported yet. | A | Theme Builder cases. Held by tb-library. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/init.ts:62` | BINA's Visual Builder in the Theme Builder (?et_tb) on a page that is not a layout is not ported yet. | A | Theme Builder cases. Held by tb-library. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/assets.ts:33` | BINA's Visual Builder for the post type "${post_type}" is not ported yet (not in the dump). | A | Visual Builder cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/frontend-builder/assets.ts:81` | BINA's Visual Builder data for a title or slug that needs escaping is not ported yet. | A | Visual Builder cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/view.ts:21` | BINA's Visual Builder on a new page (?is_new_page) is not ported yet. | A | Visual Builder cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/view.ts:35` | BINA's Visual Builder with more than one app on the page (et_fb_fallback_content) is not ported yet. | A | Visual Builder cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/view.ts:45` | BINA's Divi Cloud item editor is not ported yet. | B | Divi Cloud. |
@@ -226,7 +229,7 @@ HTML 4.01 entities in builder data.
 | `wp-content/themes/Divi/includes/builder/core.ts:470` | BINA's Divi Layout block (has_block divi/layout) is not ported yet. | A | The Divi Layout block in the block editor. |
 | `wp-content/themes/Divi/includes/builder/core.ts:579` | Divi's Library items of a module type (${module_type}: et_pb_is_allowed, the module's icon) are not ported yet. | A | Divi Library items. Held by library-editor. |
 | `wp-content/themes/Divi/includes/builder/core.ts:587` | Divi's Library: a global module's unsynced options are not ported yet. | A | Divi Library items. Held by library-editor. |
-| `wp-content/themes/Divi/includes/builder/core.ts:716` | BINA's Visual Builder autosave of other post fields (edit_post) is not ported yet. | A | VB autosave of other post fields. Held by vb-settings. |
+| `wp-content/themes/Divi/includes/builder/core.ts:716` | BINA's Visual Builder autosave of other post fields (edit_post) is not ported yet. | C | The app's heartbeat autosave sends post_id, post_type, content, the nonce and builder_settings only (bundle.js): no post_title or excerpt. |
 | `wp-content/themes/Divi/includes/builder/core.ts:733` | BINA's A/B testing settings autosave is not ported yet. | B | Divi A/B testing. |
 | `wp-content/themes/Divi/includes/builder/framework.ts:143` | BINA's Comments module hiding the post's own comments is not ported yet. | A | A builder post with a Comments module (its own comments hidden: comments_open, get_comments_number, comments_array filters). Held by small-leftovers (Comments). |
 | `wp-content/themes/Divi/includes/builder/feature/dynamic-content.ts:145` | BINA's dynamic content with a setting that is not a string is not ported yet. | C | Custom fields holding arrays (serialized meta) picked for dynamic content. |
@@ -248,7 +251,6 @@ HTML 4.01 entities in builder data.
 | `wp-content/themes/Divi/includes/builder/feature/global-presets/History.ts:52` | Divi's migration of the Custom Defaults history is not ported yet. | C | Migration of presets / Custom Defaults saved by Divi < 4.5 (legacy data). |
 | `wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.ts:45` | Divi's migration of legacy presets (et_divi's builder_global_presets) is not ported yet. | C | Migration of presets / Custom Defaults saved by Divi < 4.5 (legacy data). |
 | `wp-content/themes/Divi/includes/builder/feature/global-presets/Settings.ts:67` | Divi's migration of Custom Defaults into Global Presets is not ported yet. | C | Migration of presets / Custom Defaults saved by Divi < 4.5 (legacy data). |
-| `wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.ts:41` | Divi's Visual Builder link (et_fb_get_vb_url) is not ported yet. | A | The block editor integration (VB link of a builder post, typography with theme fonts / Theme Builder). Held by library-editor / epanel-tail (fonts). |
 | `wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.ts:83` | BINA's block editor integration for a ${type} is not ported yet. | A | The block editor integration (VB link of a builder post, typography with theme fonts / Theme Builder). Held by library-editor / epanel-tail (fonts). |
 | `wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.ts:186` | BINA's AI app in wp-admin's ajax is not ported yet. | B | Divi AI. |
 | `wp-content/themes/Divi/includes/builder/feature/BlockEditorIntegration.ts:233` | BINA's block editor typography with a theme font (${font}) is not ported yet. | A | The block editor integration (VB link of a builder post, typography with theme fonts / Theme Builder). Held by library-editor / epanel-tail (fonts). |
@@ -291,28 +293,21 @@ HTML 4.01 entities in builder data.
 | `wp-content/themes/Divi/includes/builder/functions.ts:1265` | BINA's responsive and hover content ([${tag}] ${key}) in the Visual Builder is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1290` | BINA's global colors in hover values ([${attr}]) in the Visual Builder are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1299` | BINA's library layouts in the Visual Builder are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1313` | BINA's autosaves in the Visual Builder (has_newer_autosave) are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1413` | BINA's Theme Builder body layout with a fullwidth or inner-column Post Content module in the Visual Builder is not ported yet. | A | Theme Builder. Held by tb-library. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1458` | BINA's font icon fields for the post type "${str_of(opts.post_type)}" are not ported yet (not in the dump). | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1470` | BINA's global presets (et_fb_process_to_shortcode apply_global_presets) are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1535` | BINA's dynamic content ([${type}] ${attribute}) is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1571` | BINA's positional shortcode attributes ([${match[2]}]) are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1591` | BINA's other shortcodes in builder content (et_pb_enforce_builder_shortcode) are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1600` | BINA's predefined module index ($et_pb_predefined_module_index) is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1658` | BINA's A/B testing (turned on from the builder) is not ported yet. | B | Divi A/B testing. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1685` | BINA's page setting ${setting_key} (wp_kses_post) is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1701` | BINA's page setting ${setting_key} (terms) is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1713` | BINA's page setting for the post's ${bad} is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1717` | BINA's post title changed from the Visual Builder (wp_update_post's title filters) is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1737` | BINA's layout block previews are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1754` | BINA's Visual Builder save without unfiltered_html (kses) is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1755` | BINA's content_save_pre (wp_targeted_link_rel, convert_invalid_entities) is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1760` | BINA's global modules' selective sync is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1785` | BINA's A/B testing stats are not ported yet. | B | Divi A/B testing. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1817` | BINA's library layouts in the Visual Builder are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1819` | BINA's Visual Builder definitions for the post type "${post_type}" are not ported yet (not in the dump). | A | Visual Builder save / data cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1837` | BINA's computed properties outside a post or page are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1844` | BINA's computed properties (${callbacks.map(p =>  | A | Visual Builder save / data cases. Held by vb-settings. |
+| `wp-content/themes/Divi/includes/builder/functions.ts:2327` | BINA's computed property ${property} (${name}) is not ported yet. | C | Every computed callback the dump's modules name is in COMPUTED_CALLBACKS. |
+| `wp-content/themes/Divi/includes/builder/functions.ts:2362` | BINA's conditional tag ${name} for the computed settings is not ported yet. | C | The computed callbacks ask only for is_front_page, is_single, is_search and et_is_builder_plugin_active. |
 | `wp-content/themes/Divi/includes/widgets/widget-about.ts:17` | Divi's About Me widget with an image (et_new_thumb_resize: et_resize_image) is not ported yet. | A | Divi's About Me widget with an image (et_resize_image's 74x74 crop, the Images binding). |
 | `wp-content/themes/Divi/common/admin.ts:26` | BINA's et_common_data with a Divi Cloud domain token is not ported yet. | B | Divi Cloud domain token. |
 | `wp-content/themes/Divi/common/admin.ts:46` | BINA's et_common_data with a Divi Cloud domain token is not ported yet. | B | Divi Cloud domain token. |

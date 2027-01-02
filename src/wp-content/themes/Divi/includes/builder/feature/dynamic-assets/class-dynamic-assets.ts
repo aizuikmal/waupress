@@ -81,11 +81,17 @@ async function state(wp: WP): Promise<State> {
 		}
 		// If cached shortcodes exist, grab them from the post meta; if there are none, parse the content to retrieve used
 		// shortcodes, and cache the found shortcodes.
-		await clear_stale_metadata(wp);
-		let early_shortcodes = await metadata_get(wp, '_et_dynamic_cached_shortcodes');
-		if (!early_shortcodes?.length) {
-			early_shortcodes = get_early_shortcodes(all_content);
-			await metadata_set(wp, '_et_dynamic_cached_shortcodes', early_shortcodes);
+		// (initial_setup() stops before this where the request is not cachable, is_cachable_request(): the Visual Builder and the
+		// backend builder's frame among them; no shortcodes then, and nothing cached)
+		const cachable = await et_should_generate_dynamic_assets(wp) && await et_use_dynamic_css(wp) && !!(await folder_name(wp));
+		let early_shortcodes: string[] = [];
+		if (cachable) {
+			await clear_stale_metadata(wp);
+			early_shortcodes = await metadata_get(wp, '_et_dynamic_cached_shortcodes') ?? [];
+			if (!early_shortcodes.length) {
+				early_shortcodes = get_early_shortcodes(all_content);
+				await metadata_set(wp, '_et_dynamic_cached_shortcodes', early_shortcodes);
+			}
 		}
 		states.set(wp, {
 			all_content,

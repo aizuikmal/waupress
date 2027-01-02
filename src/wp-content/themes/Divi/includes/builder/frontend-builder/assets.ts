@@ -7,7 +7,8 @@ import type { ThemeAjaxRequest } from '../../../../../../wp-admin/admin-ajax';
 import { esc_url, sanitize_text_field } from '../../../../../../wp-includes/formatting';
 import { can_post } from '../../../../../../wp-includes/capabilities';
 import { wp_create_nonce, wp_verify_nonce } from '../../../../../../wp-includes/pluggable';
-import { wp_enqueue_script, wp_override_extra } from '../../../../../../wp-includes/class-wp-scripts';
+import { html_entity_decode, wp_enqueue_script, wp_override_extra } from '../../../../../../wp-includes/class-wp-scripts';
+import { get_the_title } from '../../../../../../wp-includes/post-template';
 import { add_action, add_filter } from '../../../../../../wp-includes/plugin';
 import { get_post } from '../../../../../../wp-includes/post';
 import { apply_dumped_assets, type DumpedAssets } from '../../../core/dumped-assets';
@@ -77,9 +78,7 @@ export async function et_fb_enqueue_assets(wp: WP) {
 		if (!url) throw new Error(`BINA's Visual Builder could not write its ${prefix} file.`);
 		urls[prefix] = url;
 	}
-	// The page's own values in the step (et_ai_data's page_name): a title or slug that needs escaping is not ported.
 	const post = wp.globals.post!;
-	if (/[&<>"'\\/\u0080-\uffff]/.test(post.post_title + post.post_name)) throw new Error("BINA's Visual Builder data for a title or slug that needs escaping is not ported yet.");
 	// The Theme Builder's Visual Builder (its own dump) boots in one window: the bundle itself, not boot.js and the app window's scripts.
 	const tb = await et_builder_tb_enabled(wp);
 	let text = JSON.stringify((tb ? vb_tb_dump(post.post_type) : vb_dump()).steps.enqueue_assets);
@@ -95,8 +94,13 @@ export async function et_fb_enqueue_assets(wp: WP) {
 		if (/[&<>"'\\/\u0080-\uffff]/.test(name + description)) throw new Error("BINA's Visual Builder AI data for a site name or tagline that needs escaping is not ported yet.");
 		text = text.replace(ai, `\\"site_name\\":\\"${name}\\",\\"site_description\\":\\"${description}\\",\\"page_name\\":\\"{{page:title}}\\",\\"post_type\\":\\"${post.post_type}\\"`);
 	}
-	const step = JSON.parse(text.replaceAll('{{et_cache:helpers}}', urls.helpers).replaceAll('{{et_cache:definitions}}', urls.definitions)
-		.replaceAll('{{page:title}}', post.post_title).replaceAll('{{page:name}}', post.post_name)) as DumpedAssets;
+	// The page's own value in the step: et_ai_data's page_name, get_the_title() (wp_localize_script decodes its entities, then
+	// wp_json_encode( JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ) in the script's data, itself a string of the step's JSON text).
+	const page_name = JSON.stringify(html_entity_decode(get_the_title(post, wp))).slice(1, -1)
+		.replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).replace(/</g, '\\u003C').replace(/>/g, '\\u003E');
+	text = text.replaceAll('\\"page_name\\":\\"{{page:title}}\\"', () => `\\"page_name\\":\\"${JSON.stringify(page_name).slice(1, -1)}\\"`);
+	if (text.includes('{{page:')) throw new Error("The Visual Builder dump's assets step has a page value not filled in.");
+	const step = JSON.parse(text.replaceAll('{{et_cache:helpers}}', urls.helpers).replaceAll('{{et_cache:definitions}}', urls.definitions)) as DumpedAssets;
 	const bfb = await et_builder_bfb_enabled(wp);
 	// et_fb_enqueue_bundle( 'et-frontend-builder', 'bundle.js', … ) in the backend builder's frame (the dump's is boot.js)
 	if (bfb) {
