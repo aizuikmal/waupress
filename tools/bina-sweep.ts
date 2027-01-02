@@ -185,6 +185,22 @@ function samples(name: string, f: Field): string[] {
 	}
 }
 
+// Settings whose output is random on both sites: the attributes that make it the same every time, added to each of their cases.
+// The Gallery's random order is ORDER BY RAND() (RANDOM() on ours), so its sample has one image (the first image both sites have),
+// whose order is the same every time: the random query itself is still made and its output compared.
+const PINNED: Record<string, Record<string, () => string>> = {
+	et_pb_gallery: { gallery_orderby: () => ` gallery_ids="${one_image()}"` },
+};
+let first_image: number | undefined;
+function one_image(): number {
+	if (first_image !== undefined) return first_image;
+	const ref = JSON.parse(wpcli(['post', 'list', '--post_type=attachment', '--post_status=inherit', '--post_mime_type=image', '--orderby=ID', '--order=ASC', '--posts_per_page=-1', '--field=ID', '--format=json']) || '[]') as number[];
+	const ours = new Set(query("SELECT ID FROM wp_posts WHERE post_type = 'attachment' AND post_status = 'inherit' AND post_mime_type LIKE 'image/%'").map(r => Number(r.ID)));
+	first_image = ref.map(Number).find(id => ours.has(id));
+	if (first_image === undefined) throw new Error('The sweep needs an image both sites have (the same ID), for the Gallery\'s random order.');
+	return first_image;
+}
+
 type Case = { field: string; attrs: string; parent?: string }; // (parent: the attributes of a child module's parent)
 function cases_of(slug: string): { cases: Case[]; skipped: string[] } {
 	const cases: Case[] = [], skipped: string[] = [];
@@ -193,7 +209,8 @@ function cases_of(slug: string): { cases: Case[]; skipped: string[] } {
 		const values = samples(name, f);
 		if (!values.length) { skipped.push(`${name} (${f.type})`); continue; }
 		// A scroll effect's value prints only with the effect on.
-		const on = f.type === 'motion' ? ` ${name}_enable="on"` : name === 'enable_grid_motion' ? ' scroll_fade_enable="on"' : ''; // (grid motion: with an effect for the children)
+		const on = (f.type === 'motion' ? ` ${name}_enable="on"` : name === 'enable_grid_motion' ? ' scroll_fade_enable="on"' : '') // (grid motion: with an effect for the children)
+			+ (PINNED[slug]?.[name]?.() ?? '');
 		for (const v of values) cases.push({ field: name, attrs: `${name}="${v}"${on}` });
 		// A global color (Divi's own primary color, from the Customizer: no saved colors needed), with the info the builder saves.
 		const gc = (v: string) => `${name}="${v}" global_colors_info="{%22gcid-primary-color%22:%91%22${name}%22%93}"`;
@@ -265,7 +282,8 @@ async function remove_pages(base: string, ids: number[], always = false) {
 }
 
 // The page as compared: the second view, with the et-cache stylesheets it links appended, normalised as tools/htmldiff.ts does.
-async function view(base: string, slug: string, ids: string, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
+// `others`: the round's other pages ("ref:ours" ids), shown as #R<n> (a Blog module of pages lists them, with each site's ids).
+async function view(base: string, slug: string, ids: string, headers: Record<string, string> = {}, others: string[] = []): Promise<{ status: number; text: string }> {
 	await fetch_retry(`${base}/${slug}/`, { headers });
 	const res = await fetch_retry(`${base}/${slug}/`, { headers });
 	let text = await res.text();
@@ -275,9 +293,10 @@ async function view(base: string, slug: string, ids: string, headers: Record<str
 	}
 	// The page's id as #1 where it stands as the page's id (its body classes, links, REST and shortlinks, its et-cache folder and
 	// files), not any number that happens to be the same (a colour, a width).
-	const id = ids.split(':')[base === REF ? 0 : 1];
-	const numbered = normalise(`${res.status}\n${text}`, base, [])
-		.replace(new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-cache\\\\/|et-divi-dynamic-|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g'), '$1#1');
+	const side = base === REF ? 0 : 1;
+	const id_re = (id: string) => new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-cache\\\\/|et-divi-dynamic-|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g');
+	let numbered = normalise(`${res.status}\n${text}`, base, []).replace(id_re(ids.split(':')[side]), '$1#1');
+	for (const [n, other] of others.entries()) if (other !== ids) numbered = numbered.replace(id_re(other.split(':')[side]), `$1#R${n}`);
 	// (the round's other sweep pages show in Divi's page menu, with each site's own ids; the Login form's field ids are uniqid()s)
 	// (the ids of the module's own data, numbered: its menu items and the page in its menu)
 	let text_ids = numbered;
@@ -351,7 +370,8 @@ async function sweep_module(slug: string, sessions: Record<string, Session>): Pr
 		const next: Case[][] = [];
 		for (const [i, group] of round.entries()) {
 			const ids = `${refs[i].id}:${ours[i].id}`;
-			const [a, b] = await Promise.all([view(REF, refs[i].slug, ids), view(OURS, ours[i].slug, ids)]);
+			const others = refs.map((p, j) => `${p.id}:${ours[j].id}`);
+			const [a, b] = await Promise.all([view(REF, refs[i].slug, ids, {}, others), view(OURS, ours[i].slug, ids, {}, others)]);
 			const d = diff(a.text, b.text);
 			if (!d.length) for (const c of group) results.push({ ...c, status: 'identical' });
 			else if (group.length === 1) results.push({ ...group[0], status: 'differs', detail: d.slice(0, 12) });

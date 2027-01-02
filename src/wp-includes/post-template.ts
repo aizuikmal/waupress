@@ -194,6 +194,15 @@ add_filter('the_content', 'do_shortcode', (wp: WP, content: string) => do_shortc
 add_filter('the_content', '_restore_wpautop_hook', (wp: WP, content: string) => { wpautop_removed.delete(wp); return content; }, 11);
 add_filter('the_content', 'wp_filter_content_tags', async (wp: WP, content: string) => (await import('./media')).wp_filter_content_tags(wp, content, 'the_content'), 12);
 
+// default-filters.php: WordPress's the_excerpt callbacks, by priority: wptexturize, convert_chars, wpautop, shortcode_unautop
+// 10, wp_filter_content_tags 12 (no smilies or insecure home URLs, as for the_content).
+add_filter('the_excerpt', 'wptexturize', async (wp: WP, excerpt: string) => wptexturize(excerpt, shortcode_tag_names(wp), await apply_filters(wp, 'no_texturize_shortcodes', ['code'])), 10);
+// @ports wp-includes/formatting.php convert_chars 7.2
+add_filter('the_excerpt', 'convert_chars', (_wp: WP, excerpt: string) => (excerpt.includes('&') ? excerpt.replace(/&([^#])(?![a-z1-4]{1,8};)/gi, '&#038;$1') : excerpt), 10);
+add_filter('the_excerpt', 'wpautop', (_wp: WP, excerpt: string) => wpautop(excerpt), 10);
+add_filter('the_excerpt', 'shortcode_unautop', (wp: WP, excerpt: string) => shortcode_unautop(wp, excerpt), 10);
+add_filter('the_excerpt', 'wp_filter_content_tags', async (wp: WP, excerpt: string) => (await import('./media')).wp_filter_content_tags(wp, excerpt, 'the_excerpt'), 12);
+
 // apply_filters( 'the_content', … )
 export async function apply_the_content(wp: WP, content: string): Promise<string> {
 	const g = wp.globals, was = g.doing_the_content;

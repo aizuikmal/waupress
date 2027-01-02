@@ -1,7 +1,7 @@
 // ← wp-content/themes/Divi/epanel/custom_functions.php: Divi's options (all in the one `et_divi` option), its fallback
 // menus, the blog excerpts and the post thumbnails of its templates.
 import { esc_attr, esc_html } from '../../../../html';
-import { home_url, is_admin, type WP } from '../../../../wp-settings';
+import { home_url, is_admin, site_url, type WP } from '../../../../wp-settings';
 import { wp_list_categories, get_categories } from '../../../../wp-includes/category-template';
 import { esc_url } from '../../../../wp-includes/formatting';
 import { wp_get_attachment_image_src } from '../../../../wp-includes/media';
@@ -16,10 +16,16 @@ import { apply_the_content, get_the_password_form, post_password_required, wp_li
 import type { WP_Query } from '../../../../wp-includes/class-wp-query';
 import { is_customize_preview } from '../../../../wp-includes/customize-preview';
 import { et_strip_shortcodes } from '../includes/builder/functions';
+import { do_shortcode } from '../../../../wp-includes/shortcodes';
+import { wp_upload_dir } from '../../../../wp-includes/functions';
+import { WP_Image_Editor, wp_getimagesize } from '../../../../wp-includes/class-wp-image-editor';
 import { et_image_add_srcset_and_sizes, et_is_responsive_images_enabled } from '../core/functions';
 
 // add_post_type_support( 'page', 'excerpt' ), as this file loads
 add_post_type_support(THEME, 'page', 'excerpt');
+
+// add_filter( 'the_excerpt', 'do_shortcode' ), as this file loads
+add_filter('the_excerpt', 'do_shortcode', (wp: WP, excerpt: string) => do_shortcode(wp, excerpt), 10, THEME);
 
 // @ports wp-content/themes/Divi/epanel/custom_functions.php et_show_hidden_metaboxes 4.27.6 (custom fields and excerpts shown
 // by default on the editing screens)
@@ -299,26 +305,154 @@ export async function truncate_post(wp: WP, amount: Amount, strip_shortcodes = f
 	return truncate;
 }
 
-// @ports wp-content/themes/Divi/epanel/custom_functions.php print_thumbnail 4.27.6 (the featured image, a data: image, or a
-// local image no larger than the box: et_resize_image's resizing is not ported yet; $forstyle: the image's URL alone)
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_create_images_temp_folder 4.27.6 (an R2 folder: wp_mkdir_p always
+// succeeds)
+add_action('init', 'et_create_images_temp_folder', async (wp: WP) => {
+	const et_images_temp_folder = await get_option(wp, 'et_images_temp_folder');
+	//clean et_temp folder once per week
+	const last_time = await get_option(wp, 'et_schedule_clean_images_last_time');
+	if (last_time !== false) {
+		const timeout = 86400 * 7;
+		if (timeout < Math.floor(Date.now() / 1000) - (Number(last_time) || 0) && !php_empty(et_images_temp_folder)) await et_clean_temp_images(wp, strval(et_images_temp_folder));
+	}
+	if (et_images_temp_folder !== false) return;
+	const uploads_dir = wp_upload_dir(wp);
+	const destination_dir = `${uploads_dir.basedir}/et_temp`; // path_join()
+	await update_option(wp, 'et_images_temp_folder', destination_dir.replace(/\/\//g, '/'));
+	await update_option(wp, 'et_schedule_clean_images_last_time', Math.floor(Date.now() / 1000));
+}, 10, THEME);
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_clean_temp_images 4.27.6 (the folder's files in R2, its subfolders'
+// too)
+async function et_clean_temp_images(wp: WP, directory: string) {
+	for (let cursor: string | undefined, more = true; more;) {
+		const page = await wp.env.UPLOADS.list({ prefix: `${directory.replace(/\/+$/, '')}/`, cursor });
+		const keys = page.objects.map(o => o.key).filter(key => !key.slice(key.lastIndexOf('/') + 1).startsWith('.'));
+		if (keys.length) await wp.env.UPLOADS.delete(keys);
+		more = page.truncated; cursor = page.truncated ? page.cursor : undefined;
+	}
+	//set last time cleaning was performed
+	await update_option(wp, 'et_schedule_clean_images_last_time', Math.floor(Date.now() / 1000));
+}
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_path_reltoabs 4.27.6
+function et_path_reltoabs(wp: WP, imageurl: string): string {
+	if (imageurl.toLowerCase().includes('http://') || imageurl.toLowerCase().includes('https://')) return imageurl;
+	if (imageurl.toLowerCase().includes(wp.url.host)) return imageurl; // $_SERVER['HTTP_HOST']
+	return esc_url(`${site_url(wp)}/${imageurl}`); // (no et_path_relative_image filters)
+}
+
+// The R2 key of a local path ('' stands for ABSPATH: the keys start at the site's root).
+const r2_key = (path: string) => path.replace(/\/\/+/g, '/').replace(/^\//, '');
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php et_resize_image 4.27.6 (ABSPATH is the root of the uploads bucket; not
+// multisite; no et_resize_image_* or et_enable_uploads_detection filters; the image editor's realpath() of the temp folder: it
+// exists once et_create_images_temp_folder has run)
+async function et_resize_image(wp: WP, thumb: string, new_width: number, new_height: number, crop: boolean): Promise<string | null> {
+	// Fixes the issue with x symbol between width and height values in the filename.
+	thumb = thumb.replaceAll('&#215;', 'x'); // str_replace( '%26%23215%3B', 'x', rawurlencode( $thumb ) ), rawurldecode()
+	if (wp.url.protocol === 'https:') thumb = thumb.replace(/^http:\/\//, 'https://');
+	const base = thumb.slice(thumb.lastIndexOf('/') + 1);
+	let ext = base.includes('.') ? base.slice(base.lastIndexOf('.') + 1) : ''; // pathinfo()
+	let name = ext !== '' && base.endsWith(`.${ext}`) && base !== `.${ext}` ? base.slice(0, -ext.length - 1) : base; // wp_basename( $thumb, ".$ext" )
+	let is_jpeg = false;
+	let site_uri = site_url(wp);
+	let site_dir = ''; // ABSPATH
+	// If we're dealing with an external image ( might be the result of Grab the first image function ), return original image url
+	if (!thumb.includes(site_uri)) return thumb;
+	if (ext === 'jpeg') {
+		ext = 'jpg';
+		name = name.replace(/.jpeg$/, '');
+		is_jpeg = true;
+	}
+	let suffix = `${new_width}x${new_height}`;
+	const et_images_temp_folder = await get_option(wp, 'et_images_temp_folder');
+	const destination_dir = !php_empty(et_images_temp_folder) ? strval(et_images_temp_folder).replace(/\/\//g, '/') : null;
+	//get local name for use in file_exists() and get_imagesize() functions
+	const localfile = thumb.replaceAll(site_uri, site_dir);
+	const local = await wp.env.UPLOADS.get(r2_key(localfile));
+	const bytes = local ? new Uint8Array(await local.arrayBuffer()) : null;
+	let add_to_suffix = '';
+	if (bytes) add_to_suffix = `${bytes.length}_`;
+	//prepend image filesize to be able to use images with the same filename
+	suffix = add_to_suffix + suffix;
+	let destfilename_attributes = `-${suffix}.${ext.toLowerCase()}`;
+	const dirname = localfile.slice(0, localfile.lastIndexOf('/'));
+	const path_join = (dir: string, file: string) => `${dir.replace(/\/+$/, '')}/${file}`;
+	let checkfilename = destination_dir ? path_join(destination_dir, name) : path_join(dirname, name);
+	checkfilename += destfilename_attributes;
+	if (is_jpeg) checkfilename = checkfilename.replace(/.jpg$/, '.jpeg');
+	const uploads_dir = wp_upload_dir(wp);
+	if (destination_dir) {
+		site_dir = `${uploads_dir.basedir.replace(/\/\//g, '/').replace(/\/+$/, '')}/`;
+		site_uri = `${uploads_dir.baseurl.replace(/\/+$/, '')}/`;
+	}
+	// str_replace( $site_dir, trailingslashit( $site_uri ), … ): ABSPATH is the start of the path
+	const to_uri = (path: string) => (site_dir === '' ? `${site_uri.replace(/\/+$/, '')}/${r2_key(path)}` : path.replaceAll(site_dir, `${site_uri.replace(/\/+$/, '')}/`));
+	//check if we have an image with specified width and height
+	if (await wp.env.UPLOADS.head(r2_key(checkfilename))) return to_uri(checkfilename);
+	const size = bytes ? await wp_getimagesize(wp, bytes) : null;
+	if (!size) return null; // WP_Error( 'invalid_image_path' )
+	const { width: orig_width, height: orig_height } = size;
+	//check if we're resizing the image to smaller dimensions
+	if (orig_width > new_width || orig_height > new_height) {
+		if (orig_width < new_width || orig_height < new_height) {
+			//don't resize image if new dimensions > than its original ones
+			if (orig_width < new_width) new_width = orig_width;
+			if (orig_height < new_height) new_height = orig_height;
+			//regenerate suffix and appended attributes in case we changed new width or new height dimensions
+			suffix = `${add_to_suffix}${new_width}x${new_height}`;
+			destfilename_attributes = `-${suffix}.${ext}`;
+			checkfilename = destination_dir ? path_join(destination_dir, name) : path_join(dirname, name);
+			checkfilename += destfilename_attributes;
+			//check if we have an image with new calculated width and height parameters
+			if (await wp.env.UPLOADS.head(r2_key(checkfilename))) return to_uri(checkfilename);
+		}
+		//we didn't find the image in cache, resizing is done here
+		const et_image_editor = await WP_Image_Editor.load(wp, r2_key(localfile), bytes!);
+		if (!et_image_editor) return null;
+		et_image_editor.resize(new_width, new_height, crop);
+		// generate correct file name/path: generate_filename( $suffix, $destination_dir ), the editor's file's own name and extension
+		const file = et_image_editor.file, file_base = file.slice(file.lastIndexOf('/') + 1);
+		const file_ext = file_base.includes('.') ? file_base.slice(file_base.lastIndexOf('.') + 1) : '';
+		const file_name = file_ext ? file_base.slice(0, -file_ext.length - 1) : file_base;
+		const et_new_image_name = `${(destination_dir ?? file.slice(0, file.lastIndexOf('/'))).replace(/\/+$/, '')}/${file_name}${suffix ? `-${suffix}` : ''}.${file_ext.toLowerCase()}`;
+		await et_image_editor.save(r2_key(et_new_image_name));
+		// assign new image path, transformed into a URI
+		const result = et_new_image_name.replaceAll('\\', '/').replaceAll('//', '/');
+		return to_uri(result);
+	}
+	//returns unmodified image, for example in case if the user is trying to resize 800x600px to 1920x1080px image
+	return thumb;
+}
+
+// @ports wp-content/themes/Divi/epanel/custom_functions.php print_thumbnail 4.27.6 (the featured image, or a local image resized
+// by et_resize_image; not multisite: et_multisite_thumbnail() gives the thumbnail back; $forstyle: the image's URL alone)
 export async function print_thumbnail(wp: WP, thumbnail: string, alttext: string, width: number, height: number, forstyle = false): Promise<string> {
 	const post = wp.globals.post!;
 	const thumbnail_id = Number(await get_post_meta(wp, post.ID, '_thumbnail_id')) || 0;
-	let thumb = '', raw = false;
+	let thumb = '';
+	let raw = false;
 	if (thumbnail_id) {
 		const attachment = await get_post(wp, thumbnail_id);
 		const SIZES: Record<string, string> = { '400x250': 'et-pb-post-main-image', '1080x675': 'et-pb-post-main-image-fullwidth', '400x284': 'et-pb-portfolio-image', '510x382': 'et-pb-portfolio-module-image', '1080x9999': 'et-pb-portfolio-image-single', '400x516': 'et-pb-gallery-module-image-portrait', '2880x1800': 'et-pb-post-main-image-fullwidth-large' };
 		const src = attachment ? await wp_get_attachment_image_src(wp, attachment, SIZES[`${width}x${height}`] ?? [width, height]) : null;
 		thumb = src ? src[0] : '';
-	} else if (thumbnail.startsWith('data:image')) {
-		thumb = thumbnail;
-		raw = true;
-	} else if (thumbnail) thumb = thumbnail; // et_resize_image: an image no larger than the box comes back as it is
+	} else if (thumbnail) {
+		if (thumbnail.slice(0, 10) === 'data:image') {
+			thumb = thumbnail;
+			raw = true;
+		} else {
+			const et_crop = php_empty(await get_post_meta(wp, post.ID, 'et_nocrop'));
+			thumb = (await et_resize_image(wp, et_path_reltoabs(wp, thumbnail), width, height, et_crop)) ?? ''; // (a WP_Error: '')
+		}
+	}
+	// ($forstyle: the URL; not $resize, which no caller sets)
 	if (forstyle) return thumb;
 	const dims = ` width="${esc_attr(String(width))}" height="${esc_attr(String(height))}"`;
 	const alt = esc_attr(alttext.replace(/<[^>]*>/g, ''));
 	// A box narrower than 480px: the original image for phones (et_is_responsive_images_enabled).
-	if (width < 480 && await et_is_responsive_images_enabled(wp) && !raw) {
+	if (width < 480 && (await et_is_responsive_images_enabled(wp)) && !raw) {
 		return `<img src="${esc_url(thumb)}" alt="${alt}" class="" srcset="${thumbnail} 479w, ${thumb} 480w " sizes="(max-width:479px) 479px, 100vw " ${dims} />`;
 	}
 	const output = `<img src="${raw ? thumb : esc_url(thumb)}" alt="${alt}" class=""${dims} />`;

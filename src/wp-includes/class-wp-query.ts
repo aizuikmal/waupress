@@ -39,7 +39,7 @@ export type QueryVars = {
 	cat?: number;                // category id (and its children)
 	category_name?: string;      // category slug
 	tag?: string;                // tag slug
-	orderby?: string;            // date | title | comment_count | modified
+	orderby?: string;            // date | title | comment_count | modified | rand
 	order?: string;              // ASC | DESC
 	paged?: number;
 	offset?: number;             // in place of the page's
@@ -172,6 +172,8 @@ export async function wp_query(wp: WP, q: QueryVars): Promise<{ posts: Post[]; f
 	// Equal dates come back in ID order, as MySQL reads them from the type_status_date index.
 	if (orderBy.startsWith('p.post_date')) orderBy += `, p.ID ${order}`;
 	if (q.orderby === 'post__in' && q.post__in) orderBy = `CASE p.ID ${q.post__in.map((id, i) => `WHEN ${Number(id)} THEN ${i}`).join(' ')} END`;
+	// WP_Query::parse_orderby(): 'rand' is RAND() (SQLite's RANDOM()), with no order.
+	if (q.orderby === 'rand') orderBy = 'RANDOM()';
 	// (equal dates in ID order: MySQL scans the table for a search, and its sort keeps that order)
 	if (q.s && !q.orderby && searchOrder) orderBy = `${searchOrder}, p.post_date DESC, p.ID ASC`;
 

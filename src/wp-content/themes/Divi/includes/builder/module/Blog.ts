@@ -1,9 +1,10 @@
 // ← wp-content/themes/Divi/includes/builder/module/Blog.php: ET_Builder_Module_Blog, the Blog module: its own post loop
 // (query_posts over the site's posts, as the theme's index lists them) in a list (fullwidth) or a grid. Ported with its
 // default settings and its main attributes (layout, number of posts, categories, offset, the date format, the elements
-// shown, the excerpt length, the title level, pagination): standard posts (other post formats throw), excerpts or the
-// post content and the overlay (the content of a post with builder modules, a manual excerpt and the posts of the current
-// page, Theme Builder's loop, throw), the first page (the module's own pages, ?et_blog, throw).
+// shown, the excerpt length, the title level, pagination, the post type, the overlay, the images' filters): standard posts
+// (other post formats throw), excerpts (manual ones too) or the post content (the content of a post with builder modules
+// and the posts of the current page on an archive, Theme Builder's loop, throw), the first page (the module's own pages,
+// ?et_blog, throw).
 import { wp_doing_ajax, type WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { intval } from '../../../../../../php';
@@ -13,8 +14,9 @@ import { empty_wp_query, generate_postdata, have_posts, new_wp_query, the_post, 
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includes/class-wp-scripts';
 import { number_format_i18n, add_query_arg } from '../../../../../../wp-includes/functions';
 import { get_the_date } from '../../../../../../wp-includes/general-template';
-import { get_permalink, pagenum_link_filters } from '../../../../../../wp-includes/link-template';
-import { apply_the_content, get_the_content, get_the_title, post_password_required, wpautop } from '../../../../../../wp-includes/post-template';
+import { get_attachment_link, get_permalink, pagenum_link_filters } from '../../../../../../wp-includes/link-template';
+import { apply_the_content, get_the_content, get_the_excerpt, get_the_title, post_password_required, wpautop } from '../../../../../../wp-includes/post-template';
+import { apply_filters } from '../../../../../../wp-includes/plugin';
 import { add_shortcode, strip_shortcodes, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { get_term } from '../../../../../../wp-includes/taxonomy';
 import { THEME } from '../../../theme';
@@ -24,16 +26,23 @@ import { et_divi_post_format_content } from '../../../functions';
 import { navigation_php, no_results_php } from '../../navigation';
 import { post_class } from '../../../post-class';
 import {
-	_render, add_classname, background_mask, background_pattern, builder_state, fb_processing, generate_styles, get_parallax_image_background, get_text_orientation_classname,
-	module_classname, module_id, php_intval, remove_classname, video_background, type Element,
+	_render, add_classname, background_mask, background_pattern, builder_state, fb_processing, generate_image_css_filters, generate_styles,
+	get_parallax_image_background, get_text_orientation_classname, module_classname, module_id, php_intval, port_setting, remove_classname,
+	video_background, type Element,
 } from '../class-et-builder-element';
 import { et_builder_get_the_term_list, et_delete_post_first_video, et_fb_conditional_tag, et_fb_is_computed_callback_ajax, et_pb_get_the_author_posts_link, et_pb_post_format, et_pb_process_header_level, et_strip_shortcodes } from '../functions';
 import { et_pb_is_pagebuilder_used } from '../core';
 import { get_background_layout_attrs } from './helpers/BackgroundLayout';
-import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_value, has_value, render_element, set_custom_prop, type FilterArgs, type Mode, type MultiView } from './helpers/MultiViewOptions';
 import { render_overlay } from './helpers/Overlay';
 import { get_property_values } from './helpers/ResponsiveOptions';
 import * as sticky_options from './helpers/StickyOptions';
+
+// The settings render() prints with generate_styles() (the masonry tiles' background, the overlay's icon and background colors,
+// the hover icon's font: only with the overlay) and the images' own CSS filters and blend mode (child_*), which render() passes
+// generate_image_css_filters() (the module's image selector): any value and any variant.
+port_setting((name, _field, slug) => slug === 'et_pb_blog' && (/^(masonry_tile_background_color|overlay_icon_color|hover_overlay_color|hover_icon)$/.test(name)
+	|| /^child_(filter_(hue_rotate|saturate|brightness|contrast|invert|sepia|opacity|blur)|mix_blend_mode)$/.test(name)));
 
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::filter_invalid_term_ids 4.27.6
 // @ports wp-content/themes/Divi/includes/builder/module/type/PostBased.php ET_Builder_Module_Type_PostBased::filter_meta_categories 4.27.6
@@ -104,7 +113,8 @@ function filter_value(wp: WP, el: Element) {
 			}
 			const use_manual_excerpt = el.props.use_manual_excerpt ?? 'off';
 			const excerpt_length = el.props.excerpt_length ?? '270';
-			if (post.post_excerpt !== '' && use_manual_excerpt !== 'off') throw new Error("BINA's Blog module with a manual excerpt (the_excerpt filters) is not ported yet.");
+			// has_excerpt(): ! empty( $post->post_excerpt )
+			if (!php_empty(post.post_excerpt) && use_manual_excerpt !== 'off') return apply_filters(wp, 'the_excerpt', await get_the_excerpt(wp, post));
 			// truncate_post() takes the setting as it is, a string (compared and added to as PHP does).
 			const amount = excerpt_length;
 			return wpautop(await et_delete_post_first_video(wp, await strip_shortcodes(wp, await truncate_post(wp, amount, true))));
@@ -140,7 +150,8 @@ async function render_post(wp: WP, el: Element, mv: MultiView, o: { fullwidth: s
 	const no_thumb_class = thumb === '' || !o.show_thumbnail ? ' et_pb_no_thumb' : '';
 	const item_class = ` et_pb_blog_item_${o.blog_order}_${o.items_count}`;
 	const password_required = post_password_required(wp, post);
-	const permalink = get_permalink(wp, post);
+	// get_permalink(): an attachment's is get_attachment_link()
+	const permalink = post.post_type === 'attachment' ? await get_attachment_link(wp, post) : get_permalink(wp, post);
 	let out = `\n\t\t\t<article id="post-${post.ID}" ${await post_class(wp, `et_pb_post clearfix${no_thumb_class}${o.overlay_class}${item_class}`)}>\n\n\t\t\t\t`;
 	out += await et_divi_post_format_content(wp);
 	if (!['link', 'audio', 'quote'].includes(post_format || '') || password_required) {
@@ -151,7 +162,7 @@ async function render_post(wp: WP, el: Element, mv: MultiView, o: { fullwidth: s
 			if (thumbnail_output) {
 				out += await render_element(wp, mv, {
 					tag: 'a', content: thumbnail_output, attrs: { href: permalink, class: 'entry-featured-image-url' }, visibility: { show_thumbnail: 'on' },
-					required: { show_thumbnail: 'on' },
+					required: { show_thumbnail: 'on' }, hover_selector: '%%order_class%% .et_pb_post',
 				});
 			}
 			if (o.fullwidth !== 'on') out += '</div>';
@@ -167,16 +178,16 @@ async function render_post(wp: WP, el: Element, mv: MultiView, o: { fullwidth: s
 		out += '\n\t\t\t\t\t';
 		const { show_author, show_date, show_categories, show_comments } = el.props;
 		if ([show_author, show_date, show_categories, show_comments].includes('on')) {
-			out += await render_element(wp, mv, { tag: 'p', content: '{{post_meta_removes}}', attrs: { class: 'post-meta' } });
+			out += await render_element(wp, mv, { tag: 'p', content: '{{post_meta_removes}}', attrs: { class: 'post-meta' }, hover_selector: '%%order_class%% .et_pb_post' });
 		}
 		out += '<div class="post-content">';
 		out += await render_element(wp, mv, {
 			tag: 'div', content: '{{post_content}}', attrs: { class: 'post-content-inner' }, visibility: { show_excerpt: 'on' },
-			classes: { et_pb_blog_show_content: { show_content: 'on' } },
+			classes: { et_pb_blog_show_content: { show_content: 'on' } }, hover_selector: '%%order_class%% .et_pb_post',
 		});
 		out += await render_element(wp, mv, {
 			tag: 'a', content: esc_html('read more'), attrs: { class: 'more-link', href: esc_url(permalink) }, visibility: { show_content: 'off', show_more: 'on' },
-			required: { show_content: 'off', show_more: 'on' },
+			required: { show_content: 'off', show_more: 'on' }, hover_selector: '%%order_class%% .et_pb_post',
 		});
 		out += '</div>';
 		out += '\t\t\t';
@@ -186,8 +197,7 @@ async function render_post(wp: WP, el: Element, mv: MultiView, o: { fullwidth: s
 }
 
 // @ports wp-content/themes/Divi/includes/builder/module/Blog.php ET_Builder_Module_Blog::get_blog_posts 4.27.6 (video and gallery
-// posts, manual excerpts (the_excerpt filters), a custom hover icon and posts with builder modules shown whole throw; no
-// WP-PageNavi; the et_builder_blog_query filters: none)
+// posts and posts with builder modules shown whole throw; no WP-PageNavi; the et_builder_blog_query filters: none)
 // The Blog module's posts as the Visual Builder shows them (its computed field): each post's article (as Blog.php's template
 // prints it), the pagination, or the "No Results" template.
 export async function get_blog_posts(wp: WP, args: Record<string, unknown> = {}, conditional_tags: Record<string, unknown> = {}, current_page: Record<string, unknown> = {}): Promise<string> {
@@ -262,7 +272,8 @@ export async function get_blog_posts(wp: WP, args: Record<string, unknown> = {},
 				const excerpt_length = a.excerpt_length !== '' ? php_intval(a.excerpt_length) : 270;
 				const post_format = await et_pb_post_format(wp);
 				if (post_format === 'video' || post_format === 'gallery') throw new Error(`BINA's Blog module's computed posts with ${post_format} posts are not ported yet.`);
-				const permalink = get_permalink(wp, post);
+				// get_permalink(): an attachment's is get_attachment_link()
+				const permalink = post.post_type === 'attachment' ? await get_attachment_link(wp, post) : get_permalink(wp, post);
 				// Print output (Blog.php's template: the text between its PHP tags, a newline after a closing tag dropped)
 				posts += `\t\t\t\t\t<article id="" ${await post_class(wp, `et_pb_post clearfix${no_thumb_class}${overlay_class}`)}>\n\t\t\t\t\t\t`;
 				posts += await et_divi_post_format_content(wp);
@@ -289,7 +300,7 @@ export async function get_blog_posts(wp: WP, args: Record<string, unknown> = {},
 						const date_separator = (a.show_author === 'on' || a.show_date === 'on') && a.show_categories === 'on' ? ' | ' : '';
 						const categories = a.show_categories === 'on' ? await et_builder_get_the_term_list(wp, post, ', ') : '';
 						const categories_separator = (a.show_author === 'on' || a.show_date === 'on' || a.show_categories === 'on') && a.show_comments === 'on' ? ' | ' : '';
-						const count = Number(post.comment_count) || 0;
+						const count = await get_comments_number(wp, post);
 						const comments = a.show_comments === 'on' ? esc_html(count === 1 ? '%s Comment' : '%s Comments').replace('%s', number_format_i18n(count)) : '';
 						posts += `<p class="post-meta">${author} ${author_separator} ${date} ${date_separator} ${categories} ${categories_separator} ${comments}</p>`;
 					}
@@ -312,8 +323,9 @@ export async function get_blog_posts(wp: WP, args: Record<string, unknown> = {},
 						if (content.includes('[et_pb_')) throw new Error("BINA's Blog module's computed posts showing a post with builder modules (their internal styles) are not ported yet.");
 						posts += await apply_the_content(wp, content);
 					} else if (a.show_excerpt === 'on') {
-						if (!php_empty(post.post_excerpt) && a.use_manual_excerpt !== 'off') throw new Error("BINA's Blog module's computed posts with a manual excerpt (the_excerpt filters) are not ported yet.");
-						if (post_content !== '') posts += wpautop(await et_delete_post_first_video(wp, await strip_shortcodes(wp, await truncate_post(wp, excerpt_length, true))));
+						// the_excerpt()
+						if (!php_empty(post.post_excerpt) && a.use_manual_excerpt !== 'off') posts += await apply_filters(wp, 'the_excerpt', await get_the_excerpt(wp, post));
+						else if (post_content !== '') posts += wpautop(await et_delete_post_first_video(wp, await strip_shortcodes(wp, await truncate_post(wp, excerpt_length, true))));
 					}
 					// (the internal styles of the modules the content rendered: none here, no et_fb_blog_inner_content_styles)
 					if (a.show_content !== 'on' && a.show_more === 'on') posts += ` <a href="${esc_url(permalink)}" class="more-link" >${esc_html('read more')}</a>`;
@@ -342,6 +354,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	if (s.globals.blog_rendering) return '';
 	if (wp.url.searchParams.has('et_blog')) throw new Error("BINA's Blog module pages (?et_blog) are not ported yet.");
 	const multi_view = et_pb_multi_view_options(el, filter_value(wp, el));
+	const use_current_loop = el.props.use_current_loop ?? 'off';
+	const post_type = el.props.post_type ?? 'post';
 	const { fullwidth, posts_number, include_categories, show_author, show_date, show_categories, show_comments, offset_number } = el.props;
 	const use_overlay = el.props.use_overlay;
 	let background_layout = el.props.background_layout;
@@ -380,7 +394,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	}
 	// ($wp_query: an empty query when there is no main one, as on a REST request)
 	const main_query = wp.globals.wp_query ?? empty_wp_query();
-	const args: QV = { posts_per_page: intval(posts_number), post_status: ['publish', 'private', 'inherit'], perm: 'readable', post_type: 'post' };
+	const args: QV = { posts_per_page: intval(posts_number), post_status: ['publish', 'private', 'inherit'], perm: 'readable', post_type };
 	const et_paged = Number(main_query.is_front_page ? main_query.query_vars.page : main_query.query_vars.paged) || 0;
 	args.cat = (await filter_include_categories(wp, include_categories)).join(',');
 	args.paged = et_paged;
@@ -390,17 +404,32 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	}
 	const main_query_post = main_query.post_count ? main_query.posts[0] : null; // ET_Post_Stack::get_main_post()
 	if (main_query_post && main_query.is_singular) args.post__not_in = [main_query_post.ID];
+	// Images: Add CSS Filters and Mix Blend Mode rules (if set)
+	add_classname(el, generate_image_css_filters(wp, el, render_slug));
 	s.globals.blog_rendering = true;
-	// $post_meta_removes: the meta that are not shown ('none' first).
-	set_custom_prop(multi_view, 'post_meta_removes', ['none', ...['show_author', 'show_date', 'show_categories', 'show_comments'].filter(key => !has_value(multi_view, key, 'on'))].join(','));
+	// $post_meta_removes: per view mode, the meta that are not shown ('none' first).
+	const post_meta_remove_keys = ['show_author', 'show_date', 'show_categories', 'show_comments'];
+	const post_meta_removes: Partial<Record<Mode, string>> = {};
+	for (const mode of ['desktop', 'tablet', 'phone', 'hover'] as Mode[]) {
+		post_meta_removes[mode] = ['none', ...post_meta_remove_keys.filter(key => !has_value(multi_view, key, 'on', mode, true))].join(',');
+	}
+	set_custom_prop(multi_view, 'post_meta_removes', post_meta_removes);
 	set_custom_prop(multi_view, 'post_content', get_value(multi_view, 'show_content'));
 	const show_thumbnail = has_value(multi_view, 'show_thumbnail', 'on');
 	// Stash what wp_reset_query() and the loop change: the main query, its loop position, the global post.
 	const stash = { wp_query: wp.globals.wp_query, loop_index: wp.globals.loop_index, in_the_loop: wp.globals.in_the_loop, before_loop: wp.globals.before_loop, post: wp.globals.post };
 	let posts = '';
+	let show_no_results_template = true;
 	try {
+		let query_args = args;
+		if (use_current_loop !== 'off') {
+			// (is_singular(): Force an empty result set in order to avoid loops over the current post.)
+			if (!main_query.is_singular) throw new Error("BINA's Blog module with the posts of the current page (an archive's own query) is not ported yet.");
+			query_args = { post__in: [0] };
+			show_no_results_template = false;
+		}
 		// query_posts( $args ): a new loop.
-		const query = await new_wp_query(wp, args);
+		const query = await new_wp_query(wp, query_args);
 		wp.globals.wp_query = query;
 		wp.globals.loop_index = -1;
 		wp.globals.in_the_loop = false;
@@ -420,11 +449,11 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 			}
 			if (fullwidth === 'off') posts += '</div>';
 			if (has_value(multi_view, 'show_pagination', 'on')) {
-				posts += await render_element(wp, multi_view, { tag: 'div', content: await render_pagination(wp), visibility: { show_pagination: 'on' } });
+				posts += await render_element(wp, multi_view, { tag: 'div', content: await render_pagination(wp), visibility: { show_pagination: 'on' }, hover_selector: '%%order_class%% .et_pb_post' });
 				posts += '</div>';
 				container_is_closed = true;
 			}
-		} else {
+		} else if (show_no_results_template) {
 			posts += await get_no_results_template(processed_header_level);
 		}
 	} finally {
@@ -480,7 +509,7 @@ const ON_OFF = ['on', 'off'];
 add_shortcode('et_pb_blog', (wp, atts, content) => _render(wp, 'et_pb_blog', atts, content ?? '', render, {
 	is_structure_element: false,
 	allowed: {
-		fullwidth: ON_OFF, post_type: ['post'], use_current_loop: ['off'], posts_number: null, include_categories: null, meta_date: null, show_thumbnail: ON_OFF,
+		fullwidth: ON_OFF, post_type: null, use_current_loop: ON_OFF, posts_number: null, include_categories: null, meta_date: null, show_thumbnail: ON_OFF,
 		show_content: ON_OFF, use_manual_excerpt: ON_OFF, excerpt_length: null, show_more: ON_OFF, show_author: ON_OFF, show_date: ON_OFF, show_categories: ON_OFF,
 		show_comments: ON_OFF, show_excerpt: ON_OFF, show_pagination: ON_OFF, offset_number: null, use_overlay: ON_OFF, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
 	},
