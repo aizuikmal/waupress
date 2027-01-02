@@ -41,6 +41,7 @@ export type Globals = {
 	loop_index: number;                                 // the classic loop's position in the main query (the_post)
 	emoji_detection: boolean;                           // print_emoji_detection_script ran in wp_head: the loader prints in the footer
 	late_styles: LateStyles | null;                     // a classic theme's styles printed late, for the head (wp_hoist_late_printed_styles)
+	rest_page?: boolean;                                // a page of the site's head and footer made in a REST request (wp_is_rest_endpoint(): no block assets on demand)
 	before_loop: boolean;                               // $wp_query->before_loop: the main loop has not started
 	et_builder_framework_loaded?: boolean;              // Divi: the builder's modules load on this request (init 0: et_setup_builder)
 	comments?: import('./wp-includes/class-walker-comment').CommentsState; // the comments comments_template() loaded ($wp_query->comments)

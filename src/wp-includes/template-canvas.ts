@@ -29,6 +29,7 @@ import { template_loader } from './template';
 import { add_action, add_late_action, apply_filters, did_action, do_action, has_action } from './plugin';
 import { _custom_background_cb, current_theme_supports } from './theme';
 import { theme_template, wp_is_block_theme } from '../wp-content/themes';
+import { get_all_registered } from './class-wp-block-type-registry';
 import '../wp-content/themes/Divi/functions';
 import '../wp-content/themes/Divi/includes/builder/framework'; // after functions.php, as Divi loads it
 import { html } from '../html';
@@ -138,12 +139,23 @@ function classic_theme_enqueue_scripts(wp: WP) {
 	if (has_action(wp, 'wp_print_styles', 'print_emoji_styles') !== false) wp_enqueue_style(wp, 'wp-emoji-styles');
 	// @ports wp-includes/script-loader.php wp_common_block_scripts_and_styles 7.2
 	wp_enqueue_style(wp, 'wp-block-library');
-	// @ports wp-includes/script-loader.php wp_enqueue_registered_block_scripts_and_styles 7.2 (enqueue_block_assets: a placeholder)
+	// (in a REST request the core block assets are not separate: wp_should_load_separate_core_block_assets())
+	if (wp.globals.rest_page && current_theme_supports(wp, 'wp-block-styles')) wp_enqueue_style(wp, 'wp-block-library-theme');
+	// @ports wp-includes/script-loader.php wp_enqueue_registered_block_scripts_and_styles 7.2 (enqueue_block_assets: a placeholder; in
+	// a REST request, where block assets do not load on demand, every block type's styles and scripts)
 	if (wp.globals.late_styles) inline_style(wp, 'wp-block-styles-placeholder', ':root { --wp-internal-comment: "Placeholder for wp_hoist_late_printed_styles() to replace with the block styles printed at wp_footer." }');
+	if (wp.globals.rest_page) {
+		for (const t of get_all_registered()) {
+			for (const h of t.style_handles) wp_enqueue_style(wp, h);
+			for (const h of t.script_handles) wp_enqueue_script(wp, h);
+		}
+	}
 	// @ports wp-includes/script-loader.php wp_enqueue_classic_theme_styles 7.2
 	if (!wp.theme_json.src.theme_json) wp_enqueue_style(wp, 'classic-theme-styles');
-	// @ports wp-includes/script-loader.php wp_enqueue_global_styles 7.2 (a classic theme: a placeholder in the head)
+	// @ports wp-includes/script-loader.php wp_enqueue_global_styles 7.2 (a classic theme: a placeholder in the head; in a REST request,
+	// no assets on demand: the global styles themselves, here)
 	if (wp.globals.late_styles) inline_style(wp, 'wp-global-styles-placeholder', ':root { --wp-internal-comment: "Placeholder for wp_hoist_late_printed_styles() to replace with the global-styles printed at wp_footer." }');
+	if (wp.globals.rest_page) enqueue_classic_global_styles(wp);
 	admin_bar_styles(wp);
 }
 
@@ -152,15 +164,20 @@ function classic_theme_enqueue_scripts(wp: WP) {
 async function classic_theme_footer_styles(wp: WP) {
 	// @ports wp-includes/script-loader.php wp_enqueue_global_styles 7.2 (a classic theme, in the footer: no Additional CSS,
 	// wp_custom_css_cb prints it)
+	if (!wp.globals.rest_page) enqueue_classic_global_styles(wp);
+	// @ports wp-includes/script-loader.php wp_enqueue_stored_styles 7.2
+	const supports = wp_style_engine_get_stylesheet_from_context(wp, 'block-supports');
+	if (supports) inline_style(wp, 'core-block-supports', supports);
+	await wp_maybe_inline_styles(wp);
+}
+
+// wp_enqueue_global_styles(): a classic theme's global styles (no block nodes; each block's as its own inline style).
+function enqueue_classic_global_styles(wp: WP) {
 	const stylesheet = wp_get_global_stylesheet(wp, [], { skip_block_nodes: true }) + wp_get_global_stylesheet(wp, ['custom-css']);
 	if (stylesheet) {
 		inline_style(wp, 'global-styles', stylesheet);
 		wp_add_global_styles_for_blocks(wp);
 	}
-	// @ports wp-includes/script-loader.php wp_enqueue_stored_styles 7.2
-	const supports = wp_style_engine_get_stylesheet_from_context(wp, 'block-supports');
-	if (supports) inline_style(wp, 'core-block-supports', supports);
-	await wp_maybe_inline_styles(wp);
 }
 
 const BLOCK_TYPES = (front as unknown as { block_types: Record<string, { style_handles: string[] }> }).block_types;
@@ -376,6 +393,7 @@ export async function render_legacy_widget_preview_iframe(wp: WP, id_base: strin
 	const { get_body_class } = await import('./general-template');
 	const { render_block_core_legacy_widget } = await import('./blocks/legacy-widget');
 	wp.globals.wp_query ??= empty_wp_query();
+	wp.globals.rest_page = true;
 	wp_register_front_end_assets(wp);
 	enqueue_block_styles_assets(wp);
 	const head = await wp_head(wp);
