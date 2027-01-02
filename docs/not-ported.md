@@ -8,7 +8,7 @@ comments naming a gap are left out), one line each: where, what it says, its cla
   submission and email (Feature 15), DOMDocument, the Elegant Themes account).
 - **C**: dead or unreachable in practice (legacy data, no caller, a no-JS path, settings no screen offers).
 
-Totals: 299 throws. A 221 (174 held by another helper, 47 free), B 27, C 51.
+Totals: 298 throws. A 219 (172 held by another helper, 47 free), B 27, C 52.
 
 Ported on the long-tail-2 branch (tests/long-tail.spec.ts), so no longer listed: Divi's Blank Page and single project templates,
 the Portfolio modules limited to project categories, posts split into pages (<!--nextpage-->, wp_link_pages, the canonical
@@ -19,7 +19,8 @@ HTML 4.01 entities in builder data.
 
 Ported on the vb-leftovers branch (tests/divi-vb-leftovers.spec.ts): the Visual Builder's save through content_save_pre, the page
 settings' title and excerpt, other shortcodes and positional attributes in rendered modules, the user's newer autosave, ?from_post,
-the backend builder on content without a section, specialty sections, titles that need escaping, the Pages list's Edit With Divi.
+the backend builder on content without a section, specialty sections, titles that need escaping, the Pages list's Edit With Divi,
+the save by a user without unfiltered_html (kses).
 
 | Where | Message | Class | Reason |
 |---|---|---|---|
@@ -213,7 +214,7 @@ the backend builder on content without a section, specialty sections, titles tha
 | `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:119` | BINA's page settings of a Theme Builder layout with an excerpt, or a title that needs escaping, are not ported yet. | A | Theme Builder cases. Held by tb-library. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:130` | BINA's Visual Builder outside a single post or page is not ported yet. | A | Theme Builder cases. Held by tb-library. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:132` | BINA's Visual Builder${tb ? ' of the Theme Builder' : ''} data for the post type "${post.post_type}" is not ported yet (the dump is ${tb ? 'the layouts\'' : 'a page\'s'}). | A | Theme Builder cases. Held by tb-library. |
-| `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:133` | BINA's Visual Builder data for a slug that needs escaping is not ported yet. | A | Theme Builder cases. Held by tb-library. |
+| `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:133` | BINA's Visual Builder data for a slug that needs escaping is not ported yet. | C | A slug is sanitize_title()'s: lowercase letters, digits, hyphens and percent-encoded octets, none of which needs escaping in the data. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/helpers.ts:204` | BINA's Visual Builder without a post is not ported yet. | A | Theme Builder cases. Held by tb-library. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/init.ts:62` | BINA's Visual Builder in the Theme Builder (?et_tb) on a page that is not a layout is not ported yet. | A | Theme Builder cases. Held by tb-library. |
 | `wp-content/themes/Divi/includes/builder/frontend-builder/assets.ts:33` | BINA's Visual Builder for the post type "${post_type}" is not ported yet (not in the dump). | A | Visual Builder cases. Held by vb-settings. |
@@ -301,7 +302,6 @@ the backend builder on content without a section, specialty sections, titles tha
 | `wp-content/themes/Divi/includes/builder/functions.ts:1701` | BINA's page setting ${setting_key} (terms) is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1713` | BINA's page setting for the post's ${bad} is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1737` | BINA's layout block previews are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
-| `wp-content/themes/Divi/includes/builder/functions.ts:1754` | BINA's Visual Builder save without unfiltered_html (kses) is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1760` | BINA's global modules' selective sync is not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1785` | BINA's A/B testing stats are not ported yet. | B | Divi A/B testing. |
 | `wp-content/themes/Divi/includes/builder/functions.ts:1817` | BINA's library layouts in the Visual Builder are not ported yet. | A | Visual Builder save / data cases. Held by vb-settings. |

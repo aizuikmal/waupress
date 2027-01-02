@@ -275,6 +275,7 @@ test('Divi: a Visual Builder save by an editor without unfiltered_html (kses)', 
 			}
 			expect(answers[OURS], 'the save answer').toBe(answers[REF]);
 			expect(JSON.parse(answers[REF]).success, 'the reference saved').toBe(true);
+			expect(post_row(REF, ids[REF]).post_content, 'the reference filtered the content').not.toContain('<script>');
 			expect(post_row(OURS, ids[OURS]), 'the post row (reference second)').toEqual(post_row(REF, ids[REF]));
 			expect(meta(OURS, ids[OURS]), 'the post meta (reference second)').toEqual(meta(REF, ids[REF]));
 		} finally {
