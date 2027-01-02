@@ -42,7 +42,7 @@ export type Globals = {
 	emoji_detection: boolean;                           // print_emoji_detection_script ran in wp_head: the loader prints in the footer
 	late_styles: LateStyles | null;                     // a classic theme's styles printed late, for the head (wp_hoist_late_printed_styles)
 	before_loop: boolean;                               // $wp_query->before_loop: the main loop has not started
-	et_builder_framework_loaded?: boolean;              // Divi: et_builder_should_load_framework() on this wp-admin page
+	et_builder_framework_loaded?: boolean;              // Divi: the builder's modules load on this request (init 0: et_setup_builder)
 	comments?: import('./wp-includes/class-walker-comment').CommentsState; // the comments comments_template() loaded ($wp_query->comments)
 	admin_menu?: import('./wp-admin/includes/plugin').AdminMenu; // $menu, $submenu and the admin page hooks (wp-admin/menu.php)
 	block_editor_screen?: { block_theme: boolean };      // get_current_screen()->is_block_editor() on an admin page
@@ -75,6 +75,7 @@ export type WP = {
 	// `partials`: a render-partials request's posted partials
 	loaded_theme?: string;                       // the theme whose code this request runs, when not the active one (plugin.ts)
 	hooks_removed?: Map<string, Set<string>>;     // remove_action / remove_filter on this request (plugin.ts)
+	hook_groups_off?: Set<string>;               // the theme's hook groups this request does not load (plugin.ts hook_group)
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	hooks_added?: Map<string, { name: string; fn: (wp: WP, ...args: any[]) => unknown; priority: number; theme: string; order: number }[]>; // add_request_filter (plugin.ts)
 	hooks_unset?: Set<string>;                    // hooks taken out whole on this request: unset( $wp_filter[ $hook ] ) (plugin.ts)
@@ -110,13 +111,15 @@ export async function bootstrap(env: Env, req: Request): Promise<WP> {
 	const auth = await wp_validate_auth_cookie(wp);
 	if (auth) { wp.user = auth.user; wp.token = auth.token; }
 	const { do_action } = await import('./wp-includes/plugin');
-	// after_setup_theme: the theme's setup, which may write (Divi's first request after an activation or an update). The
-	// theme's init callbacks that come before check_theme_switched (init 99) run there too, since init has not been fired yet.
+	// after_setup_theme: the theme's setup, which may write (Divi's first request after an activation or an update).
 	await do_action(wp, 'after_setup_theme');
-	// check_theme_switched() on init: the request after a theme switch finishes it (after_switch_theme).
-	if (options.get('theme_switched') && options.get('theme_switched') !== '0') await (await import('./wp-includes/theme')).check_theme_switched(wp);
+	// The active theme's theme.json and the user's styles (PHP reads them on demand; nothing on init changes them).
 	wp.theme_json = await wp_theme_json(wp);
-	// wp_loaded, the end of wp-settings.php (the public site fires init later, in template-canvas.ts).
+	// init, then wp_loaded: the end of wp-settings.php, on every request (the public site, wp-admin, admin-ajax, the REST API,
+	// wp-login.php, wp-comments-post.php). WordPress's own init callbacks are added by the files that port default-filters.php's
+	// lines (check_theme_switched at 99: theme.ts, loaded here).
+	await import('./wp-includes/theme');
+	await do_action(wp, 'init');
 	await do_action(wp, 'wp_loaded');
 	return wp;
 }
@@ -126,6 +129,8 @@ export const site_url = (wp: WP, path = '') => wp.siteurl + (path ? '/' + path.r
 // @ports wp-includes/link-template.php admin_url 7.2
 // @ports wp-includes/load.php is_admin 7.2 (a wp-admin request: WP_ADMIN)
 export const is_admin = (wp: WP) => wp.url.pathname.startsWith('/wp-admin/');
+// @ports wp-includes/load.php wp_doing_ajax 7.2 (an admin-ajax.php request: DOING_AJAX; no wp_doing_ajax filter)
+export const wp_doing_ajax = (wp: WP) => wp.url.pathname === '/wp-admin/admin-ajax.php';
 export const admin_url = (wp: WP, path = '') => site_url(wp, 'wp-admin/' + path.replace(/^\//, ''));
 // @ports wp-includes/link-template.php home_url 7.2
 export const home_url = (wp: WP, path = '') => (wp.options.get('home') ?? wp.siteurl).replace(/\/$/, '') + '/' + path.replace(/^\//, '');

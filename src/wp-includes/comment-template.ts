@@ -12,7 +12,7 @@ import { can_post, current_user_can } from './capabilities';
 import { current_theme_supports } from './theme';
 import { wp_is_block_theme } from '../wp-content/themes';
 import { get_post } from './post';
-import { wpautop } from './post-template';
+import { post_password_required, wp_trim_words, wpautop } from './post-template';
 import { get_user_by } from './user';
 
 // @ports wp-includes/comment-template.php comments_open 7.2 (with _close_comments_for_old_post)
@@ -26,10 +26,10 @@ export function comments_open(wp: WP, post: Post): boolean {
 }
 
 // @ports wp-includes/comment-template.php get_comments_number 7.2
-export const get_comments_number = (post: Post) => Number(post.comment_count) || 0;
+export const get_comments_number = async (wp: WP, post: Post): Promise<number> => Number(await apply_filters(wp, 'get_comments_number', Number(post.comment_count) || 0, post.ID)) || 0;
 
 // @ports wp-includes/comment-template.php get_comments_link 7.2
-export const get_comments_link = (wp: WP, post: Post) => get_permalink(wp, post) + (get_comments_number(post) ? '#comments' : '#respond');
+export const get_comments_link = async (wp: WP, post: Post) => get_permalink(wp, post) + ((await get_comments_number(wp, post)) ? '#comments' : '#respond');
 
 // Per request: the comment loop's counters (globals $comment_alt, $comment_depth, $comment_thread_alt).
 const loop = new WeakMap<WP, { alt: number; depth: number; thread_alt: number }>();
@@ -82,6 +82,16 @@ export async function get_comment_link(wp: WP, c: Comment): Promise<string> {
 // @ports wp-includes/comment-template.php get_comment_text 7.2 (and the comment_text filters: wptexturize, convert_chars, wpautop)
 export function get_comment_text(c: Comment): string {
 	return wpautop(wptexturize(c.comment_content).replace(/&(?![a-zA-Z#][a-zA-Z0-9]*;)/g, '&#038;'));
+}
+
+// @ports wp-includes/comment-template.php get_comment_excerpt 7.2 (no comment_excerpt_length or get_comment_excerpt filters)
+// @ports wp-includes/comment-template.php comment_excerpt 7.2 (what it prints: the comment_excerpt filter's convert_chars)
+export async function comment_excerpt(wp: WP, c: Comment): Promise<string> {
+	const post = await get_post(wp, c.comment_post_ID);
+	// strip_tags( str_replace( array( "\n", "\r" ), ' ', … ) )
+	const comment_text = !post || !post_password_required(wp, post) ? c.comment_content.replace(/[\n\r]/g, ' ').replace(/<[^>]*>/g, '') : 'Password protected';
+	const comment_excerpt = wp_trim_words(comment_text, 20, '&hellip;');
+	return comment_excerpt.replace(/&([^#])(?![a-z1-4]{1,8};)/gi, '&#038;$1'); // convert_chars
 }
 
 // @ports wp-includes/comment-template.php get_comment_class 7.2
@@ -228,8 +238,8 @@ export const get_comment_time = (wp: WP, c: Comment, format = '') => mysql2date(
 
 // @ports wp-includes/comment-template.php get_comments_number_text 7.2
 // @ports wp-includes/comment-template.php comments_number 7.2 (what it prints)
-export function comments_number(post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): string {
-	const n = get_comments_number(post);
+export async function comments_number(wp: WP, post: Post, zero: string | false = false, one: string | false = false, more: string | false = false): Promise<string> {
+	const n = await get_comments_number(wp, post);
 	if (n > 1) return more === false ? `${n.toLocaleString('en-US')} Comments` : more.replace('%', n.toLocaleString('en-US'));
 	if (n === 0) return zero === false ? 'No Comments' : zero;
 	return one === false ? '1 Comment' : one;

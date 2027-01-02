@@ -8,7 +8,7 @@ comments naming a gap are left out), one line each: where, what it says, its cla
   submission and email (Feature 15), DOMDocument, the Elegant Themes account).
 - **C**: dead or unreachable in practice (legacy data, no caller, a no-JS path, settings no screen offers).
 
-Totals: 308 throws. A 235 (188 held by another helper, 47 free), B 27, C 46.
+Totals: 308 throws. A 234 (187 held by another helper, 47 free), B 27, C 47.
 
 Ported on the long-tail-2 branch (tests/long-tail.spec.ts), so no longer listed: Divi's Blank Page and single project templates,
 the Portfolio modules limited to project categories, posts split into pages (<!--nextpage-->, wp_link_pages, the canonical
@@ -55,8 +55,7 @@ HTML 4.01 entities in builder data.
 | `wp-includes/widgets.ts:421` | The ${type.name} widget's form (${type.id_base}) is not ported yet. | A | The classic widgets not ported yet (RSS, Links, the media ones: Image, Gallery, Audio, Video) in a site imported with them (the block widget editor no longer offers them); the Legacy Widget block saving from a classic form. |
 | `wp-includes/widgets.ts:428` | Saving the ${type.name} widget (${type.id_base}) is not ported yet. | A | The classic widgets not ported yet (RSS, Links, the media ones: Image, Gallery, Audio, Video) in a site imported with them (the block widget editor no longer offers them); the Legacy Widget block saving from a classic form. |
 | `wp-includes/formatting.ts:94` | esc_url of a URL with brackets (${url}): its authority is not ported yet. | C | IPv6-literal URLs ([::1]) in content. |
-| `wp-includes/class-wp-oembed.ts:83` | oEmbed discovery (WP_oEmbed::discover, ${url}) is not ported yet. | A | oEmbed of other providers / discovery / this site's own posts. Held by wp-embeds. |
-| `wp-includes/class-wp-oembed.ts:133` | BINA's oEmbed answers in XML (WP_oEmbed::_parse_xml, ${provider_url_with_args}) are not ported yet. | A | oEmbed of other providers / discovery / this site's own posts. Held by wp-embeds. |
+| `wp-includes/class-wp-oembed.ts:174` | BINA's oEmbed answers in XML (WP_oEmbed::_parse_xml, ${provider_url_with_args}) are not ported yet. | A | oEmbed of other providers / discovery / this site's own posts. Held by wp-embeds. |
 | `wp-includes/kses.ts:269` | wp_kses (the HTML API sanitizer) on an unclosed tag (<${name}) | A | Users without unfiltered_html (authors, contributors) saving content with these HTML constructs; low traffic. |
 | `wp-includes/kses.ts:284` | wp_kses (the HTML API sanitizer) on an unclosed attribute value (<${name} ${attr_name}=…) | A | Users without unfiltered_html (authors, contributors) saving content with these HTML constructs; low traffic. |
 | `wp-includes/kses.ts:299` | wp_kses (the HTML API sanitizer) on the ${name} element | A | Users without unfiltered_html (authors, contributors) saving content with these HTML constructs; low traffic. |
@@ -150,9 +149,10 @@ HTML 4.01 entities in builder data.
 | `wp-content/themes/Divi/includes/builder/module/Blurb.ts:30` | BINA's Font Awesome icons (et_pb_blurb) are not ported yet. | A | Font Awesome icons. Held by child-sticky (Font Awesome). |
 | `wp-content/themes/Divi/includes/builder/module/Blurb.ts:55` | BINA's Blurb image widths (and SVG images) are not ported yet. | A | Blurb image width / SVG / content width. Held by shared-orientation (icons/sizes). |
 | `wp-content/themes/Divi/includes/builder/module/Blurb.ts:56` | BINA's Blurb content width is not ported yet. | A | Blurb image width / SVG / content width. Held by shared-orientation (icons/sizes). |
-| `wp-content/themes/Divi/includes/builder/module/PostSlider.ts:60` | BINA's Post Slider modules ordered by "${args.orderby}" are not ported yet. | A | Module settings cases. Held by small-leftovers (Search/Pricing/PostTitle/Login/Map/Post Slider). |
-| `wp-content/themes/Divi/includes/builder/module/PostSlider.ts:72` | BINA's Post Slider modules with a manual excerpt (the_content of get_the_excerpt) are not ported yet. | A | Module settings cases. Held by small-leftovers (Search/Pricing/PostTitle/Login/Map/Post Slider). |
-| `wp-content/themes/Divi/includes/builder/module/PostSlider.ts:256` | BINA's [${el.slug}] ${key}="${el.props[key]}" is not ported yet. | A | Module settings cases. Held by small-leftovers (Search/Pricing/PostTitle/Login/Map/Post Slider). |
+| `wp-content/themes/Divi/includes/builder/module/PostSlider.ts:81` | BINA's Post Slider modules ordered at random are not ported yet. | A | Module settings cases. Held by small-leftovers (Search/Pricing/PostTitle/Login/Map/Post Slider). |
+| `wp-content/themes/Divi/includes/builder/module/PostSlider.ts:132` | BINA's Post Slider modules showing the content of a post with builder modules (inner module order classes and styles) are not ported yet. | A | As the Blog's (Blog.ts:93). Held by sliders. |
+| `wp-content/themes/Divi/includes/builder/module/PostSlider.ts:265` | BINA's [${render_slug}] posts for the current page (use_current_loop: have_posts() rewinding the main loop, or an archive's query vars) are not ported yet. | A | On a page the reference itself times out (have_posts() rewinds the main loop); an archive's query vars. Held by sliders. |
+| `wp-content/themes/Divi/includes/builder/module/SliderItem.ts:43` | BINA's [et_pb_slide] video files (wp_video_shortcode, ${video_url}) are not ported yet. | A | A slide's video from the media library ([video], MediaElement). Held by sliders. |
 | `wp-content/themes/Divi/includes/builder/module/Map.ts:37` | BINA's [${render_slug}] with the Google Maps API script turned off is not ported yet. | A | Module settings cases. Held by small-leftovers (Search/Pricing/PostTitle/Login/Map/Post Slider). |
 | `wp-content/themes/Divi/includes/builder/module/ContactFormItem.ts:41` | BINA's contact form submissions are not ported yet. | B | Contact Form submission and email (Feature 15). |
 | `wp-content/themes/Divi/includes/builder/module/ContactFormItem.ts:115` | BINA's contact field type "${field_type}" is not ported yet. | A | Contact form field types. Held by small-leftovers (ContactField). |
@@ -264,7 +264,7 @@ HTML 4.01 entities in builder data.
 | `wp-content/themes/Divi/includes/builder/feature/Library.ts:461` | Divi's Library: duplicating an item with a more or next-page tag (get_the_content) is not ported yet. | A | Divi Library cases. Held by library-editor. |
 | `wp-content/themes/Divi/includes/builder/feature/Library.ts:466` | Divi's Library: duplicating an item with a featured image (set_post_thumbnail) is not ported yet. | A | Divi Library cases. Held by library-editor. |
 | `wp-content/themes/Divi/includes/builder/feature/Library.ts:520` | Divi's ${action} (${needs}) is not ported yet. | A | Divi Library cases. Held by library-editor. |
-| `wp-content/themes/Divi/includes/builder/main-modules.ts:90` | BINA's [${tag}] module is not ported yet${NEEDS[tag] ?  | A | Slider cases (fullwidth slider). Held by sliders. |
+| `wp-content/themes/Divi/includes/builder/main-modules.ts:90` | BINA's [${tag}] module is not ported yet${NEEDS[tag] ?  | C | Every module in et_builder_add_main_elements is ported now (the Fullwidth Slider last, on sliders): unreachable. |
 | `wp-content/themes/Divi/includes/builder/main-structure-elements.ts:139` | BINA's section positioning per device or on hover (multi view classes, data-et-multi-view) is not ported yet. | A | Section positioning per device / specialty column parallax. Held by vb-settings. |
 | `wp-content/themes/Divi/includes/builder/main-structure-elements.ts:285` | BINA's column type "${type}" (a division by zero in PHP) is not ported yet. | C | A column type with a zero denominator (corrupt data). |
 | `wp-content/themes/Divi/includes/builder/main-structure-elements.ts:308` | BINA's specialty column parallax images are not ported yet. | A | Section positioning per device / specialty column parallax. Held by vb-settings. |

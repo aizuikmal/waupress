@@ -1,9 +1,9 @@
 // ← wp-includes/embed.php: oEmbed for the content of other sites (wp_oembed_get), the embed handlers WP_Embed tries first (a
 // YouTube embed URL, an audio or a video file) and the filters WordPress runs on what a provider answers (default-filters.php:
 // the iframe's title, the sanitizing of an untrusted provider's HTML, and its own posts answered without a request). Ported
-// for the sanctioned providers and discovery; embedding this site's own posts, and an untrusted provider's HTML, throw.
+// for the sanctioned and discovered providers; embedding this site's own posts, and an untrusted (discovered) provider's HTML,
+// throw.
 import type { WP } from '../wp-settings';
-import { home_url } from '../wp-settings';
 import { esc_attr } from '../html';
 import { add_filter, apply_filters } from './plugin';
 import { content_width, wp_get_audio_extension_list, wp_get_video_extension_list } from './media';
@@ -13,6 +13,7 @@ import { autoembed } from './class-wp-embed';
 import type { PhpValue } from '../php';
 import { wp_allowed_protocols, wp_kses_hair, type KsesHairAttr } from './kses';
 import { get_html, get_provider, type OEmbedData } from './class-wp-oembed';
+import { url_to_postid } from './rewrite';
 
 // @ports wp-includes/embed.php wp_embed_defaults 7.2
 // The default embed dimensions: the theme's content width (500 without one), and 1.5 times that up to 1000 high.
@@ -129,19 +130,12 @@ function wp_filter_oembed_result(wp: WP, result: string | false, data: OEmbedDat
 	throw new Error(`BINA's oEmbed HTML from an untrusted provider (wp_filter_oembed_result, ${url}) is not ported yet.`);
 }
 
-// @ports wp-includes/embed.php wp_filter_pre_oembed_result 7.2 (another site's URL, or a file of this one's; this site's own
-// posts throw)
-// @ports wp-includes/embed.php get_oembed_response_data_for_url 7.2 (single site; url_to_postid's host check, and its answer for
-// a file under wp-content/, which no rewrite rule or query variable makes a post of: 0)
-// Answers a URL of this site's own posts without a request (null: not this site's, ask the provider).
-function wp_filter_pre_oembed_result(_wp: WP, result: string | null, url: string): string | null {
-	// url_to_postid(): Bail early if the URL does not belong to this site (only a leading 'www.' is optional).
-	const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-	const url_host = host(url);
-	if (url_host && url_host !== host(home_url(_wp))) return result;
-	let parsed: URL | null = null;
-	try { parsed = new URL(url); } catch { /* not a URL: url_to_postid() goes on */ }
-	if (parsed && !parsed.search && parsed.pathname.startsWith(new URL(home_url(_wp, '/wp-content/')).pathname)) return result; // ! $post_id
+// @ports wp-includes/embed.php wp_filter_pre_oembed_result 7.2 (this site's own posts throw)
+// @ports wp-includes/embed.php get_oembed_response_data_for_url 7.2 (single site; no oembed_request_post_id filters)
+// Answers a URL of this site's own posts without a request (null: not one of its posts, ask the provider).
+async function wp_filter_pre_oembed_result(wp: WP, result: string | null, url: string): Promise<string | null> {
+	const post_id = await url_to_postid(wp, url);
+	if (!post_id) return result;
 	throw new Error(`BINA's oEmbed of this site's own posts (get_oembed_response_data_for_url, ${url}) is not ported yet.`);
 }
 

@@ -1,6 +1,7 @@
 // ← wp-includes/http.php and class-wp-http.php: HTTP requests the server makes (WP_Http through the Requests library).
 // Ported: GET requests with fetch, for what asks a remote service while a page renders (an oEmbed provider). The
-// response keeps what the callers read (the status and the body); no cookies, streaming to a file or size limit.
+// response keeps what the callers read (the status and the body); no cookies or streaming to a file (a size limit cuts the body's
+// characters).
 import type { WP } from '../wp-settings';
 import { home_url } from '../wp-settings';
 import { WP_VERSION } from '../wp-admin/admin-header';
@@ -10,7 +11,7 @@ import { wp_kses_bad_protocol } from './kses';
 export type WP_Error = { error: string; message: string };
 // `bytes`: the body as it came (binary, an image's).
 export type HttpResponse = { headers: Record<string, string>; body: string; bytes: Uint8Array; response: { code: number; message: string } };
-type HttpArgs = { timeout?: number; redirection?: number; 'user-agent'?: string; headers?: Record<string, string>; reject_unsafe_urls?: boolean };
+type HttpArgs = { timeout?: number; redirection?: number; 'user-agent'?: string; headers?: Record<string, string>; reject_unsafe_urls?: boolean; limit_response_size?: number };
 
 // @ports wp-includes/http.php wp_http_validate_url 7.2 (a host name is not resolved: there is no gethostbyname() in a Worker,
 // so only a literal IPv4 host is checked against the local ranges)
@@ -73,7 +74,9 @@ async function request(wp: WP, url: string, args: HttpArgs): Promise<HttpRespons
 			redirect: parsed_args.redirection > 0 ? 'follow' : 'manual',
 			signal: AbortSignal.timeout(parsed_args.timeout * 1000),
 		});
-		const bytes = new Uint8Array(await res.arrayBuffer());
+		let bytes = new Uint8Array(await res.arrayBuffer());
+		// limit_response_size: the body cut at that many bytes (WP_Http_Curl's stream_body stops reading there).
+		if (parsed_args.limit_response_size) bytes = bytes.slice(0, parsed_args.limit_response_size);
 		return { headers: Object.fromEntries(res.headers), body: new TextDecoder().decode(bytes), bytes, response: { code: res.status, message: res.statusText } };
 	} catch (e) {
 		return { error: 'http_request_failed', message: e instanceof Error ? e.message : String(e) };

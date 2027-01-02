@@ -1,6 +1,6 @@
 // ← wp-includes/link-template.php (site_url, admin_url and home_url live in src/wp-settings.ts)
 import { createHash } from 'node:crypto';
-import { home_url, admin_url, type WP } from '../wp-settings';
+import { home_url, admin_url, is_admin, type WP } from '../wp-settings';
 import { get_post_type_object } from './post';
 
 export type PostRow = { ID: number; post_name: string; post_type: string; post_status: string; post_date: string; post_author: number; post_parent: number };
@@ -105,7 +105,7 @@ export function get_pagenum_link(wp: WP, pagenum = 1): string {
 	const qs = new URLSearchParams(wp.url.search);
 	qs.delete('paged');
 	const query_string = qs.toString() ? '?' + qs.toString().replace(/%2F/g, '/') : '';
-	if (!wp.options.get('permalink_structure')) {
+	if (!wp.options.get('permalink_structure') || is_admin(wp)) {
 		const base = `${home}/${request}`;
 		return filter_pagenum_link(wp, pagenum > 1 ? add_query_arg_raw(base + query_string, 'paged', pagenum) : base + query_string, pagenum);
 	}

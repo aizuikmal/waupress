@@ -1,7 +1,5 @@
-// ← wp-content/themes/Divi/includes/builder/module/Testimonial.php: ET_Builder_Module_Testimonial, the Testimonial module.
-// Ported with its default settings (the quote icon, the light grey background) and its main attributes (author,
-// job_title, company_name, url, url_new_window, portrait_url, the content): no portrait sizes, quote icon colors or
-// icon, no other background.
+// ← wp-content/themes/Divi/includes/builder/module/Testimonial.php: ET_Builder_Module_Testimonial, the Testimonial module: the
+// quote with its author, job title, company and portrait, the quote icon's colors, icon and size, per device, hover and sticky.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -10,9 +8,12 @@ import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, generate_styles, get_parallax_image_background, get_text_orientation_classname,
 	module_classname, module_id, set_style, video_background, type Element,
+	generate_css_filters, get_hover_value,
 } from '../class-et-builder-element';
+import * as hover_options from './helpers/HoverOptions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
+
 
 // @ports wp-content/themes/Divi/includes/builder/module/Testimonial.php ET_Builder_Module_Testimonial::multi_view_filter_value 4.27.6
 function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): string {
@@ -35,14 +36,22 @@ function filter_value(raw_value: string, args: FilterArgs, mv: MultiView): strin
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el, filter_value);
 	const { use_background_color, background_color } = el.props;
-	// Portrait width and height, quote icon colors and icon: no values with default settings.
+	const background_color_hover = get_hover_value(el, 'background_color');
+	// Potrait Width, Potrait Height.
 	for (const [base_attr_name, css_property] of [['portrait_width', 'width'], ['portrait_height', 'height']]) {
-		await generate_styles(wp, el, { hover: false, base_attr_name, selector: '%%order_class%% .et_pb_testimonial_portrait', css_property, important: true, render_slug, type: 'range' });
+		await generate_styles(wp, el, { hover: false, base_attr_name, selector: '%%order_class%% .et_pb_testimonial_portrait', sticky_pseudo_selector_location: 'prefix', css_property, important: true, render_slug, type: 'range' });
 	}
-	await generate_styles(wp, el, { base_attr_name: 'quote_icon_color', selector: '%%order_class%%.et_pb_testimonial:before', css_property: 'color', render_slug, type: 'color' });
-	await generate_styles(wp, el, { base_attr_name: 'quote_icon_background_color', selector: '%%order_class%%.et_pb_testimonial:before', css_property: 'background-color', render_slug, type: 'color' });
+	// Quote Icon Color, Quote Icon Background Color.
+	for (const [base_attr_name, css_property] of [['quote_icon_color', 'color'], ['quote_icon_background_color', 'background-color']]) {
+		await generate_styles(wp, el, { base_attr_name, selector: '%%order_class%%.et_pb_testimonial:before', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix', css_property, render_slug, type: 'color' });
+	}
 	await generate_styles(wp, el, { utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'font_icon', important: true, selector: '%%order_class%%.et_pb_testimonial:before', processor: 'process_extended_icon' });
-	// Icon Size: use_icon_font_size is not ported yet (off).
+	// Icon Size.
+	if (el.props.quote_icon !== 'off' && el.props.use_icon_font_size !== 'off') {
+		// Icon Font Size.
+		await generate_styles(wp, el, { base_attr_name: 'icon_font_size', selector: '%%order_class%%:before', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+			render_slug, type: 'range', processor_declaration_format: 'font-size:%1$s; border-radius:%1$s; top:-%2$s; margin-left:-%2$s;', processor: 'process_overlay_icon_font_size' });
+	}
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	const portrait_image = await render_element(wp, multi_view, { tag: 'div', attrs: { class: 'et_pb_testimonial_portrait' }, styles: { 'background-image': 'url({{portrait_url}})' }, required: 'portrait_url' });
@@ -52,7 +61,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const company_name = await render_element(wp, multi_view, { content: '{{company_name}}', attrs: { class: 'et_pb_testimonial_company' } });
 	if (company_name) metas.push(company_name);
 	const author = await render_element(wp, multi_view, { tag: 'span', content: '{{author}}', attrs: { class: 'et_pb_testimonial_author' } });
-	// Images: CSS filters and mix blend mode (none with default settings: generate_css_filters() adds no class).
+	// Images: Add CSS Filters and Mix Blend Mode rules (if set)
+	add_classname(el, generate_css_filters(wp, el, render_slug, 'child_', '%%order_class%% .et_pb_testimonial_portrait'));
 	// Module classnames
 	add_classname(el, ['clearfix', get_text_orientation_classname(el)]);
 	// Background layout class names.
@@ -64,6 +74,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	const data_background_layout = get_background_layout_attrs(el.props);
 	if (use_background_color === 'on') {
 		set_style(wp, render_slug, { selector: '%%order_class%%.et_pb_testimonial', declaration: `background-color: ${esc_html(background_color)};` });
+		if (hover_options.is_enabled('background_color', el.props)) {
+			set_style(wp, render_slug, { selector: hover_options.add_hover_to_order_class('%%order_class%%.et_pb_testimonial'), declaration: `background-color: ${esc_html(background_color_hover ?? '')};` });
+		}
 	}
 	const testimonial_content = await render_element(wp, multi_view, { tag: 'div', content: '{{content}}', attrs: { class: 'et_pb_testimonial_content' } });
 	const multi_view_icon_off_data_attr = await render_attrs(wp, multi_view, { classes: { et_pb_icon_off: { quote_icon: 'off' }, et_pb_testimonial_no_image: { portrait_url: '__empty' } } });
@@ -74,10 +87,16 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 		+ `\t\t\t\t\t<div class="et_pb_testimonial_description_inner">${testimonial_content}</div>\n\t\t\t\t\t${author}\n\t\t\t\t\t<p class="et_pb_testimonial_meta">${metas_string}</p>\n\t\t\t\t</div>\n\t\t\t</div>`;
 }
 
-// ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
+// The settings render() prints (any value, every device, hover and sticky).
+const OWN = ['author', 'job_title', 'company_name', 'url', 'url_new_window', 'portrait_url', 'quote_icon', 'portrait_width', 'portrait_height', 'quote_icon_color',
+	'quote_icon_background_color', 'font_icon', 'use_icon_font_size', 'icon_font_size', 'child_filter_hue_rotate', 'child_filter_saturate', 'child_filter_brightness', 'child_filter_contrast',
+	'child_filter_invert', 'child_filter_sepia', 'child_filter_opacity', 'child_filter_blur', 'child_mix_blend_mode'];
+
+// ET_Builder_Element::__construct: the shortcode, with the settings its render prints.
 add_shortcode('et_pb_testimonial', (wp, atts, content) => _render(wp, 'et_pb_testimonial', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { author: null, job_title: null, company_name: null, url: null, url_new_window: ['on', 'off'], portrait_url: null, quote_icon: ['on'] },
+	allowed: Object.fromEntries(OWN.map(name => [name, null])),
+	responsive: OWN, hover: OWN, sticky: OWN,
 	defaults: {
 		author: '', job_title: '', company_name: '', url: '', url_new_window: 'off', portrait_url: '', quote_icon: 'on', use_background_color: 'on', background_color: '#f5f5f5',
 		portrait_width: '', portrait_height: '', quote_icon_color: '', quote_icon_background_color: '', font_icon: '', use_icon_font_size: 'off', text_orientation: 'left',

@@ -2,7 +2,8 @@
 // module's bar (et_pb_counter). Ported with its main attributes (percent, the content: its title), its bar and background
 // colors (inherited from the Bar Counters, per device, hover and sticky: in a sticky Bar Counters) and its background pattern and mask (its own, or the Bar
 // Counters' when it has no background of its own); its parallax image and video likewise.
-import type { WP } from '../../../../../../wp-settings';
+import { is_admin, type WP } from '../../../../../../wp-settings';
+import { et_fb_is_enabled } from '../frontend-builder/init';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { sanitize_text_field } from '../../../../../../wp-includes/formatting';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
@@ -54,10 +55,11 @@ const get_background_pattern = (wp: WP, el: Element) => { const props = backgrou
 const get_background_mask = (wp: WP, el: Element) => { const props = background_props(wp, el); return background_mask(el, Object.keys(props).length ? props : undefined); };
 
 // @ports wp-content/themes/Divi/includes/builder/module/BarCountersItem.php ET_Builder_Module_Bar_Counters_Item::maybe_inherit_values 4.27.6
-// (on the front end)
-function maybe_inherit_values(wp: WP, el: Element) {
+// all inheritance process done here.
+async function maybe_inherit_values(wp: WP, el: Element) {
 	const parent = settings(wp);
-	if (!Object.keys(parent).length) return;
+	// To avoid unnecessary inheritance process, ensure to run this action on FE only.
+	if (!Object.keys(parent).length || is_admin(wp) || await et_fb_is_enabled(wp)) return;
 	const parent_props = parent as Record<string, string>;
 	// Get parent and item background hover & responsive status.
 	const is_background_hover = hover_options.is_enabled('background', el.props);
@@ -175,8 +177,8 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, content: strin
 // are cleared: its background color toggle is empty, so it inherits the Bar Counters').
 add_shortcode('et_pb_counter', (wp, atts, content) => _render(wp, 'et_pb_counter', atts, content ?? '', render, {
 	is_structure_element: false, child: true,
-	allowed: { percent: null, bar_background_color: null },
-	responsive: ['bar_background_color'], hover: ['bar_background_color'], sticky: ['bar_background_color'],
+	allowed: { percent: null, bar_background_color: null, text_orientation: ['left', 'center', 'right', 'justified'] },
+	responsive: ['bar_background_color', 'text_orientation'], hover: ['bar_background_color'], sticky: ['bar_background_color'],
 	defaults: { content: '', percent: '0', bar_background_color: '', background_color: '', background_enable_color: '', text_orientation: '', module_id: '' },
 	maybe_inherit_values,
 }), THEME);

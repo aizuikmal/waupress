@@ -132,7 +132,11 @@ export async function get_avatar(wp: WP, email: string, size: number, extra_clas
 	const query = (s: number) => [`s=${s}`, d ? `d=${encodeURIComponent(d)}` : '', args.force_default ? 'f=y' : '', `r=${r}`, initials ? `initials=${encodeURIComponent(initials)}` : ''].filter(Boolean).join('&#038;');
 	const url = (s: number) => `https://secure.gravatar.com/avatar/${hash}?${query(s)}`;
 	const loading = wp_get_loading_optimization_attributes(wp, 'img', { width: size, height: size }, 'get_avatar');
-	const attrs = [extra_attr, ...(loading.loading ? [`loading='${loading.loading}'`] : []), "decoding='async'"].filter(Boolean).join(' ');
+	// (loading, fetchpriority and decoding as wp_get_loading_optimization_attributes() gives them: none inside the_content, as a
+	// Comments module's avatars)
+	const attrs = [extra_attr, ...(['lazy', 'eager'].includes(loading.loading ?? '') ? [`loading='${loading.loading}'`] : []),
+		...(loading.fetchpriority === 'high' || loading.fetchpriority === 'low' || loading.fetchpriority === 'auto' ? [`fetchpriority='${loading.fetchpriority}'`] : []),
+		...(['async', 'sync', 'auto'].includes(loading.decoding ?? '') ? [`decoding='${loading.decoding}'`] : [])].filter(Boolean).join(' ');
 	return `<img alt='${esc_attr(alt)}' src='${url(size)}' srcset='${url(size * 2)} 2x' class='avatar avatar-${size} photo${args.force_default ? ' avatar-default' : ''}${extra_class ? ' ' + extra_class : ''}' height='${size}' width='${size}' ${attrs}/>`;
 }
 

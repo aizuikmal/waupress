@@ -16,7 +16,7 @@ import { fill_dumped } from '../../../core/dumped-assets';
 import { wp_localize_script } from '../../../../../../wp-includes/class-wp-scripts';
 import { et_fb_disable_product_tour, et_fb_get_builder_shortcode_object } from '../functions';
 import { vb_dump, vb_library_dump, vb_tb_dump } from './dump';
-import { et_builder_tb_enabled } from './init';
+import { et_builder_tb_enabled, et_fb_is_enabled } from './init';
 import { ET_THEME_BUILDER_BODY_LAYOUT_POST_TYPE, et_theme_builder_get_template_layouts, et_theme_builder_is_layout_post_type, et_theme_builder_layout_has_post_content } from './theme-builder/theme-builder';
 import { et_builder_bfb_enabled } from '../core';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -44,14 +44,21 @@ function countdown_default(wp: WP): string {
 	return new Date(Date.now() + offset * 3600_000 + 30 * 86400_000).toISOString().slice(0, 16).replace('T', ' ');
 }
 
-// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_is_product_tour_enabled 4.27.6 (in the Visual Builder; no
+// @ports wp-content/themes/Divi/includes/builder/core.php et_builder_is_product_tour_enabled 4.27.6 (no
 // et_builder_product_tour_status_override filters)
-// The tour shows until the user has seen it (et_fb_disable_product_tour turns it off for them) or it is off for everyone.
-async function et_builder_is_product_tour_enabled(wp: WP): Promise<boolean> {
+// The tour shows until the user has seen it (et_fb_disable_product_tour turns it off for them) or it is off for everyone; only in
+// the Visual Builder, where the answer is kept for the request (the function's static: the app turns the tour off as it loads).
+const product_tour_enabled = new WeakMap<WP, boolean>();
+export async function et_builder_is_product_tour_enabled(wp: WP): Promise<boolean> {
+	const kept = product_tour_enabled.get(wp);
+	if (kept !== undefined) return kept;
+	if (!(await et_fb_is_enabled(wp))) return false;
 	const settings = await et_get_option(wp, 'product_tour_status', []);
 	const global = strval(await et_get_option(wp, 'et_pb_product_tour_global', 'on')) === 'on';
 	const user = settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[String(wp.user?.ID ?? 0)] : undefined;
-	return global && (user === undefined || user === 'on');
+	const enabled = global && (user === undefined || user === 'on');
+	product_tour_enabled.set(wp, enabled);
+	return enabled;
 }
 
 // @ports wp-content/themes/Divi/includes/builder/core.php et_get_limited_builder 4.27.6 (not the Divi Builder plugin)
@@ -98,9 +105,16 @@ async function et_fb_get_taxonomy_terms(wp: WP, taxonomies: string[]): Promise<R
 	return result;
 }
 
+// @ports wp-content/themes/Divi/includes/builder/class-et-builder-settings.php ET_Builder_Settings::_get_page_settings_values 4.27.6 (its
+// custom CSS: get_post_meta( $post_id, '_et_pb_custom_css', true ), in place of the dump's page's none)
+async function page_custom_css_value(wp: WP, values: Record<string, unknown>, post_id: number) {
+	values.et_pb_custom_css = strval(await get_post_meta(wp, post_id, '_et_pb_custom_css'));
+}
+
 // @ports wp-content/themes/Divi/includes/builder/class-et-builder-settings.php ET_Builder_Settings::get_settings_values 4.27.6 (the
 // page's values as the dump has them, already filled; each active Theme Builder area's values are the dump's page's, with the
-// layout's id and title: a layout with a setting of its own (its meta, excerpt or thumbnail) is not ported yet)
+// layout's id and title and its custom CSS (13h); a layout with another setting of its own (its meta, excerpt or thumbnail) is
+// not ported yet)
 // In Theme Builder we can return results without TB Layouts (the caller's `tb`).
 async function et_builder_settings_get_settings_values(wp: WP, results: Record<string, unknown>, theme_builder_layouts: Awaited<ReturnType<typeof et_theme_builder_get_template_layouts>>): Promise<Record<string, unknown>> {
 	if (!theme_builder_layouts) return results;
@@ -113,11 +127,12 @@ async function et_builder_settings_get_settings_values(wp: WP, results: Record<s
 		const post = await get_post(wp, layout.id);
 		if (!post) throw new Error("BINA's page settings of a missing Theme Builder layout are not ported yet.");
 		for (const [name, field] of vb_dump().page_settings_fields) {
-			if (field.post_field || field.taxonomy_name) continue;
+			if (field.post_field || field.taxonomy_name || name === 'et_pb_custom_css') continue;
 			if (strval(await get_post_meta(wp, post.ID, field.meta_key ?? `_${name}`)) !== '') throw new Error(`BINA's page settings of a Theme Builder layout with its own ${name} are not ported yet.`);
 		}
 		if (post.post_excerpt !== '' || NEEDS_ESCAPING.test(post.post_title)) throw new Error("BINA's page settings of a Theme Builder layout with an excerpt, or a title that needs escaping, are not ported yet.");
 		results[key] = fill_dumped(wp, JSON.parse(template.replaceAll('{{page:id}}', String(post.ID)).replaceAll('{{page:title}}', post.post_title)));
+		await page_custom_css_value(wp, results[key] as Record<string, unknown>, post.ID);
 	}
 	return results;
 }
@@ -184,6 +199,8 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	const is_bfb = !!wp.url.searchParams.get('et_fb') && !!wp.url.searchParams.get('et_bfb') && wp.url.searchParams.get('et_bfb') !== '0' && wp.url.searchParams.get('et_fb') !== '0'; // ! empty( $_GET[…] )
 	const has_valid_body_layout = !theme_builder_layouts || et_theme_builder_is_layout_post_type(post.post_type) || tb_body_has_post_content || is_bfb;
 	Object.assign(helpers.themeBuilder as Record<string, unknown>, { hasValidBodyLayout: has_valid_body_layout, themeBuilderAreas: theme_builder_layouts ?? [] });
+	// (the post's own custom CSS, the page or the layout edited)
+	await page_custom_css_value(wp, (helpers.pageSettingsValues as Record<string, Record<string, unknown>>).post_content, post.ID);
 	if (!tb) helpers.pageSettingsValues = await et_builder_settings_get_settings_values(wp, helpers.pageSettingsValues as Record<string, unknown>, theme_builder_layouts);
 	// @ports wp-content/themes/Divi/includes/builder/class-et-builder-settings.php ET_Builder_Settings::get_title 4.27.6 (the page's
 	// title as the dump has it; no et_builder_page_settings_modal_title filters)
@@ -199,6 +216,8 @@ async function et_fb_get_dynamic_backend_helpers(wp: WP, post: Post): Promise<Re
 	Object.assign(helpers.conditionalTags as Record<string, unknown>, { is_limited_mode: et_builder_is_limited_mode(wp), is_bfb: bfb });
 	helpers.appPreferences = await et_fb_app_preferences(wp, helpers.appPreferences as Record<string, Record<string, unknown>>);
 	helpers.currentUserDisplayName = wp.user?.display_name ?? '';
+	// ET_Builder_Element::get_global_presets(): the site's presets (the dump's were none).
+	helpers.globalPresets = await (await import('../class-et-builder-element')).get_global_presets(wp);
 	const set = (path: string[], value: unknown) => {
 		let o = helpers as Record<string, unknown>;
 		for (const k of path.slice(0, -1)) o = (o[k] ??= {}) as Record<string, unknown>;

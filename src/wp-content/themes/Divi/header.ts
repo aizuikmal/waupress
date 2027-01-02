@@ -16,7 +16,7 @@ import { brand, brand_theme_on } from '../../../brand';
 // get_search_query(): the search terms, escaped for an attribute.
 const get_search_query = (wp: WP) => esc_attr(String(wp.globals.wp_query?.query_vars.s ?? ''));
 // The search field both headers print.
-const search_field = (wp: WP) => `<input type="search" class="et-search-field" placeholder="${esc_attr('Search &hellip;')}" value="${get_search_query(wp)}" name="s" title="${esc_attr('Search for:')}" />`;
+export const search_field = (wp: WP) => `<input type="search" class="et-search-field" placeholder="${esc_attr('Search &hellip;')}" value="${get_search_query(wp)}" name="s" title="${esc_attr('Search for:')}" />`;
 
 // @ports wp-content/themes/Divi/header.php 4.27.6 (no product tour: it needs the Visual Builder)
 export async function header_php(wp: WP): Promise<string> {
@@ -167,5 +167,5 @@ export async function header_php(wp: WP): Promise<string> {
 }
 
 // @ports wp-content/themes/Divi/core/functions.php et_sanitize_html_input_text 4.27.6 (wp_kses with a few inline tags)
-const et_sanitize_html_input_text = (s: string) => s.replace(/<(?!\/?(?:a|span|strong|em|b|i|br)\b)[^>]*>/gi, '');
+export const et_sanitize_html_input_text = (s: string) => s.replace(/<(?!\/?(?:a|span|strong|em|b|i|br)\b)[^>]*>/gi, '');
 

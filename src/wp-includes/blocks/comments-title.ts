@@ -7,13 +7,13 @@ import { get_comments_number } from '../comment-template';
 import { get_the_title, post_password_required } from '../post-template';
 
 // @ports wp-includes/blocks/comments-title.php render_block_core_comments_title 7.2
-export function render_block_core_comments_title(wp: WP, attributes: BlockAttrs): string {
+export async function render_block_core_comments_title(wp: WP, attributes: BlockAttrs): Promise<string> {
 	const post = wp.globals.post;
 	if (!post || post_password_required(wp, post)) return '';
 	const align = attributes.textAlign ? `has-text-align-${attributes.textAlign}` : '';
 	const show_title = !!attributes.showPostTitle, show_count = !!attributes.showCommentsCount;
 	const wrapper = get_block_wrapper_attributes(wp, { class: align });
-	const count = get_comments_number(post), title = get_the_title(post, wp);
+	const count = await get_comments_number(wp, post), title = get_the_title(post, wp);
 	const tag = attributes.level !== undefined ? `h${attributes.level}` : 'h2';
 	if (count === 0) return '';
 	const n = count.toLocaleString('en-US');

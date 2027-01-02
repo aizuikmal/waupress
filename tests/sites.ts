@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { REF } from './compare';
 import { query } from '../tools/local-site';
+import './keep-alive'; // fetch() without kept-alive sockets (tests/keep-alive.ts)
 
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025';
 
@@ -17,6 +18,21 @@ export const d1 = (sql: string) => query(sql);
 export function sql(base: string, query: string): void {
 	if (base === REF) wpcli('eval', `global $wpdb; $wpdb->query('${query.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');`); // single-quoted: no $ expansion
 	else d1(query);
+}
+
+// A test's posts numbered in pages (htmldiff --ids) are better given ids no other number there has (a size, a colour's
+// channel): the next post id moved to `first` on a site, and put back afterwards (once the test's posts after `max` are gone).
+// Returns what restore_post_ids needs: the next id as it was (the reference's AUTO_INCREMENT, MariaDB's information_schema;
+// ours' sequence), so both sites keep giving the same ids afterwards.
+export function bump_post_ids(base: string, first: number): number {
+	const seq = base === REF
+		? Number(wpcli('eval', `global $wpdb; echo (int) $wpdb->get_var("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$wpdb->posts}'");`))
+		: Number(d1("SELECT seq FROM sqlite_sequence WHERE name = 'wp_posts'")[0]?.seq ?? 0);
+	sql(base, base === REF ? `ALTER TABLE wp_posts AUTO_INCREMENT = ${first}` : `UPDATE sqlite_sequence SET seq = ${first - 1} WHERE name = 'wp_posts'`);
+	return seq;
+}
+export function restore_post_ids(base: string, max: number, seq: number): void {
+	sql(base, base === REF ? `ALTER TABLE wp_posts AUTO_INCREMENT = ${Math.max(seq, max + 1)}` : `UPDATE sqlite_sequence SET seq = ${seq} WHERE name = 'wp_posts'`);
 }
 
 export function setOption(base: string, name: string, value: string): void {

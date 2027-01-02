@@ -131,6 +131,13 @@ export function register_taxonomy(theme: string, tax: TaxonomyObject) {
 }
 // The active theme's taxonomies, in the order they were registered.
 export const theme_taxonomies = (wp: WP) => taxonomies_by_theme.get(wp.options.get('template') ?? '') ?? [];
+// @ports wp-includes/taxonomy.php register_taxonomy_for_object_type 7.2 (a theme's taxonomy: false when it has none of the name)
+export function register_taxonomy_for_object_type(theme: string, taxonomy: string, object_type: string): boolean {
+	const tax = (taxonomies_by_theme.get(theme) ?? []).find(t => t.name === taxonomy);
+	if (!tax) return false;
+	if (!tax.object_type.includes(object_type)) tax.object_type = [...tax.object_type, object_type];
+	return true;
+}
 
 // @ports wp-includes/class-wp-taxonomy.php WP_Taxonomy::get_default_labels 7.2 ([non-hierarchical, hierarchical])
 const TAXONOMY_DEFAULT_LABELS: Record<string, [string | null, string | null]> = {

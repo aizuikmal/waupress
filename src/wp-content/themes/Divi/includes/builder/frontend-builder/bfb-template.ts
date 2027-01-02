@@ -6,7 +6,7 @@ import { is_admin, type WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { add_filter, do_action } from '../../../../../../wp-includes/plugin';
 import { register_theme_templates } from '../../../..';
-import { THEME } from '../../../theme';
+import { BUILDER_FRAMEWORK, THEME } from '../../../theme';
 
 const TEMPLATE = 'includes/builder/frontend-builder/bfb-template.php';
 
@@ -56,5 +56,5 @@ export function et_bfb_frame_hooks() {
 		if ((await et_builder_bfb_enabled(wp)) && !is_admin(wp)) return TEMPLATE;
 		if (wp.url.searchParams.has('cloudItem')) throw new Error("BINA's Divi Cloud item editor (templates/block-layout-preview.php) is not ported yet.");
 		return template;
-	}, 99, THEME);
+	}, 99, BUILDER_FRAMEWORK);
 }

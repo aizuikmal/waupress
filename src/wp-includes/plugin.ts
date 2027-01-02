@@ -9,16 +9,18 @@ import type { WP } from '../wp-settings';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Callback = (wp: WP, ...args: any[]) => unknown;
-type Entry = { name: string; fn: Callback; priority: number; theme: string; order: number; late?: boolean };
+type Entry = { name: string; fn: Callback; priority: number; theme: string; order: number; late?: boolean; group?: string };
 
 const hooks = new Map<string, Entry[]>();
 let added = 0;
 
 // @ports wp-includes/plugin.php add_filter 7.2 (`name`: the PHP callback's name, for remove_filter and has_filter;
-// `theme`: the theme that adds it, '' for WordPress itself)
-export function add_filter(hook: string, name: string, fn: Callback, priority = 10, theme = '', late = false) {
-	const list = (hooks.get(hook) ?? []).filter(e => !(e.name === name && e.theme === theme && e.priority === priority));
-	list.push({ name, fn, priority, theme, order: added++, late });
+// `theme`: the theme that adds it, '' for WordPress itself; `slug#group` for a callback added by one of the theme's files
+// that some requests do not load: hook_group)
+export function add_filter(hook: string, name: string, fn: Callback, priority = 10, theme_group = '', late = false) {
+	const [theme, group] = theme_group.split('#') as [string, string | undefined];
+	const list = (hooks.get(hook) ?? []).filter(e => !(e.name === name && e.theme === theme && e.group === group && e.priority === priority));
+	list.push({ name, fn, priority, theme, order: added++, late, group });
 	// WordPress's own callbacks (default-filters.php) are added before any theme's functions.php loads, the late ones
 	// after it.
 	const when = (e: Entry) => (e.late ? 2 : e.theme ? 1 : 0);
@@ -31,12 +33,19 @@ export const add_late_action = (hook: string, name: string, fn: Callback, priori
 // @ports wp-includes/plugin.php add_action 7.2
 export const add_action = add_filter;
 
+// A theme's callbacks added by one of its files that a request may not load (Divi's builder/functions.php, which framework.php
+// returns before on most ajax requests): added with `slug#group` as their theme, they are on their hooks unless the request
+// has turned the group off (at the point where PHP would have loaded the file, or not).
+// (a hook already running skips them from then on: PHP's file was never loaded)
+export function hook_group_off(wp: WP, theme_group: string) { (wp.hook_groups_off ??= new Set()).add(theme_group.split('#')[1]); }
+const group_off = (wp: WP, e: Entry) => !!e.group && !!wp.hook_groups_off?.has(e.group);
+
 // The callbacks on a hook for this request: WordPress's, the active theme's, less the ones removed on this request.
 function callbacks(wp: WP, hook: string): Entry[] {
 	const theme = wp.loaded_theme ?? wp.options.get('template') ?? '';
 	if (wp.hooks_unset?.has(hook)) return [];
 	const removed = wp.hooks_removed?.get(hook);
-	const list = (hooks.get(hook) ?? []).filter(e => (!e.theme || e.theme === theme) && !removed?.has(`${e.name}@${e.priority}`));
+	const list = (hooks.get(hook) ?? []).filter(e => (!e.theme || e.theme === theme) && !group_off(wp, e) && !removed?.has(`${e.name}@${e.priority}`));
 	const added_here = wp.hooks_added?.get(hook);
 	if (!added_here?.length) return list;
 	return [...list, ...added_here].sort((a, b) => a.priority - b.priority || a.order - b.order);
@@ -78,7 +87,7 @@ export const has_action = has_filter;
 
 // @ports wp-includes/plugin.php apply_filters 7.2
 export async function apply_filters<T>(wp: WP, hook: string, value: T, ...args: unknown[]): Promise<T> {
-	for (const e of callbacks(wp, hook)) value = (await e.fn(wp, value, ...args)) as T;
+	for (const e of callbacks(wp, hook)) if (!group_off(wp, e)) value = (await e.fn(wp, value, ...args)) as T;
 	return value;
 }
 
@@ -97,6 +106,7 @@ export async function do_action(wp: WP, hook: string, ...args: unknown[]): Promi
 	wp.actions_done.set(hook, (wp.actions_done.get(hook) ?? 0) + 1);
 	let out = '';
 	for (const e of callbacks(wp, hook)) {
+		if (group_off(wp, e)) continue;
 		const printed = await e.fn(wp, ...args);
 		if (typeof printed === 'string') out += printed;
 	}

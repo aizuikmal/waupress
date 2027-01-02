@@ -2,7 +2,7 @@
 // map itself is drawn in the browser by the Google Maps API script the module enqueues (with the site's API key: none is
 // set by default, as Divi's option leaves it). Ported with their default settings and their main attributes (the center,
 // zoom, mouse wheel and dragging switches, the grayscale filter; a pin's title, place and text), with the API script on
-// or turned off in the theme options: the responsive grayscale amounts are not ported yet.
+// or turned off in the theme options; the grayscale amounts per device and the map tiles' filters.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr } from '../../../../../../html';
 import { wp_enqueue_script } from '../../../../../../wp-includes/class-wp-scripts';
@@ -11,9 +11,10 @@ import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes
 import { THEME } from '../../../theme';
 import {
 	_esc_attr, _render, add_classname, background_mask, background_pattern, get_parallax_image_background, module_classname, module_id, remove_classname, video_background,
-	type Element,
+	type Element, generate_css_filters,
 } from '../class-et-builder-element';
 import { et_pb_multi_view_options, get_value, render_attrs, render_element, type FilterArgs } from './helpers/MultiViewOptions';
+import { get_property_values } from './helpers/ResponsiveOptions';
 
 // @ports wp-content/themes/Divi/core/components/data/Utils.php ET_Core_Data_Utils::to_css_decimal 4.27.6
 const to_css_decimal = (float: string) => float.replaceAll(',', '.');
@@ -32,14 +33,22 @@ const php_d = (value: string) => String(Math.trunc(Number.parseFloat(value)) || 
 // @ports wp-content/themes/Divi/includes/builder/module/FullwidthMap.php ET_Builder_Module_Fullwidth_Map::render 4.27.6
 function render_for(fullwidth: boolean) {
 	return async (wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> => {
-		const { address_lat, address_lng, zoom_level, mouse_wheel, mobile_dragging, use_grayscale_filter, grayscale_filter_amount } = el.props;
+		const { address_lat, address_lng, zoom_level, mouse_wheel, mobile_dragging, use_grayscale_filter } = el.props;
+		// Grayscale Filter (the Fullwidth Map's: one amount for every device).
+		const grayscale_filter_amount_values = fullwidth ? { desktop: el.props.grayscale_filter_amount ?? '', tablet: '', phone: '' } : get_property_values(el.props, 'grayscale_filter_amount');
 		if (await et_pb_enqueue_google_maps_script(wp)) wp_enqueue_script(wp, 'google-maps-api');
 		const video = await video_background(wp, el);
 		const parallax_image_background = await get_parallax_image_background(wp, el);
 		const all_pins_content = el.content;
-		// Grayscale Filter (one amount for every device: tablet and phone print nothing of their own).
-		const grayscale_filter_data = use_grayscale_filter === 'on' && grayscale_filter_amount !== '' ? ` data-grayscale="${esc_attr(grayscale_filter_amount)}"` : '';
-		// Module classnames (the map tiles' CSS filters: none)
+		let grayscale_filter_data = '', grayscale_filter_data_tablet = '', grayscale_filter_data_phone = '';
+		if (use_grayscale_filter === 'on') {
+			if (grayscale_filter_amount_values.desktop !== '') grayscale_filter_data = ` data-grayscale="${esc_attr(grayscale_filter_amount_values.desktop)}"`;
+			if (grayscale_filter_amount_values.tablet !== '') grayscale_filter_data_tablet = ` data-grayscale-tablet="${esc_attr(grayscale_filter_amount_values.tablet)}"`;
+			if (grayscale_filter_amount_values.phone !== '') grayscale_filter_data_phone = ` data-grayscale-phone="${esc_attr(grayscale_filter_amount_values.phone)}"`;
+		}
+		// Map Tiles: Add CSS Filters and Mix Blend Mode rules (if set)
+		add_classname(el, generate_css_filters(wp, el, render_slug, 'child_', '%%order_class%% .gm-style>div>div>div>div>div>img'));
+		// Module classnames
 		add_classname(el, ['et_pb_map_container']);
 		remove_classname(el, render_slug);
 		const map = `<div class="et_pb_map" data-center-lat="${esc_attr(to_css_decimal(address_lat))}" data-center-lng="${esc_attr(to_css_decimal(address_lng))}" data-zoom="${php_d(esc_attr(zoom_level))}" data-mouse-wheel="${esc_attr(mouse_wheel)}" data-mobile-dragging="${esc_attr(mobile_dragging)}"></div>`;
@@ -53,7 +62,7 @@ function render_for(fullwidth: boolean) {
 				${all_pins_content}
 			</div>`;
 		}
-		return `<div${module_id(el)} class="${module_classname(el)}"${grayscale_filter_data}${''}${''}>
+		return `<div${module_id(el)} class="${module_classname(el)}"${grayscale_filter_data}${grayscale_filter_data_tablet}${grayscale_filter_data_phone}>
 				${parallax_image_background}
 				${video}
 				${background_pattern(el)}
@@ -82,12 +91,16 @@ async function render_pin(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: 
 }
 
 const ON_OFF = ['on', 'off'];
+// The map tiles' filters (generate_css_filters), any value, every device, hover and sticky.
+const CHILD_FILTERS = ['child_filter_hue_rotate', 'child_filter_saturate', 'child_filter_brightness', 'child_filter_contrast', 'child_filter_invert', 'child_filter_sepia', 'child_filter_opacity',
+	'child_filter_blur', 'child_mix_blend_mode'];
 const map_options = {
 	is_structure_element: false,
 	allowed: {
 		address: null, zoom_level: null, address_lat: null, address_lng: null, mouse_wheel: ON_OFF, mobile_dragging: ON_OFF, use_grayscale_filter: ON_OFF,
-		grayscale_filter_amount: null, google_api_key: null,
+		grayscale_filter_amount: null, google_api_key: null, ...Object.fromEntries(CHILD_FILTERS.map(name => [name, null])),
 	},
+	responsive: ['grayscale_filter_amount', ...CHILD_FILTERS], hover: CHILD_FILTERS, sticky: CHILD_FILTERS,
 	defaults: {
 		address: '', zoom_level: '18', address_lat: '', address_lng: '', mouse_wheel: 'on', mobile_dragging: 'on', use_grayscale_filter: 'off', grayscale_filter_amount: '0',
 		module_id: '',
@@ -96,6 +109,7 @@ const map_options = {
 
 // ET_Builder_Element::__construct: the shortcodes, with the attributes BINA renders.
 add_shortcode('et_pb_map', (wp, atts, content) => _render(wp, 'et_pb_map', atts, content ?? '', render_for(false), map_options), THEME);
+// (the Fullwidth Map reads its grayscale settings too, saved by an older builder: no fields of their own)
 add_shortcode('et_pb_fullwidth_map', (wp, atts, content) => _render(wp, 'et_pb_fullwidth_map', atts, content ?? '', render_for(true), map_options), THEME);
 add_shortcode('et_pb_map_pin', (wp, atts, content) => _render(wp, 'et_pb_map_pin', atts, content ?? '', render_pin, {
 	is_structure_element: false, child: true,

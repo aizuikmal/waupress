@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import './tests/keep-alive'; // fetch() without kept-alive sockets, in the runner and its workers
 
 // Needs both sites running: `npm run ref:up` (:8081) and `npm run dev` (:8084).
 export default defineConfig({

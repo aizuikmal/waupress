@@ -43,6 +43,8 @@ const CASES: Record<string, string> = {
 	// follow button repeated on it.
 	'bina-case-social-1': wrap(`[et_pb_social_media_follow ${V}][et_pb_social_media_follow_network social_network="facebook" url="https://www.facebook.com/" background_color="#3b5998" follow_button="off" url_new_window="on" ${V}]facebook[/et_pb_social_media_follow_network][et_pb_social_media_follow_network social_network="twitter" url="https://x.com/" background_color="#000000" follow_button="off" url_new_window="on" ${V}]twitter[/et_pb_social_media_follow_network][et_pb_social_media_follow_network social_network="github" url="https://github.com/" background_color="#333333" follow_button="off" url_new_window="on" ${V}]github[/et_pb_social_media_follow_network][/et_pb_social_media_follow]`),
 	'bina-case-social-2': wrap(`[et_pb_social_media_follow url_new_window="off" follow_button="on" ${V}][et_pb_social_media_follow_network social_network="linkedin" url="https://www.linkedin.com/" background_color="#007bb6" follow_button="on" url_new_window="off" ${V}]linkedin[/et_pb_social_media_follow_network][et_pb_social_media_follow_network social_network="youtube" background_color="#a82400" follow_button="on" url_new_window="off" ${V}]youtube[/et_pb_social_media_follow_network][/et_pb_social_media_follow]`),
+	// Feature 13: the module's and a network's icon size and color, alignment and text color per device, hover and sticky.
+	'bina-case-social-3': wrap(`[et_pb_social_media_follow use_icon_font_size="on" icon_font_size="24px" icon_font_size_tablet="20px" icon_font_size_last_edited="on|tablet" icon_color="#ffffff" icon_color__hover="#e02b20" icon_color__hover_enabled="on|hover" text_orientation="center" text_orientation_phone="left" text_orientation_last_edited="on|phone" background_layout="dark" background_layout__hover="light" background_layout__hover_enabled="on|hover" follow_button="on" ${V}][et_pb_social_media_follow_network social_network="facebook" url="https://www.facebook.com/" background_color="#3b5998" use_icon_font_size="on" icon_font_size="2em" icon_font_size__hover="3em" icon_font_size__hover_enabled="on|hover" ${V}]facebook[/et_pb_social_media_follow_network][et_pb_social_media_follow_network social_network="github" url="https://github.com/" background_color="#333333" ${V}]github[/et_pb_social_media_follow_network][/et_pb_social_media_follow]`),
 	'bina-case-fullwidth-header-1': wrap_fullwidth(`[et_pb_fullwidth_header title="Welcome to BINA" subhead="Fullwidth, from the edge" button_one_text="Start" button_one_url="https://example.com/" button_two_text="Learn more" button_two_url="#more" ${V}]<p>The header's own words.</p>[/et_pb_fullwidth_header]`),
 	'bina-case-fullwidth-header-2': wrap_fullwidth(`[et_pb_fullwidth_header title="Centered" text_orientation="center" content_orientation="bottom" logo_image_url="${LOGO}" logo_alt_text="Divi logo" background_color="#0b1f3a" ${V}][/et_pb_fullwidth_header]`) + wrap(`[et_pb_text ${V}]<p>A regular section below.</p>[/et_pb_text]`),
 	'bina-case-slider-1': wrap(`[et_pb_slider ${V}][et_pb_slide heading="First slide" button_text="Read more" button_link="https://example.com/" ${V}]<p>The first slide's words.</p>[/et_pb_slide][et_pb_slide heading="Second slide" background_color="#0b1f3a" ${V}]<p>A darker one.</p>[/et_pb_slide][/et_pb_slider]`),
@@ -63,6 +65,7 @@ const CASES: Record<string, string> = {
 	'bina-case-circle-counter-2': wrap(`[et_pb_circle_counter number="35" percent_sign="off" ${V}][/et_pb_circle_counter][et_pb_circle_counter title="Done" number="100%" ${V}][/et_pb_circle_counter]`),
 	'bina-case-bar-counters-1': wrap(`[et_pb_counters ${V}][et_pb_counter percent="80" ${V}]Design[/et_pb_counter][et_pb_counter percent="55%" ${V}]Code &amp; tests[/et_pb_counter][et_pb_counter ${V}]Empty[/et_pb_counter][/et_pb_counters]`),
 	'bina-case-bar-counters-2': wrap(`[et_pb_counters use_percentages="off" ${V}][et_pb_counter percent="30" ${V}]Without the numbers[/et_pb_counter][/et_pb_counters]`),
+	'bina-case-bar-counters-3': wrap(`[et_pb_counters bar_bg_color="#e02b20" bar_bg_color_tablet="#0c71c3" bar_bg_color_last_edited="on|tablet" bar_bg_color__hover="#29c4a9" bar_bg_color__hover_enabled="on|hover" text_orientation="right" text_orientation_tablet="center" text_orientation_last_edited="on|tablet" background_layout="dark" ${V}][et_pb_counter percent="60" text_orientation="justified" ${V}]Right aligned[/et_pb_counter][et_pb_counter percent="25" bar_background_color="#333333" ${V}]Own color[/et_pb_counter][/et_pb_counters]`),
 	'bina-case-countdown-timer-1': wrap(`[et_pb_countdown_timer title="Launched" date_time="2025-01-01 00:00" ${V}][/et_pb_countdown_timer]`),
 	'bina-case-countdown-timer-2': wrap(`[et_pb_countdown_timer date_time="2020-02-29 12:30" ${V}][/et_pb_countdown_timer]`),
 	'bina-case-heading-1': wrap(`[et_pb_heading title="Built at the edge" ${V}][/et_pb_heading]`),
@@ -78,6 +81,7 @@ const CASES: Record<string, string> = {
 	'bina-case-team-member-2': wrap(`[et_pb_team_member name="John Roe" ${V}][/et_pb_team_member]`),
 	'bina-case-pricing-tables-1': wrap(`[et_pb_pricing_tables ${V}][et_pb_pricing_table title="Basic" subtitle="To start" currency="$" per="mo" sum="9" button_url="https://example.com/" button_text="Sign up" ${V}]+ One site\n+ Updates\n- Support[/et_pb_pricing_table][et_pb_pricing_table featured="on" title="Pro" currency="$" per="mo" sum="29" button_url="https://example.com/pro" button_text="Go pro" url_new_window="on" ${V}]+ Ten sites\n+ Updates\n+ Support[/et_pb_pricing_table][/et_pb_pricing_tables]`),
 	'bina-case-pricing-tables-2': wrap(`[et_pb_pricing_tables show_bullet="off" show_featured_drop_shadow="off" ${V}][et_pb_pricing_table title="Only" sum="0" button_text="No URL" ${V}]+ Everything[/et_pb_pricing_table][et_pb_pricing_table title="Second" featured="on" ${V}][/et_pb_pricing_table][/et_pb_pricing_tables]`),
+	'bina-case-pricing-tables-3': wrap(`[et_pb_pricing_tables header_level="h3" featured_table_background_color="#0c71c3" featured_table_header_background_color="#29c4a9" featured_table_header_text_color="#ffffff" featured_table_text_color="#ffffff" featured_table_price_color="#ffffff" featured_table_bullet_color="#ffffff" header_background_color="#f4f4f4" header_background_color__hover="#e02b20" header_background_color__hover_enabled="on|hover" price_background_color="#eeeeee" bullet_color="#e02b20" text_orientation="center" show_featured_drop_shadow="on" show_featured_drop_shadow_phone="off" show_featured_drop_shadow_last_edited="on|phone" ${V}][et_pb_pricing_table title="Basic" sum="9" button_url="https://example.com/" button_text="Buy" header_level="h4" text_orientation="left" ${V}]+ One\n- Two[/et_pb_pricing_table][et_pb_pricing_table featured="on" title="Pro" sum="29" button_url="https://example.com/pro" button_text="Go" ${V}]+ All\n- None[/et_pb_pricing_table][/et_pb_pricing_tables]`),
 	// Batch 3b (10f4b). The Blog lists the fixture posts (the sticky one first, the password-protected one with its form, the
 	// private one for the logged-in view); category 2 is News (with its child Updates).
 	'bina-case-blog-1': wrap(`[et_pb_blog posts_number="5" show_pagination="off" ${V}][/et_pb_blog]`),
@@ -154,15 +158,43 @@ const CASES: Record<string, string> = {
 	'bina-case-image-3': wrap(`[et_pb_image src="{{media:32:medium}}" alt="The harbour" ${V}][/et_pb_image]`),
 	'bina-case-fullwidth-header-3': wrap_fullwidth(`[et_pb_fullwidth_header title="Over the harbour" background_image="{{media:32}}" ${V}][/et_pb_fullwidth_header]`),
 	'bina-case-slider-3': wrap(`[et_pb_slider ${V}][et_pb_slide heading="On a photo" background_image="{{media:32}}" ${V}]<p>The slide's background image.</p>[/et_pb_slide][/et_pb_slider]`),
+	// The slider family's overlays and navigation colors (passed to the slides, or the slide's own), the Fullwidth Slider, a Post
+	// Slider showing the posts' content under a text overlay.
+	'bina-case-slider-4': wrap(`[et_pb_slider use_bg_overlay="on" bg_overlay_color="rgba(11,31,58,0.4)" use_text_overlay="on" text_overlay_color="rgba(255,255,255,0.8)" text_border_radius="6px" arrows_custom_color="#e02b20" dot_nav_custom_color="#f5c542" header_level="h3" ${V}][et_pb_slide heading="Overlaid" button_text="More" button_link="https://example.com/" ${V}]<p>Over the slider's overlays.</p>[/et_pb_slide][et_pb_slide heading="Its own" use_text_overlay="on" text_overlay_color="#0b1f3a" background_layout="light" ${V}]<p>A slide's own text overlay.</p>[/et_pb_slide][/et_pb_slider]`),
+	'bina-case-fullwidth-slider-1': wrap_fullwidth(`[et_pb_fullwidth_slider show_pagination="off" ${V}][et_pb_slide heading="Fullwidth" button_text="Go" button_link="https://example.com/" ${V}]<p>A fullwidth slide.</p>[/et_pb_slide][et_pb_slide heading="Second" background_color="#0b1f3a" ${V}]<p>Another one.</p>[/et_pb_slide][/et_pb_fullwidth_slider]`),
+	'bina-case-post-slider-5': wrap(`[et_pb_post_slider posts_number="2" content_source="on" use_text_overlay="on" text_overlay_color="rgba(0,0,0,0.5)" show_image="off" ${V}][/et_pb_post_slider]`),
 	// Widened for 10h3: a specialty section (its first column holds an inner row: one inner column, then two), tablet / phone and
 	// hover values (the Icon's size and color), a global preset (PRESETS below: the button's alignment from its preset).
 	'bina-case-specialty-1': `[et_pb_section fb_built="1" specialty="on" ${V}][et_pb_column type="1_2" specialty_columns="2" ${V}][et_pb_row_inner ${V}][et_pb_column_inner saved_specialty_column_type="1_2" ${V}][et_pb_text ${V}]<p>Inside the specialty column.</p>[/et_pb_text][/et_pb_column_inner][/et_pb_row_inner][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>The plain column beside it.</p>[/et_pb_text][/et_pb_column][/et_pb_section]`,
 	'bina-case-specialty-2': `[et_pb_section fb_built="1" specialty="on" ${V}][et_pb_column type="1_4" ${V}][et_pb_text ${V}]<p>A narrow column first.</p>[/et_pb_text][/et_pb_column][et_pb_column type="3_4" specialty_columns="3" ${V}][et_pb_row_inner column_structure="1_2,1_2" ${V}][et_pb_column_inner type="1_2" saved_specialty_column_type="3_4" ${V}][et_pb_text ${V}]<p>Inner one.</p>[/et_pb_text][/et_pb_column_inner][et_pb_column_inner type="1_2" saved_specialty_column_type="3_4" ${V}][et_pb_text ${V}]<p>Inner two.</p>[/et_pb_text][/et_pb_column_inner][/et_pb_row_inner][/et_pb_column][/et_pb_section]` + wrap(`[et_pb_text ${V}]<p>A regular section after.</p>[/et_pb_text]`),
+	// Feature 13 (modules-c): a section's dividers per device, a specialty section's custom gutter; the Blurb's placement, widths and
+	// filters; the Testimonial's and Person's icon sizes; the Fullwidth Header's scroll down icon; the Text module's list styles.
+	'bina-case-section-divider-1': `[et_pb_section fb_built="1" background_color="#0b1f3a" top_divider_style="waves" top_divider_color="#f5c542" bottom_divider_style="slant" bottom_divider_height="60px" bottom_divider_flip="horizontal" bottom_divider_style_tablet="curve" bottom_divider_style_last_edited="on|tablet" ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}][et_pb_text background_layout="dark" ${V}]<p>Between two dividers.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`,
+	'bina-case-blurb-3': wrap(`[et_pb_blurb title="On the left" image="${LOGO}" icon_placement="left" image_icon_width="40%" content_max_width="400px" icon_placement_tablet="top" icon_placement_last_edited="on|tablet" child_filter_saturate="20%" ${V}]<p>A narrow image beside the words.</p>[/et_pb_blurb][et_pb_blurb title="Aligned right" use_icon="on" font_icon="&#xe035;||divi||400" icon_alignment="right" image_icon_width="64px" border_radii_image="on|100%|100%|100%|100%" ${V}]<p>A big round icon.</p>[/et_pb_blurb]`),
+	'bina-case-testimonial-3': wrap(`[et_pb_testimonial author="Jane Doe" portrait_url="${LOGO}" portrait_width="60px" portrait_height="60px" quote_icon_color="#e02b20" use_icon_font_size="on" icon_font_size="48px" background_color="#f5c542" background_color__hover="#ffffff" background_color__hover_enabled="on|hover" ${V}]<p>Bigger quotes.</p>[/et_pb_testimonial]`),
+	'bina-case-fullwidth-header-4': wrap_fullwidth(`[et_pb_fullwidth_header title="Scroll on" header_scroll_down="on" scroll_down_icon="%%3%%" scroll_down_icon_color="#f5c542" scroll_down_icon_size="64px" background_overlay_color="rgba(0,0,0,0.3)" ${V}][/et_pb_fullwidth_header]`),
+	'bina-case-text-3': wrap(`[et_pb_text ul_type="square" ul_position="inside" ul_item_indent="20px" ol_type="upper-roman" quote_border_weight="10px" quote_border_color="#e02b20" ${V}]<ul><li>One</li><li>Two</li></ul><ol><li>First</li></ol><blockquote><p>Quoted.</p></blockquote>[/et_pb_text]`),
 	'bina-case-responsive-hover-1': wrap(`[et_pb_icon font_icon="&#xe08e;||divi||400" icon_color="#0b1f3a" icon_color__hover="#e02b20" icon_color__hover_enabled="on|hover" icon_width="64px" icon_width_tablet="48px" icon_width_phone="32px" icon_width_last_edited="on|phone" ${V}][/et_pb_icon]`),
 	// Dynamic content (@ET-DC@: base64 JSON): the page's title and date, the site's title and tagline, the post link, author, current date, a custom field.
 	'bina-case-dynamic-1': wrap(`[et_pb_text ${V}]@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF90aXRsZSIsInNldHRpbmdzIjp7ImJlZm9yZSI6IlRpdGxlOiAiLCJhZnRlciI6IiJ9fQ==@[/et_pb_text][et_pb_heading title="@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50Ijoic2l0ZV90aXRsZSIsInNldHRpbmdzIjp7fX0=@" _dynamic_attributes="title" ${V}][/et_pb_heading]`),
 	'bina-case-dynamic-2': wrap(`[et_pb_blurb title="@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9kYXRlIiwic2V0dGluZ3MiOnsiZGF0ZV9mb3JtYXQiOiJjdXN0b20iLCJjdXN0b21fZGF0ZV9mb3JtYXQiOiJZLW0tZCJ9fQ==@" _dynamic_attributes="title" ${V}]@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50Ijoic2l0ZV90YWdsaW5lIiwic2V0dGluZ3MiOnt9fQ==@[/et_pb_blurb][et_pb_button button_text="Read" button_url="@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9saW5rX3VybCIsInNldHRpbmdzIjp7fX0=@" _dynamic_attributes="button_url" ${V}][/et_pb_button]`),
 	'bina-case-dynamic-3': wrap(`[et_pb_text ${V}]@ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9hdXRob3IiLCJzZXR0aW5ncyI6eyJuYW1lX2Zvcm1hdCI6ImRpc3BsYXlfbmFtZSIsImxpbmsiOiJvbiIsImxpbmtfZGVzdGluYXRpb24iOiJhdXRob3JfYXJjaGl2ZSJ9fQ==@ @ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoiY3VycmVudF9kYXRlIiwic2V0dGluZ3MiOnsiZGF0ZV9mb3JtYXQiOiJjdXN0b20iLCJjdXN0b21fZGF0ZV9mb3JtYXQiOiJZIn19@ @ET-DC@eyJkeW5hbWljIjp0cnVlLCJjb250ZW50IjoicG9zdF9tZXRhX2tleSIsInNldHRpbmdzIjp7Im1ldGFfa2V5IjoiX3dwX3BhZ2VfdGVtcGxhdGUifX0=@[/et_pb_text]`),
+	// Settings typed by hand: Countdown Timer dates in other formats strtotime() reads (and a date given twice: false, the epoch);
+	// counts that are not plain numbers, read as PHP's (int) casts them (a Blog's excerpt length as PHP compares and adds to it,
+	// "12abc" as a string); an Audio
+	// file with a double quote (saved as %22) that ends the [audio] shortcode's attribute early, and a bracket that ends the
+	// module's own shortcode.
+	'bina-case-countdown-timer-3': wrap(`[et_pb_countdown_timer title="American" date_time="01/31/2020 18:30" ${V}][/et_pb_countdown_timer][et_pb_countdown_timer title="Words" date_time="January 31, 2020 6:30 pm" ${V}][/et_pb_countdown_timer][et_pb_countdown_timer title="Dots" date_time="31.12.2019" ${V}][/et_pb_countdown_timer][et_pb_countdown_timer title="Rolled over" date_time="2020-02-30 24:00" ${V}][/et_pb_countdown_timer][et_pb_countdown_timer title="Twice" date_time="2020-01-31 2020-02-01" ${V}][/et_pb_countdown_timer]`),
+	'bina-case-blog-4': wrap(`[et_pb_blog posts_number="3 posts" offset_number=" 1" excerpt_length="1e1" show_pagination="off" ${V}][/et_pb_blog]`),
+	'bina-case-blog-5': wrap(`[et_pb_blog fullwidth="off" posts_number="0" excerpt_length="2.5" show_pagination="off" ${V}][/et_pb_blog]`),
+	'bina-case-blog-6': wrap(`[et_pb_blog posts_number="4" excerpt_length="12abc" show_pagination="off" ${V}][/et_pb_blog]`),
+	'bina-case-post-slider-6': wrap(`[et_pb_post_slider posts_number="2.9" offset_number="1abc" excerpt_length=" 30" ${V}][/et_pb_post_slider]`),
+	'bina-case-portfolio-3': wrap(`[et_pb_portfolio posts_number="0" ${V}][/et_pb_portfolio][et_pb_filterable_portfolio posts_number="2 per page" ${V}][/et_pb_filterable_portfolio]`),
+	'bina-case-gallery-4': wrap(`[et_pb_gallery gallery_ids="32,36" posts_number="1x" ${V}][/et_pb_gallery]`),
+	'bina-case-audio-3': wrap(`[et_pb_audio title="A quote in the name" audio="/wp-content/uploads/a%22b.mp3" ${V}][/et_pb_audio][et_pb_audio title="Looped" audio="/wp-content/uploads/bina-sample.mp3%22 loop=%22on" ${V}][/et_pb_audio][et_pb_audio title="A bracket" audio="/wp-content/uploads/a]b.mp3" ${V}][/et_pb_audio]`),
+	// A column's own background color in a row and a section with backgrounds, beside a styled module: a column is a child
+	// element (ET_Builder_Column's type), its styles sort after the others of their media query (its style priority).
+	'bina-case-column-background-1': `[et_pb_section fb_built="1" use_background_color_gradient="on" background_color_gradient_stops="#2b87da 0%|#29c4a9 100%" ${V}][et_pb_row background_color="#ffffff" ${V}][et_pb_column type="1_2" background_color="#f7f7f7" ${V}][et_pb_text text_text_color="#0b1f3a" ${V}]<p>On the column's own color.</p>[/et_pb_text][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>On the row's.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`,
 	'bina-case-preset-1': wrap(`[et_pb_button button_url="https://example.com/" button_text="From a preset" _builder_version="4.27.6" _module_preset="bina-preset-1"][/et_pb_button][et_pb_button button_url="https://example.com/" button_text="Default preset" ${V}][/et_pb_button]`),
 };
 
@@ -187,16 +219,11 @@ const set_option_row = (base: string, value: string | null) => {
 // slug -> the page's featured image (featured_media)
 const FEATURED: Record<string, number> = { 'bina-case-post-title-3': 32, 'bina-case-post-title-4': 32, 'bina-case-fullwidth-post-title-3': 36 };
 
-// fetch(), once more when the connection drops (a loaded machine: a kept-alive socket closes under the request).
-async function fetch_retry(url: string, init?: RequestInit): Promise<Response> {
-	try { return await fetch(url, init); } catch { await new Promise(r => setTimeout(r, 2000)); return fetch(url, init); }
-}
-
 type Session = { cookie: string; nonce: string };
 // {{media:<id>}} and {{media:<id>:<size>}} in a case's content: that attachment's URL on the site (the full image, or a size).
 async function media_urls(base: string, s: Session, content: string): Promise<string> {
 	for (const [placeholder, id, size] of [...content.matchAll(/\{\{media:(\d+)(?::([\w-]+))?\}\}/g)]) {
-		const media = (await (await fetch_retry(`${base}/wp-json/wp/v2/media/${id}?context=edit&_fields=source_url,media_details`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as
+		const media = (await (await fetch(`${base}/wp-json/wp/v2/media/${id}?context=edit&_fields=source_url,media_details`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as
 			{ source_url: string; media_details: { sizes: Record<string, { source_url: string }> } };
 		content = content.replaceAll(placeholder, size ? media.media_details.sizes[size].source_url : media.source_url);
 	}
@@ -205,7 +232,7 @@ async function media_urls(base: string, s: Session, content: string): Promise<st
 // A menu for a case ({{menu}} in its content), made over REST on a site as tests/rest-menus.spec.ts makes one: a page, a
 // sub-menu item under it and a custom link. Its ids (the page's and the items'), to number in the HTML, and the menu's id.
 async function make_menu(base: string, s: Session, slug: string): Promise<{ menu: number; ids: Record<string, number> }> {
-	const call = async (method: string, path: string, data?: unknown) => ((await (await fetch_retry(`${base}/wp-json${path}`, {
+	const call = async (method: string, path: string, data?: unknown) => ((await (await fetch(`${base}/wp-json${path}`, {
 		method, headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: data === undefined ? undefined : JSON.stringify(data),
 	})).json()) as { id: number }).id;
 	const page = await call('POST', '/wp/v2/pages', { title: `${slug} page`, slug: `${slug}-page`, content: '<p>A page in the menu.</p>', status: 'publish', date_gmt: '2026-12-01T10:00:00' });
@@ -216,12 +243,12 @@ async function make_menu(base: string, s: Session, slug: string): Promise<{ menu
 	return { menu, ids: { page, page_item, sub_item, link_item } };
 }
 async function session(base: string): Promise<Session> {
-	const login = () => fetch_retry(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
+	const login = () => fetch(`${base}/wp-login.php`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ log: 'admin', pwd: 'admin', testcookie: '1' }), headers: { cookie: 'wordpress_test_cookie=WP%20Cookie%20check' } });
 	let res = await login();
 	if (res.headers.get('location')?.includes('et_onboarding')) res = await login();
 	const cookie = (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie().map(c => c.split(';')[0]).join('; ');
-	await fetch_retry(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } }); // Divi's one-time migrations (see divi-customizer.spec)
-	return { cookie, nonce: await (await fetch_retry(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
+	await fetch(`${base}/wp-admin/themes.php?activated=true`, { headers: { cookie } }); // Divi's one-time migrations (see divi-customizer.spec)
+	return { cookie, nonce: await (await fetch(`${base}/wp-admin/admin-ajax.php?action=rest-nonce`, { headers: { cookie } })).text() };
 }
 
 // The page's HTML on both sites (tools/htmldiff.ts), identical once the ids of the pages this test made are numbered
@@ -229,32 +256,33 @@ async function session(base: string): Promise<Session> {
 function html_identical(path: string, login: boolean, made: Record<string, Record<string, number>>) {
 	const out = execFileSync('npx', ['tsx', 'tools/htmldiff.ts', path, '--all', ...(login ? ['--login'] : [])], { encoding: 'utf8' });
 	if (out.startsWith('identical:')) return;
-	const lines = (sign: string, base: string) => out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => {
-		let line = l.slice(1);
-		Object.values(made).forEach((ids, i) => { line = line.replace(new RegExp(`(?<![\\d])${ids[base]}(?![\\d]|%|px|em|rem|vw|vh|ms|s\\b)`, 'g'), `#${i + 1}`); }); // (not a CSS length or time: width: 100%, 300ms)
-		return line;
-	});
+	// (in one pass: a number given to one id is not taken for another page's id, as a site's own ids reach the cases' count)
+	const lines = (sign: string, base: string) => {
+		const numbers = new Map(Object.values(made).map((ids, i) => [String(ids[base]), `#${i + 1}`]));
+		const ids = new RegExp(`(?<![\\d])(${[...numbers.keys()].join('|')})(?![\\d]|%|px|em|rem|vw|vh|ms|s\\b)`, 'g'); // (not a CSS length or time: width: 100%, 300ms)
+		return out.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).map(l => l.slice(1).replace(ids, id => numbers.get(id) ?? id));
+	};
 	expect(lines('+', OURS), out).toEqual(lines('-', REF));
 }
 
 test('BINA pages: the structure elements and the batch-1 to batch-4 modules', async ({ browser }) => {
 	// This test's pages are deleted while Divi is not the theme: a REST delete renders the page first (its `previous`), and on
 	// the reference a Post Content module rendering its own page that way never returns, so the page would stay.
-	const remove = async (base: string, s: Session, id: number, type = 'pages') => { await fetch_retry(`${base}/wp-json/wp/v2/${type}/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
+	const remove = async (base: string, s: Session, id: number, type = 'pages') => { await fetch(`${base}/wp-json/wp/v2/${type}/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } }); };
 	// This test's own pages a run stopped part-way left behind (a page made on one site only is not in `made`): removed first.
 	for (const base of [REF, OURS]) {
 		const s = await session(base);
-		const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; slug: string }[];
+		const left = (await (await fetch(`${base}/wp-json/wp/v2/pages?search=bina-case&status=any&per_page=100&_fields=id,slug`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; slug: string }[];
 		for (const page of left.filter(page => page.slug.startsWith('bina-case-'))) await remove(base, s, page.id);
-		const left_menus = (await (await fetch_retry(`${base}/wp-json/wp/v2/menus?per_page=100&_fields=id,name`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; name: string }[];
-		for (const menu of left_menus.filter(menu => menu.name.startsWith('bina-case-'))) await fetch_retry(`${base}/wp-json/wp/v2/menus/${menu.id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
+		const left_menus = (await (await fetch(`${base}/wp-json/wp/v2/menus?per_page=100&_fields=id,name`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; name: string }[];
+		for (const menu of left_menus.filter(menu => menu.name.startsWith('bina-case-'))) await fetch(`${base}/wp-json/wp/v2/menus/${menu.id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
 	}
 	execFileSync('npx', ['tsx', 'tools/activate-theme.ts', 'Divi'], { stdio: 'inherit' });
 	const sessions = { [REF]: await session(REF), [OURS]: await session(OURS) };
 	// The projects a run stopped part-way left behind (the project post type exists with Divi active): removed first.
 	for (const base of [REF, OURS]) {
 		const s = sessions[base];
-		const left = (await (await fetch_retry(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; title: { rendered: string } }[];
+		const left = (await (await fetch(`${base}/wp-json/wp/v2/project?status=any&per_page=100&_fields=id,title`, { headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } })).json()) as { id: number; title: { rendered: string } }[];
 		for (const project of Array.isArray(left) ? left.filter(p => PROJECTS.includes(p.title.rendered)) : []) await remove(base, s, project.id, 'project');
 	}
 	const made: Record<string, Record<string, number>> = {};
@@ -265,7 +293,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 		for (const [key, ids] of Object.entries(menus)) {
 			for (const [base, id] of Object.entries(ids)) {
 				const s = sessions[base];
-				await fetch_retry(`${base}/wp-json/wp/v2/menus/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
+				await fetch(`${base}/wp-json/wp/v2/menus/${id}?force=true`, { method: 'DELETE', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce } });
 				await remove(base, s, menu_ids[`${key}:page`][base]);
 			}
 			delete menus[key];
@@ -277,7 +305,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 		for (const [i, title] of PROJECTS.entries()) {
 			for (const base of [REF, OURS]) {
 				const s = sessions[base];
-				const res = await fetch_retry(`${base}/wp-json/wp/v2/project`, {
+				const res = await fetch(`${base}/wp-json/wp/v2/project`, {
 					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
 					body: JSON.stringify({ title, content: `<p>${title}.</p>`, status: 'publish', date_gmt: `2026-11-0${i + 1}T10:00:00` }),
 				});
@@ -297,7 +325,7 @@ test('BINA pages: the structure elements and the batch-1 to batch-4 modules', as
 					for (const [name, id] of Object.entries(ids)) (menu_ids[`${slug}:${name}`] ??= {})[base] = id;
 					page_content = page_content.replaceAll('{{menu}}', String(menu));
 				}
-				const res = await fetch_retry(`${base}/wp-json/wp/v2/pages`, {
+				const res = await fetch(`${base}/wp-json/wp/v2/pages`, {
 					method: 'POST', headers: { cookie: s.cookie, 'X-WP-Nonce': s.nonce, 'Content-Type': 'application/json' },
 					body: JSON.stringify({ title: slug, slug, content: page_content, status: 'publish', date_gmt: '2026-12-01T10:00:00', ...(FEATURED[slug] ? { featured_media: FEATURED[slug] } : {}), ...(COMMENTS_OPEN.has(slug) ? { comment_status: 'open' } : {}) }),
 				});

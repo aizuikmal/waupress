@@ -1,12 +1,13 @@
 // ← wp-content/themes/Divi/includes/builder/module/ContactFormItem.php: ET_Builder_Module_Contact_Form_Item, a Contact Form
 // module's field (et_pb_contact_field). Ported with its default settings and its main attributes (field_id, field_title,
 // an input, email, textarea, checkbox, radio or select field and its options, required_mark, fullwidth_field, the length
-// and symbol limits): no conditional logic; the page is viewed (a submitted form is not ported yet). Also the Email Optin's
+// and symbol limits, the conditional logic): the page is viewed (a submitted form is not ported yet). Also the Email Optin's
 // custom fields (et_pb_signup_custom_field, one of its additional shortcode slugs: ET_Builder_Module_Signup_Item does not render).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { esc_url, wp_strip_all_tags } from '../../../../../../wp-includes/formatting';
+import { wp_json_encode } from '../../../../../../wp-includes/functions';
 import { THEME } from '../../../theme';
 import {
 	_render, add_classname, background_mask, background_pattern, builder_state, get_module_order_class, get_parallax_image_background, get_text_orientation_classname,
@@ -37,6 +38,8 @@ function json_options(value: string): [string, ListOption][] {
 	return Object.entries(decoded as Record<string, unknown>).map(([index, option]) => [index, (option && typeof option === 'object' ? option : {}) as ListOption]);
 }
 const isset = (v: unknown) => v !== undefined && v !== null;
+// trim() of a decoded JSON value (a number or boolean as PHP's string conversion).
+const php_trim_value = (v: unknown) => (v === true ? '1' : v === false || v === null ? '' : String(v)).replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
 // PHP's empty() of a string or a decoded JSON value.
 const php_empty = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === '0' || v === 0;
 
@@ -106,8 +109,28 @@ async function render(wp: WP, el: Element, attrs: ShortcodeAtts, _content: strin
 	}
 	if (symbols_pattern !== '.' || length_pattern !== '*') pattern = ` pattern="${esc_attr(symbols_pattern)}${esc_attr(length_pattern)}"`;
 	if (title !== '') title = ` title="${esc_attr(title)}"`;
-	// Conditional logic: not ported yet (off).
-	const conditional_logic_attr = '';
+	let conditional_logic_attr = '';
+	const { conditional_logic, conditional_logic_relation } = el.props;
+	const conditional_logic_rules = el.props.conditional_logic_rules ?? '';
+	if (conditional_logic === 'on' && !php_empty(conditional_logic_rules)) {
+		let condition_rows: unknown, decoded = true;
+		try { condition_rows = JSON.parse(conditional_logic_rules.replaceAll('&#91;', '[').replaceAll('&#93;', ']')); } catch { decoded = false; }
+		// Ensure the JSON has been decoded successfully without any errors.
+		if (decoded) {
+			const ruleset: unknown[][] = [];
+			// (foreach over an array's items or an object's properties; each row read as an object: a missing property is null)
+			for (const condition_row of condition_rows !== null && typeof condition_rows === 'object' ? Object.values(condition_rows as object) : []) {
+				const row = (condition_row && typeof condition_row === 'object' ? condition_row : {}) as Record<string, unknown>;
+				const condition_value = isset(row.value) ? row.value : '';
+				ruleset.push([row.field ?? null, row.condition ?? null, php_trim_value(condition_value)]);
+			}
+			if (ruleset.length) {
+				const json = wp_json_encode(ruleset);
+				const relation = conditional_logic_relation === 'off' ? 'any' : 'all';
+				conditional_logic_attr = ` data-conditional-logic="${esc_attr(json)}" data-conditional-relation="${relation}"`;
+			}
+		}
+	}
 	const required = required_mark === 'off' ? 'not_required' : 'required';
 	const multi_view = et_pb_multi_view_options(el);
 	const placeholder_multi_view_attrs = await render_attrs(wp, multi_view, { attrs: { placeholder: '{{field_title}}' } });
@@ -240,11 +263,11 @@ add_shortcode('et_pb_contact_field', (wp, atts, content) => _render(wp, 'et_pb_c
 	allowed: {
 		field_id: null, field_title: null, field_type: ['input', 'email', 'text', 'checkbox', 'radio', 'select', 'booleancheckbox'], checkbox_checked: ['on', 'off'], checkbox_options: null,
 		radio_options: null, select_options: null, booleancheckbox_options: null, required_mark: ['on', 'off'], fullwidth_field: ['on', 'off'], min_length: null, max_length: null,
-		allowed_symbols: ['all', 'letters', 'numbers', 'alphanumeric'],
+		allowed_symbols: ['all', 'letters', 'numbers', 'alphanumeric'], conditional_logic: ['on', 'off'], conditional_logic_relation: ['on', 'off'], conditional_logic_rules: null,
 	},
 	defaults: {
 		field_id: '', field_title: 'New Field', field_type: 'input', checkbox_checked: 'off', checkbox_options: '', radio_options: '', select_options: '', min_length: '0', max_length: '0', allowed_symbols: 'all', required_mark: 'on',
-		fullwidth_field: 'off', conditional_logic: 'off', conditional_logic_relation: 'off', form_field_text_color: '', form_field_focus_text_color: '', text_orientation: '',
+		fullwidth_field: 'off', conditional_logic: 'off', conditional_logic_relation: 'off', conditional_logic_rules: '', form_field_text_color: '', form_field_focus_text_color: '', text_orientation: '',
 		module_id: '',
 	},
 }), THEME);

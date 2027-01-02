@@ -1,10 +1,10 @@
-// ← wp-content/themes/Divi/comments.php, and the comment callback it lists comments with (et_custom_comments_display,
-// includes/builder/functions.php).
+// ← wp-content/themes/Divi/comments.php, and the callbacks it lists comments with (et_custom_comments_display,
+// includes/builder/functions.php; et_list_pings, functions.php).
 import { esc_attr, esc_html } from '../../../html';
 import type { WP } from '../../../wp-settings';
 import type { Comment } from '../../../wp-includes/comment';
 import {
-	comment_form, comments_number, edit_comment_link, get_comment_author, get_comment_author_link, get_comment_class, get_comment_date,
+	comment_excerpt, comment_form, comments_number, edit_comment_link, get_comment_author, get_comment_author_link, get_comment_class, get_comment_date,
 	get_comment_reply_link, get_comment_text, get_comment_time, get_next_comments_link, get_previous_comments_link,
 } from '../../../wp-includes/comment-template';
 import { get_avatar } from '../../../wp-includes/admin-bar';
@@ -38,7 +38,16 @@ export async function et_custom_comments_display(wp: WP, comment: Comment, args:
 	return out;
 }
 
-// @ports wp-content/themes/Divi/comments.php 4.27.6 (no trackbacks or pingbacks are listed here: they are never received)
+// @ports wp-content/themes/Divi/functions.php et_list_pings 4.27.6 (Walker_Comment closes the item)
+export async function et_list_pings(wp: WP, comment: Comment): Promise<string> {
+	return `\t<li id="comment-${comment.comment_ID}">${await get_comment_author_link(wp, comment)} - ${await comment_excerpt(wp, comment)}`;
+}
+
+// The trackbacks and pingbacks, as comments.php and the builder's comments_template.php list them.
+export const pings_list = async (wp: WP) => `\t\t\t<div id="trackbacks">\n\t\t\t\t<h3 id="trackbacks-title">${esc_html('Trackbacks/Pingbacks')}</h3>\n`
+	+ `\t\t\t\t<ol class="pinglist">\n\t\t\t\t\t${await wp_list_comments(wp, { type: 'pings', callback: et_list_pings })}\t\t\t\t</ol>\n\t\t\t</div>\n\t\t`;
+
+// @ports wp-content/themes/Divi/comments.php 4.27.6
 export async function comments_php(wp: WP): Promise<string> {
 	const post = wp.globals.post!;
 	if (post_password_required(wp, post)) return `\n<p class="nocomments container">${esc_html('This post is password protected. Enter the password to view comments.')}</p>\n`;
@@ -47,7 +56,7 @@ export async function comments_php(wp: WP): Promise<string> {
 	const paged = get_comment_pages_count(wp) > 1 && wp.options.get('page_comments') === '1';
 	const navigation = (where: string) => `\t\t\t<div class="comment_navigation_${where} clearfix">\n\t\t\t\t<div class="nav-previous">${get_previous_comments_link(wp, '<span class="meta-nav">&larr;</span> Older Comments', null, '') ?? ''}</div>\n\t\t\t\t<div class="nav-next">${get_next_comments_link(wp, 'Newer Comments <span class="meta-nav">&rarr;</span>', state.max_pages, null, '') ?? ''}</div>\n\t\t\t</div>\n\t\t`;
 	let out = '\n\n<section id="comment-wrap">\n';
-	if (have_comments(wp) && by_type.comment?.length) out += `\t<h1 id="comments" class="page_title">${comments_number(post, esc_html('0 Comments'), esc_html('1 Comment'), `% ${esc_html('Comments')}`)}</h1>\n`;
+	if (have_comments(wp) && by_type.comment?.length) out += `\t<h1 id="comments" class="page_title">${await comments_number(wp, post, esc_html('0 Comments'), esc_html('1 Comment'), `% ${esc_html('Comments')}`)}</h1>\n`;
 	out += '\t';
 	if (have_comments(wp)) {
 		out += '\t\t';
@@ -57,7 +66,7 @@ export async function comments_php(wp: WP): Promise<string> {
 		out += '\n\t\t';
 		if (paged) out += navigation('bottom');
 		out += '\n\t\t';
-		if (by_type.pings?.length) throw new Error("Divi's trackback and pingback list (et_list_pings) is not ported yet.");
+		if (by_type.pings?.length) out += await pings_list(wp);
 		out += '\t';
 	} else out += '\t   <div id="comment-section" class="nocomments">\n\t\t  \n\t\t  \t   </div>\n\t';
 	out += '\t';

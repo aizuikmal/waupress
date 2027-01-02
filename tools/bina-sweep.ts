@@ -42,6 +42,7 @@ const TEXT = '<h2>Heading two</h2><h3>Heading three</h3><p>A paragraph with a <a
 const BASE: Record<string, string> = {
 	et_pb_section: `[et_pb_section fb_built="1" {A} ${V}][et_pb_row ${V}][et_pb_column type="4_4" ${V}][et_pb_text ${V}]${TEXT}[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`,
 	et_pb_row: `[et_pb_section fb_built="1" ${V}][et_pb_row {A} ${V}][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>Left.</p>[/et_pb_text][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>Right.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`,
+	et_pb_row_inner: `[et_pb_section fb_built="1" specialty="on" ${V}][et_pb_column type="1_2" specialty_columns="2" ${V}][et_pb_row_inner {A} ${V}][et_pb_column_inner type="1_2" saved_specialty_column_type="1_2" ${V}][et_pb_text ${V}]<p>Left.</p>[/et_pb_text][/et_pb_column_inner][et_pb_column_inner type="1_2" saved_specialty_column_type="1_2" ${V}][et_pb_text ${V}]<p>Right.</p>[/et_pb_text][/et_pb_column_inner][/et_pb_row_inner][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>Side.</p>[/et_pb_text][/et_pb_column][/et_pb_section]`,
 	et_pb_column: `[et_pb_section fb_built="1" ${V}][et_pb_row ${V}][et_pb_column type="1_2" {A} ${V}][et_pb_text ${V}]<p>Left.</p>[/et_pb_text][/et_pb_column][et_pb_column type="1_2" ${V}][et_pb_text ${V}]<p>Right.</p>[/et_pb_text][/et_pb_column][/et_pb_row][/et_pb_section]`,
 	et_pb_text: wrap(`[et_pb_text {A} ${V}]${TEXT}[/et_pb_text]`),
 	et_pb_image: wrap(`[et_pb_image src="${LOGO}" alt="Logo" {A} ${V}][/et_pb_image]`),
@@ -60,6 +61,7 @@ const BASE: Record<string, string> = {
 	et_pb_social_media_follow_network: wrap(`[et_pb_social_media_follow ${V}][et_pb_social_media_follow_network social_network="facebook" url="https://www.facebook.com/" background_color="#3b5998" {A} ${V}]facebook[/et_pb_social_media_follow_network][/et_pb_social_media_follow]`),
 	et_pb_fullwidth_header: wrap_fullwidth(`[et_pb_fullwidth_header title="Welcome" subhead="A subhead" button_one_text="Start" button_one_url="https://example.com/" {A} ${V}]<p>Words.</p>[/et_pb_fullwidth_header]`),
 	et_pb_slider: wrap(`[et_pb_slider {A} ${V}][et_pb_slide heading="First" button_text="More" button_link="https://example.com/" ${V}]<p>One.</p>[/et_pb_slide][et_pb_slide heading="Second" ${V}]<p>Two.</p>[/et_pb_slide][/et_pb_slider]`),
+	et_pb_fullwidth_slider: wrap_fullwidth(`[et_pb_fullwidth_slider {A} ${V}][et_pb_slide heading="First" button_text="More" button_link="https://example.com/" ${V}]<p>One.</p>[/et_pb_slide][et_pb_slide heading="Second" ${V}]<p>Two.</p>[/et_pb_slide][/et_pb_fullwidth_slider]`),
 	et_pb_slide: wrap(`[et_pb_slider ${V}][et_pb_slide heading="First" button_text="More" button_link="https://example.com/" {A} ${V}]<p>One.</p>[/et_pb_slide][/et_pb_slider]`),
 	et_pb_contact_form: wrap(`[et_pb_contact_form title="Write" captcha="off" _unique_id="2c0a6f1e-6f1c-4b8e-9a51-0d3c2f1b7e10" {A} ${V}][et_pb_contact_field field_id="Name" field_title="Name" ${V}][/et_pb_contact_field][/et_pb_contact_form]`),
 	et_pb_contact_field: wrap(`[et_pb_contact_form captcha="off" _unique_id="2c0a6f1e-6f1c-4b8e-9a51-0d3c2f1b7e11" ${V}][et_pb_contact_field field_id="Name" field_title="Name" {A} ${V}][/et_pb_contact_field][/et_pb_contact_form]`),
@@ -88,6 +90,7 @@ const BASE: Record<string, string> = {
 	et_pb_video: wrap(`[et_pb_video src="https://example.com/video.mp4" {A} ${V}][/et_pb_video]`),
 	et_pb_gallery: wrap(`[et_pb_gallery gallery_ids="" {A} ${V}][/et_pb_gallery]`),
 	et_pb_post_slider: wrap(`[et_pb_post_slider posts_number="2" {A} ${V}][/et_pb_post_slider]`),
+	et_pb_fullwidth_post_slider: wrap_fullwidth(`[et_pb_fullwidth_post_slider posts_number="2" {A} ${V}][/et_pb_fullwidth_post_slider]`),
 	et_pb_fullwidth_code: wrap_fullwidth(`[et_pb_fullwidth_code {A} ${V}]<p>Code.</p>[/et_pb_fullwidth_code]`),
 	et_pb_fullwidth_image: wrap_fullwidth(`[et_pb_fullwidth_image src="${LOGO}" {A} ${V}][/et_pb_fullwidth_image]`),
 	et_pb_fullwidth_menu: wrap_fullwidth(`[et_pb_fullwidth_menu {M}{A} ${V}][/et_pb_fullwidth_menu]`),
@@ -98,6 +101,7 @@ const BASE: Record<string, string> = {
 	et_pb_post_content: wrap(`[et_pb_post_content {A} ${V}][/et_pb_post_content]`),
 	et_pb_signup: wrap(`[et_pb_signup title="Subscribe" mailchimp_list="Main|abc123" {A} ${V}][/et_pb_signup]`),
 	et_pb_signup_custom_field: wrap(`[et_pb_signup title="Subscribe" mailchimp_list="Main|abc123" use_custom_fields="on" ${V}][et_pb_signup_custom_field field_id="Phone" field_title="Phone" {A} ${V}][/et_pb_signup_custom_field][/et_pb_signup]`),
+	et_pb_video_slider: wrap(`[et_pb_video_slider {A} ${V}][et_pb_video_slider_item src="https://example.com/video.mp4" image_src="${LOGO}" ${V}][/et_pb_video_slider_item][et_pb_video_slider_item src="https://example.com/video2.mp4" ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
 	et_pb_video_slider_item: wrap(`[et_pb_video_slider ${V}][et_pb_video_slider_item src="https://example.com/video.mp4" {A} ${V}][/et_pb_video_slider_item][/et_pb_video_slider]`),
 };
 
@@ -273,7 +277,7 @@ async function view(base: string, slug: string, ids: string, headers: Record<str
 	// files), not any number that happens to be the same (a colour, a width).
 	const id = ids.split(':')[base === REF ? 0 : 1];
 	const numbered = normalise(`${res.status}\n${text}`, base, [])
-		.replace(new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g'), '$1#1');
+		.replace(new RegExp(`(page-id-|postid-|post-|[?&;]p=|page_id=|pages/|et-cache/|et-cache\\\\/|et-divi-dynamic-|et-core-unified-(?:deferred-|cpt-|vb-)?|-tb-\\d+-|"(?:id|ID|postId|post_id|page_id)":"?)${id}(?![0-9])`, 'g'), '$1#1');
 	// (the round's other sweep pages show in Divi's page menu, with each site's own ids; the Login form's field ids are uniqid()s)
 	// (the ids of the module's own data, numbered: its menu items and the page in its menu)
 	let text_ids = numbered;

@@ -10,7 +10,7 @@ import { get_categories } from '../../../wp-includes/category-template';
 import { get_pages } from '../../../wp-includes/post-template';
 import { et_get_option } from './epanel/custom_functions';
 import dump from './epanel/epanel.json' with { type: 'json' };
-import { brand_theme_epanel_layout, brand_theme_on, brand_theme_value } from '../../../brand';
+import { brand_theme_on, brand_theme_value } from '../../../brand';
 
 // One entry of the list: a box (text, select, checkbox, …) or a piece of the tabs' frame (contenttab-wrapstart, …).
 export type EpanelOption = {
@@ -60,6 +60,15 @@ export async function et_load_core_options(wp: WP): Promise<{ options: (EpanelOp
 		if (v.std === '%fresh_install%') return { ...v, std: fresh_install ? 'on' : 'false' };
 		return v;
 	});
-	const layout = { options, main_tabs: EPANEL.main_tabs, tabs: brand_theme_value(wp, EPANEL.tabs) };
-	return brand_theme_on(wp) ? brand_theme_epanel_layout(layout) : layout;
+	if (!brand_theme_on(wp)) return { options, main_tabs: EPANEL.main_tabs, tabs: brand_theme_value(wp, EPANEL.tabs) };
+	// Branded: no "Updates" tab (the vendor account's username and API key, its Divi 5 updates and version rollback), as the
+	// branding layer has no Dashboard or Support Center. Its options are neither shown nor saved: what is stored stays.
+	const start = options.findIndex(o => (o as EpanelOption | null)?.name === 'wrap-updates' && (o as EpanelOption).type === 'contenttab-wrapstart');
+	const end = options.findIndex(o => (o as EpanelOption | null)?.name === 'wrap-updates' && (o as EpanelOption).type === 'contenttab-wrapend');
+	if (start < 0 || end < start) throw new Error("BINA's Theme Options list has no Updates tab to hide (epanel.json changed).");
+	return {
+		options: [...options.slice(0, start), ...options.slice(end + 1)],
+		main_tabs: EPANEL.main_tabs.filter(t => t !== 'updates'),
+		tabs: brand_theme_value(wp, EPANEL.tabs).filter(([slug]) => slug !== 'updates'),
+	};
 }

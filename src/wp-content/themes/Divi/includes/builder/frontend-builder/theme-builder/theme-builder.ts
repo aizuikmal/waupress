@@ -10,7 +10,7 @@ import { home_url } from '../../../../../../../wp-settings';
 import { maybe_unserialize, type PhpValue } from '../../../../../../../php';
 import { get_queried_object, type Post } from '../../../../../../../wp-includes/class-wp-query';
 import { can_post, current_user_can } from '../../../../../../../wp-includes/capabilities';
-import { sanitize_text_field } from '../../../../../../../wp-includes/formatting';
+import { sanitize_text_field, wp_unslash } from '../../../../../../../wp-includes/formatting';
 import { current_time_mysql, wp_json_encode } from '../../../../../../../wp-includes/functions';
 import { get_option } from '../../../../../../../wp-includes/option';
 import { apply_filters } from '../../../../../../../wp-includes/plugin';
@@ -113,7 +113,7 @@ export function tb_post_permalink(wp: WP, post: Pick<Post, 'ID' | 'post_type' | 
 // slug; the guid is get_permalink() of the new post)
 // @ports wp-includes/comment.php get_default_comment_status 7.2 (the layouts support comments: the site's default; the
 // templates and the Theme Builder post do not: closed; none supports trackbacks: closed)
-async function tb_insert_post(wp: WP, p: PostInsert): Promise<number> {
+export async function tb_insert_post(wp: WP, p: PostInsert): Promise<number> {
 	const comment_status = et_theme_builder_is_layout_post_type(p.post_type) ? String(wp.options.get('default_comment_status') ?? 'open') : 'closed';
 	const id = await wp_insert_post(wp, { comment_status, ping_status: 'closed', ...p });
 	const post = (await get_post(wp, id))!;
@@ -497,30 +497,63 @@ export async function et_theme_builder_load_template_setting_options(wp: WP, set
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_get_template_setting_child_options 4.27.6
-// (the included ones only, as preloading asks: no search or paging; users and roles are not ported yet; no
-// et_theme_builder_before/after_get_template_setting_child_options callbacks)
-// @ports wp-includes/post.php get_posts 7.2 (post__in, post_status any: not trashed or auto-drafts; newest first)
-// @ports wp-includes/taxonomy.php get_terms 7.2 (include, hide_empty false: by name)
-async function et_theme_builder_get_template_setting_child_options(wp: WP, parent: TemplateSetting, include_: string[]): Promise<Record<string, Assoc>> {
-	const include = include_.map(intval);
+// (the included ones, or a page of the ones matching a search; no et_theme_builder_before/after_get_template_setting_child_options
+// callbacks)
+// @ports wp-includes/post.php get_posts 7.2 (post_status any: not trashed or auto-drafts; newest first; a search as WP_Query's)
+// @ports wp-includes/taxonomy.php get_terms 7.2 (include, search, number, offset, hide_empty false: by name)
+export async function et_theme_builder_get_template_setting_child_options(wp: WP, parent: TemplateSetting, include_: (string | number)[] = [], search_ = '', page_ = 1, per_page_ = 30): Promise<Record<string, Assoc>> {
+	const include = include_.map(v => intval(v));
+	let search = search_, page = page_, per_page = per_page_;
+	if (include.length) { search = ''; page = 1; per_page = -1; }
+	page = page >= 1 ? page : 1;
 	const values: Record<string, Assoc> = {};
 	const child = (id: string, label: string, title: string) => { values[id] = { id, parent: parent.id, label, title, priority: parent.priority, validate: parent.validate }; };
-	if (!include.length) throw new Error("BINA's Theme Builder child options without an include list (a search, a page of them) are not ported yet.");
-	const marks = include.map(() => '?').join(', ');
 	switch (parent.options?.type) {
 		case 'post_type': {
-			const { results } = await wp.db.prepare(`SELECT ID, post_title, post_name FROM wp_posts WHERE post_type = ? AND ID IN (${marks}) AND post_status NOT IN ('trash', 'auto-draft') ORDER BY post_date DESC, ID DESC`)
-				.bind(parent.options.value, ...include).all<{ ID: number; post_title: string; post_name: string }>();
-			for (const post of results) child(parent.id + post.ID, post.post_title, post.post_name);
+			const { wp_query } = await import('../../../../../../../wp-includes/class-wp-query');
+			const { posts } = await wp_query(wp, {
+				post_type: parent.options.value, post_statuses: ['publish', 'future', 'draft', 'pending', 'private', 'inherit'], ...(include.length ? { post__in: include } : {}),
+				...(search !== '' ? { s: search } : {}), orderby: 'date', order: 'DESC', posts_per_page: -1,
+			});
+			// (newest first; posts of the same date in the order MySQL reads them for its sort: by ID; then the page asked for)
+			const sorted = [...posts].sort((a, b) => (a.post_date < b.post_date ? 1 : a.post_date > b.post_date ? -1 : a.ID - b.ID));
+			for (const post of per_page < 0 ? sorted : sorted.slice((page - 1) * per_page, page * per_page)) child(parent.id + post.ID, post.post_title, post.post_name);
 			break;
 		}
 		case 'taxonomy': {
-			const { results } = await wp.db.prepare(`SELECT t.term_id, t.name, t.slug FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id WHERE tt.taxonomy = ? AND t.term_id IN (${marks}) ORDER BY t.name`)
-				.bind(parent.options.value, ...include).all<{ term_id: number; name: string; slug: string }>();
-			for (const term of results) child(parent.id + term.term_id, term.name, term.slug);
+			const { get_terms_query } = await import('../../../../../../../wp-includes/taxonomy');
+			const terms = await get_terms_query(wp, {
+				taxonomy: parent.options.value, ...(include.length ? { include } : {}), ...(search !== '' ? { search } : {}),
+				...(per_page !== -1 ? { number: per_page, offset: (page - 1) * per_page } : {}),
+			});
+			for (const term of terms) child(parent.id + term.term_id, term.name, term.slug);
 			break;
 		}
-		default: throw new Error(`BINA's Theme Builder child options of ${parent.id} (users, roles) are not ported yet.`);
+		case 'user': {
+			// @ports wp-includes/user.php get_users 7.2 (include, search, number, paged; by login: WP_User_Query's search without
+			// wildcards is the exact term, in the columns its shape asks for)
+			const where: string[] = ['1 = 1'], args: (string | number)[] = [];
+			if (include.length) { where.push(`u.ID IN (${include.map(() => '?').join(',')})`); args.push(...include); }
+			if (search !== '') {
+				const lead = search.startsWith('*'), trail = search.endsWith('*');
+				const term = search.replace(/^\*+/, '').replace(/\*+$/, '');
+				const like = `${lead ? '%' : ''}${term.replace(/[\\%_]/g, '\\$&')}${trail ? '%' : ''}`;
+				const cols = term.includes('@') ? ['user_email'] : /^\d+$/.test(term) ? ['user_login', 'ID'] : /^https?:\/\//i.test(term) ? ['user_url'] : ['user_login', 'user_url', 'user_email', 'user_nicename', 'display_name'];
+				where.push(`(${cols.map(c => (c === 'ID' ? 'u.ID = ?' : `u.${c} LIKE ? ESCAPE '\\'`)).join(' OR ')})`);
+				args.push(...cols.map(c => (c === 'ID' ? Number(term) : like)));
+			}
+			const limit = per_page > 0 ? ` LIMIT ${per_page} OFFSET ${(page - 1) * per_page}` : '';
+			const { results } = await wp.db.prepare(`SELECT u.ID, u.user_login, u.display_name FROM wp_users u WHERE ${where.join(' AND ')} ORDER BY u.user_login COLLATE NOCASE ASC${limit}`)
+				.bind(...args).all<{ ID: number; user_login: string; display_name: string }>();
+			for (const user of results) child(parent.id + user.ID, user.display_name, user.user_login);
+			break;
+		}
+		case 'user_role': {
+			// wp_roles()->get_names(): the roles in their order, by their (translated) names
+			const { wp_roles } = await import('../../../../../../../wp-includes/user');
+			for (const [role, data] of Object.entries(await wp_roles(wp))) child(parent.id + role, data.name, role);
+			break;
+		}
 	}
 	return values;
 }
@@ -552,18 +585,18 @@ export async function et_theme_builder_trash_draft_and_unused_posts(wp: WP) {
 	used_posts = used_posts.filter(Boolean);
 	// Unmark all used posts.
 	for (const post_id of used_posts) await delete_post_meta(wp, post_id, MARK_META_KEY);
-	// Mark unreferenced layouts for trashing.
+	// Mark unreferenced layouts for trashing. (Posts of the same second in the order MySQL reads them for its sort: by ID.)
 	const user = wp.user?.ID ?? 0;
 	const types = post_types.map(() => '?').join(', ');
 	const not_in = used_posts.length ? `AND p.ID NOT IN (${used_posts.map(() => '?').join(', ')})` : '';
 	const to_mark = (await wp.db.prepare(`SELECT p.ID FROM wp_posts p WHERE p.post_type IN (${types}) ${not_in} AND ${ADMIN_STATUSES}
-		AND NOT EXISTS (SELECT 1 FROM wp_postmeta m WHERE m.post_id = p.ID AND m.meta_key = ?) ORDER BY p.post_date DESC`)
+		AND NOT EXISTS (SELECT 1 FROM wp_postmeta m WHERE m.post_id = p.ID AND m.meta_key = ?) ORDER BY p.post_date DESC, p.ID ASC`)
 		.bind(...post_types, ...used_posts, user, MARK_META_KEY).all<{ ID: number }>()).results;
 	for (const { ID } of to_mark) await update_post_meta(wp, Number(ID), MARK_META_KEY, current_time_mysql()); // date( 'Y-m-d H:i:s' ): UTC
 	// Trash any posts marked more than 7 days ago (up to 50 at a time). (CAST( meta_value AS DATE ) < the time a week ago.)
 	const week_ago = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 19).replace('T', ' ');
 	const to_trash = (await wp.db.prepare(`SELECT p.ID FROM wp_posts p JOIN wp_postmeta m ON m.post_id = p.ID AND m.meta_key = ? WHERE p.post_type IN (${types}) AND ${ADMIN_STATUSES}
-		AND date(m.meta_value) || ' 00:00:00' < ? GROUP BY p.ID ORDER BY p.post_date DESC LIMIT 50`).bind(MARK_META_KEY, ...post_types, user, week_ago).all<{ ID: number }>()).results;
+		AND date(m.meta_value) || ' 00:00:00' < ? GROUP BY p.ID ORDER BY p.post_date DESC, p.ID ASC LIMIT 50`).bind(MARK_META_KEY, ...post_types, user, week_ago).all<{ ID: number }>()).results;
 	for (const { ID } of to_trash) {
 		const post = await get_post(wp, Number(ID));
 		if (post && post_types.includes(post.post_type) && await can_post(wp, post, 'delete')) await wp_trash_post(wp, post.ID);
@@ -653,7 +686,8 @@ export async function et_theme_builder_update_layout_title(wp: WP, template: Php
 }
 
 // @ports wp-content/themes/Divi/includes/builder/frontend-builder/theme-builder/theme-builder.php et_theme_builder_insert_layout 4.27.6
-// (a new layout of the type: published, titled "Theme Builder Layout", no content, unless `options` say otherwise)
+// (a new layout of the type: published, titled "Theme Builder Layout", no content, unless `options` say otherwise; wp_insert_post()
+// unslashes them: the callers unslash)
 // @ports wp-includes/taxonomy.php wp_set_object_terms 7.2 (the layout's layout_type term "layout", made when the taxonomy has
 // none: term slugs are unique per taxonomy; its count is of et_pb_layout posts, the taxonomy's object type)
 // @ports wp-content/themes/Divi/includes/builder/core.php et_builder_enable_for_post 4.27.6
