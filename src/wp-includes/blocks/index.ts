@@ -50,3 +50,4 @@ import './comments-pagination-previous';
 import './comments-title';
 import './post-author-name';
 import './post-comments-form';
+import './legacy-widget';

@@ -126,7 +126,7 @@ export function intval(s: string): number {
 // ---- strtotime() ----
 // PHP's strtotime() reads a string with timelib's scanner (parse_date.re): at each position the longest of its formats (the
 // first one written on a tie), separators ( .,\t and new lines) skipped, then the date and time it set, the rest filled from
-// now. Ported: the formats that name a whole date, alone or with a time of day, in the UTC time zone WordPress sets. A string
+// now. Ported: the formats that name a whole date, alone or with a time of day, or a time of day alone (today's), in the UTC time zone WordPress sets. A string
 // that sets the date or the time twice is an error (false). Anything else (a time without a date, relative dates, words, time
 // zones, other formats) throws: timelib may read it in ways not ported here.
 const T_MONTHS: Record<string, number> = {
@@ -217,7 +217,12 @@ export function strtotime(time: string): number | false {
 		}
 	}
 	if (error) return false;
-	if (!date) throw new Error(`PHP's strtotime() of "${time}" (no date: today's) is not ported yet.`);
+	// timelib_fill_holes(): no date is today's (UTC, WordPress's default time zone); no date and no time is now.
+	if (!date) {
+		const now = new Date();
+		date = { y: now.getUTCFullYear(), m: now.getUTCMonth() + 1, d: now.getUTCDate() };
+		clock ??= { h: now.getUTCHours(), i: now.getUTCMinutes(), s: now.getUTCSeconds() };
+	}
 	const t = new Date(0);
 	t.setUTCFullYear(date.y, date.m - 1, date.d);
 	if (clock) t.setUTCHours(clock.h, clock.i, clock.s);

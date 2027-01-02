@@ -444,6 +444,21 @@ export async function wp_render_widget(wp: WP, widget_id: string, sidebar_id: st
 	return call_widget(wp, w.type, { ...sidebar, widget_id, widget_name: w.type.name, before_widget: before, after_widget: sidebar?.after_widget ?? '' }, instance as Instance);
 }
 
+// @ports wp-includes/widgets.php the_widget 7.2 (no the_widget action)
+// A widget of a type, outside any sidebar, with the given instance: the default arguments, those given over them.
+export async function the_widget(wp: WP, type: WidgetType, given: Instance, args: Partial<WidgetArgs> = {}): Promise<string> {
+	const a = { before_widget: '<div class="widget %s">', after_widget: '</div>', before_title: '<h2 class="widgettitle">', after_title: '</h2>', ...args };
+	a.before_widget = a.before_widget.replace('%s', type.classname);
+	const instance = await apply_filters(wp, 'widget_display_callback', given, type, a) as Instance | false;
+	if (instance === false) return '';
+	return call_widget(wp, type, { widget_id: '', widget_name: type.name, ...a } as WidgetArgs, instance);
+}
+// $widget_object->id as WP_Widget::_register() leaves it: its last saved instance's number (1 when it has none).
+export async function widget_object_id(wp: WP, type: WidgetType): Promise<string> {
+	const numbers = Object.keys(await get_settings(wp, type)).filter(n => /^\d+$/.test(n));
+	return `${type.id_base}-${numbers.length ? numbers[numbers.length - 1] : 1}`;
+}
+
 // The field ids and names a widget's form uses: WP_Widget::get_field_id and get_field_name.
 const fields = (id_base: string, number: number | string) => (name: string) => ({
 	id: `widget-${id_base}-${number}-${name.replaceAll('[]', '').replaceAll('[', '-').replaceAll(']', '').replace(/^-+|-+$/g, '')}`,

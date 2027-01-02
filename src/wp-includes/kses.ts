@@ -675,7 +675,7 @@ const SPECIAL_ATOMIC = ['IFRAME', 'NOEMBED', 'NOFRAMES', 'SCRIPT', 'STYLE', 'TEX
 const VOID = ['AREA', 'BASE', 'BASEFONT', 'BGSOUND', 'BR', 'COL', 'EMBED', 'FRAME', 'HR', 'IMG', 'INPUT', 'KEYGEN', 'LINK', 'META', 'PARAM', 'SOURCE', 'TRACK', 'WBR'];
 
 // @ports wp-includes/kses.php wp_sanitize_html_kses 7.2 (its processor's sanitize() and could_escape_foreign_content; the
-// special atomic elements a context allows: TEXTAREA and TITLE (an allowed SCRIPT, STYLE, IFRAME, NOEMBED, NOFRAMES or XMP is not
+// special atomic elements a context allows: IFRAME, NOEMBED, NOFRAMES, TEXTAREA, TITLE and XMP (an allowed SCRIPT or STYLE is not
 // ported yet); no pre_kses filters but WordPress's own, which return the content unchanged in the HTML API's operating mode)
 function wp_sanitize_html_kses(content: string, specified_allowed_html: AllowedHtmlArg): string {
 	const allowed_protocols = wp_allowed_protocols();
@@ -831,7 +831,7 @@ function wp_sanitize_html_kses(content: string, specified_allowed_html: AllowedH
 				const is_special_atomic_element = ns === 'html' && SPECIAL_ATOMIC.includes(token_name);
 				// A browser ignores this start tag, so leave it out; its contents were parsed as markup.
 				if (is_special_atomic_element && !p.inserts_special_atomic_elements) break;
-				if (is_special_atomic_element && !['TEXTAREA', 'TITLE'].includes(token_name)) throw new Error(`wp_kses (the HTML API sanitizer) with ${tag_name} elements allowed is not ported yet.`);
+				if (is_special_atomic_element && ['SCRIPT', 'STYLE'].includes(token_name)) throw new Error(`wp_kses (the HTML API sanitizer) with ${tag_name} elements allowed is not ported yet.`);
 				const expects_closer = !(ns === 'html' ? VOID.includes(token_name) || is_special_atomic_element : has_self_closing_flag);
 				const self_closer = ns !== 'html' && has_self_closing_flag ? ' /' : '';
 				const closing_tag = is_special_atomic_element ? `</${tag_name}>` : '';
@@ -892,8 +892,18 @@ function wp_sanitize_html_kses(content: string, specified_allowed_html: AllowedH
 				attrs.sort();
 				let contents = '';
 				if (is_special_atomic_element) {
-					// TEXTAREA, TITLE: the raw text span, normalized.
-					contents = normalize_text('data', html, t.text_starts_at, t.text_length).replace(/[\0\r]/g, c => (c === '\0' ? '�' : '&#xD;'));
+					switch (token_name) {
+						// IFRAME contents are ignored, so there is no reason to allow them from untrusted inputs.
+						case 'IFRAME': contents = ''; break;
+						// TEXTAREA, TITLE: the raw text span, normalized.
+						case 'TEXTAREA': case 'TITLE':
+							contents = normalize_text('data', html, t.text_starts_at, t.text_length).replace(/[\0\r]/g, c => (c === '\0' ? '�' : '&#xD;'));
+							break;
+						// NOEMBED, NOFRAMES, XMP: obsolete, their contents not unescaped: angle brackets made U+27E8 and U+27E9 so no
+						// downstream parser reads markup in them (get_modifiable_text(): the raw text, NUL as U+FFFD).
+						default:
+							contents = html.slice(t.text_starts_at, t.text_starts_at + t.text_length).replaceAll('\0', '\uFFFD').replaceAll('<', '⟨').replaceAll('>', '⟩');
+					}
 				}
 				output += `<${tag_name}${attrs.join('')}${self_closer}>${contents}${closing_tag}`;
 				note_written_start_tag(token_name, ns);
