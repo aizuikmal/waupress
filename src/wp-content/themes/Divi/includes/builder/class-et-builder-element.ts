@@ -592,8 +592,8 @@ const MULTI_VIEW_FIELDS: Record<string, MultiViewFields> = {
 	et_pb_testimonial: ['author', 'company_name', 'content', 'job_title', 'portrait_url', 'quote_icon'],
 	et_pb_text: ['content'],
 	et_pb_toggle: ['content', 'title'],
-	et_pb_video: ['image_src'],
-	et_pb_video_slider: ['show_arrows', 'show_thumbnails'],
+	et_pb_video: ['image_src', 'src', 'src_webm'],
+	et_pb_video_slider: ['show_arrows', 'show_image_overlay', 'show_thumbnails'],
 	et_pb_video_slider_item: ['image_src', 'src', 'src_webm'],
 };
 const multi_view_fields = (slug: string, kind: 'responsive' | 'hover'): string[] => { const f = MULTI_VIEW_FIELDS[slug]; return !f ? [] : Array.isArray(f) ? f : f[kind]; };

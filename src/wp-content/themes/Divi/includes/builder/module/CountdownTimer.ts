@@ -91,7 +91,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // accent color, read per request).
 add_shortcode('et_pb_countdown_timer', async (wp, atts, content) => _render(wp, 'et_pb_countdown_timer', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { title: null, date_time: null },
+	allowed: { title: null, date_time: null, header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
 	defaults: {
 		title: '', date_time: '', header_level: 'h4', use_background_color: 'on', background_color: await et_builder_accent_color(wp), text_orientation: 'center',
 		background_layout: 'dark', module_id: '',

@@ -1,8 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/module/Login.php: ET_Builder_Module_Login, the Login module: a title, a text and the
-// login form (or, logged in, a "Logged in as" line with a log out link). Ported with its default settings (the accent
-// background, dark background layout) and its main attributes (title, content, current_page_redirect, the title level, the
-// background color toggle), also in the Customizer's preview: custom buttons and focus borders are not ported yet. (The
-// builder's preview, is_et_pb_preview(), throws before the modules render.)
+// login form (or, logged in, a "Logged in as" line with a log out link), also in the Customizer's preview. (The builder's
+// preview, is_et_pb_preview(), throws before the modules render.)
 import type { WP } from '../../../../../../wp-settings';
 import { site_url } from '../../../../../../wp-settings';
 import { esc_attr, esc_html } from '../../../../../../html';
@@ -12,9 +10,10 @@ import { wp_logout_url, wp_lostpassword_url } from '../../../../../../wp-include
 import { add_shortcode, type ShortcodeAtts } from '../../../../../../wp-includes/shortcodes';
 import { THEME } from '../../../theme';
 import {
-	_esc_attr, _render, add_classname, background_mask, background_pattern, get_parallax_image_background, get_text_orientation_classname, module_classname, module_id,
-	video_background, type Element,
+	_esc_attr, _render, add_classname, background_mask, background_pattern, et_pb_process_font_icon, get_parallax_image_background, get_text_orientation_classname,
+	module_classname, module_id, php_html_entity_decode, video_background, type Element,
 } from '../class-et-builder-element';
+import { get_property_values } from './helpers/ResponsiveOptions';
 import { et_builder_accent_color, et_pb_process_header_level } from '../functions';
 import { get_background_layout_attrs, get_background_layout_class } from './helpers/BackgroundLayout';
 import { et_pb_multi_view_options, has_value, render_attrs, render_element, type FilterArgs, type MultiView } from './helpers/MultiViewOptions';
@@ -45,7 +44,10 @@ function filter_value(wp: WP, el: Element) {
 // main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el, filter_value(wp, el));
-	const { module_id: id, use_background_color, current_page_redirect } = el.props;
+	const { module_id: id, use_background_color, current_page_redirect, custom_button: button_custom, use_focus_border_color } = el.props;
+	const { desktop: custom_icon, tablet: custom_icon_tablet, phone: custom_icon_phone } = get_property_values(el.props, 'button_icon');
+	// (the button's data-icon attributes)
+	const data_icon = async (attr: string, icon: string) => (icon !== '' && button_custom === 'on' ? ` ${attr}="${esc_attr(php_html_entity_decode(await et_pb_process_font_icon(wp, icon)))}"` : '');
 	const title = await render_element(wp, multi_view, { tag: et_pb_process_header_level(el.props.header_level, 'h2'), content: '{{title}}', attrs: { class: 'et_pb_module_header' } });
 	const redirect_url = current_page_redirect === 'on' ? current_url(wp) : '';
 	// (the "Logged in as" line added to $content here is replaced by the content element below: the filter adds it there)
@@ -69,7 +71,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 						</p>
 						<p class="et_pb_forgot_password"><a href="${esc_url(wp_lostpassword_url(wp))}">${esc_html('Forgot your password?')}</a></p>
 						<p>
-							<button type="submit" name="et_builder_submit_button" class="et_pb_newsletter_button et_pb_button"${''}${''}${''}>${esc_html('Login')}</button>
+							<button type="submit" name="et_builder_submit_button" class="et_pb_newsletter_button et_pb_button"${await data_icon('data-icon', custom_icon)}${await data_icon('data-icon-tablet', custom_icon_tablet)}${await data_icon('data-icon-phone', custom_icon_phone)}>${esc_html('Login')}</button>
 							${current_page_redirect === 'on' ? `<input type="hidden" name="redirect_to" value="${esc_url(redirect_url)}" />` : ''}
 						</p>
 					</form>
@@ -82,6 +84,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 	// Background layout class names.
 	add_classname(el, get_background_layout_class(el.props));
 	if (is_customize_preview(wp)) add_classname(el, 'et_pb_in_customizer');
+	if (use_focus_border_color === 'on') add_classname(el, 'et_pb_with_focus_border');
 	if (use_background_color !== 'on') add_classname(el, 'et_pb_no_bg');
 	if (!has_value(multi_view, 'title')) add_classname(el, 'et_pb_newsletter_description_no_title');
 	if (!has_value(multi_view, 'content')) add_classname(el, 'et_pb_newsletter_description_no_content');
@@ -105,8 +108,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 add_shortcode('et_pb_login', async (wp, atts, content) => _render(wp, 'et_pb_login', atts, content ?? '', render, {
 	is_structure_element: false,
 	allowed: {
-		title: null, current_page_redirect: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_background_color: ['on', 'off'], background_color: null,
-		module_id: null,
+		title: null, current_page_redirect: ['on', 'off'], header_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], use_focus_border_color: ['on', 'off'], module_id: null,
 	},
 	defaults: {
 		title: '', current_page_redirect: 'off', custom_button: 'off', use_focus_border_color: 'off', header_level: 'h2', background_color: await et_builder_accent_color(wp),

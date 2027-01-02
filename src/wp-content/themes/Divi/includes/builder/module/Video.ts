@@ -1,9 +1,8 @@
-// ← wp-content/themes/Divi/includes/builder/module/Video.php: ET_Builder_Module_Video, the Video module. Ported with its default
-// settings (the overlay's hover color) and its main attributes for a video file (src, src_webm: the browser's own <video>
-// player, Divi's markup) or a YouTube / Vimeo URL (the provider's oEmbed iframe, et_builder_get_oembed), and an overlay image
-// (image_src, a YouTube thumbnail in its high resolution when there is one): one value for every device; and its computed fields
-// for the Visual Builder (the video, the overlay image). A custom play icon
-// and its size throw.
+// ← wp-content/themes/Divi/includes/builder/module/Video.php: ET_Builder_Module_Video, the Video module: a video file (src,
+// src_webm: the browser's own <video> player, Divi's markup) or a YouTube / Vimeo URL (the provider's oEmbed iframe,
+// et_builder_get_oembed) per view, an overlay image (image_src, a YouTube thumbnail in its high resolution when there is one),
+// the play icon, its color and size and the overlay's hover color; and its computed fields for the Visual Builder (the video,
+// the overlay image).
 import type { WP } from '../../../../../../wp-settings';
 import { esc_url } from '../../../../../../wp-includes/formatting';
 import { wp_enqueue_script, wp_enqueue_style } from '../../../../../../wp-includes/class-wp-scripts';
@@ -16,7 +15,7 @@ import { can_post } from '../../../../../../wp-includes/capabilities';
 import { get_post } from '../../../../../../wp-includes/post';
 import { et_builder_parse_dynamic_content, get_the_ID } from '../feature/dynamic-content';
 import { et_builder_get_oembed, et_pb_check_oembed_provider, et_pb_normalize_youtube_url, et_pb_set_video_oembed_thumbnail_resolution, et_pb_validate_youtube_url } from '../functions';
-import { et_pb_multi_view_options, render_element, set_custom_prop, type FilterArgs } from './helpers/MultiViewOptions';
+import { et_pb_multi_view_options, get_inherit_value, get_modes, render_element, set_custom_prop, type FilterArgs, type Mode } from './helpers/MultiViewOptions';
 
 
 // @ports wp-content/themes/Divi/includes/builder/module/Video.php ET_Builder_Module_Video::get_video 4.27.6
@@ -70,13 +69,19 @@ const filter_value = (wp: WP) => async (raw_value: string, args: FilterArgs): Pr
 // main attributes: see the top of this file)
 async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: string, render_slug: string): Promise<string> {
 	const multi_view = et_pb_multi_view_options(el, filter_value(wp));
-	// Every mode has the desktop sources (get_inherit_value).
-	set_custom_prop(multi_view, 'video_srcs', (await get_video(wp, { src: el.props.src, src_webm: el.props.src_webm })) || '');
+	const video_srcs: Partial<Record<Mode, string>> = {};
+	for (const mode of get_modes()) {
+		video_srcs[mode] = (await get_video(wp, { src: get_inherit_value(multi_view, 'src', mode), src_webm: get_inherit_value(multi_view, 'src_webm', mode) })) || '';
+	}
+	set_custom_prop(multi_view, 'video_srcs', video_srcs);
 	const video_src = await render_element(wp, multi_view, { tag: 'div', content: '{{video_srcs}}', attrs: { class: 'et_pb_video_box' } });
 	const video = await video_background(wp, el);
 	const parallax_image_background = await get_parallax_image_background(wp, el);
 	// Play Icon color, the play icon's font and size.
-	await generate_styles(wp, el, { base_attr_name: 'play_icon_color', selector: '%%order_class%% .et_pb_video_overlay .et_pb_video_play', css_property: 'color', render_slug, type: 'color' });
+	await generate_styles(wp, el, {
+		base_attr_name: 'play_icon_color', selector: '%%order_class%% .et_pb_video_overlay .et_pb_video_play', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: 'color', render_slug, type: 'color',
+	});
 	await generate_styles(wp, el, {
 		utility_arg: 'icon_font_family_and_content', render_slug, base_attr_name: 'font_icon', important: true, selector: '%%order_class%% .et_pb_video_overlay .et_pb_video_play:before',
 		processor: 'process_extended_icon',
@@ -88,7 +93,11 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 			sticky_pseudo_selector_location: 'prefix', render_slug, type: 'range', processor: 'process_overlay_icon_font_size' });
 	}
 	// Thumbnail Overlay Color.
-	await generate_styles(wp, el, { base_attr_name: 'thumbnail_overlay_color', selector: '%%order_class%% .et_pb_video_overlay_hover:hover', css_property: 'background-color', render_slug, type: 'color' });
+	// ('hover' => 'false': a string, so on)
+	await generate_styles(wp, el, {
+		base_attr_name: 'thumbnail_overlay_color', selector: '%%order_class%% .et_pb_video_overlay_hover:hover', hover_pseudo_selector_location: 'suffix', sticky_pseudo_selector_location: 'prefix',
+		css_property: 'background-color', render_slug, type: 'color',
+	});
 	const muti_view_video_overlay = await render_element(wp, multi_view, {
 		tag: 'div', content: '<div class="et_pb_video_overlay_hover"><a href="#" class="et_pb_video_play"></a></div>', attrs: { class: 'et_pb_video_overlay' },
 		styles: { 'background-image': 'url({{image_src}})' }, visibility: { image_src: '__not_empty' }, required: 'image_src',
@@ -106,7 +115,9 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_video', (wp, atts, content) => _render(wp, 'et_pb_video', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { src: null, src_webm: null, image_src: null },
+	allowed: { src: null, src_webm: null, image_src: null, play_icon_color: null, thumbnail_overlay_color: null },
+	// The colors through generate_styles: their tablet, phone, hover and sticky values print.
+	responsive: ['play_icon_color', 'thumbnail_overlay_color'], hover: ['play_icon_color', 'thumbnail_overlay_color'], sticky: ['play_icon_color', 'thumbnail_overlay_color'],
 	defaults: {
 		src: '', src_webm: '', image_src: '', play_icon_color: '', font_icon: '', use_icon_font_size: 'off', icon_font_size: '', thumbnail_overlay_color: 'rgba(0,0,0,.6)',
 		module_id: '',

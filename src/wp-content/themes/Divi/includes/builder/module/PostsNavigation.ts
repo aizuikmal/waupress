@@ -1,7 +1,6 @@
 // ← wp-content/themes/Divi/includes/builder/module/PostsNavigation.php: ET_Builder_Module_Posts_Navigation, the Post Navigation
-// module: links to the previous and next post (or page) of the same type (get_adjacent_post). Ported with its default settings
-// and its main attributes (show_prev, show_next, prev_text, next_text with %title, %date and %link), and its links for the
-// Visual Builder: the links within the same term (in_same_term) on the site and the Theme Builder's preview are not ported yet.
+// module: links to the previous and next post (or page) of the same type (get_adjacent_post), within the same term or not, with
+// their texts (%title, %date and %link), and its links for the Visual Builder. The Theme Builder's preview is not ported yet.
 import type { WP } from '../../../../../../wp-settings';
 import { esc_html } from '../../../../../../html';
 import { esc_url } from '../../../../../../wp-includes/formatting';
@@ -106,6 +105,6 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // ET_Builder_Element::__construct: the shortcode, with the attributes BINA renders.
 add_shortcode('et_pb_post_nav', (wp, atts, content) => _render(wp, 'et_pb_post_nav', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { in_same_term: ['off'], show_prev: ['on', 'off'], show_next: ['on', 'off'], prev_text: null, next_text: null },
+	allowed: { in_same_term: ['on', 'off'], taxonomy_name: null, show_prev: ['on', 'off'], show_next: ['on', 'off'], prev_text: null, next_text: null },
 	defaults: { in_same_term: 'off', taxonomy_name: '', show_prev: 'on', show_next: 'on', prev_text: '', next_text: '', module_id: '' },
 }), THEME);

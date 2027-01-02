@@ -131,7 +131,7 @@ async function render(wp: WP, el: Element, _attrs: ShortcodeAtts, _content: stri
 // color, read per request).
 add_shortcode('et_pb_circle_counter', async (wp, atts, content) => _render(wp, 'et_pb_circle_counter', atts, content ?? '', render, {
 	is_structure_element: false,
-	allowed: { title: null, number: null, percent_sign: ['on', 'off'] },
+	allowed: { title: null, number: null, percent_sign: ['on', 'off'], title_level: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] },
 	defaults: {
 		title: '', number: '0', percent_sign: 'on', bar_bg_color: await et_builder_accent_color(wp), circle_color: '', circle_color_alpha: '', title_level: 'h3',
 		custom_margin: '0px|auto|30px|auto|false|false', custom_padding: '', text_orientation: 'center', background_layout: 'light', module_id: '',
