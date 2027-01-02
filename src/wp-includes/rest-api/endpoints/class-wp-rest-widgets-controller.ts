@@ -2,14 +2,14 @@
 // /wp/v2/widgets: the widgets in the sidebars, as the widgets editor reads and saves them (a block widget's instance is
 // its block markup).
 import { Buffer } from 'node:buffer';
-import { serialize, unserialize, type PhpValue } from '../../../php';
+import { intval, parse_str, serialize, unserialize, type PhpValue } from '../../../php';
 import type { WP } from '../../../wp-settings';
 import { current_user_can } from '../../capabilities';
 import { wp_hash } from '../../pluggable';
 import { do_action } from '../../plugin';
 import { CREATABLE, DELETABLE, EDITABLE, READABLE, rest_authorization_required_code, rest_ensure_response, rest_error, rest_url, route, type WP_REST_Request, type WP_REST_Response } from '../../rest-api';
 import {
-	get_widget_object, next_widget_id_number, registered_widgets, retrieve_widgets, widget_delete_instance, widget_settings, widget_update_callback,
+	get_widget_object, next_widget_id_number, registered_widgets, retrieve_widgets, widget_delete_instance, widget_save_settings, widget_settings, widget_update_callback,
 	wp_assign_widget_to_sidebar, wp_find_widgets_sidebar, wp_get_sidebars_widgets, wp_parse_widget_id, wp_render_widget, wp_render_widget_control,
 } from '../../widgets';
 
@@ -86,7 +86,8 @@ async function get_item(wp: WP, req: WP_REST_Request) {
 }
 
 // @ports wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php WP_REST_Widgets_Controller::save_widget 7.2
-// (an instance given raw, or encoded with its hash; form_data, from classic widget forms, is not ported yet)
+// (an instance given raw, or encoded with its hash, or the fields of the widget's classic form: form_data)
+const php_empty_value = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === '0' || v === 0;
 async function save_widget(wp: WP, req: WP_REST_Request, sidebar_id: string): Promise<string | WP_REST_Response> {
 	let id: string, id_base: string, number: number | undefined, creating: boolean;
 	if (req.params.id !== undefined) {
@@ -114,7 +115,18 @@ async function save_widget(wp: WP, req: WP_REST_Request, sidebar_id: string): Pr
 		} else return rest_error('rest_invalid_widget', 'The provided instance is invalid. Must contain raw OR encoded and hash.', 400);
 		await widget_update_callback(wp, type, number!, Array.isArray(instance) ? {} : instance);
 	} else if (req.params.form_data !== undefined) {
-		throw new Error('Saving a widget from its classic form (form_data) is not ported yet.');
+		// The form's fields as $_POST (form_data's sanitize_callback: wp_parse_str), then WP_Widget::update_callback(): the first
+		// instance of widget-<id_base> (by the form's own number), or an empty one for the id_base and widget_number fields.
+		const form_data = parse_str(new URLSearchParams(String(req.params.form_data ?? '')));
+		const fields = form_data[`widget-${id_base}`];
+		let settings: [string, PhpValue][] | null = null;
+		if (fields && typeof fields === 'object') settings = Object.entries(fields);
+		else if (form_data.id_base === id_base) settings = [[String(!php_empty_value(form_data.multi_number) ? intval(String(form_data.multi_number)) : intval(String(form_data.widget_number ?? ''))), []]];
+		if (settings) {
+			const [form_number, new_instance] = settings[0] ?? [];
+			if (form_number !== undefined) await widget_update_callback(wp, type, Number(form_number), new_instance && typeof new_instance === 'object' && !Array.isArray(new_instance) ? new_instance as Instance : {});
+			else await widget_save_settings(wp, type);
+		}
 	}
 	await do_action(wp, 'rest_after_save_widget', id, sidebar_id, req, creating);
 	return id;

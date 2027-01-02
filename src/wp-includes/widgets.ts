@@ -27,6 +27,10 @@ import { WP_Widget_Text } from './widgets/class-wp-widget-text';
 import { WP_Widget_Custom_HTML } from './widgets/class-wp-widget-custom-html';
 import { WP_Widget_Tag_Cloud } from './widgets/class-wp-widget-tag-cloud';
 import { WP_Widget_Calendar } from './widgets/class-wp-widget-calendar';
+import { WP_Widget_Media_Image } from './widgets/class-wp-widget-media-image';
+import { WP_Widget_Media_Gallery } from './widgets/class-wp-widget-media-gallery';
+import { WP_Widget_Media_Audio } from './widgets/class-wp-widget-media-audio';
+import { WP_Widget_Media_Video } from './widgets/class-wp-widget-media-video';
 import { add_late_action } from './plugin';
 import { is_customize_preview } from './customize-preview';
 
@@ -56,6 +60,7 @@ export const widget_factory = (wp: WP) => [...widget_types.values()].filter(t =>
 const DEFAULT_WIDGETS: Record<string, WidgetImpl> = {
 	pages: WP_Widget_Pages, archives: WP_Widget_Archives, meta: WP_Widget_Meta, search: WP_Widget_Search, text: WP_Widget_Text, categories: WP_Widget_Categories,
 	'recent-posts': WP_Widget_Recent_Posts, 'recent-comments': WP_Widget_Recent_Comments, nav_menu: WP_Nav_Menu_Widget, custom_html: WP_Widget_Custom_HTML, tag_cloud: WP_Widget_Tag_Cloud, calendar: WP_Widget_Calendar,
+	media_image: WP_Widget_Media_Image, media_gallery: WP_Widget_Media_Gallery, media_audio: WP_Widget_Media_Audio, media_video: WP_Widget_Media_Video,
 };
 for (const [id_base, impl] of Object.entries(DEFAULT_WIDGETS)) Object.assign(widget_types.get(id_base)!, impl);
 // A theme's widget class (register_widget): what it does, once ported.
@@ -457,6 +462,8 @@ export async function widget_delete_instance(wp: WP, type: WidgetType, number: n
 }
 
 export { get_widget_object, get_settings as widget_settings };
+// WP_Widget::update_callback with no instance in the request: the settings saved as they are.
+export const widget_save_settings = async (wp: WP, type: WidgetType) => save_settings(wp, type, await get_settings(wp, type));
 
 // The widget numbers the Customizer's pane prints for each registered widget: a saved instance's own number, -1 for a
 // type with none (WP_Widget::_register_one's template). Taken before customize_convert_widget_settings writes.

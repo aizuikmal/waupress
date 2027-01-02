@@ -701,7 +701,8 @@ export async function get_attachments(wp: WP, q: AttachmentQuery): Promise<Post[
 	if (mt.sql) { where.push(mt.sql); args.push(...mt.args); }
 	const column: Record<string, string> = { date: 'p.post_date', title: 'p.post_title', modified: 'p.post_modified', ID: 'p.ID', author: 'p.post_author', name: 'p.post_name', parent: 'p.post_parent', menu_order: 'p.menu_order' };
 	const order = q.order.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
-	if (q.orderby.trim() === 'rand') throw new Error("BINA's gallery in a random order (orderby rand) is not ported yet.");
+	// (WP_Query::parse_orderby(): rand is RAND(), no order after it)
+	if (q.orderby.trim() === 'rand') return (await wp.db.prepare(`SELECT p.* FROM wp_posts p WHERE ${where.join(' AND ')} ORDER BY RANDOM()`).bind(...args).all<Post>()).results;
 	const by = q.orderby.split(/[\s,]+/).filter(k => column[k]).map(k => `${column[k]}${k === 'title' ? ' COLLATE NOCASE' : ''} ${order}`);
 	let order_by = by.length ? by.join(', ') : `p.post_date ${order}, p.ID ${order}`;
 	if (q.orderby === 'post__in' && include.length) order_by = `CASE p.ID ${include.map((id, i) => `WHEN ${id} THEN ${i}`).join(' ')} END`;
